@@ -262,11 +262,12 @@ export function TutorialCoach({ envelope, onAction }: { envelope: PlayEnvelope; 
   const finishSeen = useTutorial((s) => s.finishSeen);
   const setFinishSeen = useTutorial((s) => s.setFinishSeen);
   const compact = useCompact();
-  const [index, setIndex] = useState(0);
   const stepKey = view ? `${view.status}:${view.step_id}` : "";
-
-  // 단계가 바뀌면 그 단계의 첫 메시지부터.
-  useEffect(() => setIndex(0), [stepKey]);
+  // 단계가 바뀌면 그 단계의 첫 메시지부터. 순번을 단계에 묶어 두어, 바뀐 직후 한 번 그릴 때도
+  // 앞 단계의 순번(예: 3 / 4)이 새 단계 메시지에 잠깐 보이지 않게 한다.
+  const [position, setPosition] = useState({ step: stepKey, index: 0 });
+  const index = position.step === stepKey ? position.index : 0;
+  const setIndex = (value: number) => setPosition({ step: stepKey, index: value });
   useEffect(() => {
     if (view?.status === "completed") rememberCompleted(view.lesson);
   }, [view?.status, view?.lesson]);

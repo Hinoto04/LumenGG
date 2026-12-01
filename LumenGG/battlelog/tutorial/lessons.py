@@ -15,6 +15,7 @@ setup 모양::
 둘 다 끝나면 다음 단계로 넘어간다. 항목은 ``(행동, 카드 역할)``이고, 선택 창(``submit_decision``)에 역할을 주면
 그 카드만 고를 수 있다. 세 번째 값 ``'optional'``은 카드 효과에 따라 생길 수도 있는 행동이다(없어도 단계가 끝난다). ``expect``는 그 단계를 끝낸 명령에서 나와야 할
 판정이다(p1 기준 ``battle_judged`` 결과, 승자). 다르면 튜토리얼을 실패로 끝낸다.
+``allow``가 빈 단계는 상대 행동(상대 캐치 등)만 기다린다.
 
 단원 설정
 
@@ -976,8 +977,309 @@ BASIC_6 = {
 }
 
 
+BASIC_7 = {
+    'id': 'basic-7',
+    'version': 1,
+    'title': _text('겟 선택', 'Choosing your Get', 'ゲットの選び方'),
+    'summary': _text(
+        '손패에 수비가 없으면 수비를, 있으면 상대 수비가 막지 못하는 공격을 리스트에서 가져옵니다.',
+        "Take a defense when your hand has none; once it does, take the attack your opponent's defense cannot stop.",
+        '手札に守備がなければ守備を、あれば相手の守備が防げない攻撃をリストから加えます。',
+    ),
+    # 검증한 배정(2026.11.16-CB04, check_tutorials로 끝까지 진행). 설정 LUMEN_TUTORIAL_SETUP이 우선한다.
+    # A1·A2: 상단 공격, D: X를 막는 수비, D2: X를 막지 못하는 수비, H: 또 다른 상단 공격,
+    # L: Z가 막지 못하는 하단 공격, X: A1보다 빠른 상대 공격, Z: 상단·중단만 막는 상대 수비.
+    'setup': {
+        'characters': {'p1': 1, 'p2': 2},
+        'cards': {
+            'A1': 'UNC-AT-047', 'A2': 'UNC-AT-046', 'D': 'ST1-011', 'L': 'AWL-AT-048', 'H': 'AWL-AT-050', 'D2': 'ST1-012',
+            'X': 'ST1-002', 'Z': 'UNC-AT-013', 'P2_EXTRA_1': 'ST1-007', 'P2_EXTRA_2': 'ST1-008',
+        },
+    },
+    'roles': ('A1', 'A2', 'D', 'L', 'H', 'D2', 'X', 'Z', 'P2_EXTRA_1', 'P2_EXTRA_2'),
+    'board': {
+        'p1': {'hand': ['A1', 'A2'], 'list': ['D', 'L', 'H', 'D2']},
+        'p2': {'hand': ['X', 'Z'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2']},
+    },
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'A1')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'countered'},
+            'messages': [
+                _message(
+                    '겟 페이즈에 무엇을 가져올지 고르는 법을 배웁니다. 가져온 카드는 손패에 남아 앞으로의 선택지가 됩니다.',
+                    'This lesson is about choosing what to take in the Get phase. The card you take stays in your hand and shapes your options from then on.',
+                    'ゲットフェイズで何を加えるかの選び方を学びます。加えたカードは手札に残り、これからの選択肢になります。',
+                ),
+                _message(
+                    '지금 손패는 {p1.hand_cards}. 모두 상단 공격이고 수비 카드는 한 장도 없어요.',
+                    'Your hand is {p1.hand_cards}: all high attacks, and not a single defense.',
+                    '今の手札は{p1.hand_cards}。すべて上段攻撃で、守備カードは1枚もありません。',
+                    {'kind': 'zone', 'zone': 'p1.hand'},
+                ),
+                _message(
+                    '이번 턴은 그대로 {A1}로 공격해 봅시다. {A1}를 레디하세요.',
+                    'This turn, just attack with {A1}. Ready {A1}.',
+                    'このターンはそのまま{A1}で攻撃してみましょう。{A1}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'D')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '더 빠른 {X}에 카운터당했습니다. 손패가 공격뿐이면 상대가 빠른 공격을 낼 때 막을 방법이 없어요.',
+                    'Countered by the faster {X}. With only attacks in hand, you have nothing against a faster attack.',
+                    'より速い{X}にカウンターされました。手札が攻撃だけだと、相手が速い攻撃を出したときに防ぐ手段がありません。',
+                ),
+                _message(
+                    '리스트: {p1.list_cards}. 손패에 수비가 없으면 먼저 수비를 가져옵니다.',
+                    'Your list: {p1.list_cards}. When your hand has no defense, take a defense first.',
+                    'リスト：{p1.list_cards}。手札に守備がなければ、まず守備を加えます。',
+                    {'kind': 'zone', 'zone': 'p1.list'},
+                ),
+                _message(
+                    '수비도 막는 위치가 다릅니다. 상대 공격 {X}는 {X.pos}입니다. {D2}({D2.defense})로는 막지 못하고, {D}({D.defense})는 막을 수 있어요. {D}를 가져오세요.',
+                    "Defenses cover different positions. Your opponent's {X} is {X.pos}. {D2} ({D2.defense}) cannot stop it, but {D} ({D.defense}) can. Take {D}.",
+                    '守備も防ぐ位置が違います。相手の攻撃{X}は{X.pos}です。{D2}（{D2.defense}）では防げず、{D}（{D.defense}）なら防げます。{D}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            'allow': [('ready_card', 'D')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'guard'},
+            'messages': [
+                _message(
+                    '상대는 FP {p2.fp}로 유리하고, 또 {X}를 낼 것 같습니다. 가져온 {D}로 막아 봅시다. {D}를 레디하세요.',
+                    'Your opponent is ahead with {p2.fp} FP and will likely play {X} again. Stop it with the {D} you took. Ready {D}.',
+                    '相手はFP{p2.fp}で有利で、また{X}を出しそうです。加えた{D}で防いでみましょう。{D}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-get',
+            'allow': [('select_get_card', 'L')],
+            'opponent': [('select_get_card', 'P2_EXTRA_2')],
+            'messages': [
+                _message(
+                    '방어! {D}의 효과로 200 데미지를 받았지만, 카운터당할 때보다 훨씬 적습니다.',
+                    "Guarded! {D}'s effect cost you 200 damage, far less than being countered.",
+                    '防御！{D}の効果で200ダメージを受けましたが、カウンターされるよりずっと少ないです。',
+                ),
+                _message(
+                    '이제 손패에 수비가 있으니 공격을 늘릴 차례입니다. 상대 손패의 수비 {Z}는 {Z.defense}. 상단·중단 공격은 피해 버려요.',
+                    "Now that you hold a defense, it is time to add attacks. Your opponent's defense {Z} is {Z.defense}: it dodges high and mid attacks.",
+                    'もう手札に守備があるので、攻撃を増やす番です。相手の手札の守備{Z}は{Z.defense}。上段・中段の攻撃はかわされます。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '리스트의 {H}는 또 {H.pos}이라 손패와 겹칩니다. 손패에 없는 {L.pos} 공격 {L}를 가져오세요.',
+                    '{H} in your list is another {H.pos} attack, the same as your hand. Take {L}, a {L.pos} attack your hand lacks.',
+                    'リストの{H}はまた{H.pos}で、手札と重なります。手札にない{L.pos}攻撃の{L}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-ready',
+            'allow': [('ready_card', 'L')],
+            'opponent': [('ready_card', 'Z')],
+            'expect': {'battle': 'hit'},
+            'unbeatable': True,
+            'messages': [
+                _message(
+                    '상대 손패: {p2.hand_cards}. {Z}는 {L.pos}을 막지 못하고, 상대 FP는 {p2.fp}라 상대 공격은 모두 느립니다.',
+                    "Your opponent's hand: {p2.hand_cards}. {Z} cannot stop a {L.pos} attack, and at {p2.fp} FP all their attacks are slow.",
+                    '相手の手札：{p2.hand_cards}。{Z}は{L.pos}を防げず、相手のFPは{p2.fp}なので相手の攻撃はどれも遅いです。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '{L}를 레디하세요.',
+                    'Ready {L}.',
+                    '{L}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '배운 것: ① 겟으로 가져온 카드는 손패에 남아 앞으로의 선택지가 된다 ② 손패에 수비가 없으면 상대 공격 위치를 막는 수비부터 ③ 수비가 있으면 손패에 없는 위치의 공격을 더해 상대 수비를 뚫는다.',
+            "You learned: ① the card you Get stays in your hand and shapes your future options ② with no defense in hand, first take one that covers your opponent's attack position ③ once you have a defense, add attacks at positions your hand lacks to get past their defense.",
+            '学んだこと：① ゲットで加えたカードは手札に残り、これからの選択肢になる ② 手札に守備がなければ、相手の攻撃位置を防ぐ守備から ③ 守備があれば、手札にない位置の攻撃を足して相手の守備を崩す。',
+        ),
+    ],
+}
+
+
 # ---------------------------------------------------------------------------
-# 중급: 어느 덱에서나 쓰는 생각법(카드 카운팅, 고프레임 캐치, 심리전, 콤보 대미지)
+# 중급: 어느 덱에서나 쓰는 생각법. 유리·불리 판단 다음에, 이득을 보는 법과 같은 상황을 당하는 쪽에서 막는 법을 짝지어 둔다.
+
+MID_FRAME = {
+    'id': 'mid-frame',
+    'version': 1,
+    'level': 'intermediate',
+    'title': _text('유리·불리 판단', 'Reading advantage', '有利・不利の判断'),
+    'summary': _text(
+        'FP로 다음 배틀에서 누가 빠른지 계산해, 공격할지 수비할지 정합니다.',
+        'Use FP to work out who is faster next battle, and decide whether to attack or defend.',
+        'FPで次のバトルでどちらが速いかを計算し、攻撃か守備かを決めます。',
+    ),
+    # 검증한 배정(2026.11.16-CB04, check_tutorials로 끝까지 진행). 설정 LUMEN_TUTORIAL_SETUP이 우선한다.
+    # 상대 FP 4에서 시작. X: 상대의 가장 빠른 공격(가드 FP가 A의 속도보다 작아 캐치 창이 열리지 않는다),
+    # D: X·Y의 위치를 막는 수비, A: FP가 음수인 상대의 모든 공격보다 빠른 공격,
+    # B: A의 카운터 FP를 더하면 X보다 빨라지는 느린 공격.
+    'setup': {
+        'characters': {'p1': 1, 'p2': 3},
+        'cards': {
+            'A': 'UNC-AT-046', 'D': 'ST1-011', 'B': 'ST3-018', 'L1': 'LMI-AT-052',
+            'X': 'ST2-003', 'Y': 'ST2-006', 'P2_EXTRA_1': 'ST2-007', 'P2_EXTRA_2': 'ST2-009',
+        },
+    },
+    'roles': ('A', 'D', 'B', 'L1', 'X', 'Y', 'P2_EXTRA_1', 'P2_EXTRA_2'),
+    'board': {
+        'p1': {'hand': ['A', 'D'], 'list': ['B', 'L1']},
+        'p2': {'hand': ['X', 'Y'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2']},
+    },
+    # 앞선 배틀로 상대가 FP를 벌어 둔 상황에서 시작한다.
+    'fp': {'p2': 4},
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'D')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'guard'},
+            'messages': [
+                _message(
+                    '중급에서는 어느 덱에서나 쓰는 생각법을 배웁니다. 첫째는 유리·불리 판단, 곧 FP 읽기입니다.',
+                    'The intermediate lessons teach ways of thinking that work with any deck. First up: reading advantage from FP.',
+                    '中級ではどのデッキでも使える考え方を学びます。最初は有利・不利の判断、つまりFPの読み方です。',
+                ),
+                _message(
+                    '배틀에서는 속도 숫자에서 FP를 뺍니다. FP가 높은 쪽의 공격이 더 빨라지니 그쪽이 "유리"합니다. 지금 내 FP는 {p1.fp}, 상대는 {p2.fp}.',
+                    'In battle, FP is subtracted from the speed number, so whoever has more FP attacks faster: they have the advantage. Your FP is {p1.fp}; theirs is {p2.fp}.',
+                    'バトルでは速度の数字からFPを引きます。FPが高い側の攻撃が速くなるので、その側が「有利」です。今の自分のFPは{p1.fp}、相手は{p2.fp}。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '상대의 가장 빠른 공격 {X}는 {X.frame} − {p2.fp} = {X.frame-p2.fp}. 내 가장 빠른 공격 {A}는 {A.frame}. 공격하면 카운터당합니다.',
+                    "Their fastest attack, {X}, runs at {X.frame} − {p2.fp} = {X.frame-p2.fp}. Your fastest, {A}, is {A.frame}. Attack now and you get countered.",
+                    '相手の最速の攻撃{X}は{X.frame} − {p2.fp} = {X.frame-p2.fp}。自分の最速の攻撃{A}は{A.frame}。攻撃するとカウンターされます。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '불리할 때는 수비입니다. 상대 공격 {X}·{Y}는 모두 {X.pos}이라 {D}({D.defense})로 막을 수 있어요. {D}를 레디하세요.',
+                    'When behind, defend. Their attacks {X} and {Y} are both {X.pos}, so {D} ({D.defense}) stops them. Ready {D}.',
+                    '不利なときは守備です。相手の攻撃{X}・{Y}はどちらも{X.pos}なので、{D}（{D.defense}）で防げます。{D}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'B')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '방어! 상대 FP는 {p2.fp}가 되었습니다. 가진 FP는 배틀이 시작될 때 모두 쓰고, 판정 결과로 새로 정해집니다. 가드당한 상대는 {X.fp_guard}를 받았어요.',
+                    'Guarded! Their FP is now {p2.fp}. All FP you hold is spent when a battle starts, and the result sets the new value. Being guarded gave them {X.fp_guard}.',
+                    '防御！相手のFPは{p2.fp}になりました。持っているFPはバトル開始時にすべて使い、判定結果で新しく決まります。ガードされた相手は{X.fp_guard}を受けました。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '그래서 유리·불리는 배틀마다 바뀝니다. FP가 음수인 상대는 공격이 그만큼 느려지니, 다음 배틀은 내가 유리해요.',
+                    'So advantage changes every battle. With negative FP their attacks get that much slower: next battle, you are ahead.',
+                    'だから有利・不利はバトルごとに変わります。FPがマイナスの相手は攻撃がその分遅くなるので、次のバトルは自分が有利です。',
+                ),
+                _message(
+                    '유리할 때 쓸 기술을 준비합시다. 속도 {B.frame}로 느리지만 데미지가 {B.damage}인 {B}를 가져오세요.',
+                    'Prepare something for when you are ahead. Take {B}: slow at speed {B.frame}, but {B.damage} damage.',
+                    '有利なときに使う技を準備しましょう。速度{B.frame}と遅いがダメージ{B.damage}の{B}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            'allow': [('ready_card', 'A')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'counter'},
+            'unbeatable': True,
+            'messages': [
+                _message(
+                    '상대의 가장 빠른 {X}는 이제 {X.frame} − ({p2.fp}) = {X.frame-p2.fp}. 속도 {A.frame}인 내 {A}가 더 빠릅니다.',
+                    "Their fastest, {X}, is now {X.frame} − ({p2.fp}) = {X.frame-p2.fp}. Your {A} at speed {A.frame} is faster.",
+                    '相手の最速の{X}は今や{X.frame} − （{p2.fp}） = {X.frame-p2.fp}。速度{A.frame}の自分の{A}のほうが速いです。',
+                ),
+                _message(
+                    '상대 손패: {p2.hand_cards}. 수비 카드도 없으니, 유리할 때는 빠른 공격으로 상대의 어떤 공격도 이길 수 있어요. {A}를 레디하세요.',
+                    "Their hand: {p2.hand_cards}. No defenses either, so while ahead, a fast attack beats anything they play. Ready {A}.",
+                    '相手の手札：{p2.hand_cards}。守備カードもないので、有利なときは速い攻撃で相手のどの攻撃にも勝てます。{A}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-get',
+            'allow': [('select_get_card', 'L1')],
+            'opponent': [('select_get_card', 'P2_EXTRA_2')],
+            'messages': [
+                _message(
+                    '카운터! 카운터 FP {A.fp_counter}를 얻어 내 FP는 {p1.fp}. 다음 배틀도 내가 유리합니다.',
+                    'Counter! You gained {A.fp_counter} FP and now have {p1.fp}. You are ahead next battle too.',
+                    'カウンター！カウンターFP{A.fp_counter}を得て、自分のFPは{p1.fp}。次のバトルも自分が有利です。',
+                    {'kind': 'hud', 'hud': 'p1.fp'},
+                ),
+                _message(
+                    '{L1}를 가져오세요.',
+                    'Take {L1}.',
+                    '{L1}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-ready',
+            'allow': [('ready_card', 'B')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'counter'},
+            'unbeatable': True,
+            'messages': [
+                _message(
+                    '유리할 때는 느리지만 강한 기술도 쓸 수 있습니다. {B}는 속도 {B.frame}로 {X}({X.frame})보다 느리지만, FP {p1.fp}를 빼면 {B.frame-p1.fp}가 됩니다.',
+                    'When ahead, even a slow, strong technique works. {B} (speed {B.frame}) is slower than {X} ({X.frame}), but minus your {p1.fp} FP it runs at {B.frame-p1.fp}.',
+                    '有利なときは遅いが強い技も使えます。{B}は速度{B.frame}で{X}（{X.frame}）より遅いですが、FP{p1.fp}を引くと{B.frame-p1.fp}になります。',
+                    _anatomy('B', 'speed'),
+                ),
+                _message(
+                    '상대 손패: {p2.hand_cards}. 상대 FP는 {p2.fp}이니 어떤 공격도 {B}보다 느려요. {B}를 레디하세요.',
+                    "Their hand: {p2.hand_cards}. With their FP at {p2.fp}, every attack they have is slower than {B}. Ready {B}.",
+                    '相手の手札：{p2.hand_cards}。相手のFPは{p2.fp}なので、どの攻撃も{B}より遅いです。{B}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '배운 것: ① 속도 숫자 − FP로 서로의 가장 빠른 공격을 비교한다 ② 내가 느리면(불리) 수비, 빠르면(유리) 공격 ③ FP는 배틀마다 모두 쓰고 결과로 새로 정해지니 유리·불리는 배틀마다 다시 계산한다 ④ 유리할 때는 느리지만 강한 기술도 빨라진다.',
+            "You learned: ① compare both players' fastest attacks as speed − FP ② if you are slower (behind), defend; if faster (ahead), attack ③ FP is spent every battle and reset by the result, so recalculate advantage every battle ④ when ahead, even slow, strong techniques become fast.",
+            '学んだこと：① 速度の数字 − FPで互いの最速の攻撃を比べる ② 自分が遅ければ（不利）守備、速ければ（有利）攻撃 ③ FPはバトルごとにすべて使い、結果で新しく決まるので、有利・不利はバトルごとに計算し直す ④ 有利なときは遅いが強い技も速くなる。',
+        ),
+    ],
+}
+
 
 MID_COUNTING = {
     'id': 'mid-counting',
@@ -1013,9 +1315,9 @@ MID_COUNTING = {
             'unbeatable': True,
             'messages': [
                 _message(
-                    '중급에서는 어느 덱에서나 쓰는 생각법을 배웁니다. 첫째는 카드 카운팅, 곧 상대 손패 분석입니다.',
-                    'The intermediate lessons teach ways of thinking that work with any deck. First up: card counting — analysing your opponent\'s hand.',
-                    '中級ではどのデッキでも使える考え方を学びます。最初はカードカウンティング、つまり相手の手札の分析です。',
+                    '이번에는 카드 카운팅, 곧 상대 손패 분석입니다.',
+                    'Next up: card counting — analysing your opponent\'s hand.',
+                    '今回はカードカウンティング、つまり相手の手札の分析です。',
                 ),
                 _message(
                     '실전에서는 게임 시작 때 서로의 시작 패를 확인하고, 겟은 공개된 리스트에서 가져오며, 배틀에 낸 카드는 손패로 돌아옵니다. 기억해 두면 상대 손패를 거의 다 알 수 있어요.',
@@ -1289,6 +1591,126 @@ MID_CATCH = {
     ],
 }
 
+MID_ANTICATCH = {
+    'id': 'mid-anticatch',
+    'version': 1,
+    'level': 'intermediate',
+    'title': _text('캐치 당하지 않기', 'Avoiding catches', 'キャッチされない'),
+    'summary': _text(
+        '막혔을 때 잃는 FP와 상대 손패의 캐치 후보를 비교해, 캐치를 내주지 않는 공격을 고릅니다.',
+        "Compare the FP you lose when guarded with the Catch candidates in your opponent's hand, and pick attacks that give no Catch.",
+        '防がれたときに失うFPと相手の手札のキャッチ候補を比べ、キャッチを許さない攻撃を選びます。',
+    ),
+    # 검증한 배정(2026.11.16-CB04, check_tutorials로 끝까지 진행). 설정 LUMEN_TUTORIAL_SETUP이 우선한다.
+    # ST: 가드 FP가 큰 강한 공격, G: 가드 FP가 K2의 속도보다 작은 강한 공격, SG: ST·G의 위치를 막는 상대 수비,
+    # K1: ST가 막혔을 때 상대가 캐치할 공격, K2: 상대 손패에 남는 가장 빠른 캐치 후보.
+    'setup': {
+        'characters': {'p1': 3, 'p2': 1},
+        'cards': {
+            'ST': 'ST2-005', 'F': 'ST2-002', 'G': 'ST2-009', 'L1': 'ST2-007',
+            'SG': 'ST1-011', 'K1': 'UNC-AT-047', 'K2': 'AWL-AT-048', 'P2_EXTRA_1': 'UNC-AT-051', 'P2_EXTRA_2': 'LMI-AT-052',
+        },
+    },
+    'roles': ('ST', 'F', 'G', 'L1', 'SG', 'K1', 'K2', 'P2_EXTRA_1', 'P2_EXTRA_2'),
+    'board': {
+        'p1': {'hand': ['ST', 'F'], 'list': ['G', 'L1']},
+        'p2': {'hand': ['SG', 'K1', 'K2'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2']},
+    },
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'ST')],
+            'opponent': [('ready_card', 'SG')],
+            'expect': {'battle': 'guarded'},
+            'messages': [
+                _message(
+                    '고프레임 캐치를 이번에는 당하는 쪽에서 봅니다. 강한 공격이 막히면 어떻게 될까요?',
+                    'Now look at high-frame catches from the receiving end. What happens when a strong attack gets guarded?',
+                    '高フレームキャッチを今度はされる側から見ます。強い攻撃が防がれるとどうなるでしょうか？',
+                ),
+                _message(
+                    '{ST}는 데미지 {ST.damage}로 강하지만 가드 FP가 {ST.fp_guard}입니다. 막히면 FP를 그만큼 잃어요.',
+                    '{ST} deals {ST.damage} damage, but its guard FP is {ST.fp_guard}. If it is guarded, you lose that much FP.',
+                    '{ST}はダメージ{ST.damage}と強いですが、ガードFPは{ST.fp_guard}です。防がれるとその分FPを失います。',
+                    _anatomy('ST', 'fp'),
+                ),
+                _message(
+                    '상대 손패에는 수비 {SG}({SG.defense})가 있습니다. 일부러 {ST}로 공격해 봅시다. {ST}를 레디하세요.',
+                    'Your opponent holds the defense {SG} ({SG.defense}). Attack with {ST} anyway, on purpose. Ready {ST}.',
+                    '相手の手札には守備{SG}（{SG.defense}）があります。あえて{ST}で攻撃してみましょう。{ST}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-catch',
+            'allow': [],
+            # 각본 상대는 바로 캐치하므로 이 단계의 글은 잠깐만 보인다. 설명은 다음 단계에서 한다.
+            'opponent': [('play_catch_card', 'K1')],
+            'messages': [
+                _message('상대가 캐치합니다!', 'Your opponent Catches!', '相手がキャッチします！'),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'G')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '막히면서 내 FP는 {ST.fp_guard}가 되었습니다. 상대 FP가 0이고 내 FP가 음수이면, 상대는 내가 잃은 FP 이하 속도의 기술로 캐치할 수 있어요. 그래서 {K1}(속도 {K1.frame})에 캐치당해 {K1.damage} 데미지를 받았습니다.',
+                    'Being guarded left your FP at {ST.fp_guard}. With their FP at 0 and yours negative, they may Catch with any technique of speed up to the FP you lost — so {K1} (speed {K1.frame}) caught you for {K1.damage} damage.',
+                    '防がれて自分のFPは{ST.fp_guard}になりました。相手のFPが0で自分のFPがマイナスなら、相手は自分が失ったFP以下の速度の技でキャッチできます。だから{K1}（速度{K1.frame}）にキャッチされ、{K1.damage}ダメージを受けました。',
+                ),
+                _message(
+                    '강한 공격이 막히면 데미지를 못 줄 뿐 아니라 캐치까지 내줍니다.',
+                    'A guarded strong attack not only misses, it also hands over a Catch.',
+                    '強い攻撃が防がれると、ダメージを与えられないだけでなくキャッチまで許します。',
+                ),
+                _message(
+                    '캐치를 피하려면, 막혔을 때 잃는 FP가 상대 캐치 후보의 속도보다 작아야 합니다. 상대 손패에 남은 가장 빠른 공격은 {K2}(속도 {K2.frame}).',
+                    "To avoid a Catch, the FP you lose when guarded must be less than the speed of their Catch candidates. The fastest attack left in their hand is {K2} (speed {K2.frame}).",
+                    'キャッチを避けるには、防がれたときに失うFPが相手のキャッチ候補の速度より小さくなければいけません。相手の手札に残った最速の攻撃は{K2}（速度{K2.frame}）。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '리스트의 {G}는 데미지 {G.damage}로 강하면서도 가드 FP가 {G.fp_guard}입니다. 막혀도 {K2.frame}보다 적게 잃어요. {G}를 가져오세요.',
+                    '{G} in your list deals {G.damage} damage yet has a guard FP of only {G.fp_guard}: even when guarded you lose less than {K2.frame}. Take {G}.',
+                    'リストの{G}はダメージ{G.damage}と強いうえに、ガードFPは{G.fp_guard}です。防がれても{K2.frame}より少なく失うだけです。{G}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            'allow': [('ready_card', 'G')],
+            'opponent': [('ready_card', 'SG')],
+            'expect': {'battle': 'guarded'},
+            'messages': [
+                _message(
+                    '상대는 이번에도 {SG}로 수비할 것 같습니다. 상대 손패: {p2.hand_cards}.',
+                    'Your opponent will probably defend with {SG} again. Their hand: {p2.hand_cards}.',
+                    '相手は今回も{SG}で守りそうです。相手の手札：{p2.hand_cards}。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '{G}는 막혀도 FP {G.fp_guard}. 상대의 가장 빠른 캐치 후보 {K2}(속도 {K2.frame})로도 캐치할 수 없습니다. {G}를 레디하세요.',
+                    'Even if {G} is guarded, you only take {G.fp_guard}. Not even their fastest Catch candidate, {K2} (speed {K2.frame}), can Catch you. Ready {G}.',
+                    '{G}は防がれてもFP{G.fp_guard}。相手の最速のキャッチ候補{K2}（速度{K2.frame}）でもキャッチできません。{G}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '배운 것: ① 공격이 막히면 가드 FP만큼 잃고, 상대는 내가 잃은 FP 이하 속도로 캐치할 수 있다 ② 상대가 수비할 것 같으면 상대 손패의 가장 빠른 캐치 후보를 세어 둔다 ③ 그보다 적게 잃는 공격(가드 FP가 작은 기술)이나 상대 수비가 막지 못하는 위치의 공격을 고른다.',
+            "You learned: ① a guarded attack loses its guard FP, and your opponent may Catch at speeds up to what you lost ② when they are likely to defend, count the fastest Catch candidate in their hand ③ choose an attack that loses less than that (a small guard FP) or one at a position their defense cannot cover.",
+            '学んだこと：① 攻撃が防がれるとガードFPの分だけ失い、相手は自分が失ったFP以下の速度でキャッチできる ② 相手が守りそうなら、相手の手札の最速のキャッチ候補を数えておく ③ それより少なく失う攻撃（ガードFPが小さい技）か、相手の守備が防げない位置の攻撃を選ぶ。',
+        ),
+    ],
+}
+
 MID_MIND = {
     'id': 'mid-mind',
     'version': 1,
@@ -1440,6 +1862,154 @@ MID_MIND = {
     ],
 }
 
+MID_ANTIGRAB = {
+    'id': 'mid-antigrab',
+    'version': 1,
+    'level': 'intermediate',
+    'title': _text('그랩·대쉬 대응', 'Answering Grabs and Dashes', 'グラブ・ダッシュへの対応'),
+    'summary': _text(
+        '상대가 유리할 때 수비만 하면 그랩·대쉬에 당합니다. 그랩으로 무효를 준비하고 빠른 공격을 섞습니다.',
+        'Only defending while your opponent is ahead loses to Grabs and Dashes. Hold a Grab to negate theirs and mix in fast attacks.',
+        '相手が有利なときに守ってばかりだとグラブ・ダッシュにやられます。グラブで無効を準備し、速い攻撃を混ぜます。',
+    ),
+    # 검증한 배정(2026.11.16-CB04, check_tutorials로 끝까지 진행). 설정 LUMEN_TUTORIAL_SETUP이 우선한다.
+    # 상대 FP 4에서 시작. GB: 무효되면 사용자가 FP를 잃는 상대 그랩, DS: 상대 대쉬,
+    # G: GB를 무효로 할 내 그랩, A: 무효 뒤 상대의 모든 공격보다 빠른 공격.
+    'setup': {
+        'characters': {'p1': 1, 'p2': 1},
+        'cards': {
+            'D': 'ST1-011', 'A': 'ST1-016', 'F': 'UNC-AT-047', 'G': 'LMI-AT-051', 'L1': 'LMI-AT-052',
+            'GB': 'ST1-019', 'DS': 'ST1-015', 'Y': 'UNC-AT-046', 'P2_EXTRA_1': 'ST1-020', 'P2_EXTRA_2': 'UNC-AT-051',
+        },
+    },
+    'roles': ('D', 'A', 'F', 'G', 'L1', 'GB', 'DS', 'Y', 'P2_EXTRA_1', 'P2_EXTRA_2'),
+    'board': {
+        'p1': {'hand': ['D', 'A', 'F'], 'list': ['G', 'L1']},
+        'p2': {'hand': ['GB', 'DS', 'Y'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2']},
+    },
+    # 앞선 배틀로 상대가 FP를 벌어 둔 상황에서 시작한다.
+    'fp': {'p2': 4},
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'D')],
+            'opponent': [('ready_card', 'GB')],
+            'expect': {'battle': 'grabbed'},
+            'messages': [
+                _message(
+                    '심리전을 이번에는 당하는 쪽에서 봅니다. 상대 FP는 {p2.fp}로 상대가 유리해요.',
+                    'Now look at mind games from the receiving end. Your opponent has {p2.fp} FP and the advantage.',
+                    '心理戦を今度はされる側から見ます。相手のFPは{p2.fp}で、相手が有利です。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '불리하니 수비하고 싶지만, 상대 손패에는 그랩 {GB}와 대쉬 {DS}가 있습니다. 둘 다 수비를 벌하는 기술이에요.',
+                    'Being behind, you want to defend, but their hand holds the Grab {GB} and the Dash {DS}, both made to punish defending.',
+                    '不利なので守りたいところですが、相手の手札にはグラブ{GB}とダッシュ{DS}があります。どちらも守備を咎める技です。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '먼저 수비만 하면 어떻게 되는지 봅시다. {D}를 레디하세요.',
+                    'First, see what happens if you just defend. Ready {D}.',
+                    'まずは守ってばかりだとどうなるか見てみましょう。{D}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'G')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '그랩에 잡혔습니다. 그랩은 방어할 수 없고, 상대는 히트 FP까지 얻어 다시 유리합니다(FP {p2.fp}).',
+                    'Grabbed. A Grab cannot be guarded, and the hit FP leaves them ahead again ({p2.fp} FP).',
+                    'グラブに捕まりました。グラブは防御できず、相手はヒットFPまで得てまた有利です（FP{p2.fp}）。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '기초에서 배운 것처럼, 손패에 그랩 기술이 있으면 상대 그랩을 무효로 할 수 있습니다. 상대가 그랩을 들고 있으면 내 손에도 그랩을 들어 둡니다.',
+                    'As in the basics, a Grab in your hand lets you negate theirs. When your opponent holds a Grab, keep one in your hand too.',
+                    '基礎で学んだように、手札にグラブ技があれば相手のグラブを無効にできます。相手がグラブを持っているなら、自分の手札にもグラブを持っておきます。',
+                ),
+                _message(
+                    '리스트의 그랩 {G}를 가져오세요.',
+                    'Take the Grab {G} from your list.',
+                    'リストのグラブ{G}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            'allow': [('ready_card', 'D')],
+            'opponent': [('ready_card', 'GB')],
+            'messages': [
+                _message(
+                    '상대는 여전히 유리합니다. 이번에도 수비하되, 손에 든 {G}로 그랩에 대비합니다. {D}를 레디하세요.',
+                    'They are still ahead. Defend again, but this time with {G} in hand against the Grab. Ready {D}.',
+                    '相手はまだ有利です。今回も守りますが、手札の{G}でグラブに備えます。{D}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-negate',
+            'allow': [('submit_decision', 'G')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '또 그랩입니다! {GB}의 효과 글을 보세요. 그랩 무효되면 사용자가 FP를 잃습니다.',
+                    'A Grab again! Read the text of {GB}: if it is negated, its user loses FP.',
+                    'またグラブです！{GB}の効果文を見てください。グラブ無効されると使用者がFPを失います。',
+                    _anatomy('GB', 'text'),
+                ),
+                _message(
+                    '손패의 {G}를 브레이크해 무효로 하세요.',
+                    'Break {G} from your hand to negate it.',
+                    '手札の{G}をブレイクして無効にしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-reready',
+            'allow': [('ready_card', 'A')],
+            'opponent': [('ready_card', 'DS')],
+            'expect': {'battle': 'hit'},
+            'unbeatable': True,
+            'messages': [
+                _message(
+                    '그랩 무효! 상대 FP는 {p2.fp}. 이제 내가 유리합니다.',
+                    'Grab negated! Their FP is {p2.fp}. Now you are ahead.',
+                    'グラブ無効！相手のFPは{p2.fp}。今度は自分が有利です。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '{DS}는 수비 위치가 없어, 공격을 맞으면 데미지를 받고 FP도 얻지 못합니다. 그랩·대쉬를 노리는 상대에게는 공격이 답이에요.',
+                    '{DS} covers no position: if an attack lands, they take damage and gain no FP. Against an opponent fishing with Grabs and Dashes, attacking is the answer.',
+                    '{DS}には守備位置がなく、攻撃を受けるとダメージを受けてFPも得られません。グラブ・ダッシュを狙う相手には攻撃が答えです。',
+                    _anatomy('DS', 'text'),
+                ),
+                _message(
+                    '상대 공격은 FP {p2.fp} 때문에 모두 느립니다. 가장 빠른 {Y}도 {Y.frame-p2.fp}. 속도 {A.frame}인 {A}를 레디하세요.',
+                    'With {p2.fp} FP all their attacks are slow; even the fastest, {Y}, runs at {Y.frame-p2.fp}. Ready {A} (speed {A.frame}).',
+                    '相手の攻撃はFP{p2.fp}のせいでどれも遅いです。最速の{Y}でも{Y.frame-p2.fp}。速度{A.frame}の{A}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '배운 것: ① 상대가 유리할 때 수비만 하면 그랩·대쉬에 당한다 ② 상대 손패에 그랩이 있으면 내 손패에도 그랩을 들어 무효를 준비한다(무효되면 FP를 잃는 그랩도 있다) ③ 대쉬는 공격을 맞으면 실패하니, 그랩·대쉬를 노리는 상대에게는 빠른 공격을 섞는다.',
+            "You learned: ① only defending while your opponent is ahead loses to Grabs and Dashes ② when they hold a Grab, keep one in your hand to negate it (some Grabs cost FP when negated) ③ a Dash fails if an attack lands, so mix fast attacks in against an opponent fishing with Grabs and Dashes.",
+            '学んだこと：① 相手が有利なときに守ってばかりだとグラブ・ダッシュにやられる ② 相手の手札にグラブがあれば、自分の手札にもグラブを持って無効に備える（無効されるとFPを失うグラブもある） ③ ダッシュは攻撃を受けると失敗するので、グラブ・ダッシュを狙う相手には速い攻撃を混ぜる。',
+        ),
+    ],
+}
+
 MID_COMBO = {
     'id': 'mid-combo',
     'version': 1,
@@ -1473,9 +2043,9 @@ MID_COMBO = {
             'expect': {'battle': 'none'},
             'messages': [
                 _message(
-                    '마지막은 콤보 대미지 늘리기입니다. 상대 체력은 {p2.hp}. 콤보 한 번으로 끝낼 수 있을까요?',
-                    'Last up: maximising combo damage. Your opponent has {p2.hp} HP. Can one combo finish them?',
-                    '最後はコンボダメージを伸ばす方法です。相手の体力は{p2.hp}。1回のコンボで仕留められるでしょうか？',
+                    '이번에는 콤보 대미지 늘리기입니다. 상대 체력은 {p2.hp}. 콤보 한 번으로 끝낼 수 있을까요?',
+                    'Next up: maximising combo damage. Your opponent has {p2.hp} HP. Can one combo finish them?',
+                    '今回はコンボダメージを伸ばす方法です。相手の体力は{p2.hp}。1回のコンボで仕留められるでしょうか？',
                     {'kind': 'hud', 'hud': 'p2.hp'},
                 ),
                 _message(
@@ -1559,12 +2129,107 @@ MID_COMBO = {
     ],
 }
 
+MID_HP = {
+    'id': 'mid-hp',
+    'version': 1,
+    'level': 'intermediate',
+    'title': _text('체력 관리', 'Managing your HP', '体力の管理'),
+    'summary': _text(
+        '상대 콤보 한 번에 끝나는 체력이면, 위험한 수를 줄이고 콤보 시동기만큼은 확실히 막습니다.',
+        "When one enemy combo would finish you, cut the risky plays and make sure the combo starter cannot land.",
+        '相手のコンボ1回で終わる体力なら、危ない手を減らし、コンボ始動技だけは確実に防ぎます。',
+    ),
+    # 검증한 배정(2026.11.16-CB04, check_tutorials로 끝까지 진행). 설정 LUMEN_TUTORIAL_SETUP이 우선한다.
+    # 내 체력 1300. 상대 콤보 CS → C1 → C2 → T는 1400(mid-combo와 같은 줄)이라 맞으면 진다.
+    # BIG이 CS에 카운터당하면 그대로 콤보로 지는 것도 엔진으로 확인했다.
+    # D: CS의 위치를 막는 수비, X: D가 막지 못하지만 콤보로 이어지지 않는 상대 공격, K: CS 가드 뒤 캐치할 공격.
+    'setup': {
+        'characters': {'p1': 1, 'p2': 3},
+        'cards': {
+            'D': 'ST1-011', 'K': 'UNC-AT-047', 'BIG': 'ST1-020', 'L1': 'LMI-AT-052',
+            'CS': 'ST2-004', 'C1': 'ST2-001', 'C2': 'ST2-002', 'T': 'ST2-009', 'X': 'ST2-007', 'P2_EXTRA_1': 'ST2-008',
+        },
+    },
+    'roles': ('D', 'K', 'BIG', 'L1', 'CS', 'C1', 'C2', 'T', 'X', 'P2_EXTRA_1'),
+    'board': {
+        'p1': {'hand': ['D', 'K', 'BIG'], 'list': ['L1']},
+        'p2': {'hand': ['CS', 'C1', 'C2', 'T', 'X'], 'list': ['P2_EXTRA_1']},
+    },
+    'hp': {'p1': 1300},
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'D')],
+            'opponent': [('ready_card', 'CS')],
+            'expect': {'battle': 'guard'},
+            'messages': [
+                _message(
+                    '콤보 대미지 늘리기를 이번에는 당하는 쪽에서 봅니다. 내 체력은 {p1.hp}. 상대 콤보 한 번이면 끝나는 체력일까요?',
+                    'Now look at combo damage from the receiving end. You have {p1.hp} HP. Would one enemy combo finish you?',
+                    'コンボダメージを今度は受ける側から見ます。自分の体力は{p1.hp}。相手のコンボ1回で終わる体力でしょうか？',
+                    {'kind': 'hud', 'hud': 'p1.hp'},
+                ),
+                _message(
+                    '상대 손패: {p2.hand_cards}. 히트 판정이 콤보인 시동기는 {CS}({CS.pos}) 하나입니다.',
+                    "Your opponent's hand: {p2.hand_cards}. The only starter with a Combo hit result is {CS} ({CS.pos}).",
+                    '相手の手札：{p2.hand_cards}。ヒット判定がコンボの始動技は{CS}（{CS.pos}）1枚です。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '{CS}가 들어가면 {CS.damage} + {C1}({C1.damage} − 100) + {C2}({C2.damage} − 200) + {T}({T.damage} − 300). 더하면 내 체력 {p1.hp}를 넘습니다.',
+                    'If {CS} lands: {CS.damage} + {C1} ({C1.damage} − 100) + {C2} ({C2.damage} − 200) + {T} ({T.damage} − 300). That adds up to more than your {p1.hp} HP.',
+                    '{CS}が入ると{CS.damage} + {C1}（{C1.damage} − 100） + {C2}（{C2.damage} − 200） + {T}（{T.damage} − 300）。足すと自分の体力{p1.hp}を超えます。',
+                ),
+                _message(
+                    '{BIG}(데미지 {BIG.damage})로 한 방을 노리고 싶어도, 속도 {BIG.frame}라 {CS}(속도 {CS.frame})에 카운터당하면 그대로 집니다.',
+                    'You may want a big hit with {BIG} ({BIG.damage} damage), but at speed {BIG.frame}, being countered by {CS} (speed {CS.frame}) loses the game on the spot.',
+                    '{BIG}（ダメージ{BIG.damage}）で一発を狙いたくても、速度{BIG.frame}なので{CS}（速度{CS.frame}）にカウンターされればそのまま負けます。',
+                    {'kind': 'card', 'card': 'BIG'},
+                ),
+                _message(
+                    '콤보 시동기만 막으면 됩니다. {X}처럼 콤보로 이어지지 않는 공격은 맞아도 {X.damage}만 받아 버틸 수 있어요. {CS.pos}을 막는 {D}({D.defense})를 레디하세요.',
+                    'You only need to stop the combo starter. An attack that does not lead into a combo, like {X}, costs just {X.damage}, which you can survive. Ready {D} ({D.defense}), which covers {CS.pos}.',
+                    'コンボ始動技さえ防げば大丈夫です。{X}のようにコンボにつながらない攻撃は受けても{X.damage}だけで耐えられます。{CS.pos}を防ぐ{D}（{D.defense}）をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-catch',
+            'allow': [('play_catch_card', 'K')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '막았습니다! {D}의 효과로 200을 받았지만 콤보는 피했어요. 상대 FP는 {p2.fp}.',
+                    "Guarded! {D}'s effect cost you 200, but you avoided the combo. Their FP is {p2.fp}.",
+                    '防ぎました！{D}の効果で200を受けましたが、コンボは避けられました。相手のFPは{p2.fp}。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '상대가 잃은 {p2.fp_lost} 이하 속도의 {K}로 캐치해 되갚으세요.',
+                    'Pay them back: Catch with {K}, whose speed is within the {p2.fp_lost} they lost.',
+                    '相手が失った{p2.fp_lost}以下の速度の{K}でキャッチしてやり返しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '배운 것: ① 내 체력과 상대 콤보(시동기 + 손패·리스트의 이을 카드, 보정 포함)의 최대 데미지를 비교한다 ② 한 번에 끝나는 체력이면 느린 큰 기술 같은 위험한 수를 줄이고 콤보 시동기의 위치를 막는다 ③ 콤보로 이어지지 않는 단발은 맞아도 버틸 수 있으니, 모든 위치를 막으려 하지 않아도 된다.',
+            "You learned: ① compare your HP with the maximum damage of your opponent's combo (starter plus follow-ups in hand and list, penalties included) ② if one combo would finish you, cut risky plays such as slow big techniques and cover the combo starter's position ③ single hits that do not combo can be survived, so you need not cover every position.",
+            '学んだこと：① 自分の体力と相手のコンボ（始動技＋手札・リストのつなぐカード、補正込み）の最大ダメージを比べる ② 1回で終わる体力なら、遅い大技のような危ない手を減らし、コンボ始動技の位置を防ぐ ③ コンボにつながらない単発は受けても耐えられるので、すべての位置を防ごうとしなくてよい。',
+        ),
+    ],
+}
+
 
 LESSONS = {
     lesson['id']: lesson
     for lesson in (
-        BASIC_1, BASIC_2, BASIC_3, BASIC_4, BASIC_5, BASIC_6,
-        MID_COUNTING, MID_CATCH, MID_MIND, MID_COMBO,
+        BASIC_1, BASIC_2, BASIC_3, BASIC_4, BASIC_5, BASIC_6, BASIC_7,
+        MID_FRAME, MID_COUNTING, MID_CATCH, MID_ANTICATCH, MID_MIND, MID_ANTIGRAB, MID_COMBO, MID_HP,
     )
 }
 

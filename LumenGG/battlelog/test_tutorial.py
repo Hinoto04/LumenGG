@@ -74,6 +74,10 @@ EXTRA_CARDS = {
         'special': '그랩', 'effect': ('ST1-019', '상대는 이 기술을 방어 및 상쇄할 수 없다.'),
     }),
     'DASH': ('수비', None, None, None, {}, None, {'effect': ('ST1-015', DASH_TEXT)}),
+    'LOW_GUARD': ('수비', None, None, None, {'g_bot': '방어'}, None),
+    'HIGH5_G5': ('공격', 5, 300, '상단', {}, '2', {'guard': '-5'}),
+    'HIGH13_G4': ('공격', 13, 800, '상단', {}, '6', {'guard': '-4'}),
+    'COMBO_MID_G7': ('공격', 8, 500, '중단', {}, '콤보', {'counter': '콤보', 'guard': '-7'}),
 }
 # 단원 → 역할 → 카드(TUTORIAL_CARDS의 역할이나 EXTRA_CARDS의 코드)
 LESSON_CARDS = {
@@ -111,6 +115,27 @@ LESSON_CARDS = {
         'A': 'COMBO_MID', 'C1': 'COMBO_5', 'C2': 'QUICK_MID', 'D': 'MID_GUARD',
         'T': 'FP_ATK7', 'NP': 'NP7', 'FAR': 'MID11',
         'Z': 'MID_GUARD', 'W': 'LOW12', 'P2_EXTRA_1': 'FILL_1',
+    },
+    'basic-7': {
+        'A1': 'FILL_3', 'A2': 'FILL_1', 'D': 'MID_GUARD', 'L': 'COMBO_5', 'H': 'FILL_1', 'D2': 'LOW_GUARD',
+        'X': 'QUICK_MID', 'Z': 'GUARD_HM', 'P2_EXTRA_1': 'P2_EXTRA_1', 'P2_EXTRA_2': 'P2_EXTRA_2',
+    },
+    'mid-frame': {
+        'A': 'HIGH6', 'D': 'D', 'B': 'LOW8', 'L1': 'FILL_2',
+        'X': 'HIGH5_G5', 'Y': 'HIGH10', 'P2_EXTRA_1': 'FILL_1', 'P2_EXTRA_2': 'FILL_3',
+    },
+    'mid-anticatch': {
+        'ST': 'MID9_G8', 'F': 'FILL_3', 'G': 'HIGH13_G4', 'L1': 'FILL_2',
+        'SG': 'GUARD_HM', 'K1': 'NP7', 'K2': 'COMBO_5', 'P2_EXTRA_1': 'FILL_1', 'P2_EXTRA_2': 'FILL_2',
+    },
+    'mid-antigrab': {
+        'D': 'D', 'A': 'COMBO_5', 'F': 'FILL_3', 'G': 'GRAB', 'L1': 'FILL_2',
+        'GB': 'GRAB_UNG', 'DS': 'DASH', 'Y': 'FILL_1', 'P2_EXTRA_1': 'FILL_2', 'P2_EXTRA_2': 'FILL_4',
+    },
+    'mid-hp': {
+        'D': 'MID_GUARD', 'K': 'NP7', 'BIG': 'FILL_3', 'L1': 'FILL_1',
+        'CS': 'COMBO_MID_G7', 'C1': 'COMBO_5', 'C2': 'QUICK_MID', 'T': 'FP_ATK7', 'X': 'LOW12',
+        'P2_EXTRA_1': 'FILL_1',
     },
     'basic-6': {
         'S': 'FILL_3', 'G': 'GRAB', 'V': 'CLASH_LOW', 'R': 'DODGE_LOW', 'L1': 'FILL_1', 'SD': 'FILL_4',
@@ -351,7 +376,7 @@ class TutorialCheckCommandTests(TutorialTestBase):
         self.assertEqual(code, 0, out)
         self.assertIn('completed', out)
         self.assertIn("['counter', 'guard', 'hit']", out)
-        self.assertEqual(out.count('completed'), 10, out)
+        self.assertEqual(out.count('completed'), 15, out)
         self.assertEqual(LumenSimulatorSession.objects.count(), sessions)  # 아무것도 저장하지 않는다
 
     def test_fails_on_a_release_that_breaks_the_script(self):
@@ -369,8 +394,11 @@ class TutorialApiTests(TutorialTestBase):
         listing = self.client.get(reverse('battlelog:playTutorials')).json()['tutorials']
         self.assertEqual(
             [(row['id'], row['available']) for row in listing],
-            [(f'basic-{n}', True) for n in range(1, 7)]
-            + [(lesson_id, True) for lesson_id in ('mid-counting', 'mid-catch', 'mid-mind', 'mid-combo')],
+            [(f'basic-{n}', True) for n in range(1, 8)]
+            + [(lesson_id, True) for lesson_id in (
+                'mid-frame', 'mid-counting', 'mid-catch', 'mid-anticatch',
+                'mid-mind', 'mid-antigrab', 'mid-combo', 'mid-hp',
+            )],
         )
         self.assertTrue(all(row['summary'] for row in listing))
         self.assertEqual({row['level'] for row in listing}, {'basic', 'intermediate'})
@@ -404,7 +432,7 @@ class TutorialApiTests(TutorialTestBase):
 
 
 class LaterLessonTests(TutorialTestBase):
-    """2~6단원: 카드 읽기, FP와 우선권, 손패와 겟, 콤보와 캐치, 특수 판정과 브레이크."""
+    """2~7단원: 카드 읽기, FP와 우선권, 손패와 겟, 콤보와 캐치, 특수 판정과 브레이크, 겟 선택."""
 
     def play(self, lesson_id, inspect=None):
         """각본대로 끝까지 진행한다. inspect(step_id, envelope)로 단계마다 화면을 본다."""
@@ -559,7 +587,20 @@ class LaterLessonTests(TutorialTestBase):
         self.assertEqual(specials, ['p1-tutorial-g', 'p1-tutorial-v', 'p1-tutorial-r'])
         self.assertIn('차이 100', seen['t1-get']['tutorial']['messages'][0]['text'])
         view = self.assert_completed(session)
-        self.assertEqual(view['next']['lesson'], 'mid-counting')  # 기초 다음은 중급
+        self.assertEqual(view['next']['lesson'], 'basic-7')
+
+    def test_get_choice_lesson_takes_a_defense_then_the_missing_position(self):
+        seen = {}
+
+        def inspect(step_id, envelope):
+            seen[step_id] = envelope['tutorial']
+
+        session, steps = self.play('basic-7', inspect)
+        self.assertEqual(steps, ['t1-ready', 't1-get', 't2-ready', 't2-get', 't3-ready'])
+        self.assertEqual(self.results(session), ['countered', 'guard', 'hit'])
+        self.assertIn('튜토리얼 LOW_GUARD', seen['t1-get']['messages'][1]['text'])  # {p1.list_cards}
+        self.assertIn('하단 공격', seen['t2-get']['messages'][2]['text'])
+        self.assertEqual(self.assert_completed(session)['next']['lesson'], 'mid-frame')  # 기초 다음은 중급
 
     def test_scripted_choice_rejects_other_selections(self):
         session = create_tutorial_session('basic-6')
@@ -578,7 +619,7 @@ class LaterLessonTests(TutorialTestBase):
 
 
 class IntermediateLessonTests(TutorialTestBase):
-    """중급: 카드 카운팅, 고프레임 캐치, 심리전, 콤보 대미지."""
+    """중급: 유리·불리, 카드 카운팅, 고프레임 캐치와 캐치 피하기, 심리전과 대응, 콤보 대미지와 체력 관리."""
 
     play = LaterLessonTests.play
     results = LaterLessonTests.results
@@ -626,6 +667,55 @@ class IntermediateLessonTests(TutorialTestBase):
         session, steps = self.play('mid-combo')
         self.assertEqual(steps, ['t1-ready', 't1-get', 't2-ready', 't2-combo', 't2-combo', 't2-combo'])
         self.assertLessEqual(session.document['state']['players']['p2']['hp'], 0)
+        self.assertEqual(self.assert_completed(session)['next']['lesson'], 'mid-hp')
+
+    def test_advantage_lesson_reads_fp_before_attacking(self):
+        seen = {}
+
+        def inspect(step_id, envelope):
+            seen[step_id] = envelope['tutorial']
+
+        session, steps = self.play('mid-frame', inspect)
+        self.assertEqual(steps, ['t1-ready', 't1-get', 't2-ready', 't2-get', 't3-ready'])
+        self.assertEqual(self.results(session), ['guard', 'counter', 'counter'])
+        self.assertIn('5 − 4 = 1', seen['t1-ready']['messages'][2]['text'])
+        self.assertIn('= 10', seen['t2-ready']['messages'][0]['text'])  # 가드당해 FP -5
+        self.assertIn('빼면 4', seen['t3-ready']['messages'][0]['text'])  # 8 − 4
+        self.assertEqual(self.assert_completed(session)['next']['lesson'], 'mid-counting')
+
+    def test_catch_avoidance_lets_the_opponent_catch_only_once(self):
+        seen = {}
+
+        def inspect(step_id, envelope):
+            seen[step_id] = envelope['tutorial']
+
+        session, steps = self.play('mid-anticatch', inspect)
+        self.assertNotIn('t1-catch', steps)  # 상대 캐치는 사람 차례 없이 지나간다
+        self.assertEqual(self.results(session), ['guarded', 'guarded'])
+        catches = [e['actor'] for e in session.document['events'] if e['type'] == 'catch_started']
+        self.assertEqual(catches, ['p2'])  # 가드 −4인 두 번째 공격은 캐치를 내주지 않는다
+        self.assertIn('-8', seen['t1-get']['messages'][0]['text'])
+        self.assertEqual(self.assert_completed(session)['next']['lesson'], 'mid-mind')
+
+    def test_grab_answer_negates_and_beats_the_dash(self):
+        session, steps = self.play('mid-antigrab')
+        self.assertEqual(steps, ['t1-ready', 't1-get', 't2-ready', 't2-negate', 't2-reready'])
+        self.assertEqual(self.results(session), ['grabbed', 'hit'])
+        zones = session.document['state']['players']['p1']['zones']
+        self.assertIn('p1-tutorial-g', [card['instance_id'] for card in zones['break']])
+        self.assertEqual(self.assert_completed(session)['next']['lesson'], 'mid-combo')
+
+    def test_hp_lesson_guards_the_combo_starter(self):
+        seen = {}
+
+        def inspect(step_id, envelope):
+            seen[step_id] = envelope['tutorial']
+
+        session, steps = self.play('mid-hp', inspect)
+        self.assertEqual(steps, ['t1-ready', 't1-catch'])
+        self.assertEqual(self.results(session), ['guard'])
+        self.assertIn('체력은 1300', seen['t1-ready']['messages'][0]['text'])
+        self.assertIn('잃은 7 이하', seen['t1-catch']['messages'][1]['text'])
         view = self.assert_completed(session)
         self.assertNotIn('next', view)  # 마지막 단원
 
