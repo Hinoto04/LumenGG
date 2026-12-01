@@ -2824,3 +2824,92 @@ class EffectEndedComboTimeResetsFpTests(SimpleTestCase):
         self.assertFalse(any(e['type'] == 'catch_started' for e in engine.events))
         self.assertEqual(engine.state['players']['p2']['fp'], 0)
         self.assertNotEqual(engine.state['phase'], 'battle')
+
+
+class ReadyRestartReturnsBattleCardsTests(SimpleTestCase):
+    """레디 페이즈를 다시 진행하면 배틀 존에 남은 기술을 패로 되돌린다.
+
+    오더: 아이기스 ③(사용 후 레디 재시작)처럼 효과가 카드를 직접 옮기지 않으면
+    배틀 존의 기술이 남은 채로 다시 레디해야 했다. 풀 퍼지도 같은 경로다.
+    """
+
+    def test_after_use_restart_returns_both_ready_cards_to_hand(self):
+        aegis = defense('aegis', 'p1')
+        foe = attack('foe', 'p2', code='FOE', frame=7, damage=300)
+        rules = ruleset(aegis, foe)
+        rules['cards']['AEGIS']['effect_definition'] = {'schema_version': 1, 'abilities': [{
+            'id': 'aegis-n3', 'kind': 'effect', 'mode': 'mandatory', 'timing': 'after_use',
+            'active_zones': ['battle', 'list'], 'trigger': {'event': 'after_use'},
+            'condition': {
+                'op': 'equals', 'left': 'context.event_card_instance_id',
+                'right': {'path': 'context.source_card_instance_id'},
+            },
+            'effects': [{'op': 'repeat_phase', 'phase': 'ready'}],
+        }]}
+        engine = AutomaticGameEngine.initialize(
+            base_state([aegis], [foe]), rules, seed='aegis', run_startup=False,
+        )
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'aegis')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        while engine.engine_state.get('pending_decision'):
+            decision = engine.engine_state['pending_decision']
+            ids = [str(o['id']) for o in decision['options']]
+            engine._submit_decision(decision['owner'], decision['id'], ids[:1] if decision.get('minimum') else [])
+            engine._continue()
+        self.assertTrue(any(e['type'] == 'phase_restarted' for e in engine.events))
+        self.assertEqual(engine.state['phase'], 'ready')
+        for side in ('p1', 'p2'):
+            self.assertEqual(engine.state['players'][side]['zones']['battle'], [])
+        self.assertIn('aegis', [c['instance_id'] for c in engine.state['players']['p1']['zones']['hand']])
+        self.assertIn('foe', [c['instance_id'] for c in engine.state['players']['p2']['zones']['hand']])
+
+
+class ProphetesRevealEndsWithTurnTests(SimpleTestCase):
+    """프로페테스 적중으로 "이번 턴" 공개한 상대 패는 턴 종료 시 다시 뒷면이 된다."""
+
+    def test_forced_ready_card_is_hidden_at_turn_end(self):
+        from .game.drafts import PROPHETES_HIDE_AT_TURN_END
+
+        card = attack('shown', 'p2', code='SHOWN')
+        card['face_up'] = True
+        engine = AutomaticGameEngine.initialize(
+            base_state([], [card]), ruleset(card), seed='prophetes-hide', run_startup=False,
+        )
+        engine.resolver.execute_effect(
+            copy.deepcopy(PROPHETES_HIDE_AT_TURN_END),
+            {'controller': 'p1', 'prophetes_forced_ready': ['shown']},
+        )
+        engine._run_scheduled('turn_end', {'turn': engine.state.get('turn')})
+        self.assertFalse(engine._find_card('shown')['face_up'])
+
+
+class ComboSpeedResetsWhenLeavingBattleTests(SimpleTestCase):
+    """콤보에서 바꾼 속도는 카드가 배틀 존에서 패로 돌아가면 사라진다.
+
+    엔드리스 발라레 ②로 콤보 타임 종료 시 패로 가져온 기술이 콤보 때 고른 속도로
+    남아 있었다(레디 재시작은 배틀을 끝내지 않아 배틀 지속 수정이 남는다).
+    """
+
+    def test_returned_card_has_printed_speed(self):
+        card = attack('any-speed', 'p1', code='ANY-SPEED', frame=12)
+        other = attack('other', 'p1', code='OTHER', frame=9)
+        state = base_state([], [])
+        state['players']['p1']['zones']['battle'] = [card, other]
+        engine = AutomaticGameEngine.initialize(state, ruleset(card, other), seed='combo-speed', run_startup=False)
+        for target in ('any-speed', 'other'):
+            engine.add_modifier({
+                'op': 'fix_speed', 'controller': 'p1', 'player': 'p1', 'source': target,
+                'where': {'instance_id': target}, 'stat': 'frame', 'value': 4,
+                'duration': 'battle', 'combo_selected_speed': target == 'any-speed',
+            })
+        live = engine._find_card('any-speed')
+        self.assertEqual(engine.card_stat(live, 'frame', 'p1'), 4)
+        engine.move_card('any-speed', 'hand', reason='effect')
+        self.assertEqual(engine.card_stat(engine._find_card('any-speed'), 'frame', 'p1'), 12)
+        # 콤보 속도가 아닌 다른 배틀 지속 수정은 그대로다.
+        self.assertTrue(any(
+            item.get('where') == {'instance_id': 'other'}
+            for item in engine.engine_state['modifiers']
+        ))

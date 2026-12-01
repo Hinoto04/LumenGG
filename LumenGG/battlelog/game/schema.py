@@ -677,7 +677,14 @@ def _validate_effect(value, path, issues):
                     _validate_effect(item, f'{option_path}.effects[{effect_index}]', issues)
             if len(option_ids) != len(set(option_ids)):
                 _issue(issues, f'{path}.options', '효과 선택지 ID는 중복될 수 없습니다.')
-            if not value.get('optional') and str(value.get('default') or '') not in option_ids:
+            if value.get('multiple') is not None and not isinstance(value.get('multiple'), bool):
+                _issue(issues, f'{path}.multiple', '여러 효과 선택 여부는 불리언이어야 합니다.')
+            if value.get('multiple') and not value.get('optional'):
+                _issue(issues, f'{path}.multiple', '여러 효과 선택은 선택 효과(optional)에서만 쓸 수 있습니다.')
+            if (
+                not value.get('multiple') and not value.get('optional')
+                and str(value.get('default') or '') not in option_ids
+            ):
                 _issue(issues, f'{path}.default', '필수 효과 선택에는 유효한 기본값이 필요합니다.', 'missing_default')
     if op == 'end_combo' and 'source_event_card' in value and not isinstance(
         value.get('source_event_card'), bool,

@@ -21831,19 +21831,18 @@ class AutomaticEngineTests(SimpleTestCase):
         placement = {
             item['name']: item for item in by_id['dfr-at-027-n2'].scenarios
         }
-        boundary = placement['hp-2500-selects-one-of-two-owner-p1']
-        self.assertEqual(len(boundary['options']), 2)
+        boundary = placement['hp-2500-places-without-prompt-owner-p1']
+        # 강제 효과라 선택을 묻지 않고 바로 배치한다.
+        self.assertEqual(boundary['options'], [])
+        self.assertFalse(boundary['pending'])
         self.assertEqual(boundary['selected_zone'], 'lumen')
         self.assertEqual(
-            placement['initially-protected-candidates-are-not-options'][
-                'options'
-            ],
-            [],
+            placement['single-copy-places-without-prompt']['selected_zone'],
+            'lumen',
         )
-        self.assertTrue(
-            placement['late-protection-prevents-selected-move'][
-                'move_ignored'
-            ]
+        self.assertEqual(
+            placement['protected-candidate-is-skipped']['selected_zone'],
+            'side',
         )
 
         turn_end = {
@@ -43944,7 +43943,7 @@ class AutomaticEngineTests(SimpleTestCase):
                     'g_top': None, 'g_mid': None, 'g_bot': None,
                     'character_id': 9, 'ultimate': False,
                 },
-                1, 13,
+                1, 18,
             ),
             (
                 'PMP-AT-046',
@@ -44045,6 +44044,15 @@ class AutomaticEngineTests(SimpleTestCase):
                 'all-four-traits-each-apply-once'
             ]['fp_after'],
             2,
+        )
+        legions = evidence['PMP-AT-043']['pmp-at-043-n1']
+        # 버린 상태 효과는 각각 적용할지 고른다. 트리니티는 성녀 외 세 상태로도 취급된다.
+        self.assertEqual(
+            legions['trinity-offers-three-aliases-to-choose']['branch_options'],
+            ('saintess', 'guardian', 'paladin', 'assassin'),
+        )
+        self.assertEqual(
+            legions['choose-only-paladin-and-assassin']['damage'], 400,
         )
         self.assertEqual(
             evidence['PMP-AT-046']['pmp-at-046-n3'][

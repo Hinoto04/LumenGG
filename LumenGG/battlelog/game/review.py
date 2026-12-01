@@ -8661,6 +8661,11 @@ def _review_cb01_at_034_definition(definition, card_snapshot, extra_root):
                 'op': 'force_ready', 'player': {'opponent': True},
                 'selection_key': forced_key,
             },
+            {
+                'op': 'schedule', 'when': {'event': 'turn_end'},
+                'duration': 'turn',
+                'effect': {'op': 'hide', 'selection_key': forced_key},
+            },
         ],
         'on_wrong': [{
             'op': 'request_choice', 'player': {'controller': True},
@@ -65956,7 +65961,6 @@ def _review_dfr_at_027_definition(definition, card_snapshot, extra_root):
         },
     }
     attach_key = 'dfr_at_027_attach_saintess'
-    placement_key = 'dfr_at_027_place_light_lumen'
     attached_key = 'dfr_at_027_release_attachment'
     lumen_key = 'dfr_at_027_break_light_lumen'
     all_zones = [
@@ -65976,20 +65980,16 @@ def _review_dfr_at_027_definition(definition, card_snapshot, extra_root):
             'face_up': True,
         }],
     }]
+    # 강제 효과라 선택을 묻지 않고 사이드 덱의 빛의 루멘을 바로 배치한다.
     expected_placement_effects = [{
-        'op': 'request_choice', 'player': {'controller': True},
-        'prompt': '루멘 존에 배치할 빛의 루멘을 선택하세요.',
+        'op': 'move_card',
         'selector': {
             'kind': 'card', 'player': {'controller': True},
             'zones': ['side'], 'min': 1, 'max': 1,
             'where': {'code': 'LMI-AT-001'},
             'as_operation': 'move_card', 'to_zone': 'lumen',
         },
-        'default': [], 'selection_key': placement_key,
-        'then': [{
-            'op': 'move_card', 'selection_key': placement_key,
-            'to_zone': 'lumen',
-        }],
+        'to_zone': 'lumen',
     }]
     expected_turn_end_effects = [{
         'op': 'conditional',
@@ -66154,17 +66154,15 @@ def _review_dfr_at_027_definition(definition, card_snapshot, extra_root):
 
     placement_scenarios = []
     placement_specs = (
-        ('hp-2500-selects-one-of-two-owner-p1', 'p1', {}, 2, 'lumen', True),
-        ('below-threshold-owner-p2', 'p2', {'hp': 1000, 'select_index': 1}, 2, 'lumen', True),
+        ('hp-2500-places-without-prompt-owner-p1', 'p1', {}, 0, 'lumen', True),
+        ('below-threshold-owner-p2', 'p2', {'hp': 1000}, 0, 'lumen', True),
+        ('single-copy-places-without-prompt', 'p1', {'candidate_count': 1}, 0, 'lumen', True),
         ('above-threshold-does-not-place', 'p1', {'hp': 2501}, 0, 'side', False),
         ('wrong-phase-does-not-place', 'p2', {'phase': 'ready'}, 0, 'side', False),
         ('no-candidate-resolves-without-decision', 'p1', {'candidate_count': 0}, 0, None, True),
-        ('initially-protected-candidates-are-not-options', 'p2', {
+        ('protected-candidate-is-skipped', 'p2', {
             'protect_initial_index': 0,
         }, 0, 'side', True),
-        ('late-protection-prevents-selected-move', 'p1', {
-            'candidate_count': 1, 'protect_after_choice': True,
-        }, 1, 'side', True),
         ('outside-ultimate-does-not-place', 'p2', {
             'source_zone': 'lumen',
         }, 0, 'side', False),
@@ -124745,7 +124743,8 @@ def _review_cb03_at_022_definition(definition, card_snapshot, extra_root):
         (
             ('owner-p1-correct-guess-gains-six-fp', 'p1', {}, {
                 'decisions': ['hand_guess_card', 'hand_guess_parity'],
-                'fp': 6, 'source_zone': 'battle', 'guessed_face_up': True,
+                # ③ 레디 재시작으로 배틀 존의 아이기스는 패로 돌아간다.
+                'fp': 6, 'source_zone': 'hand', 'guessed_face_up': True,
                 'guessed_hidden_at_turn_end': True, 'n2_resolved': 1,
             }),
             ('owner-p2-wrong-guess-sends-source-to-list', 'p2', {
@@ -152011,12 +152010,23 @@ def _pmp_at_043_trait_card(owner, tag, index=1):
     return card
 
 
+def _pmp_at_043_trinity_card(owner):
+    # 트리니티: 리타 기술의 효과로 버려지면 가디언·어쌔신·팔라딘 효과가 있는 기술로 취급.
+    card = _card('RFS-AT-041', owner, f'{owner}-pmp-043-trinity')
+    card.update({
+        'name': '트리니티', 'character_id': 9, 'character_key': 'lita',
+        'text': '①[[state:saintess]]: 캐치 시, <5속도>로 사용할 수 있다.',
+        'face_up': False,
+    })
+    return card
+
+
 def _run_pmp_at_043_scenario(
     definition, card_snapshot, owner, *, traits=('guardian',),
     accept=True, event_type='use', event_owner=None,
     source_zone='battle', numbered_negated=False, combo=False,
     result_event='hit', list_count=3, fire_after_use=True,
-    fire_recovery=True,
+    fire_recovery=True, apply=None, extra_hand=(),
 ):
     event_owner = event_owner or owner
     engine, source, opposing = _st2_battle_engine(
@@ -152031,6 +152041,7 @@ def _run_pmp_at_043_scenario(
         'REVIEW-PMP-043-WRONG', owner, f'{owner}-pmp-043-wrong',
     )
     wrong.update({'name': '효과 표식 없는 기술', 'text': '', 'face_up': False})
+    hand.extend(copy.deepcopy(card) for card in extra_hand)
     engine._zone(owner, 'hand').extend([*hand, wrong])
     list_cards = []
     for index in range(list_count):
@@ -152042,6 +152053,17 @@ def _run_pmp_at_043_scenario(
         engine._zone(owner, 'list').append(card)
         list_cards.append(card)
     _pmp_register_review_cards(engine, [*hand, wrong, *list_cards])
+    for card in extra_hand:
+        if card.get('code') == 'RFS-AT-041':
+            # 리타 기술(그랜드 레기온즈)의 효과로 버릴 때만 별칭이 붙는다.
+            source['character_key'] = 'lita'
+            engine.ruleset['cards'][card['code']]['effect_definition'] = {
+                **_st2_no_effect_definition(),
+                'discard_state_alias': {
+                    'source_character': 'lita',
+                    'states': ['guardian', 'assassin', 'paladin'],
+                },
+            }
     _pmp_effect_event(
         engine, source, opposing, event_owner, event_type,
         event_controller=event_owner, combo=combo,
@@ -152052,6 +152074,16 @@ def _run_pmp_at_043_scenario(
     selected = [card['instance_id'] for card in hand if card['instance_id'] in options]
     if accept and choice.get('kind') == 'effect_choice' and selected:
         engine._submit_decision(owner, choice.get('id'), selected)
+        engine._continue()
+    # 버린 기술의 상태 효과 중 적용할 것을 고른다(기본값: 가능한 효과 전부).
+    branch = copy.deepcopy(engine.engine_state.get('pending_decision') or {})
+    branch_options = [str(item.get('id')) for item in branch.get('options') or []]
+    if branch.get('kind') == 'effect_branch':
+        engine._submit_decision(
+            owner, branch.get('id'),
+            list(branch.get('default') or []) if apply is None
+            else [item for item in apply if item in branch_options],
+        )
         engine._continue()
     damage_after_use = engine.card_stat(source, 'damage', owner)
     hit_after_use = source.get('hit')
@@ -152101,6 +152133,9 @@ def _run_pmp_at_043_scenario(
     return {
         'optional_kind': optional.get('kind'),
         'choice_kind': choice.get('kind'), 'option_ids': options,
+        'branch_kind': branch.get('kind'),
+        'branch_options': tuple(branch_options),
+        'branch_maximum': branch.get('maximum'),
         'wrong_offered': wrong['instance_id'] in options,
         'discard_count': len(discarded_ids),
         'damage': damage_after_use, 'hit': hit_after_use,
@@ -152138,6 +152173,12 @@ def _review_pmp_at_043_definition(definition, card_snapshot, extra_root):
         and any(node.get('op') == 'modify_stat' and node.get('stat') == 'damage' and node.get('amount') == 200 for node in nodes)
         and any(node.get('op') == 'modify_judgment' and node.get('field') == 'hit' and node.get('value') == '콤보' for node in nodes)
         and sum(node.get('op') == 'schedule' for node in nodes) >= 4
+        # "각각 1번씩 적용할 수 있다": 버린 상태 효과 중 적용할 것을 여러 개 고른다.
+        and [
+            (node.get('optional'), node.get('multiple'),
+             [option.get('id') for option in node.get('options') or []])
+            for node in nodes if node.get('op') == 'choose_effect'
+        ] == [(True, True, ['saintess', 'guardian', 'paladin', 'assassin'])]
         and _st2_snapshot_matches(card_snapshot, {
             'code': 'PMP-AT-043', 'name': '그랜드 레기온즈',
             'type': '공격', 'frame': 13, 'damage': 400,
@@ -152157,6 +152198,11 @@ def _review_pmp_at_043_definition(definition, card_snapshot, extra_root):
         ('assassin-counter-gains-two-at-recovery', 'p1', {'traits': ('assassin',), 'result_event': 'counter'}, {'fp_after': 2, 'resolved': 1}),
         ('assassin-combo-use-schedules-recovery-directly', 'p2', {'traits': ('assassin',), 'combo': True, 'result_event': None}, {'fp_after': 2, 'resolved': 1}),
         ('all-four-traits-each-apply-once', 'p1', {'traits': ('saintess', 'guardian', 'paladin', 'assassin')}, {'discard_count': 4, 'damage': 600, 'hit': '콤보', 'acquired_count': 2, 'fp_after': 2, 'resolved': 1}),
+        ('all-four-traits-offer-one-multi-choice', 'p2', {'traits': ('saintess', 'guardian', 'paladin', 'assassin')}, {'branch_kind': 'effect_branch', 'branch_options': ('saintess', 'guardian', 'paladin', 'assassin'), 'branch_maximum': 4}),
+        ('choose-only-paladin-and-assassin', 'p1', {'traits': ('saintess', 'guardian', 'paladin', 'assassin'), 'apply': ('paladin', 'assassin')}, {'discard_count': 4, 'damage': 400, 'hit': '콤보', 'acquire_kind': None, 'acquired_count': 0, 'fp_after': 2, 'resolved': 1}),
+        ('choose-first-three-skips-assassin', 'p2', {'traits': ('saintess', 'guardian', 'paladin', 'assassin'), 'apply': ('saintess', 'guardian', 'paladin')}, {'damage': 600, 'hit': '콤보', 'acquired_count': 2, 'fp_after': 0, 'resolved': 1}),
+        ('trinity-offers-three-aliases-to-choose', 'p1', {'traits': (), 'extra_hand': (_pmp_at_043_trinity_card('p1'),), 'apply': ('guardian',)}, {'branch_options': ('saintess', 'guardian', 'paladin', 'assassin'), 'discard_count': 1, 'damage': 600, 'hit': '4', 'acquired_count': 0, 'fp_after': 0, 'resolved': 1}),
+        ('choose-nothing-still-discards', 'p2', {'traits': ('guardian',), 'apply': ()}, {'discard_count': 1, 'damage': 400, 'resolved': 1}),
         ('decline-discards-and-applies-nothing', 'p2', {'accept': False}, {'discard_count': 0, 'damage': 400, 'hit': '4', 'resolved': 0}),
         ('qna629-source-card-is-not-a-hand-trait-candidate', 'p1', {'traits': ()}, {'optional_kind': None, 'wrong_offered': False, 'resolved': 0}),
         ('wrong-event-does-not-offer', 'p2', {'event_type': 'hit'}, {'optional_kind': None, 'discard_count': 0, 'resolved': 0}),

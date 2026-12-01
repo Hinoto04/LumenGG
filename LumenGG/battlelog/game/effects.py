@@ -257,13 +257,18 @@ def resolve_value(value, state, context):
         if not where:
             return len(selected)
         zones = state_path(state, 'players', {}) or {}
+        discarded_as = context.get('_discarded_as_text') or {}
         return sum(
             1
             for player in zones.values()
             for cards in (player.get('zones') or {}).values()
             for card in cards
             if card.get('instance_id') in selected
-            and card_matches(card, where, state, context)
+            and card_matches(
+                {**card, 'text': discarded_as[card['instance_id']]}
+                if card.get('instance_id') in discarded_as else card,
+                where, state, context,
+            )
         )
     if op == 'selected_value':
         selected = context.get(str(value.get('selection_key') or 'selected')) or []
@@ -1885,6 +1890,17 @@ class EffectResolver:
                 card_ids = self.engine.select_cards(effect.get('selector'), context)
             discarded_ids = []
             for card_id in card_ids:
+                # 트리니티처럼 "버려질 때 다른 상태 효과가 있는 것으로 취급"되는 카드는
+                # 버린 시점의 취급을 기억해 뒤의 selection_count가 그대로 센다.
+                live = self.engine._find_card(card_id)
+                effective = (
+                    self.engine._effective_card_for_operation(live, 'discard', context)
+                    if live else None
+                )
+                if effective and effective.get('discard_state_alias_applied'):
+                    context.setdefault('_discarded_as_text', {})[card_id] = (
+                        effective.get('text') or ''
+                    )
                 discarded = self.engine.discard_card(
                     card_id, effect_controller=controller,
                     effect_source=context.get('source_card_instance_id'),
@@ -2287,8 +2303,19 @@ class EffectResolver:
                         option.get('selector_available'), context,
                     ),
                 })
+            multiple = bool(effect.get('multiple'))
             if not options:
+                if multiple and effect.get('optional'):
+                    # 여러 개를 고르는 선택 효과는 고를 것이 없으면 그대로 넘어간다.
+                    return
                 raise EffectResolutionError('적용할 수 있는 효과 선택지가 없습니다.')
+            if multiple:
+                # 각각 적용할 수 있는 효과: 기본값은 가능한 효과 전부.
+                default = [str(option.get('id')) for option in options]
+            elif effect.get('default') is not None:
+                default = [str(effect.get('default'))]
+            else:
+                default = []
             self.engine.create_decision(
                 owner=target if target in PLAYER_SIDES else controller,
                 kind='effect_branch',
@@ -2298,11 +2325,12 @@ class EffectResolver:
                     'label': option.get('label') or str(option.get('id')),
                 } for option in options],
                 minimum=0 if effect.get('optional') else 1,
-                maximum=1,
-                default=[str(effect.get('default'))] if effect.get('default') is not None else [],
+                maximum=len(options) if multiple else 1,
+                default=default,
                 optional=bool(effect.get('optional')),
                 continuation={
                     'type': 'effect_branch', 'options': options,
+                    'multiple': multiple,
                     'context': copy.deepcopy(context),
                 },
                 unavailable=unavailable,

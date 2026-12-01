@@ -15,6 +15,41 @@ from .drafts_cb04 import build_cb04_definition
 NUMBER_MARKERS = '①②③④⑤⑥⑦⑧⑨⑩'
 NUMBER_INDEX = {marker: index + 1 for index, marker in enumerate(NUMBER_MARKERS)}
 PROPHETES_USE_EVENT = {'op': 'emit_event', 'event': 'use', 'source_only': False}
+PROPHETES_HIDE_AT_TURN_END = {
+    'op': 'schedule', 'when': {'event': 'turn_end'}, 'duration': 'turn',
+    'effect': {'op': 'hide', 'selection_key': 'prophetes_forced_ready'},
+}
+
+
+PMP_AT_043_STATE_LABELS = (
+    ('saintess', '성녀: 사용 후 리스트 기술 2장 획득'),
+    ('guardian', '가디언: 이 기술 데미지 +200'),
+    ('paladin', '팔라딘: 히트 판정을 <콤보>로 변경'),
+    ('assassin', '어쌔신: 히트/카운터/콤보 시 리커버리 페이즈 2FP'),
+)
+
+
+def _pmp_at_043_apply_choice(conditionals):
+    """그랜드 레기온즈: 버린 기술에 있는 상태 효과를 각각 적용할지 고른다.
+
+    "각각 1번씩 적용할 수 있다"이므로 트리니티처럼 여러 상태를 가진 기술을 버려도
+    원하는 효과만 고를 수 있다. 각 선택지는 해당 상태 기술을 버렸을 때만 보인다.
+    """
+    return {
+        'op': 'choose_effect', 'player': {'controller': True},
+        'prompt': '적용할 효과를 모두 선택하세요.',
+        'optional': True, 'multiple': True,
+        'options': [
+            {
+                'id': state, 'label': label,
+                'condition': copy.deepcopy(item['condition']),
+                'effects': copy.deepcopy(item['then']),
+            }
+            for (state, label), item in zip(PMP_AT_043_STATE_LABELS, conditionals)
+        ],
+    }
+
+
 CB03_AT_027_RECOVERY_LABEL ='귀화 ②: 루멘 존의 [[card:RFS-AT-002]] 1장당 1FP를 얻는다. (최대 3)'
 
 # Physical token cards use normal catalogue codes, while card text refers to
@@ -6331,6 +6366,8 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                     'op': 'force_ready', 'player': {'opponent': True},
                     'selection_key': forced_key,
                 },
+                # "이번 턴" 공개이므로 턴 종료 시 다시 뒷면으로 돌린다.
+                copy.deepcopy(PROPHETES_HIDE_AT_TURN_END),
             ])
             guess['on_wrong'] = [{
                 'op': 'request_choice', 'player': {'controller': True},
@@ -15573,7 +15610,6 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 }],
             })
         if place_lumen:
-            selection_key = 'dfr_at_027_place_light_lumen'
             place_lumen.update({
                 'mode': 'mandatory', 'timing': 'function',
                 'draft_compiled': True, 'active_zones': ['ultimate'],
@@ -15588,21 +15624,16 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                         {'op': 'phase_is', 'phase': 'lumen'},
                     ],
                 },
+                # 강제 효과: 같은 카드 중 고를 이유가 없으므로 묻지 않고 배치한다.
                 'effects': [{
-                    'op': 'request_choice',
-                    'player': {'controller': True},
-                    'prompt': '루멘 존에 배치할 빛의 루멘을 선택하세요.',
+                    'op': 'move_card',
                     'selector': {
                         'kind': 'card', 'player': {'controller': True},
                         'zones': ['side'], 'min': 1, 'max': 1,
                         'where': {'code': 'LMI-AT-001'},
                         'as_operation': 'move_card', 'to_zone': 'lumen',
                     },
-                    'default': [], 'selection_key': selection_key,
-                    'then': [{
-                        'op': 'move_card', 'selection_key': selection_key,
-                        'to_zone': 'lumen',
-                    }],
+                    'to_zone': 'lumen',
                 }],
             })
         if turn_end:
@@ -29075,6 +29106,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             'selection_key': selected_key,
                             'result_key': discarded_key,
                         },
+                        _pmp_at_043_apply_choice([
                         {
                             'op': 'conditional',
                             'condition': selected_trait_condition(
@@ -29184,6 +29216,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             ],
                             'else': [],
                         },
+                        ]),
                     ],
                 }],
             })

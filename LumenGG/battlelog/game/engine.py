@@ -1373,6 +1373,7 @@ class AutomaticGameEngine:
                     self._return_borrowed_combo_cards(ended)
             self._expire_modifiers('combo')
         self._return_presented_combo_cards(engine.get('combo'))
+        self._return_battle_cards_for_ready_restart()
         # Returning to Ready is part of the resolving effect. Remaining effects
         # at the old timing miss their window, and no battle-end expiration is
         # performed because the same battle phase continues (Q&A 67/404/626).
@@ -1409,6 +1410,43 @@ class AutomaticGameEngine:
             'restarted': True,
         })
         engine['phase_restart_pending_start'] = 'ready'
+
+    def _return_battle_cards_for_ready_restart(self):
+        """레디를 다시 진행하기 전에 배틀 존에 남은 기술을 비운다.
+
+        효과가 직접 옮기지 않은 카드(오더: 아이기스, 풀 퍼지 등)는 배틀 종료 정리와 같이
+        레디한 기술은 패로, 콤보·캐치로 낸 기술은 리스트로 보낸다. 패로 갈 수 없으면
+        리스트로 보낸다. 배틀을 끝내는 것이 아니므로 이동 효과는 발동하지 않는다.
+        """
+        engine = self.engine_state
+        battle = engine.get('battle') or {}
+        source_ids = (
+            set(engine.get('combo_source_ids') or [])
+            | set(engine.get('catch_source_ids') or [])
+        )
+        ready_ids = {
+            (battle.get(side) or {}).get('instance_id') for side in PLAYER_SIDES
+        } - {None} - source_ids
+        for side in self._priority_order():
+            for card in list(self._zone(side, 'battle')):
+                instance_id = card.get('instance_id')
+                if card.get('virtual'):
+                    location = self._find_location(instance_id)
+                    if location[3] is not None:
+                        self.state['players'][location[0]]['zones'][location[1]].pop(location[2])
+                    continue
+                owner = card.get('owner') if card.get('owner') in PLAYER_SIDES else side
+                moved = None
+                if instance_id in ready_ids or card.get('return_to_hand_on_attachment_expiry'):
+                    moved = self.move_card(
+                        instance_id, 'hand', to_player=owner,
+                        reason='ready_restart', _skip_effect_checks=True,
+                    )
+                if moved is None and self._find_card(instance_id, zone='battle'):
+                    self.move_card(
+                        instance_id, 'list', to_player=owner,
+                        reason='ready_restart', _skip_effect_checks=True,
+                    )
 
     def _advance_phase(
         self, explicit=None, *, phase_end_resolved=False,
@@ -3869,6 +3907,8 @@ class AutomaticGameEngine:
                 'op': 'fix_speed', 'controller': role, 'player': role,
                 'source': instance_id, 'where': {'instance_id': instance_id},
                 'stat': 'frame', 'value': selected_speed, 'duration': 'battle',
+                # 콤보에서 고른 속도는 이 카드가 배틀 존을 떠나면 사라진다.
+                'combo_selected_speed': True,
                 'override_fixed': any(
                     rule.get('any_speed')
                     or (
@@ -6744,17 +6784,21 @@ class AutomaticGameEngine:
                 continuation.get('effects') or [], context,
             )
         elif continuation.get('type') == 'effect_branch':
-            selected_id = selected[0] if selected else None
-            branch = next(
-                (
-                    option for option in continuation.get('options') or []
-                    if str(option.get('id')) == selected_id
-                ),
-                None,
+            chosen_ids = (
+                {str(item) for item in selected or []}
+                if continuation.get('multiple')
+                else {str(selected[0])} if selected else set()
             )
-            if branch:
+            # 여러 개를 고른 경우에도 카드에 적힌 순서대로 적용한다.
+            effects = [
+                effect
+                for option in continuation.get('options') or []
+                if str(option.get('id')) in chosen_ids
+                for effect in option.get('effects') or []
+            ]
+            if effects:
                 self.resolver.continue_effects(
-                    branch.get('effects') or [], continuation.get('context') or {},
+                    effects, continuation.get('context') or {},
                 )
         elif continuation.get('type') == 'hand_guess_card':
             self.resolver.continue_hand_guess_card(
@@ -7702,6 +7746,17 @@ class AutomaticGameEngine:
 
         self._apply_card_form(card, to_zone)
         self.state['players'][target]['zones'][to_zone].append(card)
+        if from_zone == 'battle' and to_zone == 'hand':
+            # 콤보에서 바꾼 속도는 그 사용에만 적용된다. 엔드리스 발라레처럼 배틀이
+            # 끝나기 전에 패로 돌아가면 원래 속도로 돌아온다. 리스트·브레이크로 간
+            # 카드는 다음 콤보 연결 속도의 기준으로 남겨 둔다.
+            self.engine_state['modifiers'] = [
+                item for item in self.engine_state.get('modifiers') or []
+                if not (
+                    item.get('combo_selected_speed')
+                    and (item.get('where') or {}).get('instance_id') == instance_id
+                )
+            ]
         if created_from_supply:
             self.emit('token_created', target, {
                 'card_instance_id': instance_id, 'zone': to_zone,

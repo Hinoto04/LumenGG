@@ -98,7 +98,10 @@
     return !!(
       rules.other_character_cards
       || rules.allowed_character_ids?.some((id) => ![1, characterId()].includes(id))
-      || rules.supplements?.some((supplement) => supplement.allow_foreign_mark)
+      // 키스 예고장처럼 where로 범위를 정한 보충은 그 카드만 허용하므로 전체 검색을 켜지 않는다.
+      || rules.supplements?.some((supplement) => (
+        supplement.allow_foreign_mark && !Object.keys(supplement.where || {}).length
+      ))
     );
   }
 
