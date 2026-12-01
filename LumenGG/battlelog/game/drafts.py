@@ -6362,10 +6362,9 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                     'visibility': 'private',
                 },
                 {'op': 'reveal', 'selection_key': forced_key},
-                {
-                    'op': 'force_ready', 'player': {'opponent': True},
-                    'selection_key': forced_key,
-                },
+                # "먼저 레디해야 한다"는 서드아이와 같이 상대가 먼저 레디한다는 뜻이다.
+                # 공개한 카드를 레디하라는 뜻이 아니다(Q&A 228).
+                {'op': 'force_ready_first', 'player': {'opponent': True}},
                 # "이번 턴" 공개이므로 턴 종료 시 다시 뒷면으로 돌린다.
                 copy.deepcopy(PROPHETES_HIDE_AT_TURN_END),
             ])

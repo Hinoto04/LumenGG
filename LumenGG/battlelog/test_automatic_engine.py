@@ -28822,7 +28822,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertFalse(engine._find_card(guessed['instance_id'])['face_up'])
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
-    def test_prophetes_breaks_itself_and_forces_revealed_card_to_ready_first(self):
+    def test_prophetes_breaks_itself_and_makes_opponent_ready_first(self):
         definition = build_effect_draft(
             'CB01-AT-034',
             '①루멘 페이즈 시, 자신의 체력이 2000 이하일 경우 얼티밋 존의 '
@@ -28853,8 +28853,11 @@ class AutomaticEngineTests(SimpleTestCase):
         self.act(engine, 'p1', 'submit_decision', {'selected': ['even']})
 
         self.assertIsNotNone(engine._find_card(source['instance_id'], owner='p1', zone='break'))
-        forced_id = engine.engine_state['forced_ready_cards']['p2']
-        self.assertTrue(engine._find_card(forced_id, owner='p2', zone='hand')['face_up'])
+        # 무작위 1장을 공개하고, 상대가 먼저 레디한다(공개한 카드만 레디하는 것이 아니다).
+        self.assertEqual(
+            sum(card.get('face_up') for card in engine._zone('p2', 'hand')), 1,
+        )
+        self.assertNotIn('p2', engine.engine_state.get('forced_ready_cards') or {})
         engine._advance_phase('ready')
         self.assertFalse(any(
             action['type'] == 'ready_card' for action in engine.legal_actions('p1')
@@ -28863,8 +28866,8 @@ class AutomaticEngineTests(SimpleTestCase):
             action for action in engine.legal_actions('p2') if action['type'] == 'ready_card'
         ]
         self.assertEqual(
-            [action['payload']['card_instance_id'] for action in p2_ready_actions],
-            [forced_id],
+            sorted(action['payload']['card_instance_id'] for action in p2_ready_actions),
+            sorted(card['instance_id'] for card in opponent_cards),
         )
         self.act(engine, 'p2', 'ready_card')
         self.assertTrue(any(
@@ -34073,10 +34076,9 @@ class AutomaticEngineTests(SimpleTestCase):
             [item['kind'] for item in correct['decisions']],
             ['optional_effect', 'hand_guess_card', 'hand_guess_parity'],
         )
-        self.assertEqual(correct['forced_ready_id'], correct['guessed_id'])
-        self.assertNotEqual(
-            correct['forced_ready_id'], correct['already_revealed_id'],
-        )
+        self.assertEqual(correct['ready_first'], 'p2')
+        self.assertIsNone(correct['forced_ready_id'])
+        self.assertIn(correct['guessed_id'], correct['face_up_hand_ids'])
         self.assertEqual(correct['foresight'], 2)
         self.assertEqual(correct['random_resolutions'], 1)
         no_replenish = scenarios['qna-666-owner-p2-special-no-replenish']

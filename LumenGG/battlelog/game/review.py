@@ -8594,6 +8594,7 @@ def _run_cb01_at_034_scenario(
         )),
         'foresight': int(counter or 0),
         'forced_ready_id': forced_id,
+        'ready_first': engine.engine_state.get('forced_ready_first'),
         'guessed_id': guessed['instance_id'],
         'already_revealed_id': revealed['instance_id'],
         'opponent_hand_ids': sorted(
@@ -8657,10 +8658,8 @@ def _review_cb01_at_034_definition(definition, card_snapshot, extra_root):
                 'visibility': 'private',
             },
             {'op': 'reveal', 'selection_key': forced_key},
-            {
-                'op': 'force_ready', 'player': {'opponent': True},
-                'selection_key': forced_key,
-            },
+            # 상대가 먼저 레디한다(공개한 카드로 레디를 제한하지 않는다).
+            {'op': 'force_ready_first', 'player': {'opponent': True}},
             {
                 'op': 'schedule', 'when': {'event': 'turn_end'},
                 'duration': 'turn',
@@ -8752,10 +8751,10 @@ def _review_cb01_at_034_definition(definition, card_snapshot, extra_root):
                 kinds == ['optional_effect', 'hand_guess_card', 'hand_guess_parity']
                 and first['source_in_break'] and not first['source_in_ultimate']
                 and first['foresight'] == 2
-                and first['forced_ready_id'] == first['guessed_id']
+                and first['ready_first'] == ('p2' if owner == 'p1' else 'p1')
+                and not first['forced_ready_id']
                 and first['guessed_id'] in first['face_up_hand_ids']
                 and first['already_revealed_id'] in first['face_up_hand_ids']
-                and first['forced_ready_id'] != first['already_revealed_id']
                 and first['break_replenish_decisions'] == 0
                 and first['replenish_id'] in first['own_side_ids']
                 and first['random_resolutions'] == 1
@@ -8768,7 +8767,7 @@ def _review_cb01_at_034_definition(definition, card_snapshot, extra_root):
                     'hand_guess_parity', 'effect_choice',
                 ]
                 and first['source_in_break'] and first['foresight'] == 0
-                and not first['forced_ready_id']
+                and not first['forced_ready_id'] and not first['ready_first']
                 and first['discard_id'] not in first['own_hand_ids']
                 and first['discard_id'] in first['own_list_ids']
                 and first['random_resolutions'] == 0
@@ -8779,6 +8778,7 @@ def _review_cb01_at_034_definition(definition, card_snapshot, extra_root):
                 kinds == ['optional_effect']
                 and first['source_in_ultimate'] and not first['source_in_break']
                 and first['foresight'] == 0 and not first['forced_ready_id']
+                and not first['ready_first']
             )
         else:
             behavior = bool(
