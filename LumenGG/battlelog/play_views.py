@@ -286,6 +286,33 @@ def play_preparation_decks(req, view_token):
     )
     return JsonResponse({'decks': deck_rows(req, decks)})
 
+
+@require_POST
+def play_player_settings(req, view_token):
+    """대전 메뉴의 계정별 설정 읽기·저장. 본문 ``seat``, ``seat_token``, 저장할 때 ``update``.
+
+    로그인했으면 그 계정, 아니면(앱 WebView) 이 자리에 앉은 계정의 설정이다. 둘 다 없으면 쓸 수 없다.
+    """
+    from .play_settings import load_settings, save_settings
+    from .simulator_services import seat_user
+
+    session = get_object_or_404(simulator_queryset(), view_token=view_token)
+    body = _json_body(req)
+    side = role_for_token(session, body.get('seat', ''), body.get('seat_token', ''))
+    if side not in ('p1', 'p2'):
+        raise PermissionDenied()
+    user = req.user if req.user.is_authenticated else seat_user(session, side)
+    if not user:
+        return JsonResponse({'ok': True, 'available': False, 'settings': None})
+    if 'update' in body:
+        try:
+            settings = save_settings(user, body['update'])
+        except ValueError as exc:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    else:
+        settings = load_settings(user)
+    return JsonResponse({'ok': True, 'available': True, 'settings': settings})
+
 # ---------------------------------------------------------------------------
 # 방 · 퀵 매치 (play_rooms.py). 자리 토큰은 주소에 싣지 않고 POST 본문으로만 주고받는다.
 

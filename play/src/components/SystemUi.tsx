@@ -6,6 +6,7 @@ import { reportIssue } from "../net/report";
 import type { LegalAction, PlayEnvelope } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { seconds, t } from "../i18n";
+import { saveAutoActivate, usePlayerSettings } from "../autoActivate";
 
 export type SystemSubmit = (
   action: LegalAction,
@@ -96,6 +97,86 @@ function IssueReport() {
         {status && <span className="muted">{status}</span>}
       </div>
     </div>
+  );
+}
+
+/**
+ * 설정 · 자동 발동 기술. 펼치면 카드 이름을 줄마다 적는 칸이 나온다.
+ * 계정에 저장하므로 로그인했거나(앱은 앱 계정) 이 자리에 계정이 있어야 쓸 수 있다.
+ */
+function AutoActivateSettings() {
+  const available = usePlayerSettings((s) => s.available);
+  const names = usePlayerSettings((s) => s.autoActivate);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
+  const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+  const saved = names.join("\n");
+  const value = text ?? saved;
+  const save = async () => {
+    setSaving(true);
+    try {
+      const list = await saveAutoActivate(value);
+      setText(null);
+      setStatus(list.length ? t("저장했습니다 · {n}장", { n: list.length }) : t("저장했습니다"));
+    } catch (error) {
+      setStatus((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="auto-activate">
+      <button
+        type="button"
+        className="menu-row menu-toggle auto-activate-head"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>
+          {t("자동 발동 기술 설정")}
+          <small className="muted">
+            {available === false
+              ? t("로그인하면 사용할 수 있습니다.")
+              : names.length
+                ? t("{n}장 자동 발동", { n: names.length })
+                : t("혼자 뜬 임의 효과를 항상 발동할 카드를 정합니다.")}
+          </small>
+        </span>
+        <span aria-hidden className="auto-activate-caret">
+          {open ? "▴" : "▾"}
+        </span>
+      </button>
+      {open &&
+        (available ? (
+          <div className="menu-row">
+            <small className="muted">
+              {t("카드 이름을 한 줄에 하나씩 적으면, 그 카드의 임의 효과만 발동 선택에 떴을 때 항상 \"발동\"을 고릅니다. 여러 효과가 함께 떠서 순서를 고를 때는 그대로 묻습니다.")}
+            </small>
+            <textarea
+              className="menu-textarea"
+              rows={4}
+              value={value}
+              placeholder={t("예) 나찰염희")}
+              aria-label={t("자동 발동할 카드 이름")}
+              onChange={(event) => {
+                setText(event.target.value);
+                setStatus("");
+              }}
+            />
+            <div className="menu-buttons">
+              <button type="button" className="btn-secondary" disabled={saving || value === saved} onClick={save}>
+                {saving ? t("저장하는 중…") : t("저장")}
+              </button>
+              {status && <span className="muted">{status}</span>}
+            </div>
+          </div>
+        ) : (
+          <p className="muted auto-activate-note">
+            {available === false ? t("로그인한 플레이어만 계정에 설정을 저장해 쓸 수 있습니다.") : t("불러오는 중…")}
+          </p>
+        ))}
+    </section>
   );
 }
 
@@ -200,6 +281,7 @@ function GameMenuSections({
   return (
     <>
       <QuickConfirmRow />
+      {envelope.role !== "viewer" && envelope.mode === "automatic" && <AutoActivateSettings />}
       <section>
         {opponentLink && <CopyRow label={t("상대 좌석")} url={opponentLink} />}
         <CopyRow label={t("관전")} url={spectate} />

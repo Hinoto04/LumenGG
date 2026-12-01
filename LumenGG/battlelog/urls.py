@@ -8,6 +8,7 @@ urlpatterns = [
     path('simulator/<str:view_token>/preparation/', views.simulatorPreparation, name='simulatorPreparation'),
     path('simulator/<str:view_token>/preparation/check/', play_views.play_preparation_check, name='simulatorPreparationCheck'),
     path('simulator/<str:view_token>/preparation/decks/', play_views.play_preparation_decks, name='simulatorPreparationDecks'),
+    path('simulator/<str:view_token>/player-settings/', play_views.play_player_settings, name='simulatorPlayerSettings'),
     path('play/', play_views.play, name='play'),
     path('play/api/decks/', play_views.play_decks, name='playDecks'),
     path('play/api/new/', play_views.play_new, name='playNew'),

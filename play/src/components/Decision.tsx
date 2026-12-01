@@ -6,6 +6,7 @@ import { ZONE_LABELS } from "../labels";
 import { perspective, refKey, usePlay } from "../store";
 import { Card } from "./Card";
 import { ClockBadge } from "./Clock";
+import { autoActivateChoice, usePlayerSettings } from "../autoActivate";
 import { t } from "../i18n";
 
 export type SubmitAction = (action: LegalAction, selections?: { selected?: string[]; reason?: string }) => void;
@@ -238,6 +239,14 @@ export function DecisionPanel({
     autoSent.current = decisionId;
     onSubmit(action, { selected: autoSelect.map(String) });
   }, [autoSelect, busy, decisionId, action, onSubmit]);
+  // 설정 · 자동 발동 기술: 목록에 있는 카드의 임의 효과가 혼자 뜨면 묻지 않고 발동한다.
+  const autoNames = usePlayerSettings((s) => s.autoActivate);
+  const autoChoice = useMemo(() => autoActivateChoice(envelope, options, autoNames), [envelope, options, autoNames]);
+  useEffect(() => {
+    if (!autoChoice || busy || autoSent.current === decisionId) return;
+    autoSent.current = decisionId;
+    onSubmit(action, { selected: [autoChoice] });
+  }, [autoChoice, busy, decisionId, action, onSubmit]);
   const destination = options.find((option) => option.ui?.to_zone)?.ui.to_zone;
   const fromPile = options.some((option) => option.ui?.card && !["hand", "list", "battle"].includes(option.ui.card.zone));
   const hintText = onBoard
@@ -250,6 +259,10 @@ export function DecisionPanel({
   const { me } = perspective(envelope);
   const countHint =
     maximum <= 1 ? (minimum === 0 ? t("고르지 않아도 됩니다") : t("하나를 고르세요")) : minimum === maximum ? t("{n}개를 고르세요", { n: minimum }) : t("{min}~{max}개를 고르세요", { min: minimum, max: maximum });
+
+  // 자동 발동을 보내기 전·보내는 중에는 선택 창을 띄우지 않는다. 보내기에 실패해 같은 선택이
+  // 남아 있으면(보낸 뒤 busy가 풀림) 창을 띄워 직접 고르게 한다.
+  if (autoChoice && (autoSent.current !== decisionId || busy)) return null;
 
   return (
     <AnimatePresence>

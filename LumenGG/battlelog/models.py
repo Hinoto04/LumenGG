@@ -635,3 +635,24 @@ class SimulatorRoom(models.Model):
 
     def __str__(self):
         return f'{self.kind}:{self.code}:{self.status}'
+
+
+class SimulatorPlayerSettings(models.Model):
+    """계정별 시뮬레이터 설정(``play_settings.py``). 로그인한 플레이어만 쓴다.
+
+    ``settings`` 예: ``{"auto_activate": ["나찰염희"]}`` — 혼자 뜬 임의 효과 발동 선택에서
+    이 이름의 카드는 묻지 않고 발동한다.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='simulator_settings',
+    )
+    settings = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = '시뮬레이터 플레이어 설정'
+        verbose_name_plural = '시뮬레이터 플레이어 설정'
+
+    def __str__(self):
+        return f'{self.user} 시뮬레이터 설정'

@@ -3281,6 +3281,27 @@ button.prep-tile-name {
   flex: none;
 }
 
+/* ------------------------------------------------------------------ 설정 · 자동 발동 기술 */
+.auto-activate-head {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.auto-activate-caret {
+  color: var(--muted);
+}
+
+.auto-activate .menu-row + .menu-row,
+.auto-activate-head + .menu-row,
+.auto-activate-note {
+  margin-top: 0.6em;
+}
+
 /* ------------------------------------------------------------------ 상대 시작 패 확인 */
 
 .opening-review-backdrop {

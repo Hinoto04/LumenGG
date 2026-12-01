@@ -1,6 +1,7 @@
 import { LayoutGroup } from "motion/react";
 import { useCallback, useEffect, useMemo } from "react";
 import { Board } from "./components/Board";
+import { loadPlayerSettings } from "./autoActivate";
 import { DecisionPanel, stageCombo, stageDecision, type SubmitAction } from "./components/Decision";
 import { DecisionFrames } from "./components/DecisionFrames";
 import { DragMask } from "./components/DragMask";
@@ -41,6 +42,12 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
     if (mode.kind !== "live") return;
     return connectLive(mode.target);
   }, [mode]);
+
+  // 설정 · 자동 발동 기술: 좌석이 있는 대전이면 계정 설정을 한 번 불러온다.
+  const seated = live && !!envelope && envelope.role !== "viewer";
+  useEffect(() => {
+    if (seated) void loadPlayerSettings();
+  }, [seated]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

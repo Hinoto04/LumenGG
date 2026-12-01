@@ -175,6 +175,7 @@ GET simulator/<view_token>/card-metadata/?ids=109,110   (최대 200개)
 | `GET /battlelog/play/api/ai-decks/` | 로비에 내놓을 AI 상대 목록 `{ai_decks: [{id, name, description, style, style_label, character, character_id, character_img, deck_id, deck_name}]}`. 관리자 화면 AI 덱에서 등록한다(`docs/AI_DECK_PROFILE.md`) |
 | `POST /battlelog/play/api/new/` | `{p1_deck, p2_deck, opponent: ai\|human, mode: automatic\|manual, ready_timeout_seconds, effect_timeout_seconds}` → `{view_token, mode, seats, urls, legacy?}`. AI 대전은 `p2_deck` 대신 `ai_deck`(AI 덱 ID)을 보내고, 그 덱의 AI 설정이 세션에 고정된다. 예전 앱처럼 `p2_deck`만 보내도 되며, 그 덱이 등록된 AI 덱이면 설정을 함께 쓴다 |
 | `POST /battlelog/simulator/<view>/preparation/check/` | 덱 준비 후보를 저장하지 않고 검사(`validate(stage='setup')`) |
+| `POST /battlelog/simulator/<view>/player-settings/` | 계정별 설정 읽기·저장(`seat`, `seat_token`, 저장할 때 `update: {auto_activate}`). `{ok, available, settings}` — 로그인 계정, 없으면 자리 계정, 둘 다 없으면 `available: false` |
 | `POST /battlelog/simulator/<view>/preparation/decks/` | 다음 게임 덱 바꾸기용 내 덱 목록(`seat`, `seat_token`). 로그인하지 않았으면 그 자리 계정의 덱 |
 | `POST /api/mobile/v1/simulator/sessions` | 앱용(JWT). 본문은 위와 같고 `urls`가 절대 주소다 |
 | `GET /api/mobile/v1/simulator/ai-decks?language=` | 앱용. 웹 로비와 같은 AI 상대 목록(`play_views.ai_deck_rows`), `character_img`는 절대 주소다 |
@@ -376,6 +377,12 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
   어디에 놓아도 배틀 존으로 친다(`DropTarget.area`). 끄는 동안 내 필드 전체를 밝히고 테두리를 두르며, 이름은 배틀 존에 쓴다. 작은 화면에서 배틀 존을 정확히 맞히기 어렵기 때문이다.
 - **빠른 확정** (메뉴 → 설정, `localStorage` `lumen-play-quick-confirm`): 켜면 카드 옮기기 선택에서 옮겨야 할 장 수(최대)를 다 옮기는 순간
   확정 버튼 없이 바로 보낸다. 끄면(기본) 확정 전까지 되돌릴 수 있다.
+- **자동 발동 기술 설정** (메뉴, 자동 판정 좌석만, `play/src/autoActivate.ts`): 펼치면 카드 이름을 한 줄에 하나씩 적는 칸이 나온다.
+  임의 효과 하나만 발동 선택(`optional_effect`: 발동 / 발동하지 않음)에 떴을 때 그 카드 이름(화면 언어, 공백·대소문자 무시)이나
+  카드 번호가 목록에 있으면 선택 창 없이 "발동"(`accept`)을 보낸다. 예: 린의 "나찰염희"처럼 발동하는 편이 늘 유리한 임의 효과.
+  강제 효과는 원래 혼자면 스스로 발동하고, 여러 효과가 함께 떠 해결 순서를 고르는 선택(`effect_order`)은 그대로 묻는다.
+  계정별로 서버에 저장한다(`SimulatorPlayerSettings.settings.auto_activate`, `battlelog/play_settings.py`). 로그인했거나
+  자리 계정(`seat_users`, 앱 WebView)이 있어야 쓸 수 있고, 없으면 "로그인하면 사용할 수 있습니다"만 보인다.
 - **콤보 끌어 놓기**: 1콤보 카드를 배틀 존에 놓으면(`select_combo_first`) 서버는 2콤보 카드를 받을 때까지 그 카드를 손패에 둔다.
   화면은 그동안 그 카드를 배틀 존에 노란 테두리로 놓아 두고(`stageCombo`), 손패로 끌거나 누르면 `cancel_combo_first`로 다시 고른다.
   2콤보 카드를 배틀 존에 놓으면 `select_combo_followup`으로 두 장을 함께 제시한다. 엔진은 제시된 1·2콤보 카드를 모두 배틀 존에 놓은 뒤
@@ -500,7 +507,7 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 - 연결 상태와 상대 접속 여부. 연결이 끊겼거나 상대가 나가면 버튼에 점이 뜬다.
 - 기록 보기, 나가기
 - 연출 속도, 효과음
-- 게임 메뉴(빠른 확정, 링크 복사, 타이머 일시정지, 되감기, 문제 제보, 기권)
+- 게임 메뉴(빠른 확정, 자동 발동 기술 설정, 링크 복사, 타이머 일시정지, 되감기, 문제 제보, 기권)
 
 버튼은 선택 창과 시작 패 확인 창 위에 있어서 언제든 열 수 있다.
 

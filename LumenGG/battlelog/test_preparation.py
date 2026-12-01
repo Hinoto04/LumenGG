@@ -322,3 +322,51 @@ class MatchFormatTests(TestCase):
         self.assertIsNone(serialize_simulator_session(session)['match'])
         session = self.prepare(session, 'p1', 'next_game')
         self.assertEqual(session.document['preparation']['game_number'], 2)
+
+
+class PlayerSettingsTests(TestCase):
+    """대전 메뉴의 계정별 설정(자동 발동 기술). 로그인했거나 자리 계정이 있어야 쓸 수 있다."""
+
+    setUp = fixtures.RegulationTests.setUp
+
+    def post(self, client, session, side, **extra):
+        import json
+
+        token = session.player1_token if side == 'p1' else session.player2_token
+        return client.post(
+            f'/battlelog/simulator/{session.view_token}/player-settings/',
+            json.dumps({'seat': side, 'seat_token': extra.pop('seat_token', token), **extra}), content_type='application/json',
+        )
+
+    def test_names_are_saved_per_account_and_the_app_webview_uses_the_seat_account(self):
+        from django.contrib.auth.models import User
+        from django.test import Client
+
+        guest = User.objects.create_user('settings-guest')
+        session = create_simulator_session('A', 'B', self.deck, self.deck,
+            seat_users={'p1': self.user.id, 'p2': guest.id})
+        webview = Client()
+        empty = self.post(webview, session, 'p1').json()
+        self.assertEqual(empty, {'ok': True, 'available': True, 'settings': {'auto_activate': []}})
+        saved = self.post(webview, session, 'p1', update={'auto_activate': ' 나찰염희 \n\n부스터 펀치\n나찰염희\n'}).json()
+        self.assertEqual(saved['settings']['auto_activate'], ['나찰염희', '부스터 펀치'])
+        # 상대 자리 계정의 설정과는 섞이지 않는다.
+        self.assertEqual(self.post(webview, session, 'p2').json()['settings']['auto_activate'], [])
+        # 같은 계정은 다른 대전에서도(로그인한 브라우저에서도) 같은 설정을 쓴다.
+        other = create_simulator_session('A', 'B', self.deck, self.deck)
+        browser = Client()
+        browser.force_login(self.user)
+        self.assertEqual(self.post(browser, other, 'p1').json()['settings']['auto_activate'], ['나찰염희', '부스터 펀치'])
+
+    def test_not_available_without_an_account_and_rejects_bad_input(self):
+        from django.test import Client
+
+        session = create_simulator_session('A', 'B', self.deck, self.deck)
+        anonymous = self.post(Client(), session, 'p1').json()
+        self.assertEqual(anonymous, {'ok': True, 'available': False, 'settings': None})
+        self.assertEqual(self.post(Client(), session, 'p1', seat_token='wrong').status_code, 403)
+        browser = Client()
+        browser.force_login(self.user)
+        self.assertEqual(self.post(browser, session, 'p1', update={'auto_activate': 3}).status_code, 400)
+        too_many = '\n'.join(f'카드 {n}' for n in range(101))
+        self.assertEqual(self.post(browser, session, 'p1', update={'auto_activate': too_many}).status_code, 400)
