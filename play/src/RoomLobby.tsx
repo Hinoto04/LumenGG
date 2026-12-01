@@ -109,16 +109,33 @@ function useRoom(initial: StoredRoom | null) {
   const [error, setError] = useState<string | null>(null);
   const leaving = useRef(false);
   const moving = useRef(false);
+  /** 이 화면에서 대전 시작 전 상태를 본 적이 있는가(이미 시작된 옛 방으로 끌려가지 않게 한다) */
+  const sawOpen = useRef(false);
 
   const apply = useCallback((data: RoomResponse, kind: "room" | "quick") => {
     const next = { code: data.room.code, token: data.token, kind };
-    setJoined(next);
-    setRoom(data.room);
     if (data.room.status === "closed") {
       storeRoom(null);
+      setJoined(next);
+      setRoom(data.room);
       return;
     }
-    storeRoom(next);
+    if (data.room.status === "started") {
+      // 시작된 방은 다시 저장하지 않는다. 저장해 두면 매칭 후 대기 중의 갱신이 방을 되살려,
+      // 나중에 로비에 들어올 때마다 끝난 대전으로 강제로 옮겨졌다(나가기도 누를 수 없었다).
+      storeRoom(null);
+      if (!sawOpen.current && !moving.current) {
+        // 예전 버전이 남긴, 이미 시작된 방: 옮기지 않고 잊는다.
+        setJoined(null);
+        setRoom(null);
+        return;
+      }
+    } else {
+      sawOpen.current = true;
+      storeRoom(next);
+    }
+    setJoined(next);
+    setRoom(data.room);
     if (data.room.status === "started" && data.room.play_url && !moving.current) {
       moving.current = true;
       storeRoom(null);
@@ -156,7 +173,9 @@ function useRoom(initial: StoredRoom | null) {
     if (!joined) return;
     setError(null);
     try {
-      apply(await postJson<RoomResponse>(api(joined.code, action), { token: joined.token, ...body }), joined.kind);
+      const data = await postJson<RoomResponse>(api(joined.code, action), { token: joined.token, ...body });
+      sawOpen.current = true;
+      apply(data, joined.kind);
     } catch (exception) {
       setError((exception as Error).message);
     }
@@ -176,7 +195,13 @@ function useRoom(initial: StoredRoom | null) {
     leaving.current = false;
   };
 
-  return { joined, room, error, setError, apply, call, leave };
+  /** 방 만들기·참가·퀵 매치 시작처럼 사용자가 방금 들어간 응답: 바로 시작됐어도 대전으로 옮긴다. */
+  const applyJoined = useCallback((data: RoomResponse, kind: "room" | "quick") => {
+    sawOpen.current = true;
+    apply(data, kind);
+  }, [apply]);
+
+  return { joined, room, error, setError, apply: applyJoined, call, leave };
 }
 
 function SeatCard({ seat, label }: { seat: SeatView; label: string }) {

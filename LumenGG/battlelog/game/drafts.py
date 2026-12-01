@@ -14,7 +14,8 @@ from .drafts_cb04 import build_cb04_definition
 
 NUMBER_MARKERS = '①②③④⑤⑥⑦⑧⑨⑩'
 NUMBER_INDEX = {marker: index + 1 for index, marker in enumerate(NUMBER_MARKERS)}
-CB03_AT_027_RECOVERY_LABEL = '귀화 ②: 루멘 존의 [[card:RFS-AT-002]] 1장당 1FP를 얻는다. (최대 3)'
+PROPHETES_USE_EVENT = {'op': 'emit_event', 'event': 'use', 'source_only': False}
+CB03_AT_027_RECOVERY_LABEL ='귀화 ②: 루멘 존의 [[card:RFS-AT-002]] 1장당 1FP를 얻는다. (최대 3)'
 
 # Physical token cards use normal catalogue codes, while card text refers to
 # stable semantic keys.  Keeping this mapping in the generated definition lets
@@ -32,6 +33,10 @@ TOKEN_KEY_BY_CODE = {
     'ST4-SS1': 'calling_card',
     'ST4-SS2': 'calling_card',
     'ST4-SS3': 'calling_card',
+    # 스타터 밖에서 나온 예고장도 같은 예고장이다(Q&A 484).
+    'AWL-SP-002': 'calling_card',
+    'CB01-AT-015': 'calling_card',
+    'LMI-AT-024': 'calling_card',
     'DFR-TK-001': 'new_single',
 }
 PART_CARD_CODES = {
@@ -6358,6 +6363,9 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                         'op': 'break_card',
                         'card_instance_id': {'path': 'context.source_card_instance_id'},
                     },
+                    # 얼티밋의 발동도 요한 기술의 사용이므로, 선언 전에 사용 시 효과
+                    # (레이디 카산드라의 공격·수비 선언 변경)가 끼어들 수 있게 한다.
+                    copy.deepcopy(PROPHETES_USE_EVENT),
                     guess,
                 ],
             })
@@ -13704,6 +13712,31 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
             if ability.get('id') != bonus['id']
         ]
         abilities.append(bonus)
+    if normalized_code == 'CB02-AT-044':
+        for ability in abilities:
+            if ability.get('id') != 'cb02-at-044-n2':
+                continue
+            # 리스트의 "기술"만 브레이크한다(상대 이제벨이 놓은 거미 토큰 제외).
+            # 브레이크했을 때만 체력을 회복한다("그 경우").
+            ability['effects'] = [{
+                'op': 'request_choice', 'player': {'controller': True},
+                'prompt': '브레이크할 리스트의 기술을 선택하세요.',
+                'selector': {
+                    'kind': 'card', 'player': {'controller': True},
+                    'zones': ['list'], 'min': 1, 'max': 1,
+                    'where': {'is_technique': True},
+                    'as_operation': 'break_card',
+                },
+                'default': [], 'selection_key': 'cb02_at_044_target',
+                'then': [
+                    {'op': 'break_card', 'selection_key': 'cb02_at_044_target'},
+                    {'op': 'change_hp', 'player': {'controller': True}, 'amount': 400},
+                ],
+            }]
+            ability['availability_selector'] = {
+                'kind': 'card', 'player': {'controller': True},
+                'zones': ['list'], 'min': 1, 'where': {'is_technique': True},
+            }
     if normalized_code == 'CB03-AT-027':
         by_id = {ability.get('id'): ability for ability in abilities}
         dodge = by_id.get('cb03-at-027-n1')
@@ -15218,6 +15251,14 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
             'scope': 'turn', 'max': 1,
             'key': 'dfr-at-023-harmony-fp',
         }
+        not_chosen_damage = {'op': 'not', 'condition': {
+            'op': 'has_state', 'player': {'controller': True},
+            'state': 'harmony_damage',
+        }}
+        not_chosen_fp = {'op': 'not', 'condition': {
+            'op': 'has_state', 'player': {'controller': True},
+            'state': 'harmony_fp',
+        }}
         moved_key = 'dfr_at_023_source_moved'
         technique_key = 'dfr_at_023_tao_technique'
         definition['effect_immunity'] = {'scope': 'opponent'}
@@ -15266,8 +15307,14 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                         },
                         'then': [
                             {
-                                'op': 'change_fp',
-                                'player': {'controller': True}, 'amount': 1,
+                                # 팔괘엔진에서 FP 효과를 고른 조화라면 그 효과가 이미 1FP를 준다.
+                                'op': 'conditional',
+                                'condition': copy.deepcopy(not_chosen_fp),
+                                'then': [{
+                                    'op': 'change_fp',
+                                    'player': {'controller': True}, 'amount': 1,
+                                }],
+                                'else': [],
                             },
                             {
                                 'op': 'request_choice',
@@ -15310,9 +15357,16 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'id': 'dfr-at-023-n2-harmony-damage',
                 'label': '조화 상태에서 자신의 타오 기술 데미지 +100',
                 'mode': 'continuous', 'timing': 'function',
+                # 「모두 적용」은 팔괘엔진에서 고르지 않은 조화 효과를 더하는 것이다.
+                # 이미 데미지 효과를 골랐다면 +100을 한 번 더 주지 않는다.
                 'condition': {
-                    'op': 'has_state', 'player': {'controller': True},
-                    'state': 'harmony',
+                    'op': 'all', 'conditions': [
+                        {
+                            'op': 'has_state', 'player': {'controller': True},
+                            'state': 'harmony',
+                        },
+                        copy.deepcopy(not_chosen_damage),
+                    ],
                 },
                 'effects': [{
                     'op': 'modify_stat',
@@ -15337,6 +15391,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             'player': {'controller': True},
                             'state': 'harmony',
                         },
+                        copy.deepcopy(not_chosen_fp),
                     ],
                 },
                 'effects': [{

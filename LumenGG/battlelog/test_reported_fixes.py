@@ -2116,6 +2116,37 @@ class LumenComboGrantWithoutLimitTests(SimpleTestCase):
         proposals = [a['payload']['card_instance_ids'] for a in engine._combo_actions('p1', combo)]
         self.assertIn(['l5', 'l6'], proposals)
 
+    def test_ice_blow_combo_uses_lumen_bukuki_techniques(self):
+        """아이스 블로: 루멘 존 부쿠키 기술 3장으로 콤보 판정이 되고 그 기술들로 콤보한다."""
+        from .game.drafts import build_effect_draft
+
+        ice = attack('ice', 'p1', code='CB04-AT-005', frame=7, damage=400, hit='2', counter='3')
+        lumen = [attack(f'b{f}', 'p1', code=f'BK{f}', frame=f, damage=300) for f in (5, 6, 7)]
+        for card in (ice, *lumen):
+            card['character_key'] = '부쿠키'
+        for card in lumen:
+            card['face_up'] = True
+        foe = attack('foe', 'p2', code='FOE', frame=12, damage=300)
+        engine = _combo_engine(
+            {'battle': [], 'hand': [ice], 'lumen': lumen}, [foe], [ice, *lumen],
+            definitions={'CB04-AT-005': build_effect_draft(
+                'CB04-AT-005',
+                '①판정 전, 루멘 존에 <[[character:부쿠키]]> 기술이 3장 이상인 경우 '
+                '히트 및 카운터 판정을 <콤보>로 변경한다. \n'
+                '②콤보 시, 이번 턴 루멘 존의 <[[character:부쿠키]]> 기술을 콤보에 사용할 수 있다.',
+            )},
+        )
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'ice')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        _act(engine, 'p1', 'select_combo_first', 'b5')
+        _act(engine, 'p1', 'select_combo_followup', 'b6')
+        used = [
+            e['payload']['card_instance_id'] for e in engine.events if e['type'] == 'combo_card_used'
+        ]
+        self.assertEqual(used, ['b5', 'b6'])
+
 
 class BreakZoneOwnSpeedGrantTests(SimpleTestCase):
     """나찰파쇄열권 ②: <8속도 이하> 허가는 자기 효과로 6~8속도로 쓸 수 있는 폭염천뢰도 포함한다."""
@@ -2579,3 +2610,165 @@ class GwihwaRecoveryOrderTests(SimpleTestCase):
         self.answer(engine, self.order('cb03-at-027-n2-scheduled'))
         self.assertEqual(engine.state['players']['p1']['fp'], 0)
         self.assertEqual(engine.engine_state['pending_decision']['kind'], 'effect_choice')
+
+
+class LaterCallingCardTokenTests(SimpleTestCase):
+    """스타터 밖의 예고장도 예고장으로 표시되어 「예고」 ①로 사이드 덱에서 배치된다(Q&A 484)."""
+
+    def test_later_calling_cards_have_token_key(self):
+        from .game.drafts import build_effect_draft
+
+        for code in ('AWL-SP-002', 'CB01-AT-015', 'LMI-AT-024'):
+            self.assertEqual(build_effect_draft(code, '')['token_key'], 'calling_card', code)
+
+    def test_notice_places_ruby_from_side(self):
+        from .game.drafts import build_effect_draft
+
+        notice = {
+            'instance_id': 'notice', 'kind': 'card', 'owner': 'p1', 'code': 'ST4-PS1',
+            'name': '「예고」', 'type': '특성', 'face_up': True,
+        }
+        ruby = {
+            'instance_id': 'ruby', 'kind': 'card', 'owner': 'p1', 'code': 'AWL-SP-002',
+            'name': '홍련의 루비에트', 'type': '특수',
+        }
+        state = base_state([], [])
+        state['players']['p1']['zones'].setdefault('passive', []).append(notice)
+        state['players']['p1']['zones']['side'] = [ruby]
+        rules = {'version': 'test-v1', 'cards': {
+            'ST4-PS1': {**notice, 'effect_definition': build_effect_draft(
+                'ST4-PS1',
+                '[[character:kiss]]는 [[token:calling_card]]을 덱에 3장까지 추가로 넣을 수 있다. \n'
+                '①루멘 페이즈 시, 패가 4장 이하일 경우 [[token:calling_card]] 1장을 사이드 덱에서 '
+                '루멘 존에 배치한다. 다음 이 효과 적용 시, 해당 기술은 배치할 수 없다. '
+                '(이 효과로 [[token:calling_card]]은 최대 1장까지 루멘 존에 배치할 수 있다.)\n'
+                '②루멘 존에 [[token:calling_card]]이 있는 동안 자신에게 [[state:advance_notice]] '
+                '상태를 부여한다.\n'
+                '③[[token:calling_card]]이 브레이크 될 경우, 2FP를 잃고 사이드 덱에서 기술 1장을 '
+                '브레이크한다.',
+            )},
+            'AWL-SP-002': {**ruby, 'effect_definition': build_effect_draft('AWL-SP-002', '')},
+        }}
+        engine = AutomaticGameEngine.initialize(state, rules, seed='notice', run_startup=False)
+        self.assertEqual(engine._find_card('ruby').get('token_key'), 'calling_card')
+        engine.state['phase'] = 'lumen'
+        engine._fire('phase_start', {'phase': 'lumen'})
+        decision = engine.engine_state.get('pending_decision')
+        if decision:
+            engine._submit_decision('p1', decision['id'], ['ruby'])
+            engine._continue()
+        self.assertEqual(engine._find_location('ruby')[1], 'lumen')
+
+
+DEAD_FALL_RAM_TEXT = (
+    '① 판정 전, 루멘 존의 [[token:spider]] 토큰이 8장 이상일 경우 상대 기술의 속도가 3 느려진다. \n'
+    '② 히트/카운터/콤보 시, 리스트에서 기술 1장을 브레이크할 수 있다. 그 경우, 체력 400을 회복한다.'
+)
+
+
+class DeadFallRamListTechniqueTests(SimpleTestCase):
+    """데드 폴 램 ②: 리스트의 기술만 브레이크하고, 브레이크했을 때만 체력을 회복한다."""
+
+    def build(self, list_cards):
+        from .game.drafts import build_effect_draft
+
+        ram = attack('ram', 'p1', code='CB02-AT-044', frame=8, damage=400)
+        state = base_state([], [], hp=3000)
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [ram]
+        state['players']['p1']['zones']['list'] = list_cards
+        rules = ruleset(ram, *[c for c in list_cards if c.get('type') != '토큰'])
+        rules['cards']['CB02-AT-044']['effect_definition'] = build_effect_draft(
+            'CB02-AT-044', DEAD_FALL_RAM_TEXT,
+        )
+        engine = AutomaticGameEngine.initialize(state, rules, seed='ram', run_startup=False)
+        engine.state['phase'] = 'battle'
+        engine._fire('hit', {
+            'controller': 'p1', 'source_card': ram, 'source_card_instance_id': 'ram',
+        })
+        return engine
+
+    @staticmethod
+    def spider():
+        return {
+            'instance_id': 'spider', 'kind': 'card', 'owner': 'p2', 'code': 'PMP-AT-053',
+            'name': '거미 토큰', 'type': '토큰', 'token_key': 'spider', 'face_up': True,
+        }
+
+    def accept_and_pick(self, engine, pick):
+        decision = engine.engine_state['pending_decision']
+        if decision['kind'] == 'optional_effect':
+            engine._submit_decision('p1', decision['id'], ['accept'])
+            engine._continue()
+            decision = engine.engine_state['pending_decision']
+        self.assertNotIn('spider', [str(o['id']) for o in decision['options']])
+        engine._submit_decision('p1', decision['id'], [pick])
+        engine._continue()
+
+    def test_spider_token_is_not_a_target_and_technique_heals(self):
+        technique = attack('tech', 'p1', code='TECH', frame=9)
+        engine = self.build([self.spider(), technique])
+        self.accept_and_pick(engine, 'tech')
+        self.assertEqual(engine._find_location('tech')[1], 'break')
+        self.assertEqual(engine._find_location('spider')[1], 'list')
+        self.assertEqual(engine.state['players']['p1']['hp'], 3400)
+
+    def test_only_spider_in_list_does_not_offer_or_heal(self):
+        engine = self.build([self.spider()])
+        self.assertIsNone(engine.engine_state.get('pending_decision'))
+        self.assertEqual(engine._find_location('spider')[1], 'list')
+        self.assertEqual(engine.state['players']['p1']['hp'], 3000)
+
+
+PROPHETES_TEXT = (
+    '①루멘 페이즈 시, 자신의 체력이 2000 이하일 경우 얼티밋 존의 이 기술을 브레이크하고 '
+    '상대 패 1장을 골라 홀수 혹은 짝수를 선언한 후, 고른 카드의 속도를 서로 확인할 수 있다.\n'
+    '맞힐 경우, [[token:foresight]]카운터 2개를 얻는다.\n'
+    '그 후, 이번 턴 상대는 무작위 패 1장을 공개하고 먼저 레디해야 한다. 틀릴 경우, 자신은 패 1장을 골라 버린다.'
+)
+CASSANDRA_TEXT = (
+    '이 기술은 덱에 2장까지 넣을 수 있다. 게임 시작 시, 사이드 덱에서 루멘 존에 배치한다. \n'
+    "①턴당 1번 <[[character:yohann]]> 기술의 사용 시, 루멘 존의 이 기술을 브레이크할 수 있다. "
+    "그 경우, 해당 기술의 '홀수 혹은 짝수를 선언'하는 효과를 '공격 혹은 수비를 선언'하는 효과로 변경한다."
+)
+
+
+class ProphetesCassandraTests(SimpleTestCase):
+    """프로페테스 발동도 요한 기술의 사용이므로 레이디 카산드라로 선언을 바꿀 수 있다."""
+
+    def test_cassandra_changes_prophetes_declaration(self):
+        from .game.drafts import build_effect_draft
+
+        pro = {
+            'instance_id': 'pro', 'kind': 'card', 'owner': 'p1', 'code': 'CB01-AT-034',
+            'name': '프로페테스', 'type': '특수', 'character_key': 'yohann', 'face_up': True,
+        }
+        cas = {
+            'instance_id': 'cas', 'kind': 'card', 'owner': 'p1', 'code': 'DFR-AT-032',
+            'name': '레이디 카산드라', 'type': '특수', 'character_key': 'yohann', 'face_up': True,
+        }
+        hand = [attack(f'o{i}', 'p2', code=f'O{i}', frame=5 + i) for i in range(2)]
+        state = base_state([], hand, hp=1500)
+        state['players']['p1']['zones']['ultimate'] = [pro]
+        state['players']['p1']['zones']['lumen'] = [cas]
+        rules = ruleset(*hand)
+        rules['cards']['CB01-AT-034'] = {
+            **pro, 'effect_definition': build_effect_draft('CB01-AT-034', PROPHETES_TEXT),
+        }
+        rules['cards']['DFR-AT-032'] = {
+            **cas, 'effect_definition': build_effect_draft('DFR-AT-032', CASSANDRA_TEXT),
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='prophetes', run_startup=False)
+        engine.state['phase'] = 'lumen'
+        engine._fire('phase_start', {'phase': 'lumen'})
+        kinds = []
+        while engine.engine_state.get('pending_decision') and len(kinds) < 6:
+            decision = engine.engine_state['pending_decision']
+            kinds.append((decision['kind'], [str(o['id']) for o in decision['options']]))
+            ids = [str(o['id']) for o in decision['options']]
+            pick = 'accept' if 'accept' in ids else ids[0]
+            engine._submit_decision(decision['owner'], decision['id'], [pick])
+            engine._continue()
+        self.assertEqual([kind for kind, _ in kinds][:2], ['optional_effect', 'optional_effect'])
+        self.assertIn(('hand_guess_parity', ['attack', 'defense']), kinds)
+        self.assertEqual(engine._find_location('cas')[1], 'break')

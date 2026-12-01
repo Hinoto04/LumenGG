@@ -8706,6 +8706,8 @@ def _review_cb01_at_034_definition(definition, card_snapshot, extra_root):
                     'path': 'context.source_card_instance_id',
                 },
             },
+            # 얼티밋 발동도 요한 기술의 사용(레이디 카산드라가 끼어든다).
+            {'op': 'emit_event', 'event': 'use', 'source_only': False},
             expected_guess,
         ]
     )
@@ -64269,7 +64271,7 @@ def _dfr_at_023_source(card_snapshot, owner, *, negated=False):
 def _dfr_at_023_engine(
     definition, card_snapshot, owner, *, source_zone='lumen', phase='battle',
     harmony=True, yin=4, yang=4, negated=False, ability_ids=None,
-    extra_cards=(), extra_definitions=None,
+    extra_cards=(), extra_definitions=None, chosen=None,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     source = _dfr_at_023_source(card_snapshot, owner, negated=negated)
@@ -64285,6 +64287,9 @@ def _dfr_at_023_engine(
     passive = state['players'][owner]['passive_state']
     if harmony:
         passive['harmony'] = {'value': True, 'owner': owner}
+    if chosen:
+        # 팔괘엔진 조화에서 고른 효과(harmony_damage / harmony_fp).
+        passive[chosen] = {'value': True, 'owner': owner}
     if yin:
         passive['yin'] = {'count': int(yin), 'owner': owner}
     if yang:
@@ -64477,7 +64482,7 @@ def _run_dfr_at_023_awakening_scenario(
 
 def _run_dfr_at_023_damage_scenario(
     definition, card_snapshot, owner, *, harmony=True, tao=True,
-    source_zone='lumen', negated=False, effect_damage=False,
+    source_zone='lumen', negated=False, effect_damage=False, chosen=None,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     technique = _dfr_at_023_candidate(
@@ -64490,7 +64495,7 @@ def _run_dfr_at_023_damage_scenario(
     })
     engine, _source, _opposing = _dfr_at_023_engine(
         definition, card_snapshot, owner, source_zone=source_zone,
-        harmony=harmony, negated=negated,
+        harmony=harmony, negated=negated, chosen=chosen,
         ability_ids=['dfr-at-023-n2-harmony-damage'],
         extra_cards=(('hand', technique),),
     )
@@ -64511,10 +64516,11 @@ def _run_dfr_at_023_damage_scenario(
 def _run_dfr_at_023_fp_scenario(
     definition, card_snapshot, owner, *, phase='lumen', harmony=True,
     source_zone='lumen', negated=False, repeat=False, next_turn=False,
+    chosen=None,
 ):
     engine, _source, _opposing = _dfr_at_023_engine(
         definition, card_snapshot, owner, source_zone=source_zone,
-        phase=phase, harmony=harmony, negated=negated,
+        phase=phase, harmony=harmony, negated=negated, chosen=chosen,
         ability_ids=['dfr-at-023-n2-harmony-fp'],
     )
     engine._fire('phase_start', {'phase': phase})
@@ -64904,6 +64910,13 @@ def _review_dfr_at_023_definition(definition, card_snapshot, extra_root):
         ('outside-lumen-is-unchanged', 'p1', {'source_zone': 'ultimate'}, 500, 5000),
         ('numbered-negation-disables-bonus', 'p2', {'negated': True}, 500, 5000),
         ('effect-damage-is-not-increased', 'p1', {'effect_damage': True}, 600, 4900),
+        # 팔괘엔진에서 데미지 효과를 이미 골랐다면 한 번 더 더하지 않는다.
+        ('bagua-damage-choice-is-not-stacked', 'p2', {
+            'chosen': 'harmony_damage',
+        }, 500, 5000),
+        ('bagua-fp-choice-still-adds-damage', 'p1', {
+            'chosen': 'harmony_fp',
+        }, 600, 5000),
     ):
         first = _run_dfr_at_023_damage_scenario(
             definition, card_snapshot, owner, **kwargs,
@@ -64937,6 +64950,11 @@ def _review_dfr_at_023_definition(definition, card_snapshot, extra_root):
         ('without-harmony-does-not-gain', 'p2', {'harmony': False}, 0, 0),
         ('outside-lumen-does-not-gain', 'p1', {'source_zone': 'ultimate'}, 0, 0),
         ('numbered-negation-does-not-gain', 'p2', {'negated': True}, 0, 0),
+        # 팔괘엔진에서 FP 효과를 이미 골랐다면 한 번 더 얻지 않는다.
+        ('bagua-fp-choice-is-not-stacked', 'p1', {'chosen': 'harmony_fp'}, 0, 0),
+        ('bagua-damage-choice-still-gains-fp', 'p2', {
+            'chosen': 'harmony_damage',
+        }, 1, 1),
     ):
         first = _run_dfr_at_023_fp_scenario(
             definition, card_snapshot, owner, **kwargs,
@@ -125273,6 +125291,190 @@ def _run_cb03_at_027_dodge_scenario(
         'resolved': _st2_resolution_count(engine, 'cb03-at-027-n1'),
         'pending': bool(engine.engine_state.get('pending_decision')),
     }
+
+
+CB02_AT_044_BREAK_EFFECTS = [{
+    'op': 'request_choice', 'player': {'controller': True},
+    'prompt': '브레이크할 리스트의 기술을 선택하세요.',
+    'selector': {
+        'kind': 'card', 'player': {'controller': True},
+        'zones': ['list'], 'min': 1, 'max': 1,
+        'where': {'is_technique': True},
+        'as_operation': 'break_card',
+    },
+    'default': [], 'selection_key': 'cb02_at_044_target',
+    'then': [
+        {'op': 'break_card', 'selection_key': 'cb02_at_044_target'},
+        {'op': 'change_hp', 'player': {'controller': True}, 'amount': 400},
+    ],
+}]
+CB02_AT_044_AVAILABILITY = {
+    'kind': 'card', 'player': {'controller': True},
+    'zones': ['list'], 'min': 1, 'where': {'is_technique': True},
+}
+
+
+def _run_cb02_at_044_break_scenario(
+    definition, card_snapshot, owner, *, list_technique=True, spider=True,
+    accept=True, event_type='hit', negated=False,
+):
+    engine, source, _opposing = _st2_battle_engine(
+        definition, card_snapshot, owner, numbered_negated=negated,
+    )
+    list_cards = []
+    if spider:
+        # 상대 이제벨이 이쪽 리스트에 놓은 거미 토큰.
+        list_cards.append({
+            'instance_id': f'{owner}-list-spider', 'kind': 'card',
+            'owner': 'p2' if owner == 'p1' else 'p1', 'code': 'PMP-AT-053',
+            'name': '거미 토큰', 'type': '토큰', 'token_key': 'spider',
+            'face_up': True,
+        })
+    if list_technique:
+        list_cards.append(_card('REVIEW-CB02-044-LIST', owner, f'{owner}-list-tech'))
+    engine.state['players'][owner]['zones']['list'] = list_cards
+    hp_before = int(engine.state['players'][owner]['hp'])
+    engine._fire(event_type, {
+        'controller': owner,
+        'source_card_instance_id': source['instance_id'],
+        'source_card': copy.deepcopy(source),
+        'source_only_event': True,
+    })
+    offered = []
+    decision_kinds = []
+    while engine.engine_state.get('pending_decision') and len(decision_kinds) < 4:
+        decision = copy.deepcopy(engine.engine_state['pending_decision'])
+        decision_kinds.append(decision.get('kind'))
+        if decision.get('kind') == 'optional_effect':
+            picked = ['accept' if accept else 'decline']
+        else:
+            offered = sorted(str(option.get('id')) for option in decision.get('options') or [])
+            picked = [f'{owner}-list-tech']
+        engine._submit_decision(owner, decision.get('id'), picked)
+        engine._continue()
+
+    def zone_of(instance_id):
+        location = engine._find_location(instance_id)
+        return location[1] if location else None
+
+    return {
+        'decision_kinds': decision_kinds,
+        'offered': offered,
+        'technique_zone': zone_of(f'{owner}-list-tech') if list_technique else None,
+        'spider_zone': zone_of(f'{owner}-list-spider') if spider else None,
+        'hp_gained': int(engine.state['players'][owner]['hp']) - hp_before,
+        'resolved': _st2_resolution_count(engine, 'cb02-at-044-n2'),
+    }
+
+
+def _run_cb02_at_044_slow_scenario(
+    definition, card_snapshot, owner, *, spiders=8, event_type='before_judgment',
+    negated=False,
+):
+    engine, source, opposing = _st2_battle_engine(
+        definition, card_snapshot, owner, numbered_negated=negated,
+    )
+    engine.state['players'][owner]['zones']['lumen'] = [{
+        'instance_id': f'{owner}-spider-{index}', 'kind': 'card', 'owner': owner,
+        'code': 'PMP-AT-053', 'name': '거미 토큰', 'type': '토큰',
+        'token_key': 'spider', 'face_up': True,
+    } for index in range(spiders)]
+    other = 'p2' if owner == 'p1' else 'p1'
+    before = engine.card_stat(opposing, 'frame', other, include_fp=False)
+    engine._fire(event_type, {
+        'controller': owner,
+        'source_card_instance_id': source['instance_id'],
+        'source_card': copy.deepcopy(source),
+        'opponent_card': copy.deepcopy(opposing),
+        'source_only_event': True,
+    })
+    return {
+        'opponent_slowed': engine.card_stat(opposing, 'frame', other, include_fp=False) - before,
+        'resolved': _st2_resolution_count(engine, 'cb02-at-044-n1'),
+    }
+
+
+def _review_cb02_at_044_definition(definition, card_snapshot, extra_root):
+    if str((card_snapshot or {}).get('code') or '') != 'CB02-AT-044':
+        return None
+    abilities = definition.get('abilities') or []
+    by_id = {ability.get('id'): ability for ability in abilities}
+    slow = by_id.get('cb02-at-044-n1') or {}
+    breaker = by_id.get('cb02-at-044-n2') or {}
+    valid = bool(
+        not extra_root and len(abilities) == 2
+        and slow.get('trigger') == {'event': 'before_judgment'}
+        and slow.get('condition') == {
+            'op': 'zone_count', 'player': {'controller': True},
+            'zone': 'lumen', 'min': 8, 'where': {'token_key': 'spider'},
+        }
+        and slow.get('effects') == [{
+            'op': 'modify_stat', 'player': {'opponent': True},
+            'stat': 'frame', 'amount': 3, 'duration': 'battle',
+        }]
+        and breaker.get('mode') == 'optional'
+        and breaker.get('trigger') == {
+            'event': 'hit', 'events': ['hit', 'counter', 'combo'],
+        }
+        and breaker.get('effects') == CB02_AT_044_BREAK_EFFECTS
+        and breaker.get('availability_selector') == CB02_AT_044_AVAILABILITY
+    )
+    if not valid:
+        return DefinitionReview(
+            False, False, [AbilityReview(
+                'cb02-at-044', False,
+                reason='데드 폴 램의 거미 토큰 감속·리스트 기술 브레이크 정의가 일치하지 않습니다.',
+            )],
+            'CB02-AT-044 전용 정의 검증에 실패했습니다.',
+            method=AUTOMATIC_SCENARIO_VERSION,
+        )
+    scenarios = _st2_scenarios(
+        _run_cb02_at_044_break_scenario, definition, card_snapshot,
+        (
+            ('hit-breaks-list-technique-not-spider', 'p1', {}, {
+                'offered': ['p1-list-tech'], 'technique_zone': 'break',
+                'spider_zone': 'list', 'hp_gained': 400, 'resolved': 1}),
+            ('counter-owner-p2-heals-after-break', 'p2', {
+                'event_type': 'counter', 'spider': False,
+            }, {'technique_zone': 'break', 'hp_gained': 400}),
+            ('only-spider-in-list-is-unavailable', 'p1', {
+                'list_technique': False,
+            }, {'decision_kinds': [], 'spider_zone': 'list',
+                'hp_gained': 0, 'resolved': 0}),
+            ('declined-break-does-not-heal', 'p2', {'accept': False}, {
+                'technique_zone': 'list', 'hp_gained': 0, 'resolved': 0}),
+            ('numbered-negation-disables-break', 'p1', {'negated': True}, {
+                'decision_kinds': [], 'technique_zone': 'list',
+                'hp_gained': 0}),
+        ),
+    )
+    slow_scenarios = _st2_scenarios(
+        _run_cb02_at_044_slow_scenario, definition, card_snapshot,
+        (
+            ('eight-spiders-slow-opponent-by-three', 'p1', {}, {
+                'opponent_slowed': 3, 'resolved': 1}),
+            ('seven-spiders-do-not-slow', 'p2', {'spiders': 7}, {
+                'opponent_slowed': 0, 'resolved': 0}),
+            ('wrong-event-does-not-slow', 'p1', {'event_type': 'use'}, {
+                'opponent_slowed': 0, 'resolved': 0}),
+            ('numbered-negation-disables-slow', 'p2', {'negated': True}, {
+                'opponent_slowed': 0, 'resolved': 0}),
+        ),
+    )
+    passed = all(item['passed'] for item in [*scenarios, *slow_scenarios])
+    return DefinitionReview(
+        passed, False, [
+            AbilityReview(
+                'cb02-at-044-n1',
+                all(item['passed'] for item in slow_scenarios), slow_scenarios,
+            ),
+            AbilityReview(
+                'cb02-at-044-n2', all(item['passed'] for item in scenarios), scenarios,
+            ),
+        ],
+        '' if passed else '데드 폴 램의 카드별 시나리오 검증에 실패했습니다.',
+        method=AUTOMATIC_SCENARIO_VERSION,
+    )
 
 
 def _run_cb03_at_027_recovery_scenario(

@@ -21569,7 +21569,7 @@ class AutomaticEngineTests(SimpleTestCase):
             for ability in result.abilities
         ))
         self.assertEqual(
-            sum(len(ability.scenarios) for ability in result.abilities), 52,
+            sum(len(ability.scenarios) for ability in result.abilities), 56,
         )
         by_id = {ability.ability_id: ability for ability in result.abilities}
 
@@ -34089,7 +34089,7 @@ class AutomaticEngineTests(SimpleTestCase):
 
         mutated = copy.deepcopy(definition)
         random_selector = (
-            mutated['abilities'][0]['effects'][1]
+            mutated['abilities'][0]['effects'][2]
             ['on_correct'][1]['selector']['where']
         )
         random_selector.pop('face_up')
