@@ -1706,6 +1706,14 @@ class AutomaticGameEngine:
 
     def _advance_battle_pipeline(self, pipeline):
         stage = pipeline.get('stage')
+        if (
+            stage in {'before_judgment', 'defense_cost', 'combo'}
+            and self.engine_state.pop('end_battle_requested', False)
+        ):
+            # 사용 시/판정 전/사용 후 효과가 선택(예: 브레이크 보충)을 기다리면 그 단계의
+            # 종료 확인은 "배틀 페이즈를 종료한다"가 실행되기 전에 지나간다. 재개 후 다음
+            # 단계로 넘어가기 전에 다시 확인해 콤보·캐치를 열지 않는다(설국 ②).
+            return self._cleanup_battle()
         if stage == 'start':
             battle = {}
             for side in PLAYER_SIDES:
@@ -6348,6 +6356,8 @@ class AutomaticGameEngine:
         if stage == 'finalize':
             self.engine_state['battle'] = {}
             self.engine_state.pop('continuous_judgments', None)
+            # 이번 배틀에서 남은 "배틀 페이즈 종료" 요청은 다음 배틀로 넘기지 않는다.
+            self.engine_state.pop('end_battle_requested', None)
             for side in PLAYER_SIDES:
                 for cards in self.state['players'][side]['zones'].values():
                     for card in cards:

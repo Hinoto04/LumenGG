@@ -3140,3 +3140,75 @@ class CreatedTokenCardIdTests(SimpleTestCase):
         })
         self.assertEqual((token['code'], token['card_id']), ('CB04-TK-001', 1000))
         self.assertEqual(token['token_usage'], ['token', 'counter'])
+
+
+class SnowCountryEndsBattleAfterReplenishTests(SimpleTestCase):
+    """설국 ②: 자신을 브레이크할 때 보충 선택을 기다려도 "배틀 페이즈를 종료한다"가 적용되어
+    상대가 캐치할 수 없다."""
+
+    SNOW_N2 = {
+        'id': 'cb04-at-001-n2', 'kind': 'effect', 'mode': 'mandatory', 'timing': 'after_use',
+        'active_zones': ['battle'], 'trigger': {'event': 'after_use'},
+        'effects': [
+            {'op': 'break_card', 'continue_resolution': True},
+            {
+                'op': 'gain_state', 'player': {'opponent': True}, 'state': 'frost', 'label': '서리',
+                'expires': {'event': 'phase_end', 'phase': 'recovery', 'occurrences': 2, 'keep_longer': True},
+                'refire_when_active': True,
+            },
+            {'op': 'end_battle'},
+        ],
+    }
+
+    def test_hit_opponent_cannot_catch_after_replenish_choice(self):
+        snow = defense('snow', 'p1', top=None)
+        snow['code'] = 'CB04-AT-001'
+        foe = attack('foe', 'p2', code='FOE', frame=5, damage=300, hit='5')
+        follow = attack('follow', 'p2', code='FOLLOW', frame=3, damage=100)
+        spare = attack('spare', 'p1', code='SPARE')
+        state = base_state([snow], [foe, follow])
+        state['players']['p1']['zones']['side'] = [spare]
+        rules = ruleset(snow, foe, follow, spare)
+        rules['cards']['CB04-AT-001']['effect_definition'] = {
+            'schema_version': 1, 'abilities': [copy.deepcopy(self.SNOW_N2)],
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='snow-country', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'snow')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual(decision['kind'], 'break_replenish')
+        engine._submit_decision('p1', decision['id'], ['spare'])
+        engine._continue()
+        self.assertFalse(engine.engine_state.get('catch'))
+        self.assertFalse(any(e['type'] == 'catch_started' for e in engine.events))
+        self.assertNotEqual(engine.state['phase'], 'battle')
+        self.assertNotIn('play_catch_card', [a['type'] for a in engine.legal_actions('p2')])
+        self.assertTrue(engine.state['players']['p2'].get('passive_state', {}).get('frost') or any(
+            e['type'] == 'state_gained' for e in engine.events
+        ))
+
+    def test_guarded_battle_does_not_leave_end_request_for_next_battle(self):
+        """블리자드 제보(세션 1119): 앞 배틀의 설국 종료 요청이 남아 다음 배틀이 판정 없이 끝났다."""
+        snow = defense('snow', 'p1')
+        snow['code'] = 'CB04-AT-001'
+        foe = attack('foe', 'p2', code='FOE', frame=5, damage=300)
+        spare = attack('spare', 'p1', code='SPARE')
+        state = base_state([snow], [foe])
+        state['players']['p1']['zones']['side'] = [spare]
+        rules = ruleset(snow, foe, spare)
+        rules['cards']['CB04-AT-001']['effect_definition'] = {
+            'schema_version': 1, 'abilities': [copy.deepcopy(self.SNOW_N2)],
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='snow-stale', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'snow')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual(decision['kind'], 'break_replenish')
+        engine._submit_decision('p1', decision['id'], ['spare'])
+        engine._continue()
+        self.assertNotEqual(engine.state['phase'], 'battle')
+        self.assertFalse(engine.engine_state.get('end_battle_requested'))
