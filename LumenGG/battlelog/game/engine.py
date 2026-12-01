@@ -2927,6 +2927,12 @@ class AutomaticGameEngine:
         if not combo:
             return
         self._return_presented_combo_cards(combo)
+        # 콤보에서 고른 속도는 그 콤보 타임까지만 적용한다. 콤보 타임 종료 시 효과
+        # (엔드리스 발라레 ② 등)로 어느 영역에 가더라도 원래 속도로 돌아온다.
+        self.engine_state['modifiers'] = [
+            item for item in self.engine_state.get('modifiers') or []
+            if not item.get('combo_selected_speed')
+        ]
         self.emit('combo_ended', combo.get('owner'), {'used': combo.get('used') or []})
         self.engine_state['combo'] = None
         self.engine_state['step'] = 'combo_end'
@@ -3907,7 +3913,7 @@ class AutomaticGameEngine:
                 'op': 'fix_speed', 'controller': role, 'player': role,
                 'source': instance_id, 'where': {'instance_id': instance_id},
                 'stat': 'frame', 'value': selected_speed, 'duration': 'battle',
-                # 콤보에서 고른 속도는 이 카드가 배틀 존을 떠나면 사라진다.
+                # 콤보에서 고른 속도는 콤보 타임이 끝나면 사라진다(end_combo).
                 'combo_selected_speed': True,
                 'override_fixed': any(
                     rule.get('any_speed')
@@ -7746,17 +7752,6 @@ class AutomaticGameEngine:
 
         self._apply_card_form(card, to_zone)
         self.state['players'][target]['zones'][to_zone].append(card)
-        if from_zone == 'battle' and to_zone == 'hand':
-            # 콤보에서 바꾼 속도는 그 사용에만 적용된다. 엔드리스 발라레처럼 배틀이
-            # 끝나기 전에 패로 돌아가면 원래 속도로 돌아온다. 리스트·브레이크로 간
-            # 카드는 다음 콤보 연결 속도의 기준으로 남겨 둔다.
-            self.engine_state['modifiers'] = [
-                item for item in self.engine_state.get('modifiers') or []
-                if not (
-                    item.get('combo_selected_speed')
-                    and (item.get('where') or {}).get('instance_id') == instance_id
-                )
-            ]
         if created_from_supply:
             self.emit('token_created', target, {
                 'card_instance_id': instance_id, 'zone': to_zone,

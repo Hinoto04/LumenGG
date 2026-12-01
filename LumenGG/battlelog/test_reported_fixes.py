@@ -2885,31 +2885,35 @@ class ProphetesRevealEndsWithTurnTests(SimpleTestCase):
         self.assertFalse(engine._find_card('shown')['face_up'])
 
 
-class ComboSpeedResetsWhenLeavingBattleTests(SimpleTestCase):
-    """콤보에서 바꾼 속도는 카드가 배틀 존에서 패로 돌아가면 사라진다.
+class ComboSpeedResetsAtComboEndTests(SimpleTestCase):
+    """콤보에서 고른 속도는 콤보 타임 종료까지만 적용한다.
 
-    엔드리스 발라레 ②로 콤보 타임 종료 시 패로 가져온 기술이 콤보 때 고른 속도로
-    남아 있었다(레디 재시작은 배틀을 끝내지 않아 배틀 지속 수정이 남는다).
+    엔드리스 발라레 ②(콤보 타임 종료 시)로 패에 가져온 기술이 콤보 때 고른 속도로
+    남아 있었다. 콤보 타임이 끝나면 어느 영역으로 가든 인쇄 속도로 돌아온다.
     """
 
-    def test_returned_card_has_printed_speed(self):
-        card = attack('any-speed', 'p1', code='ANY-SPEED', frame=12)
-        other = attack('other', 'p1', code='OTHER', frame=9)
+    def test_combo_end_clears_selected_speeds_for_any_destination(self):
+        first = attack('first', 'p1', code='FIRST', frame=12)
+        second = attack('second', 'p1', code='SECOND', frame=9)
         state = base_state([], [])
-        state['players']['p1']['zones']['battle'] = [card, other]
-        engine = AutomaticGameEngine.initialize(state, ruleset(card, other), seed='combo-speed', run_startup=False)
-        for target in ('any-speed', 'other'):
+        state['players']['p1']['zones']['battle'] = [first, second]
+        engine = AutomaticGameEngine.initialize(
+            state, ruleset(first, second), seed='combo-speed', run_startup=False,
+        )
+        engine.engine_state['combo'] = {'owner': 'p1', 'used': ['first', 'second']}
+        for target in ('first', 'second'):
             engine.add_modifier({
                 'op': 'fix_speed', 'controller': 'p1', 'player': 'p1', 'source': target,
                 'where': {'instance_id': target}, 'stat': 'frame', 'value': 4,
-                'duration': 'battle', 'combo_selected_speed': target == 'any-speed',
+                'duration': 'battle', 'combo_selected_speed': True,
             })
-        live = engine._find_card('any-speed')
-        self.assertEqual(engine.card_stat(live, 'frame', 'p1'), 4)
-        engine.move_card('any-speed', 'hand', reason='effect')
-        self.assertEqual(engine.card_stat(engine._find_card('any-speed'), 'frame', 'p1'), 12)
-        # 콤보 속도가 아닌 다른 배틀 지속 수정은 그대로다.
-        self.assertTrue(any(
-            item.get('where') == {'instance_id': 'other'}
-            for item in engine.engine_state['modifiers']
+        # 콤보 타임 중에는 고른 속도가 다음 연결의 기준으로 남는다.
+        engine.move_card('second', 'break', reason='effect')
+        self.assertEqual(engine.card_stat(engine._find_card('second'), 'frame', 'p1'), 4)
+        engine.end_combo()
+        engine.move_card('first', 'hand', reason='effect')
+        self.assertEqual(engine.card_stat(engine._find_card('first'), 'frame', 'p1'), 12)
+        self.assertEqual(engine.card_stat(engine._find_card('second'), 'frame', 'p1'), 9)
+        self.assertFalse(any(
+            item.get('combo_selected_speed') for item in engine.engine_state['modifiers']
         ))
