@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import * as Haptics from "expo-haptics";
 import { ApiError } from "../src/api";
 import {
   chooseRoomDeck,
@@ -12,21 +13,31 @@ import {
   lastBattle,
   leaveRoom,
   quickMatch,
+  quickStatus,
   rememberBattle,
+  rememberQuickFormat,
   rememberRoom,
   roomState,
+  savedQuickFormat,
   setRoomReady,
   type AiDeck,
   type BattleMode,
   type LastBattle,
 } from "../src/battle";
 import {
+  MATCH_FORMATS,
+  matchFormatLabel,
+  matchFormatsLabel,
+  savedFormats,
+  toggleFormat,
   mySeat,
   normalizeRoomCode,
   roomOptionsText,
   roomOutcome,
   seatDeckText,
   type JoinedRoom,
+  type MatchFormat,
+  type QuickStatus,
   type RoomKind,
   type RoomResponse,
   type RoomSeat,
@@ -61,6 +72,8 @@ type Tab = "ai" | RoomKind;
 const AI_ACCENT = "#5fc8c0";
 const TIMERS = [0, 10, 15, 30, 45, 60, 90, 120];
 const POLL_MS = 1500;
+/** 퀵 매치 메뉴의 대기 인원 갱신 주기 */
+const QUICK_COUNT_MS = 5000;
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -326,6 +339,17 @@ export default function Battle() {
   const [resume, setResume] = useState<LastBattle | null>(null);
   const [waitingSince, setWaitingSince] = useState(() => Date.now());
   const [, setClock] = useState(0);
+  // 퀵 매치 진행 방식. 웹 로비처럼 마지막에 고른 방식을 기억한다.
+  // 여러 개를 고르면 그중 어느 방식이든 매칭된다.
+  const [quickFormats, setQuickFormats] = useState<MatchFormat[]>(["single"]);
+  const [quickCounts, setQuickCounts] = useState<QuickStatus | null>(null);
+
+  useEffect(() => {
+    savedQuickFormat().then((saved) => {
+      const formats = savedFormats(saved);
+      if (formats) setQuickFormats(formats);
+    });
+  }, []);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -366,7 +390,13 @@ export default function Battle() {
   };
 
   const lobby = useRoom((url, started) => {
-    const kind = started.kind === "quick" ? "퀵 매치" : started.options.mode === "manual" ? "수동 대전" : "친구 대전";
+    if (started.kind === "quick") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    const kind =
+      started.kind === "quick"
+        ? `퀵 매치 · ${t(matchFormatLabel(started.options.format))}`
+        : started.options.mode === "manual"
+          ? "수동 대전"
+          : "친구 대전";
     void openSeat(url, `${mySeat(started).deck?.character ?? ""} · ${kind}`);
   });
   const { joined, room } = lobby;
@@ -382,6 +412,25 @@ export default function Battle() {
     const timer = setInterval(() => setClock((value) => value + 1), 1000);
     return () => clearInterval(timer);
   }, [quickWaiting]);
+
+  // 퀵 매치 메뉴: 진행 방식별로 지금 기다리는 플레이어 수. 대기 중에는 방 응답(quick_waiting)을 쓴다.
+  const quickIdle = tab === "quick" && !joined;
+  useEffect(() => {
+    if (!quickIdle) return;
+    let alive = true;
+    const load = () =>
+      quickStatus()
+        .then((data) => {
+          if (alive) setQuickCounts({ waiting: Number(data.waiting ?? 0), formats: data.formats });
+        })
+        .catch(() => undefined);
+    void load();
+    const timer = setInterval(load, QUICK_COUNT_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [quickIdle]);
 
   const loadAiDecks = useCallback(() => {
     setAiFailed(false);
@@ -657,9 +706,20 @@ export default function Battle() {
         {t("상대를 찾는 중…")} {Math.max(0, Math.floor((Date.now() - waitingSince) / 1000))}
         {t("초")}
       </Text>
-      <Text style={[styles.muted, { marginBottom: 10 }]}>
-        {room?.seats.host.deck?.character} {t("덱 · 자동 판정 · 레디 10초 · 효과 선택 30초")}
+      <Text style={[styles.muted, { marginBottom: room?.quick_waiting != null ? 4 : 10 }]}>
+        {room?.seats.host.deck?.character} {t("덱")} ·{" "}
+        {room?.options.formats?.length
+          ? t(matchFormatsLabel(room.options.formats))
+          : t(matchFormatLabel(room?.options.format))}{" "}
+        ·{" "}
+        {t("자동 판정 · 레디 10초 · 효과 선택 30초")}
       </Text>
+      {room?.quick_waiting != null && (
+        <Text style={[styles.muted, { marginBottom: 10 }]}>
+          {t("지금 매칭 중인 플레이어")} {room.quick_waiting}
+          {t("명")}
+        </Text>
+      )}
       <Button label="매칭 취소" danger onPress={() => void lobby.leave()} />
       {lobby.error ? <Notice text={lobby.error} /> : null}
     </View>
@@ -667,9 +727,58 @@ export default function Battle() {
     <>
       <View style={{ flexDirection: "row" }}>{deckSlot("내 덱", mine, setMine)}</View>
       <View style={[styles.panel, { marginTop: space.md }]}>
-        <Text style={styles.muted}>
-          {t("덱만 정하면 지금 퀵 매치를 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}
+        <Text style={[styles.text, { fontWeight: "700", marginBottom: 8 }]}>{t("진행 방식(여러 개 선택 가능)")}</Text>
+        <View style={battleStyles.formats}>
+          {MATCH_FORMATS.map((item) => {
+            const active = quickFormats.includes(item.key);
+            const waitingHere = quickCounts?.formats?.[item.key];
+            return (
+              <Pressable
+                key={item.key}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: active }}
+                onPress={() => {
+                  const next = toggleFormat(quickFormats, item.key);
+                  setQuickFormats(next);
+                  void rememberQuickFormat(next);
+                }}
+                style={[battleStyles.format, active && battleStyles.formatActive]}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Icon
+                    name={active ? "checkbox" : "square-outline"}
+                    size={16}
+                    color={active ? colors.accent : colors.muted}
+                  />
+                  <Text style={[styles.text, { fontWeight: "700" }, active && { color: colors.accent }]}>{t(item.label)}</Text>
+                </View>
+                <Text style={styles.muted}>{t(item.hint)}</Text>
+                {waitingHere ? (
+                  <Text style={[styles.muted, { color: colors.accent }]}>
+                    {waitingHere}
+                    {t("명 대기")}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={[styles.muted, { marginTop: 8 }]}>
+          {quickFormats.length === MATCH_FORMATS.length
+            ? t("어느 방식이든 매칭됩니다.")
+            : quickFormats.length > 1
+              ? `${t(matchFormatsLabel(quickFormats))} ${t("중 어느 방식이든 매칭됩니다.")}`
+            : t("상관없다면 여러 방식을 함께 고르세요. 더 빨리 매칭됩니다.")}
         </Text>
+        <Text style={[styles.muted, { marginTop: 4 }]}>
+          {t("덱과 진행 방식을 정하면 고른 방식 중 하나로 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}
+        </Text>
+        {quickCounts != null && (
+          <Text style={[styles.muted, { marginTop: 4 }]}>
+            {t("지금 매칭 중인 플레이어")} {quickCounts.waiting}
+            {t("명")}
+          </Text>
+        )}
       </View>
       {lobby.error ? <Notice text={lobby.error} /> : null}
       <Button
@@ -681,7 +790,7 @@ export default function Battle() {
         onPress={() =>
           void run(async () => {
             setWaitingSince(Date.now());
-            await lobby.enter("quick", () => quickMatch(mine!));
+            await lobby.enter("quick", () => quickMatch(mine!, quickFormats));
           })
         }
       />
@@ -746,6 +855,21 @@ export default function Battle() {
 }
 
 const battleStyles = StyleSheet.create({
+  formats: {
+    flexDirection: "row",
+    gap: space.sm,
+  },
+  format: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    padding: space.sm,
+    gap: 2,
+  },
+  formatActive: {
+    borderColor: colors.accent,
+  },
   versus: {
     flexDirection: "row",
     alignItems: "stretch",

@@ -196,6 +196,12 @@ export async function checkPreparation(active: PrepActive): Promise<ValidationRe
   return data.report;
 }
 
+/** 다음 게임에서 바꿀 내 덱. 로그인 없는 앱 WebView는 좌석 계정의 덱을 받는다. */
+export async function preparationDecks<T>(): Promise<{ decks: T[]; login_required?: boolean }> {
+  const { target, ...seat } = seatBody();
+  return postJson(`/battlelog/simulator/${encodeURIComponent(target.view)}/preparation/decks/`, seat);
+}
+
 export type PreparationAction = "save" | "ready" | "cancel" | "next_game" | "select_deck";
 
 export async function sendPreparation(

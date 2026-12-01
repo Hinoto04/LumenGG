@@ -175,6 +175,7 @@ GET simulator/<view_token>/card-metadata/?ids=109,110   (최대 200개)
 | `GET /battlelog/play/api/ai-decks/` | 로비에 내놓을 AI 상대 목록 `{ai_decks: [{id, name, description, style, style_label, character, character_id, character_img, deck_id, deck_name}]}`. 관리자 화면 AI 덱에서 등록한다(`docs/AI_DECK_PROFILE.md`) |
 | `POST /battlelog/play/api/new/` | `{p1_deck, p2_deck, opponent: ai\|human, mode: automatic\|manual, ready_timeout_seconds, effect_timeout_seconds}` → `{view_token, mode, seats, urls, legacy?}`. AI 대전은 `p2_deck` 대신 `ai_deck`(AI 덱 ID)을 보내고, 그 덱의 AI 설정이 세션에 고정된다. 예전 앱처럼 `p2_deck`만 보내도 되며, 그 덱이 등록된 AI 덱이면 설정을 함께 쓴다 |
 | `POST /battlelog/simulator/<view>/preparation/check/` | 덱 준비 후보를 저장하지 않고 검사(`validate(stage='setup')`) |
+| `POST /battlelog/simulator/<view>/preparation/decks/` | 다음 게임 덱 바꾸기용 내 덱 목록(`seat`, `seat_token`). 로그인하지 않았으면 그 자리 계정의 덱 |
 | `POST /api/mobile/v1/simulator/sessions` | 앱용(JWT). 본문은 위와 같고 `urls`가 절대 주소다 |
 | `GET /api/mobile/v1/simulator/ai-decks?language=` | 앱용. 웹 로비와 같은 AI 상대 목록(`play_views.ai_deck_rows`), `character_img`는 절대 주소다 |
 
@@ -258,6 +259,8 @@ cd play; npm run build:django   # → LumenGG/static/play/play.js, play.css
 - 다음 게임 준비(게임 2부터)에서는 "덱 바꾸기"로 덱을 바꿀 수 있다(`preparation_action: select_deck`, `deck_id`).
   서버는 요청한 플레이어 계정으로 덱 권한을 보고, 이 대전의 규정으로 스냅숏을 만들어 등록 검증과 자동 모드 지원 카드를 확인한다
   (`preparation_services._next_game_registration`). 준비 완료 상태에서는 바꿀 수 없고, 바꾸면 상대(사람)의 준비 완료도 풀린다.
+  앱 WebView처럼 로그인 없이 좌석 토큰으로 들어온 플레이어는, 대전을 시작할 때 세션 문서에 남긴 자리 계정
+  (`document.seat_users = {p1, p2}`, envelope에는 싣지 않는다)으로 덱 권한을 보고 내 덱 목록(`preparation/decks/`)을 받는다.
 - 진행 방식(`match`, `battlelog/play_match.py`): 퀵 매치로 만든 대전은 envelope에 `match`가 온다.
   `{format: single|bo3|endless, game_number, wins: {p1, p2}, wins_needed, over, winner}`. 승수는 끝난 게임만 세고 무승부는 넣지 않는다.
   단판은 한 판, 3판 2선승은 누가 2승하면 `over`이고 서버가 `next_game`을 거절한다. 종료 화면은 전적을 보여 주고,
@@ -567,11 +570,14 @@ DB 없이 만들려면 `-Synthetic`을 붙인다(이미지 없는 합성 카드)
   초대 링크(`/battlelog/simulator/?room=CODE`)가 생긴다. 참가자가 코드나 링크로 들어오면 각자 자기 덱만 고르고, 둘 다 "준비 완료"하면
   대전을 만든다(방장 p1, 참가자 p2). 방장은 자동 판정·수동(샌드박스)과 제한 시간을 정한다. 상대에게는 내 덱의 캐릭터만 보인다.
   덱을 바꾸면 준비가 풀린다. 덱 권한은 그 덱을 고른 플레이어 계정으로 확인한다(`start_session(..., player2_user=)`).
-- **퀵 매치**: 덱과 진행 방식(단판 · 매치(3판 2선승) · 무한)을 정하고 기다리면, 같은 때 같은 방식으로 기다리는 다른 플레이어(다른 계정)와
-  짝을 지어 바로 자동 판정 대전을 만든다(레디 10초 · 효과 선택 30초). 방식은 `room.options.format`과 세션 `match.format`에 남고,
+- **퀵 매치**: 덱과 받아들일 진행 방식(단판 · 매치(3판 2선승) · 무한 중 하나 이상)을 정하고 기다리면, 고른 방식이 하나라도 겹치는
+  다른 플레이어(다른 계정) 중 가장 오래 기다린 사람과 짝을 지어 바로 자동 판정 대전을 만든다(레디 10초 · 효과 선택 30초).
+  어느 쪽이든 상관없는 사람은 여러 방식을 고르면 된다. 겹치는 방식이 여럿이면 단판 → 매치 → 무한 순서로 앞선 것을 쓴다
+  (`play_match.common_format`). 대기 중에는 `room.options.formats`(받아들이는 방식들, 하나만 골랐으면 `format`도)가,
+  짝이 지어지면 정해진 방식이 `room.options.format`과 세션 `match.format`에 남는다. 예전 본문의 `format` 하나도 받고,
   방식을 보내지 않는 예전 앱은 `endless`로 본다. 고른 방식은 기기에 기억한다. 화면이 20초 넘게 소식이 없는 대기자는 짝을 짓지 않는다.
-  메뉴와 대기 화면에 지금 매칭을 기다리는 플레이어 수(짝짓기 후보와 같은 기준, 나 포함)를 보여 준다. 메뉴는 방식별 대기 인원도,
-  대기 화면은 같은 방식으로 기다리는 인원을 보여 준다.
+  메뉴와 대기 화면에 지금 매칭을 기다리는 플레이어 수(짝짓기 후보와 같은 기준, 나 포함)를 보여 준다. 메뉴는 방식별 대기 인원도
+  (여러 방식을 고른 사람은 방식마다 한 번씩 센다), 대기 화면은 내가 고른 방식 중 하나로 기다리는 인원을 보여 준다.
   짝이 지어지면 소리·탭 제목·진동과, 다른 탭을 보고 있으면 브라우저 알림(시작 버튼을 누를 때 권한을 묻는다)으로 알리고,
   "매칭 완료! 상대: 이름 · 캐릭터"를 1.6초 보여 준 뒤 대전으로 옮긴다.
 - **덱 준비**: `preparation.players[side].character`(`name`, `img`, `icon_img`, `color`)는 상대에게도 온다. 준비 화면 머리에
@@ -589,7 +595,7 @@ API(모두 POST, JSON). 자리 토큰은 주소에 싣지 않고 본문 `token`�
 | `/battlelog/play/api/rooms/<code>/deck/` | `token`, `deck_id` | 내 덱 고르기(준비 해제) |
 | `/battlelog/play/api/rooms/<code>/ready/` | `token`, `ready` | 준비. 둘 다 준비하면 대전 생성 |
 | `/battlelog/play/api/rooms/<code>/leave/` | `token` | 나가기(방장이 나가면 방이 닫힌다) |
-| `/battlelog/play/api/quick/` | `deck_id`, `format?`(`single`·`bo3`·`endless`, 기본 `endless`) | 퀵 매치 대기 또는 같은 방식끼리 바로 짝짓기. 대기 중 `room.quick_waiting`(같은 방식으로 기다리는 플레이어 수) |
+| `/battlelog/play/api/quick/` | `deck_id`, `formats?`(`single`·`bo3`·`endless` 목록 또는 쉼표 문자열), 예전 `format?` 하나, 둘 다 없으면 `endless` | 퀵 매치 대기 또는 방식이 겹치는 상대와 바로 짝짓기. 대기 중 `room.quick_waiting`(고른 방식 중 하나로 기다리는 플레이어 수) |
 | `/battlelog/play/api/quick/status/` (GET) | 없음 | 퀵 매치 메뉴: `{ok, waiting, formats}` 지금 매칭을 기다리는 플레이어 수(전체·방식별) |
 
 대전이 만들어지면 `room.status = "started"`이고, 요청한 자리에게만 `play_url`(자기 좌석 주소)을 준다. 로비는 그 주소로 옮겨 간다.
@@ -604,4 +610,5 @@ API(모두 POST, JSON). 자리 토큰은 주소에 싣지 않고 본문 `token`�
 |---|---|
 | `simulator/rooms` | `rooms/` |
 | `simulator/rooms/<code>/state·join·deck·ready·leave` | `rooms/<code>/…/` |
-| `simulator/quick` | `quick/` |
+| `simulator/quick` | `quick/` (본문 `formats` 목록, 예전 `format` 하나, 생략하면 endless) |
+| `simulator/quick/status` (GET) | `quick/status/` |

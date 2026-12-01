@@ -14,7 +14,58 @@ export interface RoomSeat {
   me: boolean;
 }
 
+/** 퀵 매치 진행 방식(서버 battlelog/play_match.py). 같은 방식을 고른 플레이어끼리만 짝을 짓는다. */
+export type MatchFormat = "single" | "bo3" | "endless";
+
+export const MATCH_FORMATS: { key: MatchFormat; label: string; hint: string }[] = [
+  { key: "single", label: "단판", hint: "한 판으로 끝납니다" },
+  { key: "bo3", label: "매치", hint: "3판 2선승" },
+  { key: "endless", label: "무한", hint: "원할 때까지 이어 합니다" },
+];
+
+export function isMatchFormat(value: unknown): value is MatchFormat {
+  return MATCH_FORMATS.some((item) => item.key === value);
+}
+
+export function matchFormatLabel(format: MatchFormat | undefined): string {
+  if (format === "bo3") return "매치(3판 2선승)";
+  return format === "single" ? "단판" : "무한";
+}
+
+/** 퀵 매치에서 받아들일 방식 여러 개: "단판 / 무한", 셋 다면 "모든 방식" */
+export function matchFormatsLabel(formats: MatchFormat[]): string {
+  if (formats.length >= MATCH_FORMATS.length) return "모든 방식";
+  return MATCH_FORMATS.filter((item) => formats.includes(item.key))
+    .map((item) => matchFormatLabel(item.key))
+    .join(" / ");
+}
+
+/** 방식 하나를 켜고 끈다. 마지막 하나는 끌 수 없다. 순서는 MATCH_FORMATS를 따른다. */
+export function toggleFormat(formats: MatchFormat[], format: MatchFormat): MatchFormat[] {
+  const on = formats.includes(format);
+  if (on && formats.length === 1) return formats;
+  return MATCH_FORMATS.map((item) => item.key).filter((key) => (key === format ? !on : formats.includes(key)));
+}
+
+/** 저장해 둔 값(예전 버전은 방식 하나)을 방식 목록으로 */
+export function savedFormats(value: unknown): MatchFormat[] | null {
+  if (isMatchFormat(value)) return [value];
+  if (!Array.isArray(value)) return null;
+  const formats = MATCH_FORMATS.map((item) => item.key).filter((key) => value.includes(key));
+  return formats.length ? formats : null;
+}
+
+/** 퀵 매치 대기 인원. formats는 진행 방식별 인원 */
+export interface QuickStatus {
+  waiting: number;
+  formats?: Partial<Record<MatchFormat, number>>;
+}
+
 export interface RoomOptions {
+  /** 퀵 매치 진행 방식(짝이 지어지면 정해진다) */
+  format?: MatchFormat;
+  /** 퀵 매치에서 받아들이는 방식들 */
+  formats?: MatchFormat[];
   mode?: string;
   ready_timeout_seconds?: number;
   effect_timeout_seconds?: number;
@@ -30,6 +81,8 @@ export interface RoomView {
   error: string;
   /** 대전이 시작되면 내 좌석 주소(절대 주소) */
   play_url?: string;
+  /** 퀵 매치 대기 중: 같은 방식으로 기다리는 플레이어 수(나 포함) */
+  quick_waiting?: number;
   /** 방 초대 링크(사이트 로비) */
   invite_url?: string;
 }

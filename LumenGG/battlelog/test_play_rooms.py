@@ -130,6 +130,31 @@ class PlayRoomTests(TestCase):
         bad = self.post(Client(), 'playQuick', {'deck_id': self.decks[0].id, 'format': 'bo5'})
         self.assertEqual(bad.status_code, 400)
 
+    def test_quick_match_with_several_formats_pairs_with_any_overlap(self):
+        """상관없는 사람은 여러 방식을 고르고, 하나라도 겹치는 상대와 짝을 짓는다."""
+        both = self.post(Client(), 'playQuick', {'deck_id': self.decks[0].id, 'formats': ['bo3', 'endless']}).json()
+        self.assertEqual(both['room']['options']['formats'], ['bo3', 'endless'])
+        self.assertNotIn('format', both['room']['options'])
+        status = Client().get(reverse('battlelog:playQuickStatus')).json()
+        # 여러 방식을 고른 사람은 방식별로 한 번씩, 전체로는 한 번 센다.
+        self.assertEqual(status, {'ok': True, 'waiting': 1, 'formats': {'single': 0, 'bo3': 1, 'endless': 1}})
+        single = self.post(Client(), 'playQuick', {'deck_id': self.decks[1].id, 'formats': ['single']}).json()
+        self.assertEqual(single['room']['status'], 'waiting')
+        self.assertEqual(single['room']['quick_waiting'], 1)
+        self.assertEqual(Client().get(reverse('battlelog:playQuickStatus')).json()['waiting'], 2)
+        # 셋 다 괜찮은 사람은 가장 오래 기다린 사람과 짝을 짓고, 겹치는 방식 중 앞선 것을 쓴다.
+        anything = self.post(Client(), 'playQuick', {'deck_id': self.decks[1].id, 'formats': ['endless', 'single', 'bo3']}).json()
+        self.assertEqual(anything['room']['code'], both['room']['code'])
+        self.assertEqual(anything['room']['status'], 'started')
+        room = SimulatorRoom.objects.get(code=both['room']['code'])
+        self.assertEqual(room.options['format'], 'bo3')
+        # 쉼표로 이은 문자열도 받고, 잘못된 방식이 섞이면 거절한다.
+        loose = self.post(Client(), 'playQuick', {'deck_id': self.decks[0].id, 'formats': 'endless,single'}).json()
+        self.assertEqual(loose['room']['code'], single['room']['code'])
+        self.assertEqual(SimulatorRoom.objects.get(code=single['room']['code']).options['format'], 'single')
+        bad = self.post(Client(), 'playQuick', {'deck_id': self.decks[0].id, 'formats': ['bo3', 'bo5']})
+        self.assertEqual(bad.status_code, 400)
+
     def test_site_start_page_is_the_game_client_lobby(self):
         response = self.client.get(reverse('battlelog:simulatorStart'))
         self.assertContains(response, 'play/play.js')

@@ -107,3 +107,11 @@ def room_leave(request, body, code):
 def quick(request, body):
     room, token = play_rooms.quick_match(request.user, body)
     return _room_response(request, room, token, status=201)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def quick_status(request):
+    """퀵 매치 메뉴: 지금 매칭을 기다리는 플레이어 수(전체·진행 방식별). 숫자만 준다."""
+    # 여러 방식을 받아들이는 사람은 방식별 인원에 각각 들어가므로 전체 인원은 따로 센다.
+    return Response({'ok': True, 'waiting': play_rooms.quick_waiting_count(), 'formats': play_rooms.quick_waiting_counts()})

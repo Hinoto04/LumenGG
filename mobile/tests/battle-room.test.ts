@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  MATCH_FORMATS,
+  isMatchFormat,
+  matchFormatLabel,
+  matchFormatsLabel,
   mySeat,
   normalizeRoomCode,
   roomOptionsText,
   roomOutcome,
+  savedFormats,
   seatDeckText,
+  toggleFormat,
   type RoomSeat,
   type RoomView,
 } from "../src/battle-room";
@@ -53,4 +59,30 @@ test("a started room opens my seat, a closed one ends the wait", () => {
     url: "https://x/battlelog/play/?seat=p2",
   });
   assert.deepEqual(roomOutcome(room({ status: "closed" })), { kind: "closed" });
+});
+
+test("quick match formats match the server and older rooms read as endless", () => {
+  assert.deepEqual(MATCH_FORMATS.map((item) => item.key), ["single", "bo3", "endless"]);
+  assert.ok(isMatchFormat("bo3"));
+  assert.ok(!isMatchFormat("bo5"));
+  assert.ok(!isMatchFormat(null));
+  assert.equal(matchFormatLabel("bo3"), "매치(3판 2선승)");
+  assert.equal(matchFormatLabel("single"), "단판");
+  // 방식을 모르는 예전 방은 서버 기본값(무한)으로 보여 준다.
+  assert.equal(matchFormatLabel(undefined), "무한");
+});
+
+test("several quick match formats can be chosen and at least one stays on", () => {
+  assert.deepEqual(toggleFormat(["single"], "endless"), ["single", "endless"]);
+  assert.deepEqual(toggleFormat(["endless", "single"], "bo3"), ["single", "bo3", "endless"]);
+  assert.deepEqual(toggleFormat(["single", "bo3"], "single"), ["bo3"]);
+  // 마지막 하나는 끌 수 없다.
+  assert.deepEqual(toggleFormat(["bo3"], "bo3"), ["bo3"]);
+  assert.equal(matchFormatsLabel(["single", "endless"]), "단판 / 무한");
+  assert.equal(matchFormatsLabel(["single", "bo3", "endless"]), "모든 방식");
+  // 예전 버전이 저장한 방식 하나도 읽는다.
+  assert.deepEqual(savedFormats("bo3"), ["bo3"]);
+  assert.deepEqual(savedFormats(["endless", "bo5", "single"]), ["single", "endless"]);
+  assert.equal(savedFormats([]), null);
+  assert.equal(savedFormats(null), null);
 });

@@ -1,8 +1,10 @@
 """대전 진행 방식(단판·매치·무한)과 같은 상대와 이어 하는 게임의 전적.
 
 덱 준비가 있는 대전은 한 판이 끝나면 같은 상대와 다음 게임을 이어 할 수 있다
-(``preparation_action: next_game``). 퀵 매치는 시작할 때 방식을 고르고, 같은 방식을
-고른 플레이어끼리만 짝을 짓는다. 방식은 세션 문서 ``match.format``에 남긴다.
+(``preparation_action: next_game``). 퀵 매치는 시작할 때 받아들일 방식을 하나 이상 고르고,
+고른 방식이 하나라도 겹치는 플레이어끼리 짝을 짓는다. 겹치는 방식이 여럿이면
+``MATCH_FORMATS`` 순서(단판 → 매치 → 무한)로 앞선 것을 쓴다. 정해진 방식은 세션 문서
+``match.format``에 남긴다.
 
 - single: 단판. 한 판이 끝나면 대전도 끝난다.
 - bo3: 3판 2선승. 먼저 2승한 쪽이 매치를 이긴다(무승부 판은 승수에 넣지 않는다).
@@ -25,6 +27,36 @@ def normalize_match_format(value, default=DEFAULT_QUICK_FORMAT):
     if value not in MATCH_FORMATS:
         raise ValueError('대전 진행 방식이 올바르지 않습니다.')
     return value
+
+
+def normalize_match_formats(value=None, single=None):
+    """퀵 매치에서 받아들일 방식 목록. ``value``는 목록이나 쉼표로 이은 문자열이다.
+
+    목록이 없으면 예전 본문의 ``single``(``format`` 하나)을, 그것도 없으면 기본값을 쓴다.
+    결과는 ``MATCH_FORMATS`` 순서이고 중복이 없다.
+    """
+    if isinstance(value, str):
+        value = [part for part in value.split(',')]
+    if value in (None, '') or (isinstance(value, (list, tuple)) and not any(str(v or '').strip() for v in value)):
+        return [normalize_match_format(single)]
+    if not isinstance(value, (list, tuple)):
+        raise ValueError('대전 진행 방식이 올바르지 않습니다.')
+    chosen = {normalize_match_format(item, default='') for item in value if str(item or '').strip()}
+    return [fmt for fmt in MATCH_FORMATS if fmt in chosen]
+
+
+def accepted_formats(options):
+    """퀵 매치 대기실이 받아들이는 방식 목록(예전 대기실은 ``format`` 하나)."""
+    options = options or {}
+    formats = [fmt for fmt in options.get('formats') or [] if fmt in MATCH_FORMATS]
+    if formats:
+        return formats
+    return [options['format']] if options.get('format') in MATCH_FORMATS else []
+
+
+def common_format(mine, theirs):
+    """둘 다 받아들이는 방식 중 ``MATCH_FORMATS`` 순서로 앞선 것. 없으면 None."""
+    return next((fmt for fmt in MATCH_FORMATS if fmt in mine and fmt in theirs), None)
 
 
 def game_winner(state):

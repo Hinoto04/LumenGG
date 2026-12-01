@@ -322,6 +322,16 @@ def _initial_state(player1_name, player2_name, player1_deck, player2_deck):
     return state
 
 
+def seat_user(session, side):
+    """대전을 시작할 때 그 자리에 앉은 계정(없으면 None). ``create_simulator_session(seat_users=)``"""
+    from django.contrib.auth import get_user_model
+
+    user_id = ((session.document or {}).get('seat_users') or {}).get(side)
+    if not user_id:
+        return None
+    return get_user_model().objects.filter(pk=user_id, is_active=True).first()
+
+
 def can_view_deck_for_simulator(user, deck):
     visibility = Deck.VISIBILITY_PRIVATE if deck.private else deck.visibility
     if visibility in (Deck.VISIBILITY_PUBLIC, Deck.VISIBILITY_UNLISTED):
@@ -357,10 +367,14 @@ def create_simulator_session(
     regulation_version=None,
     ai_deck=None,
     match_format=None,
+    seat_users=None,
 ):
     """``ai_deck``: a ``SimulatorAIDeck`` whose profile the AI seat(s) use.
 
     ``match_format``: 같은 상대와 다음 게임을 몇 판까지 이어 할지(``play_match``). 덱 준비가 있는 대전에만 남긴다.
+
+    ``seat_users``: 자리별 플레이어 계정 id(``{'p1': id, 'p2': id}``). 앱 WebView처럼 로그인 없이
+    좌석 토큰으로 들어온 플레이어가 다음 게임에서 자기 덱으로 바꿀 때 그 계정으로 덱 권한을 본다.
     """
     controllers = {player1_controller, player2_controller}
     if not controllers <= {LumenSimulatorSession.CONTROLLER_HUMAN, LumenSimulatorSession.CONTROLLER_AI}:
@@ -450,6 +464,9 @@ def create_simulator_session(
         if match_format:
             from .play_match import normalize_match_format
             document['match'] = {'format': normalize_match_format(match_format)}
+        owners = {side: user_id for side, user_id in (seat_users or {}).items() if side in ('p1', 'p2') and user_id}
+        if owners:
+            document['seat_users'] = owners
         for player in document['state']['players'].values():
             player.update(hp=0, initial_hp=0, passive_state={}, zones={zone: [] for zone in ZONES})
         document['initial_state'] = copy.deepcopy(document['state'])

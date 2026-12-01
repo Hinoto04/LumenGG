@@ -278,6 +278,45 @@ class MatchFormatTests(TestCase):
         session = self.prepare(session, 'p1', 'select_deck', deck_id=private.id, user=self.user)
         self.assertEqual(session.document['preparation']['players']['p1']['registered']['deck_id'], private.id)
 
+    def test_app_webview_without_login_changes_deck_as_the_seat_owner(self):
+        """앱 WebView는 로그인 없이 좌석 토큰으로 들어온다. 자리 계정으로 덱 권한을 보고 내 덱 목록을 준다."""
+        import json
+
+        from django.contrib.auth.models import User
+        from django.test import Client
+
+        stranger = User.objects.create_user('seat-p2')
+        session = create_simulator_session('A', 'B', self.deck, self.deck, match_format='endless',
+            seat_users={'p1': self.user.id, 'p2': stranger.id})
+        session = self.play_game(session, 'p1')
+        session = self.prepare(session, 'p1', 'next_game')
+        self.assertNotIn('seat_users', json.dumps(serialize_simulator_session(session, 'p2')))
+        private = self.other_deck(visibility='private')
+        # 상대 자리 계정은 내 비공개 덱을 쓸 수 없다.
+        with self.assertRaisesMessage(ValueError, '권한'):
+            self.prepare(session, 'p2', 'select_deck', deck_id=private.id)
+        session = self.prepare(session, 'p1', 'select_deck', deck_id=private.id)
+        self.assertEqual(session.document['preparation']['players']['p1']['registered']['deck_id'], private.id)
+        self.assertEqual(session.document['seat_users'], {'p1': self.user.id, 'p2': stranger.id})
+
+        url = f'/battlelog/simulator/{session.view_token}/preparation/decks/'
+        client = Client()
+        listed = client.post(url, {'seat': 'p1', 'seat_token': session.player1_token}, content_type='application/json')
+        self.assertIn(private.id, [row['id'] for row in listed.json()['decks']])
+        other_side = client.post(url, {'seat': 'p2', 'seat_token': session.player2_token}, content_type='application/json')
+        self.assertEqual(other_side.json()['decks'], [])
+        denied = client.post(url, {'seat': 'p1', 'seat_token': 'wrong'}, content_type='application/json')
+        self.assertEqual(denied.status_code, 403)
+
+    def test_quick_match_records_both_seat_owners(self):
+        from django.contrib.auth.models import User
+        from .play_start import start_session
+
+        guest = User.objects.create_user('quick-guest')
+        session = start_session(self.user, player1_deck_id=self.deck.id, player2_deck_id=self.deck.id,
+            mode='manual', player2_user=guest, match_format='bo3')
+        self.assertEqual(session.document['seat_users'], {'p1': self.user.id, 'p2': guest.id})
+
     def test_sessions_without_a_format_keep_unlimited_next_games(self):
         session = self.play_game(create_simulator_session('A', 'B', self.deck, self.deck), 'p1')
         self.assertIsNone(serialize_simulator_session(session)['match'])

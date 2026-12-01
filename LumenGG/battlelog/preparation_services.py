@@ -43,7 +43,7 @@ def _next_game_registration(locked, preparation, side, body, user):
     from deck.models import Deck, RegulationVersion
     from deck.traits import trait_choices
     from deck.validation import snapshot_deck, validate
-    from .simulator_services import can_view_deck_for_simulator
+    from .simulator_services import can_view_deck_for_simulator, seat_user
 
     if (preparation.get('game_number') or 1) < 2:
         raise ValueError('덱은 게임이 끝난 뒤 다음 게임을 준비할 때 바꿀 수 있습니다.')
@@ -51,6 +51,9 @@ def _next_game_registration(locked, preparation, side, body, user):
         deck = Deck.objects.select_related('character').get(id=int(body.get('deck_id')), deleted=False)
     except (Deck.DoesNotExist, TypeError, ValueError):
         raise ValueError('덱을 찾을 수 없습니다.') from None
+    if not user or not user.is_authenticated:
+        # 앱 WebView는 로그인 없이 좌석 토큰으로 들어온다. 그 자리에 앉은 계정으로 본다.
+        user = seat_user(locked, side)
     if not can_view_deck_for_simulator(user or AnonymousUser(), deck):
         raise ValueError('이 덱을 쓸 권한이 없습니다.')
     if not deck.trait_card_id and trait_choices(deck.character_id).count() > 1:
@@ -111,7 +114,7 @@ def perform_simulator_preparation(session, body, user=None):
             if locked.mode == 'automatic':
                 from .automatic_services import initialize_automatic_document
                 initialized = initialize_automatic_document(state, locked.ruleset_release, seed=f'{locked.view_token}:game:{updated["game_number"]}', settings=document.get('pending_settings'))
-                initialized.update({k: document[k] for k in ('games', 'match', 'ai_policy', 'ai_deck', 'pending_settings') if k in document})
+                initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'pending_settings') if k in document})
                 document = initialized
             else:
                 document.update(initial_state=copy.deepcopy(state), state=state, events=[])

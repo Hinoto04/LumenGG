@@ -20,7 +20,7 @@ from django.utils import timezone
 from deck.models import Deck
 
 from .models import LumenSimulatorSession, SimulatorRoom
-from .play_match import MATCH_FORMATS, normalize_match_format
+from .play_match import MATCH_FORMATS, accepted_formats, common_format, normalize_match_formats
 from .play_start import opens_in_game_client, play_url, start_session
 from .simulator_services import can_view_deck_for_simulator
 
@@ -118,8 +118,8 @@ def room_view(room, token):
         'error': room.error,
     }
     if room.kind == SimulatorRoom.KIND_QUICK and room.status == SimulatorRoom.STATUS_WAITING:
-        # 퀵 매치 대기 화면: 지금 같은 진행 방식으로 매칭을 기다리는 플레이어 수(나 포함)
-        payload['quick_waiting'] = quick_waiting_count((room.options or {}).get('format'))
+        # 퀵 매치 대기 화면: 지금 내가 고른 방식 중 하나로 매칭을 기다리는 플레이어 수(나 포함)
+        payload['quick_waiting'] = quick_waiting_count(accepted_formats(room.options))
     if room.status == SimulatorRoom.STATUS_STARTED and room.session_id and seat:
         session = room.session
         role = 'p1' if seat == 'host' else 'p2'
@@ -297,23 +297,27 @@ def _quick_waiting(now=None):
     )
 
 
-def quick_waiting_count(match_format=None):
+def quick_waiting_count(match_formats=None):
     """퀵 매치 메뉴에 보여 줄, 지금 매칭을 기다리는 플레이어 수(나를 포함할 수 있다).
 
-    ``match_format``을 주면 그 진행 방식으로 기다리는 사람만 센다(짝을 지을 수 있는 사람).
+    ``match_formats``(방식 하나나 목록)를 주면 그중 하나라도 받아들이는 사람만 센다(짝을 지을 수 있는 사람).
     """
-    counts = quick_waiting_counts()
-    if match_format:
-        return counts.get(match_format, 0)
-    return sum(counts.values())
+    if isinstance(match_formats, str):
+        match_formats = [match_formats]
+    rows = [accepted_formats(options) for options in _quick_waiting().values_list('options', flat=True)]
+    if match_formats:
+        return sum(1 for formats in rows if set(formats) & set(match_formats))
+    return len(rows)
 
 
 def quick_waiting_counts():
-    """진행 방식별 대기 인원. 대기실은 몇 개뿐이라 옵션을 읽어 직접 센다(DB마다 JSON 조회가 달라서)."""
+    """진행 방식별 대기 인원. 여러 방식을 받아들이는 사람은 각 방식에 한 번씩 센다.
+
+    대기실은 몇 개뿐이라 옵션을 읽어 직접 센다(DB마다 JSON 조회가 달라서).
+    """
     counts = {fmt: 0 for fmt in MATCH_FORMATS}
     for options in _quick_waiting().values_list('options', flat=True):
-        fmt = (options or {}).get('format')
-        if fmt in counts:
+        for fmt in accepted_formats(options):
             counts[fmt] += 1
     return counts
 
@@ -326,7 +330,8 @@ def quick_match(user, body):
     user = _user_or_none(user)
     deck = _load_deck(user, body.get('deck_id'))
     try:
-        match_format = normalize_match_format(body.get('format'))
+        # formats: 받아들일 방식 목록(여러 개 가능). 예전 클라이언트는 format 하나, 그것도 없으면 무한.
+        match_formats = normalize_match_formats(body.get('formats'), body.get('format'))
     except ValueError as exc:
         raise RoomError(str(exc)) from None
     name = _display_name(user, str(body.get('name') or '플레이어')[:40])
@@ -336,9 +341,10 @@ def quick_match(user, body):
         if user is not None:
             # 같은 계정끼리는 짝을 짓지 않는다(같은 사람이 두 창에서 기다리는 경우).
             waiting = waiting.exclude(host_user=user)
-        # 같은 진행 방식(단판·매치·무한)을 고른 사람끼리만 짝을 짓는다.
-        partner = next((row for row in waiting if (row.options or {}).get('format') == match_format), None)
+        # 고른 진행 방식(단판·매치·무한)이 하나라도 겹치는, 가장 오래 기다린 사람과 짝을 짓는다.
+        partner = next((row for row in waiting if common_format(match_formats, accepted_formats(row.options))), None)
         if partner:
+            partner.options = {**(partner.options or {}), 'format': common_format(match_formats, accepted_formats(partner.options))}
             partner.guest_token = _new_token()
             partner.guest_user = user
             partner.guest_name = name
@@ -352,7 +358,11 @@ def quick_match(user, body):
         try:
             room = SimulatorRoom.objects.create(
                 code=_new_code(), kind=SimulatorRoom.KIND_QUICK,
-                options={'mode': LumenSimulatorSession.MODE_AUTOMATIC, **TIMER_DEFAULTS, 'format': match_format},
+                options={
+                    'mode': LumenSimulatorSession.MODE_AUTOMATIC, **TIMER_DEFAULTS, 'formats': match_formats,
+                    # 방식을 하나만 골랐으면 대기 중에도 정해져 있다. 여럿이면 짝이 지어질 때 정한다.
+                    **({'format': match_formats[0]} if len(match_formats) == 1 else {}),
+                },
                 host_token=_new_token(), host_user=user, host_name=name,
                 host_deck=deck, host_ready=True,
                 expires_at=now + QUICK_LIFETIME,

@@ -11,6 +11,7 @@ import {
   isTrait,
   isUltimate,
   moveCopy,
+  preparationDecks,
   sendPreparation,
   swapCounts,
   totals,
@@ -20,7 +21,6 @@ import {
 } from "./model";
 import { cardCount, t } from "../i18n";
 import { DeckPicker, type DeckRow } from "../Lobby";
-import { getJson } from "../net/http";
 import { matchScoreText } from "../matchFormat";
 
 const ZONE_LABELS: Record<PrepZone, string> = {
@@ -137,7 +137,7 @@ function DeckChange({ envelope, disabled }: { envelope: PlayEnvelope; disabled: 
 
   useEffect(() => {
     if (!open) return;
-    getJson<{ decks: DeckRow[]; login_required?: boolean }>("/battlelog/play/api/decks/?mine=1")
+    preparationDecks<DeckRow>()
       .then((data) => {
         setMine(data.decks);
         setLoginRequired(!!data.login_required);

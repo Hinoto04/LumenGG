@@ -3,7 +3,7 @@ import { DeckPicker, TimerSelect, type DeckRow } from "./Lobby";
 import { postJson } from "./net/http";
 import { seconds as formatSeconds, t } from "./i18n";
 import { playSound } from "./sound/sfx";
-import { MATCH_FORMATS, matchFormatLabel, type MatchFormat } from "./matchFormat";
+import { MATCH_FORMATS, matchFormatLabel, matchFormatsLabel, type MatchFormat } from "./matchFormat";
 
 /**
  * 사람끼리 대전: 방(코드로 참가)과 퀵 매치. 각 플레이어는 자기 덱만 고른다.
@@ -22,7 +22,7 @@ export interface RoomView {
   code: string;
   kind: "room" | "quick";
   status: "waiting" | "started" | "closed";
-  options: { mode?: string; ready_timeout_seconds?: number; effect_timeout_seconds?: number; format?: MatchFormat };
+  options: { mode?: string; ready_timeout_seconds?: number; effect_timeout_seconds?: number; format?: MatchFormat; formats?: MatchFormat[] };
   seat: "host" | "guest" | null;
   seats: { host: SeatView; guest: SeatView };
   error: string;
@@ -434,31 +434,47 @@ function useQuickWaitingCount(active: boolean): QuickCounts | null {
   return count;
 }
 
-const FORMAT_KEY = "lumen-play-quick-format";
+const FORMATS_KEY = "lumen-play-quick-formats";
+/** 하나만 고르던 예전 버전이 남긴 값 */
+const LEGACY_FORMAT_KEY = "lumen-play-quick-format";
 
-function savedFormat(): MatchFormat {
+const isFormat = (value: unknown): value is MatchFormat => MATCH_FORMATS.some(([format]) => format === value);
+
+function savedFormats(): MatchFormat[] {
   try {
-    const value = localStorage.getItem(FORMAT_KEY);
-    if (MATCH_FORMATS.some(([format]) => format === value)) return value as MatchFormat;
+    const list = JSON.parse(localStorage.getItem(FORMATS_KEY) || "null");
+    if (Array.isArray(list)) {
+      const formats = MATCH_FORMATS.map(([format]) => format).filter((format) => list.includes(format));
+      if (formats.length) return formats;
+    }
+    const legacy = localStorage.getItem(LEGACY_FORMAT_KEY);
+    if (isFormat(legacy)) return [legacy];
   } catch {
     /* 기본값을 쓴다 */
   }
-  return "single";
+  return ["single"];
 }
 
-function saveFormat(format: MatchFormat) {
+function saveFormats(formats: MatchFormat[]) {
   try {
-    localStorage.setItem(FORMAT_KEY, format);
+    localStorage.setItem(FORMATS_KEY, JSON.stringify(formats));
   } catch {
     /* 다음에 기본값으로 돌아갈 뿐이다 */
   }
+}
+
+/** 방식 하나를 켜고 끈다. 마지막 하나는 끌 수 없다. 순서는 MATCH_FORMATS를 따른다. */
+export function toggleFormat(formats: MatchFormat[], format: MatchFormat): MatchFormat[] {
+  const on = formats.includes(format);
+  if (on && formats.length === 1) return formats;
+  return MATCH_FORMATS.map(([value]) => value).filter((value) => (value === format ? !on : formats.includes(value)));
 }
 
 /** 퀵 매치: 덱만 정하면 같은 때 기다리는 다른 플레이어와 짝을 짓는다. */
 export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired: boolean }) {
   const { joined, room, error, setError, apply, leave } = useRoom(rememberedRoom("quick"));
   const [deck, setDeck] = useState<DeckRow | null>(null);
-  const [format, setFormat] = useState<MatchFormat>(savedFormat);
+  const [formats, setFormats] = useState<MatchFormat[]>(savedFormats);
   const [busy, setBusy] = useState(false);
   const [since, setSince] = useState<number>(Date.now());
   const [, tick] = useState(0);
@@ -479,7 +495,7 @@ export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequ
     setError(null);
     setSince(Date.now());
     try {
-      apply(await postJson<RoomResponse>("/battlelog/play/api/quick/", { deck_id: deck.id, format }), "quick");
+      apply(await postJson<RoomResponse>("/battlelog/play/api/quick/", { deck_id: deck.id, formats }), "quick");
     } catch (exception) {
       setError((exception as Error).message);
     } finally {
@@ -515,7 +531,12 @@ export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequ
         )}
         <p className="muted">
           {t("{character} 덱", { character: room?.seats.host.deck?.character ?? "" })}
-          {room?.options.format && <> · {matchFormatLabel(room.options.format)}</>} · {t("자동 판정 · 레디 10초 · 효과 선택 30초")}
+          {room?.options.formats?.length ? (
+            <> · {matchFormatsLabel(room.options.formats)}</>
+          ) : (
+            room?.options.format && <> · {matchFormatLabel(room.options.format)}</>
+          )}{" "}
+          · {t("자동 판정 · 레디 10초 · 효과 선택 30초")}
         </p>
         <button type="button" className="btn-ghost" onClick={leave}>
           {t("매칭 취소")}
@@ -528,20 +549,24 @@ export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequ
   return (
     <section className="lobby-card">
       <DeckPicker label={t("내 덱")} value={deck} onChange={setDeck} mine={mine} loginRequired={loginRequired} />
-      <p className="muted">{t("덱과 진행 방식을 정하면 같은 방식으로 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}</p>
-      <div className="lobby-row segmented quick-formats" role="radiogroup" aria-label={t("진행 방식")}>
+      <p className="muted">
+        {t("덱과 진행 방식을 정하면 고른 방식 중 하나로 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}
+      </p>
+      <div className="lobby-row segmented quick-formats" role="group" aria-label={t("진행 방식(여러 개 선택 가능)")}>
         {MATCH_FORMATS.map(([value, label, hint]) => {
           const waitingHere = idleCount?.formats?.[value];
+          const on = formats.includes(value);
           return (
             <button
               key={value}
               type="button"
-              role="radio"
-              aria-checked={format === value}
-              className={format === value ? "is-active" : ""}
+              role="checkbox"
+              aria-checked={on}
+              className={on ? "is-active" : ""}
               onClick={() => {
-                setFormat(value);
-                saveFormat(value);
+                const next = toggleFormat(formats, value);
+                setFormats(next);
+                saveFormats(next);
               }}
             >
               <span>{label}</span>
@@ -551,6 +576,13 @@ export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequ
           );
         })}
       </div>
+      <p className="muted quick-formats-hint">
+        {formats.length === MATCH_FORMATS.length
+          ? t("어느 방식이든 매칭됩니다.")
+          : formats.length > 1
+          ? t("{formats} 중 어느 방식이든 매칭됩니다.", { formats: matchFormatsLabel(formats) })
+          : t("상관없다면 여러 방식을 함께 고르세요. 더 빨리 매칭됩니다.")}
+      </p>
       {idleCount != null && (
         <p className="quick-count">
           {idleCount.waiting > 0 ? t("지금 매칭 중인 플레이어 {n}명", { n: idleCount.waiting }) : t("지금 매칭 중인 플레이어가 없습니다")}

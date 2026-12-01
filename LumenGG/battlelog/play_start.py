@@ -115,7 +115,16 @@ def start_session(
         effect_timeout_seconds=effect_timeout_seconds,
         ai_deck=ai_deck,
         match_format=match_format,
+        seat_users={
+            'p1': _user_id(user),
+            # 한 계정이 양쪽 덱을 고른 대전(예전 시작 화면)은 두 자리 모두 그 계정이다.
+            'p2': None if opponent == 'ai' else _user_id(player2_user if player2_user is not None else user),
+        },
     )
+
+
+def _user_id(user):
+    return user.id if user is not None and getattr(user, 'is_authenticated', False) else None
 
 
 # Passive panels the game client renders itself (play/src/components/

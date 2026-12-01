@@ -3490,6 +3490,11 @@ button.prep-tile-name {
   opacity: 0.8;
 }
 
+.quick-formats-hint {
+  margin-top: -0.2em;
+  font-size: 0.85em;
+}
+
 .quick-format-count {
   font-style: normal;
   font-size: 0.72em;

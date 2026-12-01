@@ -1,5 +1,5 @@
 import { BASE_URL, request } from "./api";
-import type { JoinedRoom, RoomResponse } from "./battle-room";
+import type { JoinedRoom, MatchFormat, QuickStatus, RoomResponse } from "./battle-room";
 import { preference, setPreference } from "./storage";
 
 /**
@@ -79,7 +79,22 @@ export const chooseRoomDeck = (room: JoinedRoom, deckId: number) =>
 export const setRoomReady = (room: JoinedRoom, ready: boolean) =>
   post(roomPath(room.code, "ready"), { token: room.token, ready });
 export const leaveRoom = (room: JoinedRoom) => post(roomPath(room.code, "leave"), { token: room.token });
-export const quickMatch = (deckId: number) => post("/simulator/quick", { deck_id: deckId });
+/**
+ * formats: 받아들일 방식(하나 이상). 고른 방식이 하나라도 겹치는 상대와 짝을 짓는다.
+ * 방식을 보내지 않는 예전 앱은 서버가 무한(endless)으로 짝을 짓는다.
+ */
+export const quickMatch = (deckId: number, formats: MatchFormat[]) =>
+  post("/simulator/quick", { deck_id: deckId, formats });
+
+export async function quickStatus(): Promise<QuickStatus> {
+  return request("/simulator/quick/status", {}, false);
+}
+
+const QUICK_FORMAT_KEY = "battle.quickFormat";
+
+/** 예전 버전은 방식 하나를, 지금은 목록을 저장한다(battle-room.ts savedFormats로 읽는다). */
+export const savedQuickFormat = () => preference<unknown>(QUICK_FORMAT_KEY, null);
+export const rememberQuickFormat = (formats: MatchFormat[]) => setPreference(QUICK_FORMAT_KEY, formats);
 
 const ROOM_KEY = "battle.room";
 

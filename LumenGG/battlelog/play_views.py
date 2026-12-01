@@ -262,6 +262,30 @@ def play_preparation_check(req, view_token):
 
 
 
+
+@require_POST
+def play_preparation_decks(req, view_token):
+    """다음 게임에서 바꿀 내 덱 목록. 로그인하지 않은 앱 WebView는 그 자리에 앉은 계정의 덱을 준다.
+
+    좌석 토큰이 있어야 하며 그 자리 플레이어의 덱만 보여 준다.
+    """
+    from .simulator_services import seat_user
+
+    session = get_object_or_404(simulator_queryset(), view_token=view_token)
+    body = _json_body(req)
+    side = role_for_token(session, body.get('seat', ''), body.get('seat_token', ''))
+    if side not in ('p1', 'p2'):
+        raise PermissionDenied()
+    user = req.user if req.user.is_authenticated else seat_user(session, side)
+    if not user:
+        return JsonResponse({'decks': [], 'login_required': True})
+    decks = (
+        Deck.objects.filter(author=user, deleted=False)
+        .select_related('author', 'character')
+        .order_by('-created', '-id')[:60]
+    )
+    return JsonResponse({'decks': deck_rows(req, decks)})
+
 # ---------------------------------------------------------------------------
 # 방 · 퀵 매치 (play_rooms.py). 자리 토큰은 주소에 싣지 않고 POST 본문으로만 주고받는다.
 
@@ -337,10 +361,10 @@ def play_room_leave(req, body, code):
 
 def play_quick_status(req):
     """퀵 매치 메뉴: 지금 매칭을 기다리는 플레이어 수(전체·진행 방식별). 개인 정보 없이 숫자만 준다."""
-    from .play_rooms import quick_waiting_counts
+    from .play_rooms import quick_waiting_count, quick_waiting_counts
 
-    formats = quick_waiting_counts()
-    return JsonResponse({'ok': True, 'waiting': sum(formats.values()), 'formats': formats})
+    # 여러 방식을 받아들이는 사람은 방식별 인원에 각각 들어가므로 전체 인원은 따로 센다.
+    return JsonResponse({'ok': True, 'waiting': quick_waiting_count(), 'formats': quick_waiting_counts()})
 
 
 @_room_endpoint

@@ -85,6 +85,21 @@ class MobileSimulatorRoomTests(TestCase):
         left = self.post(client, f'rooms/{code}/leave', {'token': token})
         self.assertEqual(left.data['room']['status'], 'closed')
 
+    def test_app_quick_match_uses_the_chosen_format_and_shows_waiting_counts(self):
+        first = jwt_client(User.objects.create_user(username='app-format-1', password='pw'))
+        second = jwt_client(User.objects.create_user(username='app-format-2', password='pw'))
+        waiting = self.post(first, 'quick', {'deck_id': self.decks[0].id, 'format': 'bo3'})
+        self.assertEqual(waiting.data['room']['options']['format'], 'bo3')
+        status = APIClient().get('/api/mobile/v1/simulator/quick/status')
+        self.assertEqual(status.data['formats']['bo3'], 1)
+        self.assertEqual(status.data['waiting'], 1)
+        # 다른 방식을 고른 플레이어와는 짝을 짓지 않는다.
+        other = self.post(second, 'quick', {'deck_id': self.decks[1].id, 'format': 'single'})
+        self.assertEqual(other.data['room']['status'], 'waiting')
+        self.assertNotEqual(other.data['room']['code'], waiting.data['room']['code'])
+        bad = self.post(second, 'quick', {'deck_id': self.decks[1].id, 'format': 'bo5'})
+        self.assertEqual(bad.status_code, 400)
+
     def test_quick_match_pairs_app_player_with_waiting_player(self):
         first = jwt_client(User.objects.create_user(username='app-quick-1', password='pw'))
         second = jwt_client(User.objects.create_user(username='app-quick-2', password='pw'))
