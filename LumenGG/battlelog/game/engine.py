@@ -920,7 +920,15 @@ class AutomaticGameEngine:
         elif action_type in {'select_get_card', 'select_ultimate'}:
             self._get_card(role, payload['card_instance_id'])
         elif action_type == 'submit_decision':
-            self._submit_decision(role, payload['decision_id'], selections.get('selected') or [])
+            decision = self.engine_state.get('pending_decision') or {}
+            selected = [str(item) for item in selections.get('selected') or []]
+            hidden_ids = set((decision.get('hidden_options') or {}).values())
+            if any(item in hidden_ids for item in selected):
+                # 뒷면 카드는 화면에 보인 익명 선택지로만 고를 수 있다.
+                raise IllegalAction('유효하지 않은 선택 대상입니다.')
+            self._submit_decision(
+                role, payload['decision_id'], self._decision_real_ids(decision, selected),
+            )
         elif action_type == 'confirm_opening_review':
             self._confirm_opening_review(role)
         elif action_type == 'select_combo_first':
@@ -6669,6 +6677,9 @@ class AutomaticGameEngine:
             # 똑같은 개수 표시 토큰(거미·단검) 몇 장을 고르는 선택은 결과가 같으므로
             # 화면은 묻지 않고 이 선택을 바로 제출한다(Q-AUTO-012).
             decision['auto_select'] = identical_tokens
+        hidden_options = self._conceal_hidden_card_options(owner, decision)
+        if hidden_options:
+            decision['hidden_options'] = hidden_options
         if unavailable:
             # 고를 수 없는 선택지는 이유와 함께 따로 보여 준다(제출 검증·AI는 options만 본다).
             decision['unavailable_options'] = copy.deepcopy(unavailable)
@@ -6687,10 +6698,77 @@ class AutomaticGameEngine:
         self.emit('decision_requested', owner, {'decision_id': decision['id'], 'kind': kind}, visibility='private')
         return decision
 
+    def _card_hidden_from(self, role, card):
+        """Whether ``role`` sees ``card`` only as a face-down card (same rule as the observed board)."""
+        if not card or card.get('token_supply') or role not in PLAYER_SIDES:
+            return False
+        return not (
+            role == card.get('owner') or card.get('face_up') or card.get('publicly_known')
+        )
+
+    def _conceal_hidden_card_options(self, owner, decision):
+        """뒷면 카드를 고르는 선택지는 매번 순서를 섞고 식별자를 가린다.
+
+        상대 패처럼 선택자가 볼 수 없는 카드를 고르는 효과(요한의 홀짝 추측 등)에서
+        선택지가 패의 자리나 카드 고유 ID와 이어지면 같은 카드를 계속 맞출 수 있다.
+        엔진 안에서는 실제 카드 ID를 그대로 쓰고, 선택자에게 보이는 선택지와 제출만
+        섞인 순서의 익명 ID로 바꾼다. 반환값은 {익명 ID: 실제 ID}이며 섞인 순서를 따른다.
+        """
+        hidden = [
+            str(option.get('id')) for option in decision.get('options') or []
+            # 'card'를 함께 보낸 선택지는 그 카드를 선택자에게 일부러 보여 주는 경우다
+            # (무응답 상대의 패에서 레디할 카드 지정 등).
+            if not option.get('card')
+            and self._card_hidden_from(owner, self._find_card(str(option.get('id'))))
+        ]
+        if not hidden:
+            return {}
+        counter = _number(self.engine_state.get('random_counter'))
+        self.engine_state['random_counter'] = counter + 1
+        random.Random(f'{self.seed}:{counter}:hidden-options').shuffle(hidden)
+        return {
+            f'{decision["id"]}-hidden-{position + 1}': real
+            for position, real in enumerate(hidden)
+        }
+
+    @staticmethod
+    def _public_decision_options(decision, options):
+        """선택자에게 보낼 선택지: 뒷면 카드는 섞인 순서의 익명 선택지로 바꾼다."""
+        hidden = (decision or {}).get('hidden_options') or {}
+        if not hidden:
+            return options
+        reverse = {real: public for public, real in hidden.items()}
+        concealed = [
+            {
+                'id': public, 'label': f'뒷면 카드 {position + 1}',
+                **{key: option[key] for key in ('owner', 'zone') if key in option},
+            }
+            for position, (public, real) in enumerate(hidden.items())
+            for option in options or []
+            if str(option.get('id')) == real
+        ]
+        slots = iter(concealed)
+        return [
+            next(slots) if str(option.get('id')) in reverse else option
+            for option in options or []
+        ]
+
+    @staticmethod
+    def _decision_public_ids(decision, ids):
+        reverse = {real: public for public, real in ((decision or {}).get('hidden_options') or {}).items()}
+        return [reverse.get(str(item), str(item)) for item in ids or []]
+
+    @staticmethod
+    def _decision_real_ids(decision, selected):
+        hidden = (decision or {}).get('hidden_options') or {}
+        return [hidden.get(str(item), str(item)) for item in selected or []]
+
     def _decision_options_for(self, role, decision):
         if decision.get('owner') != role:
             return []
-        return copy.deepcopy(decision.get('options') or [])
+        return self._public_decision_options(
+            decision, copy.deepcopy(decision.get('options') or []),
+        )
 
     def _submit_decision(self, role, decision_id, selected):
         decision = self.engine_state.get('pending_decision') or {}
@@ -6754,9 +6832,16 @@ class AutomaticGameEngine:
             str(option.get('id')): option
             for option in decision.get('options') or []
         }
+        selected = [str(item) for item in selected]
+        # 선택자에게 보이는 기록은 뒷면 카드를 익명 선택지로만 남긴다.
+        public_selected = self._decision_public_ids(decision, selected)
+        hidden_ids = set((decision.get('hidden_options') or {}).values())
         selected_options = []
-        for selected_id in selected:
+        for selected_id, public_id in zip(selected, public_selected):
             option = options_by_id.get(str(selected_id)) or {}
+            if selected_id in hidden_ids:
+                selected_options.append({'id': public_id, 'label': '뒷면 카드'})
+                continue
             selected_card = self._find_card(str(selected_id))
             selected_options.append({
                 key: copy.deepcopy(value)
@@ -6782,7 +6867,7 @@ class AutomaticGameEngine:
             'decision_id': decision.get('id'),
             'kind': decision.get('kind'),
             'prompt': decision.get('prompt'),
-            'selected': selected,
+            'selected': public_selected,
             'selected_options': selected_options,
             'timed_out': timed_out,
         }, visibility='private')
@@ -11303,6 +11388,15 @@ class AutomaticGameEngine:
             decision_payload = copy.deepcopy(decision)
             if decision_payload:
                 decision_payload.pop('continuation', None)
+                if decision_payload.pop('hidden_options', None):
+                    decision_payload['options'] = self._public_decision_options(
+                        decision, decision_payload.get('options'),
+                    )
+                    for key in ('default', 'auto_select'):
+                        if decision_payload.get(key):
+                            decision_payload[key] = self._decision_public_ids(
+                                decision, decision_payload[key],
+                            )
                 self._attach_option_ui(
                     role, decision_payload.get('options'),
                     self._decision_destination(decision),

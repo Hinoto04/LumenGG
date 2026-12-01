@@ -429,6 +429,13 @@ class AutomaticEngineTests(SimpleTestCase):
             return self.submit_initial_combo_pair(engine, role, pair)
         if action is None:
             raise StopIteration(action_type)
+        if action_type == 'submit_decision' and (selections or {}).get('selected'):
+            # 뒷면 카드 선택지는 화면에 보이는 익명 ID로 제출한다.
+            decision = engine.engine_state.get('pending_decision') or {}
+            selections = {
+                **selections,
+                'selected': engine._decision_public_ids(decision, selections['selected']),
+            }
         engine.submit_action(role, action['action_id'], selections or {}, command_id=f'cmd-{len(engine.events)}')
         return action
 

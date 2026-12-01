@@ -3212,3 +3212,75 @@ class SnowCountryEndsBattleAfterReplenishTests(SimpleTestCase):
         engine._continue()
         self.assertNotEqual(engine.state['phase'], 'battle')
         self.assertFalse(engine.engine_state.get('end_battle_requested'))
+
+
+class HiddenCardChoiceShuffleTests(SimpleTestCase):
+    """요한: 뒷면 카드를 맞추는 선택지는 매번 순서가 섞이고 자리·고유 ID로 추적할 수 없다."""
+
+    def build(self):
+        own = attack('own', 'p1', code='OWN')
+        hand = [attack(f'rival-{n}', 'p2', code=f'RIVAL{n}', frame=n) for n in range(1, 6)]
+        return AutomaticGameEngine.initialize(
+            base_state([own], hand), ruleset(own, *hand), seed='hidden-shuffle', run_startup=False,
+        )
+
+    def guess(self, engine):
+        engine.resolver.begin_hand_parity_guess(
+            {'categories': ['odd', 'even']}, {'controller': 'p1', 'source_card_instance_id': 'own'},
+        )
+        return engine.engine_state['pending_decision']
+
+    def submit(self, engine, selected):
+        action = next(a for a in engine.legal_actions('p1') if a['type'] == 'submit_decision')
+        engine.submit_action('p1', action['action_id'], {'selected': selected})
+
+    def test_options_are_opaque_shuffled_and_detached_from_board(self):
+        engine = self.build()
+        orders = set()
+        for _ in range(8):
+            decision = self.guess(engine)
+            observed = engine.observe('p1')['pending_decision']
+            self.assertNotIn('hidden_options', observed)
+            ids = [option['id'] for option in observed['options']]
+            self.assertTrue(all(not item.startswith('rival-') for item in ids))
+            self.assertTrue(all(option['ui'] == {} for option in observed['options']))
+            self.assertTrue(all('RIVAL' not in str(option) for option in observed['options']))
+            action = next(a for a in engine.legal_actions('p1') if a['type'] == 'submit_decision')
+            self.assertEqual([o['id'] for o in action['options']], ids)
+            orders.add(tuple(decision['hidden_options'][item] for item in ids))
+            self.submit(engine, [ids[0]])
+            parity = engine.engine_state['pending_decision']
+            self.assertEqual(parity['kind'], 'hand_guess_parity')
+            self.assertEqual(
+                parity['continuation']['card_instance_id'], decision['hidden_options'][ids[0]],
+            )
+            engine.engine_state['pending_decision'] = None
+        self.assertGreater(len(orders), 1)
+
+    def test_player_cannot_submit_the_real_hidden_card_id(self):
+        from .game.engine import IllegalAction
+
+        engine = self.build()
+        self.guess(engine)
+        with self.assertRaises(IllegalAction):
+            self.submit(engine, ['rival-1'])
+
+    def test_resolved_event_does_not_name_the_hidden_card(self):
+        engine = self.build()
+        self.guess(engine)
+        chosen = engine.observe('p1')['pending_decision']['options'][0]['id']
+        self.submit(engine, [chosen])
+        resolved = next(e for e in engine.events if e['type'] == 'decision_resolved')
+        self.assertEqual(resolved['payload']['selected'], [chosen])
+        self.assertNotIn('card_code', resolved['payload']['selected_options'][0])
+
+    def test_own_cards_keep_board_selection(self):
+        engine = self.build()
+        engine.create_decision(
+            owner='p1', kind='effect_choice', prompt='', minimum=1, maximum=1,
+            options=[{'id': 'own', 'label': 'own'}],
+            continuation={'type': 'effect_choice', 'context': {}, 'effects': []},
+        )
+        observed = engine.observe('p1')['pending_decision']
+        self.assertEqual(observed['options'][0]['id'], 'own')
+        self.assertEqual(observed['options'][0]['ui']['card']['index'], 0)
