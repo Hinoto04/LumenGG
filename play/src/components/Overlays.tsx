@@ -6,6 +6,7 @@ import { cardTypeClass, ZONE_LABELS } from "../labels";
 import { cardActions, indexActions, usePlay, type InspectTarget } from "../store";
 import { isManual } from "../net/live";
 import { Card } from "./Card";
+import { shownStat } from "./StatChanges";
 import { ManualCardActions } from "./Manual";
 import { decisionCandidates, optionForCard, stagedIds, toggleDecisionPick } from "./Decision";
 import { t, cardCount } from "../i18n";
@@ -101,7 +102,7 @@ export function CardDetails({ card, zone }: { card: BoardCard; zone: ZoneName })
   const changes = (card as VisibleCard).stat_changes ?? {};
   const changed = (field: string, fallback: unknown, format: (value: unknown) => string = String) => {
     const change = changes[field];
-    return change ? `${format(change.base ?? "—")}→${format(change.current ?? "—")}` : fallback;
+    return change ? `${format(change.base ?? "—")}→${format(shownStat(field, change.current) ?? "—")}` : fallback;
   };
   const meta = [
     view.type_label || view.type,

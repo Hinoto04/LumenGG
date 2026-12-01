@@ -71,6 +71,17 @@ function plainText(value: StatChange["current"]): string {
   return value == null || value === "" ? t("없음") : String(value);
 }
 
+/**
+ * 화면에 쓰는 속도·대미지. 효과로 깎여도 속도는 1, 대미지는 0 아래로 보이지 않는다
+ * (엔진도 판정 속도는 1, 실제 대미지는 0을 하한으로 쓴다).
+ */
+export function shownStat(kind: string, value: unknown): unknown {
+  if (value == null || value === "" || !Number.isFinite(Number(value))) return value;
+  if (kind === "frame") return Math.max(1, Number(value));
+  if (kind === "damage") return Math.max(0, Number(value));
+  return value;
+}
+
 /** 값이 바뀔 때마다 다시 튀어나오도록 부르는 쪽이 key에 값을 넣는다. */
 const POP = {
   initial: { scale: 2.4, opacity: 0 },
@@ -105,12 +116,12 @@ function tone(kind: "frame" | "damage", change: StatChange | undefined): string 
  * 지금 속도를 다시 쓴다. 바뀐 값은 아래 꼬리표에 "인쇄값→지금 값"으로 남긴다.
  */
 function SpeedDiamond({ changes, frame, pos }: { changes: StatChanges; frame: unknown; pos: unknown }) {
-  const speed = changes.frame ? changes.frame.current : frame;
+  const speed = shownStat("frame", changes.frame ? changes.frame.current : frame);
   const positions = positionParts(changes.pos ? changes.pos.current : pos);
   const speedTone = tone("frame", changes.frame);
   const title = [
     changes.frame &&
-      t("{label} {before} → {after} (효과로 변경됨)", { label: t("속도"), before: String(compareFrom(changes.frame)), after: String(changes.frame.current) }),
+      t("{label} {before} → {after} (효과로 변경됨)", { label: t("속도"), before: String(compareFrom(changes.frame)), after: String(speed) }),
     changes.pos &&
       t("{label} {before} → {after} (효과로 변경됨)", { label: t("위치"), before: positionText(changes.pos.base), after: positionText(changes.pos.current) }),
   ]
@@ -153,14 +164,15 @@ function SpeedDiamond({ changes, frame, pos }: { changes: StatChanges; frame: un
 /** 아래 가운데 인쇄된 대미지 자리를 가리고 지금 대미지를 쓴다. */
 function DamagePlate({ change }: { change: StatChange }) {
   const damageTone = tone("damage", change);
+  const damage = String(shownStat("damage", change.current));
   return (
     <motion.span
       className={`stat-damage ${damageTone}`}
-      title={t("{label} {before} → {after} (효과로 변경됨)", { label: t("대미지"), before: String(change.base), after: String(change.current) })}
+      title={t("{label} {before} → {after} (효과로 변경됨)", { label: t("대미지"), before: String(change.base), after: damage })}
       {...POP}
     >
       <s className="stat-damage-base">{String(change.base)}</s>
-      <b className="stat-damage-value">{String(change.current)}</b>
+      <b className="stat-damage-value">{damage}</b>
       <i aria-hidden>{Number(change.current) > Number(change.base) ? "▲" : "▼"}</i>
       {change.note && <em className="stat-note">{change.note}</em>}
     </motion.span>
