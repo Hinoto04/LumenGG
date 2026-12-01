@@ -3284,3 +3284,74 @@ class HiddenCardChoiceShuffleTests(SimpleTestCase):
         observed = engine.observe('p1')['pending_decision']
         self.assertEqual(observed['options'][0]['id'], 'own')
         self.assertEqual(observed['options'][0]['ui']['card']['index'], 0)
+
+
+class GetOpponentPlacedTokenTests(SimpleTestCase):
+    """비올라 vs 이제벨(세션 1133): 스파이더링 브루드가 비올라 리스트에 놓은 거미를 비올라가 겟하면
+    이제벨의 패로 가던 문제. 겟은 가져간 플레이어의 패로 가고, 패에서 기술로 취급되지 않는
+    토큰은 리스트·루멘 밖으로 가면 즉시 소멸한다(Q-AUTO-029)."""
+
+    def build(self):
+        spider = {
+            'instance_id': 'spider', 'kind': 'token', 'owner': 'p1', 'code': 'PMP-AT-053',
+            'name': '「거미」', 'type': '토큰', 'face_up': True, 'token_key': 'spider',
+        }
+        single = {
+            'instance_id': 'single', 'kind': 'token', 'owner': 'p2', 'code': 'DFR-TK-001',
+            'name': '뉴 싱글', 'type': '토큰', 'face_up': True, 'token_key': 'new_single',
+        }
+        normal = attack('normal', 'p2', code='NORMAL')
+        state = base_state([], [])
+        state['players']['p2']['zones']['list'] = [spider, single, normal]
+        rules = ruleset(normal)
+        rules['cards']['PMP-AT-053'] = {
+            'code': 'PMP-AT-053', 'name': '「거미」', 'type': '토큰',
+            'effect_definition': {'schema_version': 1, 'token_key': 'spider', 'abilities': []},
+        }
+        rules['cards']['DFR-TK-001'] = {
+            'code': 'DFR-TK-001', 'name': '뉴 싱글', 'type': '토큰',
+            'effect_definition': {
+                'schema_version': 1, 'token_key': 'new_single', 'abilities': [],
+                'card_form': {'active_zones': ['hand'], 'type': '공격', 'frame': 1},
+            },
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='get-token', run_startup=False)
+        engine.state['phase'] = 'get'
+        engine.engine_state['current_actor'] = 'p2'
+        return engine
+
+    def test_got_spider_vanishes_instead_of_reaching_any_hand(self):
+        engine = self.build()
+        engine._get_card('p2', 'spider')
+        self.assertIsNone(engine._find_card('spider'))
+        self.assertEqual(engine.state['players']['p1']['zones']['hand'], [])
+        self.assertTrue(any(e['type'] == 'token_vanished' for e in engine.events))
+        self.assertIn('p2', engine.engine_state.get('get_done') or [])
+
+    def test_get_moves_card_into_the_getting_players_hand(self):
+        engine = self.build()
+        engine._get_card('p2', 'normal')
+        self.assertEqual(engine._find_location('normal')[:2], ('p2', 'hand'))
+
+    def test_hand_form_token_stays_in_hand(self):
+        engine = self.build()
+        engine._get_card('p2', 'single')
+        self.assertEqual(engine._find_location('single')[:2], ('p2', 'hand'))
+
+    def test_forced_designated_get_moves_card_to_beneficiary(self):
+        engine = self.build()
+        engine.engine_state['forced_get_designators'] = {'p2': 'p1'}
+        engine._resolve_forced_get_designation('p2', 'normal')
+        self.assertEqual(engine._find_location('normal')[:2], ('p2', 'hand'))
+
+    def test_list_and_lumen_moves_keep_the_spider(self):
+        engine = self.build()
+        engine.move_card('spider', 'lumen', to_player='p1', reason='effect')
+        self.assertEqual(engine._find_location('spider')[:2], ('p1', 'lumen'))
+
+    def test_broken_spider_vanishes(self):
+        engine = self.build()
+        engine.move_card('spider', 'lumen', to_player='p1', reason='effect')
+        engine.break_card('spider', reason='effect')
+        engine._continue()
+        self.assertIsNone(engine._find_card('spider'))

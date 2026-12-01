@@ -8357,10 +8357,15 @@ class AutomaticEngineTests(SimpleTestCase):
             'selected': ['opponent_zero'],
         })
 
-        self.assertTrue(all(
-            engine._find_card(token['instance_id'], owner='p1', zone='break')
-            for token in tokens
-        ))
+        # 브레이크한 단검은 브레이크 존으로 간 즉시 소멸한다(Q-AUTO-029).
+        vanished = {
+            (event.get('payload') or {}).get('card_instance_id')
+            for event in engine.events
+            if event.get('type') == 'token_vanished'
+            and (event.get('payload') or {}).get('zone') == 'break'
+        }
+        self.assertTrue(all(token['instance_id'] in vanished for token in tokens))
+        self.assertFalse(any(engine._find_card(token['instance_id']) for token in tokens))
         self.assertEqual(engine.engine_state['battle']['p2']['card']['hit'], '+0')
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
@@ -35812,10 +35817,15 @@ class AutomaticEngineTests(SimpleTestCase):
         })
 
         self.assertEqual(engine.state['players']['p2']['hp'], 4800)
-        self.assertTrue(all(
-            engine._find_card(card['instance_id'], owner='p1', zone='break')
-            for card in daggers
-        ))
+        # 브레이크한 단검은 브레이크 존으로 간 즉시 소멸한다(Q-AUTO-029).
+        vanished = {
+            (event.get('payload') or {}).get('card_instance_id')
+            for event in engine.events
+            if event.get('type') == 'token_vanished'
+            and (event.get('payload') or {}).get('zone') == 'break'
+        }
+        self.assertTrue(all(card['instance_id'] in vanished for card in daggers))
+        self.assertFalse(any(engine._find_card(card['instance_id']) for card in daggers))
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
     def test_calling_card_exchange_invalidates_opponent_and_restarts_ready(self):

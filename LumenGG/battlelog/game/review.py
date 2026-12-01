@@ -82270,6 +82270,19 @@ def _run_pmp_at_034_catch_scenario(
     }
 
 
+def _review_token_zone(engine, instance_id):
+    """현재 존, 또는 옮겨진 뒤 소멸한 토큰(Q-AUTO-029)이 옮겨진 존."""
+    zone = engine._find_location(instance_id)[1]
+    if zone is not None:
+        return zone
+    return next((
+        (event.get('payload') or {}).get('zone')
+        for event in reversed(engine.events)
+        if event.get('type') == 'token_vanished'
+        and (event.get('payload') or {}).get('card_instance_id') == instance_id
+    ), None)
+
+
 def _run_pmp_at_034_acquire_scenario(
     definition, card_snapshot, owner, *, event_type='catch',
     dagger_count=1, reve_types=('공격',), other_count=1,
@@ -82324,7 +82337,7 @@ def _run_pmp_at_034_acquire_scenario(
         engine._submit_decision(owner, decision.get('id'), selection)
     all_cards = [*daggers, *reve_cards, *other_cards]
     locations = {
-        card['instance_id']: engine._find_location(card['instance_id'])[1]
+        card['instance_id']: _review_token_zone(engine, card['instance_id'])
         for card in all_cards
     }
     return {
@@ -117011,7 +117024,7 @@ def _run_rfs_at_039_scenario(
                 }
             engine._submit_decision(owner, choice['id'], selected_ids)
     token_zones = {
-        token['instance_id']: engine._find_location(token['instance_id'])[1]
+        token['instance_id']: _review_token_zone(engine, token['instance_id'])
         for token in tokens
     }
     opponent_battle = (engine.engine_state.get('battle') or {}).get(other) or {}
@@ -151506,6 +151519,11 @@ def _run_pmp_at_010_combo_scenario(
     spiders_broken = sum(
         card.get('token_key') == 'spider'
         for card in engine._zone(owner, 'break')
+    ) + sum(
+        event.get('type') == 'token_vanished'
+        and (event.get('payload') or {}).get('zone') == 'break'
+        and (event.get('payload') or {}).get('token_key') == 'spider'
+        for event in engine.events
     )
     combo_modifiers = [
         item for item in engine.engine_state.get('modifiers') or []

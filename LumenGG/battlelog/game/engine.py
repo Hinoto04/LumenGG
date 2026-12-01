@@ -132,6 +132,9 @@ TOKEN_SUPPLY_SIZE = 8
 # 거미·단검처럼 쌓이는 토큰은 루멘 존 카드 대신 플레이어 상태의 개수로 보여 준다
 # (Q-AUTO-012). token_key → 플레이어 상태 키(수동 계산기와 같은 키).
 PLAYER_STATE_TOKEN_KEYS = {'spider': 'spider_token', 'dagger': 'dagger_token'}
+# 패에서 기술로 취급되는 토큰("패의 [[token:new_single]] 토큰은 <1속도 CMYK 공격 기술>로 취급한다").
+# card_form이 없는 예전 릴리스·검수 표본에서도 소멸 대상(Q-AUTO-029)에서 빼기 위한 목록이다.
+HAND_TECHNIQUE_TOKEN_KEYS = frozenset({'new_single'})
 
 
 def project_player_state_tokens(state):
@@ -6456,7 +6459,9 @@ class AutomaticGameEngine:
         # declare that card for Get.  The move is prevented, but the Get is
         # consumed.  Longer locks remain illegal commands and are never
         # offered as legal actions.
-        self.move_card(instance_id, 'hand', reason='get')
+        # 겟은 자기 리스트에서 자기 패로 가져온다. 상대가 놓은 카드(이제벨의 거미 등)도
+        # 원래 소유자가 아니라 가져간 플레이어의 패로 간다.
+        self.move_card(instance_id, 'hand', to_player=role, reason='get')
         self._finish_get_action(role, instance_id)
 
     def _finish_get_action(self, role, instance_id):
@@ -6551,7 +6556,9 @@ class AutomaticGameEngine:
         self.engine_state.setdefault('forced_get_turns', {}).pop(
             beneficiary, None,
         )
-        self.move_card(instance_id, 'hand', reason='forced_designated_get')
+        self.move_card(
+            instance_id, 'hand', to_player=beneficiary, reason='forced_designated_get',
+        )
         self.emit('forced_get_completed', chooser, {
             'beneficiary': beneficiary, 'card_instance_id': instance_id,
         })
@@ -7881,6 +7888,17 @@ class AutomaticGameEngine:
             **({'counter_token': PLAYER_STATE_TOKEN_KEYS[card.get('token_key')]}
                if card.get('token_key') in PLAYER_STATE_TOKEN_KEYS else {}),
         }, visibility='public' if card.get('face_up') or revealed_on_move else 'private')
+        vanished = self._token_vanishes_in(card, to_zone)
+        if vanished:
+            # Q-AUTO-029: 패에서 기술로 취급되지 않는 토큰(거미·단검 등)은 리스트·루멘 존
+            # 밖으로 옮겨지면 즉시 소멸한다(사이드 덱으로 돌아오면 생성 대기분이 된다).
+            zone_cards = self.state['players'][target]['zones'][to_zone]
+            zone_cards[:] = [item for item in zone_cards if item is not card]
+            self.emit('token_vanished', target, {
+                'card_instance_id': instance_id, 'zone': to_zone,
+                'token_key': card.get('token_key'), 'reason': reason,
+                'card_label': card.get('name') or card.get('code') or '토큰',
+            })
         self._enforce_list_limit(target)
         self._reconcile_trait_states()
         moved_context = {
@@ -7892,7 +7910,7 @@ class AutomaticGameEngine:
                 trigger_queue.append(('card_moved', moved_context))
         else:
             self._fire('card_moved', moved_context)
-        if to_zone == 'hand':
+        if to_zone == 'hand' and not vanished:
             self._queue_hand_limit_adjustment(target)
         if invalid_special_move:
             self.emit('card_broken', owner, {
@@ -10332,6 +10350,22 @@ class AutomaticGameEngine:
                     continue
                 if entry.get('value'):
                     self.set_passive(side, state_key, value=False)
+
+    def _token_vanishes_in(self, card, zone):
+        """Q-AUTO-029: 토큰 카드가 리스트·루멘·사이드 밖으로 가면 소멸하는가.
+
+        뉴 싱글처럼 패에서 기술로 취급되는 토큰(card_form이 패에서 적용)은 남는다.
+        """
+        if (
+            zone in {'list', 'lumen', 'side'} or not isinstance(card, dict)
+            or card.get('kind') != 'token' or card.get('token_supply')
+        ):
+            return False
+        if card.get('token_key') in HAND_TECHNIQUE_TOKEN_KEYS:
+            return False
+        released = (self.ruleset.get('cards') or {}).get(str(card.get('code') or '')) or {}
+        form = (released.get('effect_definition') or {}).get('card_form') or {}
+        return 'hand' not in (form.get('active_zones') or [])
 
     def _apply_card_form(self, card, zone, *, definition=None):
         """Apply printed characteristics when a card enters their active zone.
