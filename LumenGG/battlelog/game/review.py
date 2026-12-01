@@ -64592,8 +64592,19 @@ def _run_dfr_at_023_combo_scenario(
     else:
         engine._battle_trigger('after_use')
     hp_after_effect = engine.state['players'][other]['hp']
+    # 히트로 얻은 FP가 남아 있는 상황(콤보 타임 종료 시 양쪽 0, 8.4.2).
+    for side in (owner, other):
+        engine.state['players'][side]['fp'] = 3
     opened = engine._open_combo_from_battle()
     combo_owner = (engine.engine_state.get('combo') or {}).get('owner')
+    if (engine.engine_state.get('pipeline') or {}).get('kind') == 'combo_end':
+        # 효과로 끝난 콤보 타임의 종료 처리(실제 대전은 엔진 루프가 이어 간다).
+        engine._advance_combo_end_pipeline(engine.engine_state['pipeline'])
+        while (engine.engine_state.get('pipeline') or {}).get('kind') == 'combo_end':
+            engine._advance_combo_end_pipeline(engine.engine_state['pipeline'])
+    fp_after_open = {
+        side: engine.state['players'][side]['fp'] for side in (owner, other)
+    }
     if opened and engine.engine_state.get('combo'):
         engine.end_combo()
     second_opened = None
@@ -64613,6 +64624,7 @@ def _run_dfr_at_023_combo_scenario(
     return {
         'opponent_hp': hp_after_effect,
         'opened': opened, 'combo_owner': combo_owner,
+        'fp_cleared': all(value == 0 for value in fp_after_open.values()),
         'second_opened': second_opened,
         'resolved': any(
             event.get('type') == 'effect_resolved'
@@ -64981,8 +64993,9 @@ def _review_dfr_at_023_definition(definition, card_snapshot, extra_root):
 
     combo_scenarios = []
     for name, owner, kwargs, expected_hp, opened, resolved in (
-        ('p1-one-combo-deals-seven-hundred-and-ends', 'p1', {}, 4300, False, True),
-        ('p2-one-combo-deals-seven-hundred-and-ends', 'p2', {}, 4300, False, True),
+        # 효과로 끝낸 콤보 타임도 콤보 타임 종료로 처리한다(양쪽 FP 0, 이어 쓸 콤보 없음).
+        ('p1-one-combo-deals-seven-hundred-and-ends', 'p1', {}, 4300, True, True),
+        ('p2-one-combo-deals-seven-hundred-and-ends', 'p2', {}, 4300, True, True),
         ('non-combo-ready-card-does-not-trigger', 'p1', {
             'owner_combo': False,
         }, 5000, False, False),
@@ -65000,7 +65013,7 @@ def _review_dfr_at_023_definition(definition, card_snapshot, extra_root):
         }, 5000, True, False),
         ('suppression-is-consumed-by-current-battle', 'p2', {
             'second_battle': True,
-        }, 4300, False, True),
+        }, 4300, True, True),
     ):
         first = _run_dfr_at_023_combo_scenario(
             definition, card_snapshot, owner, **kwargs,
@@ -65020,7 +65033,11 @@ def _review_dfr_at_023_definition(definition, card_snapshot, extra_root):
                 and first['opened'] is opened and first['resolved'] is resolved
                 and second_ok and not first['pending']
                 and (
-                    not resolved or first['ended_before_open']
+                    not resolved or (
+                        first['ended_before_open']
+                        and first['combo_owner'] is None
+                        and first['fp_cleared']
+                    )
                 )
             ),
             'deterministic': deterministic, **first,

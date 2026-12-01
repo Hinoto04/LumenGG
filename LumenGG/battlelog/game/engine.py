@@ -2531,6 +2531,7 @@ class AutomaticGameEngine:
                     'owner': side, 'source': entry.get('instance_id'),
                     'special': False, 'combo_triggered': True,
                 })
+        ended_printed_combos = []
         if suppressed:
             retained = []
             for item in candidates:
@@ -2547,6 +2548,10 @@ class AutomaticGameEngine:
                         'reason': 'card_effect_ended_combo_time',
                         'source_card_instance_id': item.get('source'),
                     })
+                    if item.get('combo_triggered'):
+                        # 인쇄된 콤보 판정으로 콤보 타임은 이미 생겼고 효과가 끝낸 것이다.
+                        # 콤보 타임 종료 처리(양쪽 FP 0, 캐치 없음)를 그대로 거친다(8.2.6, 8.4.2).
+                        ended_printed_combos.append(item)
                 else:
                     retained.append(item)
             candidates = retained
@@ -2573,8 +2578,8 @@ class AutomaticGameEngine:
             available_candidates.append(item)
         candidates = available_candidates
         if not candidates:
-            if unavailable_printed_combos:
-                first = unavailable_printed_combos[0]
+            if unavailable_printed_combos or ended_printed_combos:
+                first = (unavailable_printed_combos or ended_printed_combos)[0]
                 self.engine_state['combo_queue'] = []
                 self.grant_combo(
                     first['owner'], source=first.get('source'),

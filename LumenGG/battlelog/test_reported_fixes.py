@@ -2772,3 +2772,55 @@ class ProphetesCassandraTests(SimpleTestCase):
         self.assertEqual([kind for kind, _ in kinds][:2], ['optional_effect', 'optional_effect'])
         self.assertIn(('hand_guess_parity', ['attack', 'defense']), kinds)
         self.assertEqual(engine._find_location('cas')[1], 'break')
+
+
+class EffectEndedComboTimeResetsFpTests(SimpleTestCase):
+    """효과로 콤보 타임을 끝내도 콤보 타임 종료로 양쪽 FP를 0으로 하고 캐치를 열지 않는다(8.2.6, 8.4.2).
+
+    음양각성 ②: 동시히트로 콤보에 들어간 뒤 700데미지를 주고 콤보 타임을 끝냈는데,
+    상대가 히트로 얻은 FP가 남아 캐치 기회까지 생겼다.
+    """
+
+    def test_one_combo_end_effect_clears_fp_after_mutual_hit(self):
+        starter = attack('starter', 'p1', code='STARTER', frame=7, damage=300, hit='콤보', counter='콤보')
+        foe = attack('foe', 'p2', code='FOE', frame=7, damage=300, hit='+3', counter='+4')
+        follow = attack('follow', 'p2', code='FOLLOW', frame=3, damage=100)
+        ender = {
+            'instance_id': 'ender', 'kind': 'card', 'owner': 'p1', 'code': 'ENDER',
+            'name': 'ender', 'type': '특수', 'face_up': True,
+        }
+        state = base_state([starter], [foe, follow])
+        state['players']['p1']['zones']['lumen'] = [ender]
+        rules = ruleset(starter, foe, follow)
+        rules['cards']['ENDER'] = {**ender, 'effect_definition': {'schema_version': 1, 'abilities': [{
+            'id': 'ender-n1', 'kind': 'effect', 'mode': 'mandatory', 'timing': 'after_use',
+            'active_zones': ['lumen'], 'trigger': {'event': 'after_use'},
+            'condition': {'op': 'all', 'conditions': [
+                {'op': 'equals', 'left': 'context.event_controller', 'right': {'controller': True}},
+                {'op': 'equals', 'left': 'context.combo_judgment', 'right': True},
+                {'op': 'equals', 'left': 'context.combo_number', 'right': 1},
+            ]},
+            'effects': [
+                {'op': 'deal_damage', 'player': {'opponent': True}, 'amount': 700},
+                {'op': 'end_combo', 'source_event_card': True},
+            ],
+        }]}}
+        engine = AutomaticGameEngine.initialize(state, rules, seed='ender', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'starter')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        while engine.engine_state.get('pending_decision'):
+            decision = engine.engine_state['pending_decision']
+            ids = [str(o['id']) for o in decision['options']]
+            engine._submit_decision(decision['owner'], decision['id'], ids[:1] if decision.get('minimum') else [])
+            engine._continue()
+        judged = next(e['payload'] for e in engine.events if e['type'] == 'battle_judged')
+        self.assertEqual(judged['result'], {'p1': 'hit', 'p2': 'hit'})
+        self.assertTrue(any(
+            e['type'] == 'fp_changed' and e['payload'].get('source') == 'combo_cleanup'
+            for e in engine.events
+        ))
+        self.assertFalse(any(e['type'] == 'catch_started' for e in engine.events))
+        self.assertEqual(engine.state['players']['p2']['fp'], 0)
+        self.assertNotEqual(engine.state['phase'], 'battle')

@@ -21635,7 +21635,9 @@ class AutomaticEngineTests(SimpleTestCase):
             'p1-one-combo-deals-seven-hundred-and-ends'
         ]
         self.assertEqual(first_combo['opponent_hp'], 4300)
-        self.assertFalse(first_combo['opened'])
+        # 효과로 끝낸 콤보 타임도 종료 처리를 거친다: 이어 쓸 콤보는 없고 양쪽 FP는 0.
+        self.assertIsNone(first_combo['combo_owner'])
+        self.assertTrue(first_combo['fp_cleared'])
         self.assertTrue(first_combo['ended_before_open'])
         self.assertEqual(
             combo['opponent-combo-does-not-trigger-owner-effect'][
