@@ -474,16 +474,20 @@ export function Lobby() {
           {tab === "room" && <RoomPanel mine={mine} loginRequired={loginRequired} />}
           {tab === "quick" && <QuickPanel mine={mine} loginRequired={loginRequired} />}
           {tab === "ai" && (
-            <section className="lobby-card">
-              <DeckPicker label={t("내 덱")} value={p1} onChange={setP1} mine={mine} loginRequired={loginRequired} />
-              <AIDeckPicker value={p2} onChange={setP2} />
-              <div className="lobby-row lobby-timers">
-                <TimerSelect label={t("레디 제한")} value={readyTimer} onChange={setReadyTimer} />
-                <TimerSelect label={t("효과 선택 제한")} value={effectTimer} onChange={setEffectTimer} />
+            <section className="lobby-card lobby-split">
+              <div className="lobby-pane">
+                <DeckPicker label={t("내 덱")} value={p1} onChange={setP1} mine={mine} loginRequired={loginRequired} />
               </div>
-              <button type="button" className="btn-primary lobby-start" disabled={creating || !p1 || !p2} onClick={start}>
-                {creating ? t("만드는 중…") : t("대전 시작")}
-              </button>
+              <div className="lobby-pane">
+                <AIDeckPicker value={p2} onChange={setP2} />
+                <div className="lobby-row lobby-timers">
+                  <TimerSelect label={t("레디 제한")} value={readyTimer} onChange={setReadyTimer} />
+                  <TimerSelect label={t("효과 선택 제한")} value={effectTimer} onChange={setEffectTimer} />
+                </div>
+                <button type="button" className="btn-primary lobby-start" disabled={creating || !p1 || !p2} onClick={start}>
+                  {creating ? t("만드는 중…") : t("대전 시작")}
+                </button>
+              </div>
             </section>
           )}
           {error && <p className="lobby-error">{error}</p>}

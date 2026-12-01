@@ -4491,6 +4491,129 @@ body.play-lobby-page #root.play-embedded {
   }
 }
 
+/* 로비 카드 안의 덱 열 · 설정 열. 좁은 화면에서는 래퍼가 없는 것처럼 카드 안에 한 줄로 쌓인다. */
+.lobby {
+  container: lobby / inline-size;
+}
+
+.lobby-pane {
+  display: contents;
+}
+
+/*
+ * PC 넓은 화면: 대전 설정 카드를 [덱 | 상대·방식·시작] 두 열로 펼치고, 튜토리얼은 오른쪽 열에 붙인다.
+ * 사이트 머리글 아래(최대 1320px)에서도 맞도록 화면이 아니라 로비 폭을 기준으로 한다.
+ * 터치 기기(태블릿·앱 WebView)는 가로로 넓어도 지금 모습을 유지한다.
+ */
+@media (hover: hover) {
+  @container lobby (min-width: 1040px) {
+    .lobby-layout {
+      width: min(100%, 64em);
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: stretch;
+      align-items: start;
+      gap: 1.2em 1.6em;
+    }
+
+    .lobby-layout:has(> .lobby-aside) {
+      width: min(100%, 86em);
+      grid-template-columns: minmax(0, 1fr) minmax(18em, 22em);
+    }
+
+    .lobby-main {
+      grid-column: 1;
+      grid-template-columns: minmax(0, 1fr) auto;
+      justify-items: stretch;
+      align-items: end;
+    }
+
+    .lobby-main > * {
+      grid-column: 1 / -1;
+    }
+
+    .lobby-main > .lobby-head,
+    .lobby-main > .lobby-tabs,
+    .lobby-main > .lobby-card {
+      width: 100%;
+    }
+
+    /* 제목 옆에 이어하기 */
+    .lobby-main > .lobby-head {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .lobby-main > .lobby-resume {
+      grid-column: 2;
+      grid-row: 1;
+      width: auto;
+      gap: 1.2em;
+      padding: 0.7em 0.8em 0.7em 1.1em;
+    }
+
+    .lobby-main > .lobby-error {
+      justify-self: center;
+    }
+
+    /* 매칭 대기·매칭 완료는 가운데 작은 카드로 둔다 */
+    .lobby-main > .quick-card {
+      width: min(32em, 100%);
+      justify-self: center;
+    }
+
+    .lobby-split {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: start;
+      gap: 1em 0;
+      padding: 1.4em 1.6em;
+    }
+
+    .lobby-split > .lobby-pane {
+      display: grid;
+      gap: 1em;
+      align-content: start;
+      min-width: 0;
+    }
+
+    .lobby-split > .lobby-pane:first-of-type {
+      padding-right: 1.6em;
+    }
+
+    .lobby-split > .lobby-pane + .lobby-pane {
+      padding-left: 1.6em;
+      border-left: 1px solid var(--line);
+      align-self: stretch;
+    }
+
+    .lobby-split > :not(.lobby-pane) {
+      grid-column: 1 / -1;
+    }
+
+    .lobby-split .lobby-error {
+      max-width: none;
+    }
+
+    /* 열이 나뉘어 세로 여유가 생기니 목록을 더 길게 보여 준다 */
+    .lobby-split .deck-list {
+      max-height: 22em;
+    }
+
+    .lobby-split .ai-deck-list {
+      max-height: 26em;
+    }
+
+    .lobby-aside {
+      grid-column: 2;
+      justify-self: stretch;
+      width: 100%;
+      position: sticky;
+      top: 16px;
+      max-height: calc(100dvh - 32px);
+      overflow: auto;
+    }
+  }
+}
+
 .tutorial-finished .btn-secondary {
   color: var(--text);
   text-decoration: none;

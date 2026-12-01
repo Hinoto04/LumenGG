@@ -285,115 +285,125 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
       }
     };
     return (
-      <section className="lobby-card room-card">
-        <div className="room-head">
-          <span className="muted">{t("방 코드")}</span>
-          <strong className="room-code">{room.code}</strong>
-          <button type="button" className="btn-secondary" onClick={copy}>
-            {copied ? t("복사됨") : t("초대 링크 복사")}
-          </button>
+      <section className="lobby-card room-card lobby-split">
+        <div className="lobby-pane">
+          <div className="room-head">
+            <span className="muted">{t("방 코드")}</span>
+            <strong className="room-code">{room.code}</strong>
+            <button type="button" className="btn-secondary" onClick={copy}>
+              {copied ? t("복사됨") : t("초대 링크 복사")}
+            </button>
+          </div>
+          <p className="muted">
+            {room.options.mode === "manual" ? t("수동(샌드박스)") : t("자동 판정")}
+            {room.options.mode !== "manual" &&
+              ` · ${t("레디 {ready} · 효과 선택 {effect}", {
+                ready: room.options.ready_timeout_seconds ? formatSeconds(room.options.ready_timeout_seconds) : t("제한 없음"),
+                effect: room.options.effect_timeout_seconds ? formatSeconds(room.options.effect_timeout_seconds) : t("제한 없음"),
+              })}`}
+          </p>
+          <div className="room-seats">
+            <SeatCard seat={room.seats.host} label={t("방장 (P1)")} />
+            <SeatCard seat={room.seats.guest} label={t("참가자 (P2)")} />
+          </div>
         </div>
-        <p className="muted">
-          {room.options.mode === "manual" ? t("수동(샌드박스)") : t("자동 판정")}
-          {room.options.mode !== "manual" &&
-            ` · ${t("레디 {ready} · 효과 선택 {effect}", {
-              ready: room.options.ready_timeout_seconds ? formatSeconds(room.options.ready_timeout_seconds) : t("제한 없음"),
-              effect: room.options.effect_timeout_seconds ? formatSeconds(room.options.effect_timeout_seconds) : t("제한 없음"),
-            })}`}
-        </p>
-        <div className="room-seats">
-          <SeatCard seat={room.seats.host} label={t("방장 (P1)")} />
-          <SeatCard seat={room.seats.guest} label={t("참가자 (P2)")} />
+        <div className="lobby-pane">
+          {room.status === "started" ? (
+            <p>{t("대전을 시작합니다…")}</p>
+          ) : (
+            <>
+              <DeckPicker
+                label={t("내 덱")}
+                value={
+                  deck ?? (me.deck?.id ? ({ id: me.deck.id, name: me.deck.name ?? "", character: me.deck.character } as DeckRow) : null)
+                }
+                onChange={(chosen) => {
+                  setDeck(chosen);
+                  void call("deck", { deck_id: chosen.id });
+                }}
+                mine={mine}
+                loginRequired={loginRequired}
+              />
+              <div className="lobby-row">
+                <button type="button" className="btn-ghost" onClick={leave}>
+                  {room.seat === "host" ? t("방 닫기") : t("나가기")}
+                </button>
+                <button
+                  type="button"
+                  className={me.ready ? "btn-secondary" : "btn-primary"}
+                  disabled={!me.deck}
+                  onClick={() => call("ready", { ready: !me.ready })}
+                >
+                  {me.ready ? t("준비 취소") : t("준비 완료")}
+                </button>
+              </div>
+              <p className="muted">{t("두 플레이어가 모두 덱을 고르고 준비하면 대전이 시작됩니다.")}</p>
+            </>
+          )}
         </div>
-        {room.status === "started" ? (
-          <p>{t("대전을 시작합니다…")}</p>
-        ) : (
-          <>
-            <DeckPicker
-              label={t("내 덱")}
-              value={deck ?? (me.deck?.id ? ({ id: me.deck.id, name: me.deck.name ?? "", character: me.deck.character } as DeckRow) : null)}
-              onChange={(chosen) => {
-                setDeck(chosen);
-                void call("deck", { deck_id: chosen.id });
-              }}
-              mine={mine}
-              loginRequired={loginRequired}
-            />
-            <div className="lobby-row">
-              <button type="button" className="btn-ghost" onClick={leave}>
-                {room.seat === "host" ? t("방 닫기") : t("나가기")}
-              </button>
-              <button
-                type="button"
-                className={me.ready ? "btn-secondary" : "btn-primary"}
-                disabled={!me.deck}
-                onClick={() => call("ready", { ready: !me.ready })}
-              >
-                {me.ready ? t("준비 취소") : t("준비 완료")}
-              </button>
-            </div>
-            <p className="muted">{t("두 플레이어가 모두 덱을 고르고 준비하면 대전이 시작됩니다.")}</p>
-          </>
-        )}
         {(room.error || error) && <p className="lobby-error">{room.error || error}</p>}
       </section>
     );
   }
 
   return (
-    <section className="lobby-card">
+    <section className="lobby-card lobby-split">
       {joined && room?.status === "closed" && <p className="lobby-error">{t("방이 닫혔습니다.")}</p>}
-      <DeckPicker label={t("내 덱")} value={deck} onChange={setDeck} mine={mine} loginRequired={loginRequired} />
-      <div className="room-split">
-        <div className="room-box">
-          <h2>{t("방 만들기")}</h2>
-          <div className="lobby-row segmented" role="radiogroup" aria-label={t("대전 방식")}>
-            {(
-              [
-                ["automatic", t("자동 판정")],
-                ["manual", t("수동(샌드박스)")],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={mode === value}
-                className={mode === value ? "is-active" : ""}
-                onClick={() => setMode(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {mode === "automatic" && (
-            <div className="lobby-row lobby-timers">
-              <TimerSelect label={t("레디 제한")} value={readyTimer} onChange={setReadyTimer} />
-              <TimerSelect label={t("효과 선택 제한")} value={effectTimer} onChange={setEffectTimer} />
+      <div className="lobby-pane">
+        <DeckPicker label={t("내 덱")} value={deck} onChange={setDeck} mine={mine} loginRequired={loginRequired} />
+      </div>
+      <div className="lobby-pane">
+        <div className="room-split">
+          <div className="room-box">
+            <h2>{t("방 만들기")}</h2>
+            <div className="lobby-row segmented" role="radiogroup" aria-label={t("대전 방식")}>
+              {(
+                [
+                  ["automatic", t("자동 판정")],
+                  ["manual", t("수동(샌드박스)")],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === value}
+                  className={mode === value ? "is-active" : ""}
+                  onClick={() => setMode(value)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          )}
-          <button type="button" className="btn-primary" disabled={busy} onClick={create}>
-            {t("방 만들기")}
-          </button>
-        </div>
-        <div className="room-box">
-          <h2>{t("코드로 참가")}</h2>
-          <div className="room-join">
-            <input
-              className="room-code-input"
-              value={code}
-              maxLength={8}
-              placeholder={t("방 코드")}
-              onChange={(event) => setCode(event.target.value.toUpperCase())}
-              aria-label={t("방 코드")}
-            />
-            <button type="button" className="btn-primary" disabled={busy || code.trim().length < 4} onClick={join}>
-              {t("참가")}
+            {mode === "automatic" && (
+              <div className="lobby-row lobby-timers">
+                <TimerSelect label={t("레디 제한")} value={readyTimer} onChange={setReadyTimer} />
+                <TimerSelect label={t("효과 선택 제한")} value={effectTimer} onChange={setEffectTimer} />
+              </div>
+            )}
+            <button type="button" className="btn-primary" disabled={busy} onClick={create}>
+              {t("방 만들기")}
             </button>
           </div>
+          <div className="room-box">
+            <h2>{t("코드로 참가")}</h2>
+            <div className="room-join">
+              <input
+                className="room-code-input"
+                value={code}
+                maxLength={8}
+                placeholder={t("방 코드")}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
+                aria-label={t("방 코드")}
+              />
+              <button type="button" className="btn-primary" disabled={busy || code.trim().length < 4} onClick={join}>
+                {t("참가")}
+              </button>
+            </div>
+          </div>
         </div>
+        <p className="muted">{t("덱은 방에 들어간 뒤에 골라도 됩니다. 상대에게는 내 덱의 캐릭터만 보입니다.")}</p>
       </div>
-      <p className="muted">{t("덱은 방에 들어간 뒤에 골라도 됩니다. 상대에게는 내 덱의 캐릭터만 보입니다.")}</p>
       {error && <p className="lobby-error">{error}</p>}
     </section>
   );
@@ -547,51 +557,55 @@ export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequ
   }
 
   return (
-    <section className="lobby-card">
-      <DeckPicker label={t("내 덱")} value={deck} onChange={setDeck} mine={mine} loginRequired={loginRequired} />
-      <p className="muted">
-        {t("덱과 진행 방식을 정하면 고른 방식 중 하나로 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}
-      </p>
-      <div className="lobby-row segmented quick-formats" role="group" aria-label={t("진행 방식(여러 개 선택 가능)")}>
-        {MATCH_FORMATS.map(([value, label, hint]) => {
-          const waitingHere = idleCount?.formats?.[value];
-          const on = formats.includes(value);
-          return (
-            <button
-              key={value}
-              type="button"
-              role="checkbox"
-              aria-checked={on}
-              className={on ? "is-active" : ""}
-              onClick={() => {
-                const next = toggleFormat(formats, value);
-                setFormats(next);
-                saveFormats(next);
-              }}
-            >
-              <span>{label}</span>
-              <small>{hint}</small>
-              {waitingHere ? <em className="quick-format-count">{t("{n}명 대기", { n: waitingHere })}</em> : null}
-            </button>
-          );
-        })}
+    <section className="lobby-card lobby-split">
+      <div className="lobby-pane">
+        <DeckPicker label={t("내 덱")} value={deck} onChange={setDeck} mine={mine} loginRequired={loginRequired} />
       </div>
-      <p className="muted quick-formats-hint">
-        {formats.length === MATCH_FORMATS.length
-          ? t("어느 방식이든 매칭됩니다.")
-          : formats.length > 1
-          ? t("{formats} 중 어느 방식이든 매칭됩니다.", { formats: matchFormatsLabel(formats) })
-          : t("상관없다면 여러 방식을 함께 고르세요. 더 빨리 매칭됩니다.")}
-      </p>
-      {idleCount != null && (
-        <p className="quick-count">
-          {idleCount.waiting > 0 ? t("지금 매칭 중인 플레이어 {n}명", { n: idleCount.waiting }) : t("지금 매칭 중인 플레이어가 없습니다")}
+      <div className="lobby-pane">
+        <p className="muted">
+          {t("덱과 진행 방식을 정하면 고른 방식 중 하나로 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}
         </p>
-      )}
-      <button type="button" className="btn-primary lobby-start" disabled={busy || !deck} onClick={start}>
-        {busy ? t("찾는 중…") : t("퀵 매치 시작")}
-      </button>
-      {room?.status === "started" && <p>{t("대전을 시작합니다…")}</p>}
+        <div className="lobby-row segmented quick-formats" role="group" aria-label={t("진행 방식(여러 개 선택 가능)")}>
+          {MATCH_FORMATS.map(([value, label, hint]) => {
+            const waitingHere = idleCount?.formats?.[value];
+            const on = formats.includes(value);
+            return (
+              <button
+                key={value}
+                type="button"
+                role="checkbox"
+                aria-checked={on}
+                className={on ? "is-active" : ""}
+                onClick={() => {
+                  const next = toggleFormat(formats, value);
+                  setFormats(next);
+                  saveFormats(next);
+                }}
+              >
+                <span>{label}</span>
+                <small>{hint}</small>
+                {waitingHere ? <em className="quick-format-count">{t("{n}명 대기", { n: waitingHere })}</em> : null}
+              </button>
+            );
+          })}
+        </div>
+        <p className="muted quick-formats-hint">
+          {formats.length === MATCH_FORMATS.length
+            ? t("어느 방식이든 매칭됩니다.")
+            : formats.length > 1
+              ? t("{formats} 중 어느 방식이든 매칭됩니다.", { formats: matchFormatsLabel(formats) })
+              : t("상관없다면 여러 방식을 함께 고르세요. 더 빨리 매칭됩니다.")}
+        </p>
+        {idleCount != null && (
+          <p className="quick-count">
+            {idleCount.waiting > 0 ? t("지금 매칭 중인 플레이어 {n}명", { n: idleCount.waiting }) : t("지금 매칭 중인 플레이어가 없습니다")}
+          </p>
+        )}
+        <button type="button" className="btn-primary lobby-start" disabled={busy || !deck} onClick={start}>
+          {busy ? t("찾는 중…") : t("퀵 매치 시작")}
+        </button>
+        {room?.status === "started" && <p>{t("대전을 시작합니다…")}</p>}
+      </div>
       {error && <p className="lobby-error">{error}</p>}
     </section>
   );
