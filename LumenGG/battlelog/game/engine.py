@@ -7687,9 +7687,11 @@ class AutomaticGameEngine:
             target = owner
         card['owner'] = owner
         separate_set_use = reason in {'ready', 'combo', 'catch', 'borrowed_combo'}
+        # 브레이크된 카드는 더 이상 세트된 카드가 아니다. 세트를 유지하면 호스트를 따라 리스트로
+        # 옮겨지거나 "배틀 종료 시 패로" 회수된다(잼 데이로 세트된 뉴 싱글이 사용 시 브레이크된 경우).
         preserve_cmyk_public_set = (
             card.get('character_key') == 'cmyk'
-            and to_zone not in {'hand', 'side'}
+            and to_zone not in {'hand', 'side', 'break'}
             and not separate_set_use
         )
         clear_attachment = (
@@ -9913,10 +9915,23 @@ class AutomaticGameEngine:
             'type': definition.get('type') or '토큰', 'face_up': bool(definition.get('face_up', True)),
             **copy.deepcopy(definition.get('card') or {}),
         }
-        released_definition = (
-            ((self.ruleset.get('cards') or {}).get(token['code']) or {})
-            .get('effect_definition') or {}
-        )
+        released_cards = self.ruleset.get('cards') or {}
+        released_card = released_cards.get(token['code'])
+        if not released_card and token.get('token_key'):
+            # 개러지처럼 코드 없이 token_key만 적은 생성 효과도 그 토큰 카드에 연결한다.
+            token_code, released_card = next((
+                (code, card) for code, card in released_cards.items()
+                if '토큰' in str((card or {}).get('type') or '')
+                and ((card or {}).get('effect_definition') or {}).get('token_key')
+                == token['token_key']
+            ), ('', None))
+            if released_card:
+                token['code'] = token_code
+        released_card = released_card or {}
+        # 화면은 card_id로 카드 메타데이터(이미지 포함)를 받는다.
+        if released_card.get('id') is not None and token.get('card_id') is None:
+            token['card_id'] = released_card['id']
+        released_definition = released_card.get('effect_definition') or {}
         if released_definition.get('token_key'):
             token['token_key'] = released_definition['token_key']
         if released_definition.get('token_usage'):

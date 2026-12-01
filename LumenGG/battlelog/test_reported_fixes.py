@@ -2917,3 +2917,226 @@ class ComboSpeedResetsAtComboEndTests(SimpleTestCase):
         self.assertFalse(any(
             item.get('combo_selected_speed') for item in engine.engine_state['modifiers']
         ))
+
+
+class BrokenSetCardLeavesSetTests(SimpleTestCase):
+    """잼 데이로 세트된 뉴 싱글은 사용 시 브레이크되면 세트가 끝나 배틀 종료 시 패로 오지 않는다."""
+
+    def test_new_single_broken_on_use_stays_in_break_after_battle(self):
+        from .game.drafts import build_effect_draft
+
+        host = attack('host', 'p1', frame=3, damage=300)
+        host['character_key'] = 'cmyk'
+        foe = defense('foe', 'p2')
+        token = {
+            'instance_id': 'single', 'kind': 'card', 'owner': 'p1', 'code': 'DFR-TK-001',
+            'name': '뉴 싱글', 'type': '토큰', 'frame': None, 'damage': None, 'pos': None,
+            'special': '', 'hit': '0', 'guard': '0', 'counter': '0', 'face_up': False,
+            'character_key': 'cmyk', 'token_key': 'new_single',
+        }
+        rules = ruleset(host, foe, token)
+        rules['cards']['HOST']['character_key'] = 'cmyk'
+        rules['cards']['DFR-TK-001'].update({
+            'character_key': 'cmyk', 'token_key': 'new_single',
+            'effect_definition': build_effect_draft('DFR-TK-001', (
+                '패의 [[token:new_single]] 토큰은 <1속도 [[character:cmyk]] 공격 기술>로 취급한다.\n'
+                '①<[[character:cmyk]]> 기술에 세트된 경우, 사용 시 이 토큰을 브레이크한다. '
+                '그 후, 리스트에서 <[[character:cmyk]]> 기술 1장을 획득할 수 있다.'
+            )),
+        })
+        state = base_state([host], [foe])
+        state['players']['p1']['zones']['battle'] = [token]
+        engine = AutomaticGameEngine.initialize(state, rules, seed='new-single', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'host')
+        engine.attach_card(
+            'single', 'host', controller='p1', face_up=True,
+            attachment_expires='battle', return_to_hand_on_expiry=True,
+        )
+        _act(engine, 'p2', 'ready_card', 'foe')
+        while engine.engine_state.get('pending_decision'):
+            decision = engine.engine_state['pending_decision']
+            ids = [str(o['id']) for o in decision['options']]
+            engine._submit_decision(decision['owner'], decision['id'], ids[:1] if decision.get('minimum') else [])
+            engine._continue()
+        self.assertTrue(any(
+            e['type'] == 'card_moved' and e['payload'].get('card_instance_id') == 'single'
+            and e['payload'].get('to_zone') == 'break' for e in engine.events
+        ))
+        self.assertTrue(engine.engine_state.get('battle') in ({}, None))
+        self.assertEqual(engine._find_location('single')[1], 'break')
+        self.assertNotIn('attached_to', engine._find_card('single'))
+        self.assertEqual(engine._find_location('host')[1], 'hand')
+
+
+class RisingTensionBrokenNewSingleCountTests(SimpleTestCase):
+    """라이징 텐션 ②: 사용 시 브레이크된 뉴 싱글은 판정 전 "세트된 CMYK 기술" 수에 넣지 않는다."""
+
+    RISING_TEXT = (
+        '①[[token:vocal]](사용 시, 이 기술에 세트된 <[[character:cmyk]]> 기술의 효과를 '
+        '적용할 때 그 수치를 2배로 한다.)\n'
+        '②판정 전, 이 기술에 세트된 <[[character:cmyk]]> 기술이 3장 이상이라면 '
+        '상대는 이 기술을 방어할 수 없고 이 기술은 <12속도>로 고정된다.'
+    )
+    SINGLE_TEXT = (
+        '패의 [[token:new_single]] 토큰은 <1속도 [[character:cmyk]] 공격 기술>로 취급한다.\n'
+        '①<[[character:cmyk]]> 기술에 세트된 경우, 사용 시 이 토큰을 브레이크한다. '
+        '그 후, 리스트에서 <[[character:cmyk]]> 기술 1장을 획득할 수 있다.'
+    )
+
+    def _run(self, set_ids):
+        from .game.drafts import build_effect_draft
+
+        rising = attack('rising', 'p1', code='DFR-AT-009', frame=12, damage=500)
+        rising['character_key'] = 'cmyk'
+        drums = [attack(f'drum-{n}', 'p1', code='DRUM', frame=3, damage=200) for n in (1, 2, 3)]
+        for drum in drums:
+            drum['character_key'] = 'cmyk'
+        foe = defense('foe', 'p2', top='방어', mid='방어', bottom='방어')
+        singles = [{
+            'instance_id': f'single-{n}', 'kind': 'card', 'owner': 'p1', 'code': 'DFR-TK-001',
+            'name': '뉴 싱글', 'type': '토큰', 'frame': None, 'damage': None, 'pos': None,
+            'special': '', 'hit': '0', 'guard': '0', 'counter': '0', 'face_up': False,
+            'character_key': 'cmyk', 'token_key': 'new_single',
+        } for n in (1, 2)]
+        rules = ruleset(rising, drums[0], foe, singles[0])
+        rules['cards']['DFR-AT-009'].update({
+            'character_key': 'cmyk',
+            'effect_definition': build_effect_draft('DFR-AT-009', self.RISING_TEXT),
+        })
+        rules['cards']['DRUM']['character_key'] = 'cmyk'
+        rules['cards']['DFR-TK-001'].update({
+            'character_key': 'cmyk', 'token_key': 'new_single',
+            'effect_definition': build_effect_draft('DFR-TK-001', self.SINGLE_TEXT),
+        })
+        state = base_state([rising], [foe])
+        state['players']['p1']['zones']['battle'] = [
+            card for card in [*singles, *drums] if card['instance_id'] in set_ids
+        ]
+        engine = AutomaticGameEngine.initialize(state, rules, seed='rising-tension', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'rising')
+        for instance_id in set_ids:
+            engine.attach_card(
+                instance_id, 'rising', controller='p1', face_up=True,
+                attachment_expires='battle', return_to_hand_on_expiry=True,
+            )
+        _act(engine, 'p2', 'ready_card', 'foe')
+        while engine.engine_state.get('pending_decision'):
+            decision = engine.engine_state['pending_decision']
+            ids = [str(o['id']) for o in decision['options']]
+            engine._submit_decision(decision['owner'], decision['id'], ids[:1] if decision.get('minimum') else [])
+            engine._continue()
+        return engine
+
+    def _lock_resolved(self, engine):
+        return any(
+            e['type'] == 'effect_resolved'
+            and (e.get('payload') or {}).get('ability_id') == 'dfr-at-009-n2'
+            for e in engine.events
+        )
+
+    def test_two_broken_singles_and_drum_do_not_lock_guard(self):
+        engine = self._run(['single-1', 'single-2', 'drum-1'])
+        self.assertEqual(engine._find_location('single-1')[1], 'break')
+        self.assertEqual(engine._find_location('single-2')[1], 'break')
+        self.assertFalse(self._lock_resolved(engine))
+
+    def test_three_remaining_cmyk_cards_still_lock_guard(self):
+        engine = self._run(['drum-1', 'drum-2', 'drum-3'])
+        self.assertTrue(self._lock_resolved(engine))
+
+
+class IntroDrumBrokenNewSingleCatchTests(SimpleTestCase):
+    """인트로 드럼 ②: 사용 시 브레이크된 뉴 싱글은 더 이상 세트된 카드가 아니므로 캐치할 수 없다."""
+
+    DRUM_TEXT = (
+        '①[[token:drum]](<[[character:cmyk]]> 기술에 세트된 경우, 사용 시 1FP를 얻는다. '
+        '이 효과는 중첩되지 않는다.)\n'
+        '②히트 및 카운터 시, 이 기술에 세트된 <6속도 이하 [[character:cmyk]]>기술로 캐치할 수 있다.'
+    )
+
+    def test_only_remaining_set_card_is_catch_candidate(self):
+        from .game.drafts import build_effect_draft
+
+        drum = attack('drum', 'p1', code='DFR-AT-002', frame=3, damage=200)
+        drum['character_key'] = 'cmyk'
+        kick = attack('kick', 'p1', code='KICK', frame=5, damage=100)
+        kick['character_key'] = 'cmyk'
+        foe = attack('foe', 'p2', code='FOE', frame=9, damage=300)
+        single = {
+            'instance_id': 'single', 'kind': 'card', 'owner': 'p1', 'code': 'DFR-TK-001',
+            'name': '뉴 싱글', 'type': '토큰', 'frame': None, 'damage': None, 'pos': None,
+            'special': '', 'hit': '0', 'guard': '0', 'counter': '0', 'face_up': False,
+            'character_key': 'cmyk', 'token_key': 'new_single',
+        }
+        rules = ruleset(drum, kick, foe, single)
+        rules['cards']['DFR-AT-002'].update({
+            'character_key': 'cmyk',
+            'effect_definition': build_effect_draft('DFR-AT-002', self.DRUM_TEXT),
+        })
+        rules['cards']['KICK']['character_key'] = 'cmyk'
+        rules['cards']['DFR-TK-001'].update({
+            'character_key': 'cmyk', 'token_key': 'new_single',
+            'effect_definition': build_effect_draft(
+                'DFR-TK-001', RisingTensionBrokenNewSingleCountTests.SINGLE_TEXT,
+            ),
+        })
+        state = base_state([drum, single], [foe])
+        state['players']['p1']['zones']['battle'] = [kick]
+        engine = AutomaticGameEngine.initialize(state, rules, seed='intro-drum', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'drum')
+        # 패에서 꺼낸 뉴 싱글은 <1속도 CMYK 공격 기술> 형태를 유지한다.
+        engine.move_card('single', 'battle', reason='effect')
+        for instance_id in ('kick', 'single'):
+            engine.attach_card(
+                instance_id, 'drum', controller='p1', face_up=True,
+                attachment_expires='battle', return_to_hand_on_expiry=True,
+            )
+        _act(engine, 'p2', 'ready_card', 'foe')
+        self.assertEqual(engine._find_location('single')[1], 'break')
+        catch_ids = [
+            a['payload'].get('card_instance_id') for a in engine.legal_actions('p1')
+            if a['type'] == 'play_catch_card'
+        ]
+        self.assertEqual(catch_ids, ['kick'])
+
+
+class CreatedTokenCardIdTests(SimpleTestCase):
+    """효과로 생성한 토큰도 card_id를 가져야 화면이 카드 메타데이터(이미지)를 받는다."""
+
+    def setUp(self):
+        self.rules = {'version': 'test-v1', 'cards': {
+            'DFR-TK-001': {
+                'id': 505, 'code': 'DFR-TK-001', 'name': '뉴 싱글', 'type': '토큰',
+                'effect_definition': {'schema_version': 1, 'token_key': 'new_single', 'abilities': []},
+            },
+            'CB04-TK-001': {
+                'id': 1000, 'code': 'CB04-TK-001', 'name': '「개러지」', 'type': '토큰',
+                'effect_definition': {
+                    'schema_version': 1, 'token_key': 'garage',
+                    'token_usage': ['token', 'counter'], 'abilities': [],
+                },
+            },
+        }}
+        self.engine = AutomaticGameEngine.initialize(
+            base_state([], []), self.rules, seed='token-card-id', run_startup=False,
+        )
+
+    def test_token_created_by_code_has_card_id(self):
+        token = self.engine.create_token('p1', {
+            'zone': 'lumen', 'name': '뉴 싱글', 'code': 'DFR-TK-001', 'type': '토큰',
+            'card': {'token_key': 'new_single'},
+        })
+        self.assertEqual(token['card_id'], 505)
+
+    def test_token_created_by_token_key_is_linked_to_its_card(self):
+        token = self.engine.create_token('p1', {
+            'zone': 'lumen', 'name': '개러지', 'card': {'token_key': 'garage'},
+        })
+        self.assertEqual((token['code'], token['card_id']), ('CB04-TK-001', 1000))
+        self.assertEqual(token['token_usage'], ['token', 'counter'])
