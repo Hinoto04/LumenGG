@@ -557,7 +557,8 @@ button {
 
 .action-dock {
   position: absolute;
-  right: var(--gutter);
+  /* 오른쪽 아래 눈 버튼(PanelToggle)과 겹치지 않게 비운다 */
+  right: calc(var(--gutter) + 3em);
   bottom: calc(var(--cw) * 0.45);
   display: flex;
   gap: 0.5em;
@@ -2822,6 +2823,8 @@ button.prep-tile-name {
 
   /* 손패 바로 위 오른쪽 (기준: .board) */
   .action-dock {
+    /* 좁은 화면에는 눈 버튼(PanelToggle)이 없다 */
+    right: var(--gutter);
     bottom: calc(var(--cw) * 1.15 * 1.357 + 1em);
   }
 
@@ -3078,7 +3081,8 @@ button.prep-tile-name {
   z-index: 42;
   top: 2.6em;
   right: var(--gutter);
-  bottom: 12px;
+  /* 오른쪽 아래 눈 버튼(PanelToggle) 자리를 비운다 */
+  bottom: calc(12px + 3em);
   width: min(360px, 30vw);
   display: flex;
   flex-direction: column;
@@ -4765,4 +4769,33 @@ body.play-lobby-page #root.play-embedded {
 
 .prep-deck-picker > .btn-ghost {
   justify-self: start;
+}
+
+/* ------------------------------------------------------------------ 창 숨기기·보이기 (PanelToggle, Tab) */
+
+.panel-toggle {
+  position: fixed;
+  right: var(--gutter);
+  bottom: 12px;
+  /* 기록 패널(42)·선택 창 안내(41) 위: 창이 열려 있어도 눌러서 숨길 수 있다. 메뉴 시트·카드 정보보다는 아래. */
+  z-index: 43;
+  display: grid;
+  place-items: center;
+  width: 2.5em;
+  height: 2.5em;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(27, 27, 27, 0.78);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.panel-toggle:hover {
+  color: #fff;
+  border-color: var(--accent-2);
+}
+
+.panel-toggle.is-open {
+  color: var(--accent-2);
 }

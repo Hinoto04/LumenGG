@@ -11,6 +11,7 @@ import { TutorialCoach } from "./components/TutorialCoach";
 import { PlayerSheet } from "./components/Manual";
 import { CardSidePanel, SelectionPopover, useCompact } from "./components/Selection";
 import { GameOver, LiveBar } from "./components/GameChrome";
+import { PanelToggle } from "./components/PanelToggle";
 import { PauseNotice, RewindPrompt } from "./components/SystemUi";
 import { CardInspector, Notice, ZoneSheet } from "./components/Overlays";
 import { isEmbedded } from "./dev/DevicePreview";
@@ -62,6 +63,18 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // 카드가 아닌 곳의 우클릭은 브라우저 메뉴를 띄우지 않는다(카드 우클릭은 카드 정보, Card.tsx).
+  // 글을 쓰는 칸(설정 텍스트박스 등)은 붙여넣기 메뉴가 필요하므로 그대로 둔다.
+  useEffect(() => {
+    const onContextMenu = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      event.preventDefault();
+    };
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => window.removeEventListener("contextmenu", onContextMenu);
+  }, []);
+
   const onSubmit: SubmitAction = useCallback(
     (action, selections) => {
       if (live) {
@@ -107,6 +120,8 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
           <CardInspector envelope={envelope} onAction={onAction} />
           <ZoneSheet envelope={board ?? envelope} />
           <PlayerSheet envelope={envelope} />
+          {/* PC 전용: 좁은 화면은 기록이 모달이고 선택 창은 "선택하기"로 접고 편다 */}
+          {!compact && <PanelToggle decisionPresent={!!decision} logAvailable={live} />}
         </LayoutGroup>
       ) : (
         <p className="loading">{t("불러오는 중…")}</p>

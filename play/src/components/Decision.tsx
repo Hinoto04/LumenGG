@@ -7,6 +7,7 @@ import { perspective, refKey, usePlay } from "../store";
 import { Card } from "./Card";
 import { ClockBadge } from "./Clock";
 import { autoActivateChoice, usePlayerSettings } from "../autoActivate";
+import { setDecisionHidden, usePanels } from "./PanelToggle";
 import { t } from "../i18n";
 
 export type SubmitAction = (action: LegalAction, selections?: { selected?: string[]; reason?: string }) => void;
@@ -216,6 +217,12 @@ export function DecisionPanel({
     setCollapsed(onBoard);
   }, [decisionId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Tab·눈 버튼으로 숨긴 선택 창은 새 선택이 오면 다시 보인다.
+  const hidden = usePanels((s) => s.decisionHidden);
+  useEffect(() => {
+    setDecisionHidden(false);
+  }, [decisionId]);
+
   const toggle = (id: string) => toggleDecisionPick(id, maximum);
 
   const ready = selected.length >= minimum && selected.length <= maximum;
@@ -263,6 +270,7 @@ export function DecisionPanel({
   // 자동 발동을 보내기 전·보내는 중에는 선택 창을 띄우지 않는다. 보내기에 실패해 같은 선택이
   // 남아 있으면(보낸 뒤 busy가 풀림) 창을 띄워 직접 고르게 한다.
   if (autoChoice && (autoSent.current !== decisionId || busy)) return null;
+  if (hidden) return null;
 
   return (
     <AnimatePresence>

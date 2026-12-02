@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import { useFx, type PlaybackSpeed } from "../anim/fx";
 import { LogPanel } from "./LogPanel";
+import { setLogOpen, usePanels } from "./PanelToggle";
 import { SoundSettings } from "./SoundSettings";
 import { FINISH_REASONS } from "../labels";
 import { currentTarget, useLive } from "../net/live";
@@ -43,7 +44,8 @@ export function LiveBar({ envelope, onSubmit }: { envelope: PlayEnvelope | null;
   const status = useLive((s) => s.status);
   const presence = useLive((s) => s.presence);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [logOpen, setLogOpen] = useState(false);
+  // 기록은 Tab·눈 버튼(PanelToggle)으로도 열고 닫는다.
+  const logOpen = usePanels((s) => s.logOpen);
   const away = opponentAway(envelope, presence);
   const alert = status !== "open" || away;
   return (

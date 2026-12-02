@@ -79,6 +79,8 @@ export const EN: Record<string, string> = {
   "기권": "Concede",
   "기권하기": "Concede",
   "기록": "Log",
+  "창 숨기기": "Hide panels",
+  "창 보이기": "Show panels",
   "기록 보기": "View log",
   "기록할 내용": "Note to log",
   "기술": "Technique",

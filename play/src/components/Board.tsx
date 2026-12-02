@@ -22,6 +22,7 @@ import {
 import { Floats } from "./FxLayer";
 import { ZoneDock } from "./ZoneDock";
 import { passiveItems } from "../passives";
+import { setDecisionHidden } from "./PanelToggle";
 import { t, cardCount } from "../i18n";
 
 interface BoardProps {
@@ -544,7 +545,7 @@ function ActionDock({
           onClick={() =>
             boardReady && actions.decision
               ? submitAction(actions.decision, { selected: decisionPicks })
-              : setDecisionCollapsed(false)
+              : (setDecisionCollapsed(false), setDecisionHidden(false))
           }
         >
           {boardMoves
