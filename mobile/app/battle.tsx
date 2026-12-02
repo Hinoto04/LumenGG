@@ -19,6 +19,8 @@ import {
   rememberRoom,
   roomState,
   savedQuickFormat,
+  savedDeckListView,
+  rememberDeckListView,
   setRoomReady,
   type AiDeck,
   type BattleMode,
@@ -45,8 +47,17 @@ import {
 } from "../src/battle-room";
 import { useApp } from "../src/provider";
 import {
+  DECK_SORTS,
+  DEFAULT_DECK_LIST_VIEW,
+  activeCharacter,
+  arrangeDecks,
+  deckCharacters,
+  type DeckListView,
+} from "../src/deck-list-view";
+import {
   Badge,
   Button,
+  Chip,
   Choices,
   Icon,
   Input,
@@ -344,6 +355,18 @@ export default function Battle() {
   const [quickFormats, setQuickFormats] = useState<MatchFormat[]>(["single"]);
   const [quickCounts, setQuickCounts] = useState<QuickStatus | null>(null);
 
+  // 덱 고르기 목록의 필터·정렬. 앱 설정에 남겨 다음에도 쓴다.
+  const [deckView, setDeckViewState] = useState<DeckListView>(DEFAULT_DECK_LIST_VIEW);
+  useEffect(() => {
+    savedDeckListView().then(setDeckViewState);
+  }, []);
+  const setDeckView = (next: Partial<DeckListView>) =>
+    setDeckViewState((current) => {
+      const merged = { ...current, ...next };
+      void rememberDeckListView(merged);
+      return merged;
+    });
+
   useEffect(() => {
     savedQuickFormat().then((saved) => {
       const formats = savedFormats(saved);
@@ -382,6 +405,9 @@ export default function Battle() {
     [decks],
   );
   const unsynced = decks.filter((deck) => !deck.id && !deck.deleted).length;
+  const deckCharacterIds = deckCharacters(synced, characterName);
+  const deckCharacter = activeCharacter(synced, deckView);
+  const arrangedDecks = arrangeDecks(synced, deckView, characterName);
 
   const openSeat = async (url: string, label: string) => {
     await rememberBattle(url, label);
@@ -484,7 +510,38 @@ export default function Battle() {
     <>
       {!user && <Notice text={t("로그인하고 덱을 동기화하면 내 덱으로 대전할 수 있습니다.")} />}
       {user && !synced.length && <Notice text={t("서버에 저장된 덱이 없습니다. 덱 화면에서 덱을 만들어 주세요.")} />}
-      {synced.map((deck) => (
+      {synced.length > 1 && (
+        <View style={battleStyles.deckTools}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={battleStyles.deckToolRow}>
+            {DECK_SORTS.map((item) => (
+              <Chip
+                key={item.key}
+                label={item.label}
+                selected={deckView.sort === item.key}
+                onPress={() => setDeckView({ sort: item.key })}
+              />
+            ))}
+          </ScrollView>
+          {deckCharacterIds.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={battleStyles.deckToolRow}>
+              <Chip
+                label="모든 캐릭터"
+                selected={deckCharacter == null}
+                onPress={() => setDeckView({ character: null })}
+              />
+              {deckCharacterIds.map((id) => (
+                <Chip
+                  key={id}
+                  label={characterName(id)}
+                  selected={deckCharacter === id}
+                  onPress={() => setDeckView({ character: id })}
+                />
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      )}
+      {arrangedDecks.map((deck) => (
         <DeckRow
           key={deck.id}
           deck={deck}
@@ -855,6 +912,14 @@ export default function Battle() {
 }
 
 const battleStyles = StyleSheet.create({
+  deckTools: {
+    gap: space.xs,
+    marginBottom: space.sm,
+  },
+  deckToolRow: {
+    gap: space.xs,
+    paddingRight: space.sm,
+  },
   formats: {
     flexDirection: "row",
     gap: space.sm,

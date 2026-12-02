@@ -5,6 +5,7 @@ import { lastGame } from "./net/live";
 import { QuickPanel, RoomPanel, rememberedRoom } from "./RoomLobby";
 import { completedLessons, startTutorial } from "./components/TutorialCoach";
 import { seconds as formatSeconds, t } from "./i18n";
+import { arrangeDecks, deckCharacters, DECK_SORTS, loadDeckListView, saveDeckListView, type DeckListView, type DeckSort } from "./deckListView";
 
 export interface DeckRow {
   id: number;
@@ -137,6 +138,18 @@ export function DeckPicker({
   const [results, setResults] = useState<DeckRow[] | null>(null);
   const [open, setOpen] = useState(!value);
   const recent = recentDecks();
+  // 필터·정렬: 이 기기에 남겨 다음에도 쓴다.
+  const [view, setViewState] = useState<DeckListView>(loadDeckListView);
+  const setView = (next: Partial<DeckListView>) =>
+    setViewState((current) => {
+      const merged = { ...current, ...next };
+      saveDeckListView(merged);
+      return merged;
+    });
+  const characters = deckCharacters([...mine, ...recent, ...(results ?? [])]);
+  // 저장해 둔 캐릭터가 지금 목록에 없으면 거르지 않는다(저장값은 그대로 둔다).
+  const shown: DeckListView = characters.some((item) => item.id === view.character) ? view : { ...view, character: null };
+  const arrange = (rows: DeckRow[], sort = true) => arrangeDecks(rows, shown, sort);
 
   useEffect(() => {
     const text = query.trim();
@@ -192,21 +205,55 @@ export function DeckPicker({
             onChange={(event) => setQuery(event.target.value)}
             aria-label={t("{label} 검색", { label })}
           />
+          {characters.length > 0 && (
+            <div className="deck-list-tools">
+              <select
+                value={shown.character ?? ""}
+                aria-label={t("캐릭터로 거르기")}
+                onChange={(event) => setView({ character: event.target.value ? Number(event.target.value) : null })}
+              >
+                <option value="">{t("모든 캐릭터")}</option>
+                {characters.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              <select value={view.sort} aria-label={t("정렬")} onChange={(event) => setView({ sort: event.target.value as DeckSort })}>
+                {DECK_SORTS.map(([value, text]) => (
+                  <option key={value} value={value}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {results ? (
-            <ul className="deck-list">{results.length ? list(results) : <li className="muted">{t("찾은 덱이 없습니다.")}</li>}</ul>
+            <ul className="deck-list">
+              {arrange(results).length ? list(arrange(results)) : <li className="muted">{t("찾은 덱이 없습니다.")}</li>}
+            </ul>
           ) : (
             <>
-              {mine.length > 0 && (
+              {arrange(mine).length > 0 && (
                 <>
                   <p className="deck-group">{t("내 덱")}</p>
-                  <ul className="deck-list">{list(mine)}</ul>
+                  <ul className="deck-list">{list(arrange(mine))}</ul>
                 </>
               )}
-              {recent.length > 0 && (
+              {/* 최근 사용은 쓴 순서를 그대로 두고 캐릭터로만 거른다. */}
+              {arrange(recent, false).length > 0 && (
                 <>
                   <p className="deck-group">{t("최근 사용")}</p>
-                  <ul className="deck-list">{list(recent)}</ul>
+                  <ul className="deck-list">{list(arrange(recent, false))}</ul>
                 </>
+              )}
+              {shown.character != null && !arrange(mine).length && !arrange(recent, false).length && (
+                <p className="muted">
+                  {t("이 캐릭터의 덱이 없습니다.")}{" "}
+                  <button type="button" className="btn-ghost" onClick={() => setView({ character: null })}>
+                    {t("모든 캐릭터 보기")}
+                  </button>
+                </p>
               )}
               {loginRequired && (
                 <p className="muted">

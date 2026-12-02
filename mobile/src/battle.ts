@@ -1,6 +1,7 @@
 import { BASE_URL, request } from "./api";
 import type { JoinedRoom, MatchFormat, QuickStatus, RoomResponse } from "./battle-room";
 import { preference, setPreference } from "./storage";
+import { deckListView, type DeckListView } from "./deck-list-view";
 
 /**
  * 자동 판정 대전(시뮬레이터). 덱은 앱에서 고르고, 대전 화면은 사이트의 게임 클라이언트
@@ -95,6 +96,11 @@ const QUICK_FORMAT_KEY = "battle.quickFormat";
 /** 예전 버전은 방식 하나를, 지금은 목록을 저장한다(battle-room.ts savedFormats로 읽는다). */
 export const savedQuickFormat = () => preference<unknown>(QUICK_FORMAT_KEY, null);
 export const rememberQuickFormat = (formats: MatchFormat[]) => setPreference(QUICK_FORMAT_KEY, formats);
+
+// 덱 고르기 목록의 필터·정렬(src/deck-list-view.ts)
+const DECK_LIST_KEY = "battle.deckList";
+export const savedDeckListView = async () => deckListView(await preference<unknown>(DECK_LIST_KEY, null));
+export const rememberDeckListView = (view: DeckListView) => setPreference(DECK_LIST_KEY, view);
 
 const ROOM_KEY = "battle.room";
 

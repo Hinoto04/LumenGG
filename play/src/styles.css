@@ -2520,6 +2520,23 @@ button.prep-tile-name {
   background: var(--bg-1);
 }
 
+.deck-list-tools {
+  display: flex;
+  gap: 0.4em;
+}
+
+.deck-list-tools select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.85em;
+  color: var(--text);
+  padding: 0.4em 0.5em;
+  border-radius: 0.5em;
+  border: 1px solid var(--line);
+  background: var(--bg-1);
+}
+
 .deck-group {
   margin: 0.3em 0 0;
   font-size: 0.75em;

@@ -260,6 +260,10 @@ const words: Record<string, [string, string]> = {
   "진행 방식(여러 개 선택 가능)": ["Format (choose one or more)", "形式（複数選択可）"],
   "어느 방식이든 매칭됩니다.": ["You can be matched in any format.", "どの形式でもマッチングします。"],
   "모든 방식": ["Any format", "すべての形式"],
+  "오래된순": ["Oldest", "古い順"],
+  "이름순": ["By name", "名前順"],
+  "캐릭터순": ["By character", "キャラクター順"],
+  "모든 캐릭터": ["All characters", "すべてのキャラクター"],
   "중 어느 방식이든 매칭됩니다.": ["— you can be matched in any of these.", "のどの形式でもマッチングします。"],
   "상관없다면 여러 방식을 함께 고르세요. 더 빨리 매칭됩니다.": [
     "Don't mind which? Pick several formats to get matched faster.",
