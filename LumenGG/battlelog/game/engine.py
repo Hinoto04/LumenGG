@@ -183,6 +183,14 @@ def project_player_state_tokens(state):
 RECENT_READY_MEMORY = 6
 
 
+class _ComboPairFound(Exception):
+    """_combo_actions(first_pair_only=True)가 첫 2장 조합을 찾았다."""
+
+    def __init__(self, action):
+        super().__init__()
+        self.action = action
+
+
 def opponent(side):
     return 'p2' if side == 'p1' else 'p1'
 
@@ -683,7 +691,12 @@ class AutomaticGameEngine:
             'decision': (engine.get('pending_decision') or {}).get('id'),
         }
 
-    def legal_actions(self, role):
+    def legal_actions(self, role, *, exists_only=False):
+        """좌석의 합법 행동.
+
+        ``exists_only``: 행동이 있는지(어떤 종류가 있는지)만 볼 때. 콤보 제시는 첫 2장
+        조합을 찾으면 그것만 돌려준다. 목록 자체를 화면에 보내는 곳에서는 쓰지 않는다.
+        """
         if role not in PLAYER_SIDES or self.engine_state.get('status') != 'running':
             return []
         self._refresh_continuous_rules()
@@ -784,7 +797,13 @@ class AutomaticGameEngine:
         elif phase == 'battle' and step == 'combo':
             combo = engine.get('combo') or {}
             if combo.get('owner') == role and not combo.get('proposal_submitted'):
-                combo_actions = self._combo_actions(role, combo, staged=True)
+                combo_actions = self._combo_actions(
+                    role, combo, staged=True,
+                    # 첫 카드를 고른 뒤에는 그 카드와 맞는 조합만 행동이 된다.
+                    first_pair_only=(
+                        exists_only and not combo.get('initial_selection')
+                    ),
+                )
                 actions.extend(combo_actions)
                 # 8.3.1: 1콤보 뒤에는 2·3콤보 쌍을 제시하지 않고 콤보 타임을
                 # 끝낼 수 있다. 쌍은 함께 제시하므로 2콤보 한 장만 쓰고 끝내는
@@ -1058,7 +1077,9 @@ class AutomaticGameEngine:
         if clock.get('kind') == 'decision' and self.engine_state.get('pending_decision'):
             return
         window, owners = self._action_window_owners()
-        if not owners or not any(self.legal_actions(side) for side in owners):
+        if not owners or not any(
+            self.legal_actions(side, exists_only=True) for side in owners
+        ):
             if clock.get('kind') in {'action', 'decision'}:
                 self._clear_clock()
             return
@@ -1273,7 +1294,7 @@ class AutomaticGameEngine:
             idle.add('end_combo')
         if any(
             action.get('type') not in idle
-            for action in self.legal_actions(role)
+            for action in self.legal_actions(role, exists_only=True)
         ):
             return False
         self._emit_unavailable_combo(combo)
@@ -3077,9 +3098,23 @@ class AutomaticGameEngine:
         self._cleanup_battle()
         return not self.is_waiting
 
-    def _combo_actions(self, role, combo, *, staged=False):
+    def _combo_actions(self, role, combo, *, staged=False, first_pair_only=False):
+        """콤보 제시 행동 목록.
+
+        ``first_pair_only``: 2장을 함께 내는 조합이 하나라도 있는지만 볼 때(콤보 타임을
+        열 수 있는가) 첫 조합을 찾는 즉시 멈춘다. 조합 수가 많은 덱(리타)에서는 모든
+        조합과 뒤쪽 기술 시뮬레이션을 끝까지 만드느라 명령 하나가 수십 초 걸렸다.
+        """
         if combo.get('proposal_submitted'):
             return []
+        try:
+            return self._combo_actions_impl(
+                role, combo, staged=staged, first_pair_only=first_pair_only,
+            )
+        except _ComboPairFound as found:
+            return [found.action]
+
+    def _combo_actions_impl(self, role, combo, *, staged=False, first_pair_only=False):
         # A normal Combo begins by presenting its 2- and 3-Combo Techniques
         # together.  After both cards have finished through ``after_use``,
         # later extensions are offered one card at a time.  Effect-created
@@ -3123,6 +3158,32 @@ class AutomaticGameEngine:
 
         actions = []
         followup_engines = {}
+        # 첫 카드를 고르기 전의 단계 제시는 첫 카드(속도·보정·속도 무시 선택까지)마다
+        # 이어질 카드가 하나라도 있는지만 쓴다. 하나 찾으면 그 첫 카드의 나머지 조합은
+        # 만들지 않는다.
+        first_card_only = bool(
+            staged and not review_isolation and not (combo.get('used') or [])
+            and not combo.get('initial_selection')
+        )
+        first_keys_with_pair = set()
+        # 첫 카드를 고른 뒤에는 그 카드(같은 속도·선택)로 시작하는 조합만 쓴다.
+        selected_first = (
+            combo.get('initial_selection') or {}
+            if staged and not review_isolation and not (combo.get('used') or [])
+            else {}
+        )
+        selected_key = (
+            selected_first.get('card_instance_id'),
+            _number(selected_first.get('combo_speed')),
+            bool(selected_first.get('ignore_damage_penalty')),
+            bool(selected_first.get('ignore_speed')),
+        ) if selected_first else None
+
+        def first_key(proposed_cards, speeds, ignores, speed_ignores):
+            return (
+                proposed_cards[0].get('instance_id'), _number(speeds[0]),
+                bool(ignores[0]), bool(speed_ignores[0]),
+            )
 
         def followup_engine(first_card, speed, ignore, speed_ignore):
             key = (
@@ -3248,6 +3309,12 @@ class AutomaticGameEngine:
                 payload=payload,
                 cards=[self._private_action_card(card) for card in proposed_cards],
             ))
+            if first_pair_only and action_type == 'play_combo_pair':
+                raise _ComboPairFound(actions[-1])
+            if first_card_only and action_type == 'play_combo_pair':
+                first_keys_with_pair.add(
+                    first_key(proposed_cards, speeds, ignores, speed_ignores),
+                )
 
         def propose(
             projected, proposed_cards, speeds, ignores, speed_ignores,
@@ -3285,8 +3352,24 @@ class AutomaticGameEngine:
                 card.get('instance_id') for card in proposed_cards
                 if card.get('instance_id')
             }
+            if selected_key is not None and len(proposed_cards) == 1 and first_key(
+                proposed_cards, speeds, ignores, speed_ignores,
+            ) != selected_key:
+                return
             for card in candidate_cards(projected):
+                if (
+                    first_card_only and len(proposed_cards) == 1
+                    and first_key(
+                        proposed_cards, speeds, ignores, speed_ignores,
+                    ) in first_keys_with_pair
+                ):
+                    return
                 instance_id = card.get('instance_id')
+                if (
+                    selected_key is not None and not proposed_cards
+                    and instance_id != selected_key[0]
+                ):
+                    continue
                 # A card cannot occupy two slots in one atomic proposal. A
                 # card already resolved earlier in this Combo is likewise
                 # excluded unless its own currently applicable rule grants
@@ -3624,7 +3707,7 @@ class AutomaticGameEngine:
         return any(
             action.get('type') == 'play_combo_pair'
             and len((action.get('payload') or {}).get('card_instance_ids') or []) == 2
-            for action in self._combo_actions(role, combo)
+            for action in self._combo_actions(role, combo, first_pair_only=True)
         )
 
     def _special_combo_has_legal_pair(self, role, *, source=None):
@@ -5497,10 +5580,11 @@ class AutomaticGameEngine:
         if not key:
             return True
         scope = str(grant.get('usage_scope') or 'turn')
+        # 읽기만 한다. 빈 사용 기록을 만들면 확인만 했는데 상태가 바뀐다.
         used = (
-            self.engine_state.setdefault('usage', {}).setdefault(scope, {})
-            .setdefault(role, {}).get(str(key), 0)
-        )
+            ((self.engine_state.get('usage') or {}).get(scope) or {})
+            .get(role) or {}
+        ).get(str(key), 0)
         return _number(used) < max(1, _number(grant.get('max_uses'), 1))
 
     def _limited_grant_projected_available(self, grant, role, combo):
@@ -5516,10 +5600,10 @@ class AutomaticGameEngine:
         if not key:
             return True
         scope = str(grant.get('usage_scope') or 'turn')
-        actual = _number(
-            self.engine_state.setdefault('usage', {}).setdefault(scope, {})
-            .setdefault(role, {}).get(str(key), 0)
-        )
+        actual = _number((
+            ((self.engine_state.get('usage') or {}).get(scope) or {})
+            .get(role) or {}
+        ).get(str(key), 0))
         counts = (combo or {}).get('projected_limited_usage_counts') or {}
         if counts:
             projected = _number(counts.get(str(key), 0))
@@ -8118,6 +8202,11 @@ class AutomaticGameEngine:
         Resolve this from live zones on demand so moving the source out of its
         active zone removes the limit within the same command sequence.
         """
+        # selector_options 한 번 안에서는 상태가 바뀌지 않는다. 후보 카드마다 필드의
+        # 지속 효과를 다시 모으면 리스트 후보가 많은 덱(리타)의 콤보 판정이 수십 초 걸렸다.
+        cache = getattr(self, '_zone_limit_cache', None)
+        if cache is not None and target in cache:
+            return copy.deepcopy(cache[target])
         limits = []
         for item in self.resolver.continuous_effects({
             'phase': self.state.get('phase'),
@@ -8144,6 +8233,8 @@ class AutomaticGameEngine:
                 for limit in definition.get('zone_limits') or []:
                     if isinstance(limit, dict):
                         limits.append(copy.deepcopy(limit))
+        if cache is not None:
+            cache[target] = copy.deepcopy(limits)
         return limits
 
     def _zone_limit_allows(
@@ -9659,6 +9750,15 @@ class AutomaticGameEngine:
         return len(self.selector_options(selector, context)) >= minimum
 
     def selector_options(self, selector, context=None):
+        if getattr(self, '_zone_limit_cache', None) is not None:
+            return self._selector_options(selector, context)
+        self._zone_limit_cache = {}
+        try:
+            return self._selector_options(selector, context)
+        finally:
+            self._zone_limit_cache = None
+
+    def _selector_options(self, selector, context=None):
         selector = selector or {}
         context = context or {}
         kind = selector.get('kind', 'card')

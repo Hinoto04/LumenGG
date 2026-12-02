@@ -3585,3 +3585,99 @@ class MatudeOpeningSpeedHiddenBondTests(SimpleTestCase):
         self.assertFalse(
             (engine.state['players']['p1']['passive_state'].get('hidden_bond') or {}).get('count')
         )
+
+
+class ComboProposalShortcutTests(SimpleTestCase):
+    """리타 대전에서 콤보 명령 하나가 수십 초 걸려 접속이 끊겼다. 콤보 제시를 빨리 끝내는
+    지름길(첫 조합에서 멈춤, 첫 카드별로 조합 하나만 찾기, 고른 첫 카드만 보기)이 전체 조합을
+    만든 뒤 걸러 낸 결과와 같아야 한다."""
+
+    def build(self):
+        source = attack('shortcut-source', 'p1', frame=5, hit='콤보')
+        hand = [
+            attack('shortcut-a', 'p1', frame=6),
+            attack('shortcut-b', 'p1', frame=7),
+            attack('shortcut-c', 'p1', frame=8),
+        ]
+        opposing = attack('shortcut-opposing', 'p2', frame=9)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [source]
+        state['players']['p1']['zones']['hand'] = hand
+        state['players']['p2']['zones']['battle'] = [opposing]
+        engine = AutomaticGameEngine.initialize(
+            state, ruleset(source, *hand, opposing), seed='combo-shortcut',
+        )
+        engine.state['phase'] = 'battle'
+        engine.engine_state['battle'] = {
+            'p1': {'instance_id': 'shortcut-source', 'card': source},
+            'p2': {'instance_id': 'shortcut-opposing', 'card': opposing},
+        }
+        engine.grant_combo('p1', source='shortcut-source')
+        return engine
+
+    @staticmethod
+    def first_key(payload):
+        return (
+            payload['card_instance_ids'][0], payload['combo_speeds'][0],
+            bool((payload.get('ignore_damage_penalty') or [False])[0]),
+            bool((payload.get('ignore_speed') or [False])[0]),
+        )
+
+    def test_shortcuts_match_full_enumeration(self):
+        engine = self.build()
+        combo = engine.engine_state['combo']
+        pairs = [
+            action['payload'] for action in engine._combo_actions('p1', combo)
+            if action['type'] == 'play_combo_pair'
+        ]
+        self.assertGreater(len({self.first_key(p) for p in pairs}), 1)
+
+        found = engine._combo_actions('p1', combo, first_pair_only=True)
+        self.assertEqual(len(found), 1)
+        self.assertIn(found[0]['payload'], pairs)
+        self.assertTrue(engine._combo_has_legal_initial_pair('p1', source='shortcut-source'))
+
+        expected_firsts = []
+        for payload in pairs:
+            key = self.first_key(payload)
+            if key not in expected_firsts:
+                expected_firsts.append(key)
+        staged = [
+            action['payload'] for action in engine._combo_actions('p1', combo, staged=True)
+        ]
+        self.assertEqual(
+            [
+                (p['card_instance_id'], p['combo_speed'], p['ignore_damage_penalty'], p['ignore_speed'])
+                for p in staged
+            ],
+            expected_firsts,
+        )
+
+        selected = staged[0]
+        combo['initial_selection'] = {
+            'card_instance_id': selected['card_instance_id'],
+            'combo_speed': selected['combo_speed'],
+            'ignore_damage_penalty': selected['ignore_damage_penalty'],
+            'ignore_speed': selected['ignore_speed'],
+        }
+        followups = [
+            (action['payload']['card_instance_id'], action['payload']['choice_speed'])
+            for action in engine._combo_actions('p1', combo, staged=True)
+            if action['type'] == 'select_combo_followup'
+        ]
+        self.assertEqual(followups, [
+            (p['card_instance_ids'][1], p['combo_speeds'][1])
+            for p in pairs if self.first_key(p) == expected_firsts[0]
+        ])
+        self.assertTrue(followups)
+
+    def test_existence_check_keeps_action_presence(self):
+        engine = self.build()
+        full = engine.legal_actions('p1')
+        quick = engine.legal_actions('p1', exists_only=True)
+        self.assertEqual(bool(full), bool(quick))
+        self.assertEqual(
+            {action['type'] for action in full} - {'select_combo_first'},
+            {action['type'] for action in quick} - {'play_combo_pair'},
+        )
