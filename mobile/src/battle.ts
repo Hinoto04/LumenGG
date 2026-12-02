@@ -127,6 +127,14 @@ export async function searchPublicDecks(query: string): Promise<PublicDeck[]> {
   return (data?.decks ?? []) as PublicDeck[];
 }
 
+/** 덱 고르기의 '공개 덱': 서버가 캐릭터로 거르고 정렬한 첫 쪽(30개). 북마크순은 로그인했을 때만 북마크를 앞에 둔다. */
+export async function fetchPublicDecks(view: DeckListView, signedIn: boolean): Promise<PublicDeck[]> {
+  const params = new URLSearchParams({ scope: "public", sort: view.sort });
+  if (view.character != null) params.set("character_id", String(view.character));
+  const data = await request(`/decks?${params}`, {}, signedIn);
+  return (data?.decks ?? []) as PublicDeck[];
+}
+
 /** 게임 화면 WebView 안에서의 이동 처리(battle-nav.ts) */
 export const SITE_ORIGIN = BASE_URL.replace(/^(https?:\/\/[^/]+).*$/, "$1");
 

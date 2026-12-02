@@ -4,9 +4,13 @@ import { t } from "./i18n";
  * 덱 고르기 목록의 필터·정렬. 고른 값은 이 기기(localStorage)에 남겨 다음에도 쓴다.
  * 모바일 앱도 같은 규칙을 쓴다(mobile/src/deck-list-view.ts).
  */
-export type DeckSort = "recent" | "oldest" | "name" | "character";
+export type DeckSort = "recent" | "bookmark" | "oldest" | "name" | "character";
+
+/** mine: 내 덱(과 최근 사용), public: 모든 공개 덱(서버에서 거르고 정렬해 받는다) */
+export type DeckScope = "mine" | "public";
 
 export interface DeckListView {
+  scope: DeckScope;
   sort: DeckSort;
   /** null: 모든 캐릭터 */
   character: number | null;
@@ -14,20 +18,27 @@ export interface DeckListView {
 
 export const DECK_SORTS: [DeckSort, string][] = [
   ["recent", t("최신순")],
+  ["bookmark", t("북마크순")],
   ["oldest", t("오래된순")],
   ["name", t("이름순")],
   ["character", t("캐릭터순")],
 ];
 
+export const DECK_SCOPES: [DeckScope, string][] = [
+  ["mine", t("내 덱")],
+  ["public", t("공개 덱")],
+];
+
 const KEY = "lumen-play-deck-list";
-const DEFAULT_VIEW: DeckListView = { sort: "recent", character: null };
+const DEFAULT_VIEW: DeckListView = { scope: "mine", sort: "recent", character: null };
 
 export function loadDeckListView(): DeckListView {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<DeckListView> | null;
     const sort = DECK_SORTS.some(([value]) => value === saved?.sort) ? (saved!.sort as DeckSort) : DEFAULT_VIEW.sort;
     const character = typeof saved?.character === "number" ? saved.character : null;
-    return { sort, character };
+    const scope: DeckScope = saved?.scope === "public" ? "public" : "mine";
+    return { scope, sort, character };
   } catch {
     return DEFAULT_VIEW;
   }
@@ -46,6 +57,8 @@ interface SortableDeck {
   name: string;
   character: string;
   character_id: number;
+  /** 로그인한 사용자가 북마크한 덱 */
+  bookmarked?: boolean;
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -58,6 +71,9 @@ export function arrangeDecks<T extends SortableDeck>(rows: T[], view: DeckListVi
   switch (view.sort) {
     case "recent":
       return sorted.sort((a, b) => b.id - a.id);
+    case "bookmark":
+      // 북마크한 덱을 먼저(최신순), 나머지는 그 아래 최신순
+      return sorted.sort((a, b) => Number(!!b.bookmarked) - Number(!!a.bookmarked) || b.id - a.id);
     case "oldest":
       return sorted.sort((a, b) => a.id - b.id);
     case "name":

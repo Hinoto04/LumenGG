@@ -1,7 +1,7 @@
 import json
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -10,7 +10,7 @@ from django.views.decorators.http import require_GET, require_POST
 from card.models import Card, Character
 from card.search import card_matches_search
 from common.language import get_language, javascript_i18n, translated_character_field, ui_text
-from deck.models import CardInDeck, Deck
+from deck.models import CardInDeck, Deck, DeckLike
 
 from .event_buffer import recent_battle_event_payloads
 from .automatic_services import (
@@ -219,8 +219,53 @@ def deck_search_rows(req, query):
     return deck_rows(req, decks[:20])
 
 
+PUBLIC_DECK_LIMIT = 60
+# 대전 덱 고르기의 정렬(play/src/deckListView.ts). 덱 번호가 클수록 나중에 만든 덱이다.
+PUBLIC_DECK_ORDER = {
+    'recent': ('-id',),
+    'bookmark': ('-is_bookmarked', '-id'),
+    'oldest': ('id',),
+    'name': ('name', '-id'),
+    'character': ('character__name', '-id'),
+}
+
+
+def public_deck_rows(req, character=None, sort='recent'):
+    """공개 덱 목록(덱 고르기의 '공개 덱'). 캐릭터로 거르고 정렬한 앞쪽 일부만 준다."""
+    decks = Deck.objects.filter(deleted=False, private=False, visibility=Deck.VISIBILITY_PUBLIC)
+    characters = Character.objects.filter(
+        pk__in=decks.values('character_id')
+    ).order_by('id')
+    if character:
+        decks = decks.filter(character_id=character)
+    if sort not in PUBLIC_DECK_ORDER:
+        sort = 'recent'
+    if sort == 'bookmark':
+        if req.user.is_authenticated:
+            decks = decks.annotate(is_bookmarked=Exists(
+                DeckLike.objects.filter(deck=OuterRef('pk'), author=req.user, bookmark=True)
+            ))
+        else:
+            sort = 'recent'
+    decks = decks.select_related('author', 'character').order_by(*PUBLIC_DECK_ORDER[sort])[:PUBLIC_DECK_LIMIT]
+    language = get_language(req)
+    return {
+        'decks': deck_rows(req, decks),
+        'characters': [
+            {'id': item.id, 'name': translated_character_field(item, language, 'name')} for item in characters
+        ],
+    }
+
+
 def deck_rows(req, decks):
     language = get_language(req)
+    decks = list(decks)
+    bookmarked = set()
+    if req.user.is_authenticated and decks:
+        bookmarked = set(
+            DeckLike.objects.filter(author=req.user, bookmark=True, deck_id__in=[deck.id for deck in decks])
+            .values_list('deck_id', flat=True)
+        )
     return [
         {
             'id': deck.id,
@@ -231,6 +276,7 @@ def deck_rows(req, decks):
             'version': deck.version,
             'visibility': ui_text(deck.get_visibility_display(), language),
             'is_owner': req.user.is_authenticated and deck.author_id == req.user.id,
+            'bookmarked': deck.id in bookmarked,
         }
         for deck in decks
     ]

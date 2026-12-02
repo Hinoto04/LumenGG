@@ -52,6 +52,11 @@ DECK_SORTS = {
     'recent': ('-created', '-id'),
     'version': ('-version', '-created', '-id'),
     'like': ('-like_count', '-created', '-id'),
+    # 대전 덱 고르기(mobile/src/deck-list-view.ts)의 정렬
+    'oldest': ('created', 'id'),
+    'name': ('name', '-id'),
+    'character': ('character__name', '-created', '-id'),
+    'bookmark': ('-is_bookmarked', '-created', '-id'),
 }
 
 
@@ -108,9 +113,10 @@ def deck_list(request):
     bookmark = _bookmark_annotation(request)
     if bookmark is not None:
         decks = decks.annotate(is_bookmarked=bookmark)
+    order = DECK_SORTS[sort] if bookmark is not None or sort != 'bookmark' else DECK_SORTS['recent']
     page_size = 30
     count = decks.count()
-    rows = decks.order_by(*DECK_SORTS[sort])[(page - 1) * page_size:page * page_size]
+    rows = decks.order_by(*order)[(page - 1) * page_size:page * page_size]
     return Response({'decks': [{**browse_payload(d), 'like_count': d.like_count or 0,
                                 'bookmarked': bool(getattr(d, 'is_bookmarked', False))} for d in rows], 'count': count,
                      'next_page': page + 1 if page * page_size < count else None})

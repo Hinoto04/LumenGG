@@ -5,7 +5,7 @@ import { lastGame } from "./net/live";
 import { QuickPanel, RoomPanel, rememberedRoom } from "./RoomLobby";
 import { completedLessons, startTutorial } from "./components/TutorialCoach";
 import { seconds as formatSeconds, t } from "./i18n";
-import { arrangeDecks, deckCharacters, DECK_SORTS, loadDeckListView, saveDeckListView, type DeckListView, type DeckSort } from "./deckListView";
+import { arrangeDecks, deckCharacters, DECK_SCOPES, DECK_SORTS, loadDeckListView, saveDeckListView, type DeckListView, type DeckSort } from "./deckListView";
 
 export interface DeckRow {
   id: number;
@@ -14,6 +14,7 @@ export interface DeckRow {
   character: string;
   character_id: number;
   is_owner?: boolean;
+  bookmarked?: boolean;
 }
 
 /** 운영진이 관리자 화면에서 등록한 AI 상대(덱 + 성향·선호 카드·콤보 루트) */
@@ -146,7 +147,30 @@ export function DeckPicker({
       saveDeckListView(merged);
       return merged;
     });
-  const characters = deckCharacters([...mine, ...recent, ...(results ?? [])]);
+  // 공개 덱: 캐릭터·정렬을 서버에 맡기고 앞쪽 일부를 받는다. null이면 불러오는 중이다.
+  const [publicDecks, setPublicDecks] = useState<DeckRow[] | null>(null);
+  const [publicCharacters, setPublicCharacters] = useState<{ id: number; name: string }[]>([]);
+  const publicScope = view.scope === "public";
+  useEffect(() => {
+    if (!publicScope) return;
+    let alive = true;
+    setPublicDecks(null);
+    const params = new URLSearchParams({ public: "1", sort: view.sort });
+    if (view.character != null) params.set("character", String(view.character));
+    getJson<{ decks: DeckRow[]; characters: { id: number; name: string }[] }>(`/battlelog/play/api/decks/?${params}`)
+      .then((data) => {
+        if (!alive) return;
+        setPublicDecks(data.decks);
+        setPublicCharacters(data.characters);
+      })
+      .catch(() => alive && setPublicDecks([]));
+    return () => {
+      alive = false;
+    };
+  }, [publicScope, view.sort, view.character]);
+  const characters = publicScope
+    ? [...publicCharacters].sort((a, b) => a.name.localeCompare(b.name))
+    : deckCharacters([...mine, ...recent, ...(results ?? [])]);
   // 저장해 둔 캐릭터가 지금 목록에 없으면 거르지 않는다(저장값은 그대로 둔다).
   const shown: DeckListView = characters.some((item) => item.id === view.character) ? view : { ...view, character: null };
   const arrange = (rows: DeckRow[], sort = true) => arrangeDecks(rows, shown, sort);
@@ -205,6 +229,19 @@ export function DeckPicker({
             onChange={(event) => setQuery(event.target.value)}
             aria-label={t("{label} 검색", { label })}
           />
+          <div className="deck-scope" role="group" aria-label={t("덱 범위")}>
+            {DECK_SCOPES.map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                className={view.scope === value ? "is-active" : ""}
+                aria-pressed={view.scope === value}
+                onClick={() => setView({ scope: value })}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
           {characters.length > 0 && (
             <div className="deck-list-tools">
               <select
@@ -232,6 +269,21 @@ export function DeckPicker({
             <ul className="deck-list">
               {arrange(results).length ? list(arrange(results)) : <li className="muted">{t("찾은 덱이 없습니다.")}</li>}
             </ul>
+          ) : publicScope ? (
+            publicDecks == null ? (
+              <p className="muted">{t("불러오는 중…")}</p>
+            ) : (
+              <>
+                <p className="deck-group">{t("공개 덱")}</p>
+                <ul className="deck-list">
+                  {arrange(publicDecks).length ? (
+                    list(arrange(publicDecks))
+                  ) : (
+                    <li className="muted">{t("찾은 덱이 없습니다.")}</li>
+                  )}
+                </ul>
+              </>
+            )
           ) : (
             <>
               {arrange(mine).length > 0 && (

@@ -112,6 +112,8 @@ const words: Record<string, [string, string]> = {
   "덱 필터": ["Deck filters", "デッキフィルター"],
   "덱 목록": ["Deck list", "デッキ一覧"],
   "공개 덱": ["Public decks", "公開デッキ"],
+  "공개 덱을 불러오지 못했습니다.": ["Could not load public decks.", "公開デッキを読み込めませんでした。"],
+  "찾은 덱이 없습니다.": ["No decks found.", "デッキが見つかりません。"],
   "내 덱": ["My decks", "自分のデッキ"],
   "공개 덱 검색": ["Search public decks", "公開デッキ検索"],
   "덱 검색": ["Deck search", "デッキ検索"],
@@ -144,6 +146,7 @@ const words: Record<string, [string, string]> = {
   "비밀번호 표시": ["Show password", "パスワードを表示"],
   "비밀번호 숨기기": ["Hide password", "パスワードを隠す"],
   최신순: ["Newest", "新しい順"],
+  북마크순: ["Bookmarked first", "ブックマーク順"],
   버전순: ["By version", "バージョン順"],
   좋아요순: ["Most liked", "いいね順"],
   "좋아요순은 공개 덱에서만 쓸 수 있습니다.": [

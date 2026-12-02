@@ -73,6 +73,13 @@ class MobileDeckBrowseTests(TestCase):
         likes = {d['id']: d['like_count'] for d in self.client.get('/api/mobile/v1/decks', {'sort': 'like'}).data['decks']}
         self.assertEqual(likes, {older.pk: 2, self.public.pk: 0})
         self.assertEqual(self.client.get('/api/mobile/v1/decks', {'sort': 'nope'}).status_code, 400)
+        # 대전 덱 고르기의 정렬. 북마크순은 로그인하지 않으면 최신순이다.
+        self.assertEqual(ids('oldest'), [older.pk, self.public.pk])
+        self.assertEqual(ids('name'), [older.pk, self.public.pk])  # 오래된… < 콤보…
+        self.assertEqual(ids('bookmark'), [self.public.pk, older.pk])
+        DeckLike.objects.filter(deck=older, author=self.owner).update(bookmark=True)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(ids('bookmark'), [older.pk, self.public.pk])
 
     def test_mine_requires_authentication_and_returns_only_owner(self):
         self.assertEqual(self.client.get('/api/mobile/v1/decks?scope=mine').status_code, 401)

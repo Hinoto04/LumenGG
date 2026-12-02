@@ -8,6 +8,7 @@ import {
   createBattle,
   createRoom,
   fetchAiDecks,
+  fetchPublicDecks,
   joinRoom,
   joinedRoom,
   lastBattle,
@@ -47,6 +48,7 @@ import {
 } from "../src/battle-room";
 import { useApp } from "../src/provider";
 import {
+  DECK_SCOPES,
   DECK_SORTS,
   DEFAULT_DECK_LIST_VIEW,
   activeCharacter,
@@ -332,7 +334,7 @@ function SeatCard({ seat, label, character }: { seat: RoomSeat; label: string; c
  * 대전 화면은 WebView(/play)로 연다.
  */
 export default function Battle() {
-  const { decks, catalog, language, user, t } = useApp();
+  const { decks, catalog, language, user, bookmarks, t } = useApp();
   const [tab, setTab] = useState<Tab>("ai");
   const [mine, setMine] = useState<number | null>(null);
   // AI 상대: 운영진이 등록한 AI 목록(웹 로비와 같은 목록)에서 고른다. null은 불러오는 중.
@@ -407,7 +409,51 @@ export default function Battle() {
   const unsynced = decks.filter((deck) => !deck.id && !deck.deleted).length;
   const deckCharacterIds = deckCharacters(synced, characterName);
   const deckCharacter = activeCharacter(synced, deckView);
-  const arrangedDecks = arrangeDecks(synced, deckView, characterName);
+  const arrangedDecks = arrangeDecks(synced, deckView, characterName, bookmarks);
+  const publicScope = deckView.scope === "public";
+
+  // 공개 덱: 서버가 캐릭터로 거르고 정렬한 첫 쪽. null은 불러오는 중, 실패하면 빈 목록이다.
+  // 고른 공개 덱은 목록이 바뀌어도 이름이 보이도록 따로 기억한다.
+  const [publicDecks, setPublicDecks] = useState<DeckOption[] | null>(null);
+  const [publicFailed, setPublicFailed] = useState(false);
+  const [knownDecks, setKnownDecks] = useState<Record<number, DeckOption>>({});
+  const pickerOpen = !!picker;
+  useEffect(() => {
+    if (!pickerOpen || !publicScope) return;
+    let alive = true;
+    setPublicDecks(null);
+    setPublicFailed(false);
+    fetchPublicDecks(deckView, !!user)
+      .then((rows) => {
+        if (!alive) return;
+        const options = rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          character_id: row.character_id,
+          note: row.author?.username,
+        }));
+        setPublicDecks(options);
+        setKnownDecks((current) => ({ ...current, ...Object.fromEntries(options.map((deck) => [deck.id, deck])) }));
+      })
+      .catch(() => {
+        if (!alive) return;
+        setPublicDecks([]);
+        setPublicFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pickerOpen, publicScope, deckView.sort, deckView.character, user?.id]);
+  const deckById = (id: number | null | undefined) =>
+    id == null ? undefined : synced.find((d) => d.id === id) ?? knownDecks[id];
+  // 공개 덱 범위에서는 앱 카탈로그의 모든 캐릭터로 거를 수 있다.
+  const filterCharacterIds = publicScope
+    ? (catalog?.characters ?? [])
+        .map((c) => c.id)
+        .sort((a, b) => characterName(a).localeCompare(characterName(b)))
+    : deckCharacterIds;
+  const filterCharacter = publicScope ? deckView.character : deckCharacter;
+  const shownDecks = publicScope ? publicDecks ?? [] : arrangedDecks;
 
   const openSeat = async (url: string, label: string) => {
     await rememberBattle(url, label);
@@ -488,7 +534,7 @@ export default function Battle() {
       });
       await openSeat(
         session.urls.p1,
-        `${characterName(synced.find((d) => d.id === mine)?.character_id ?? 0)} vs ${aiDeck.name} · AI 대전`,
+        `${characterName(deckById(mine)?.character_id ?? 0)} vs ${aiDeck.name} · AI 대전`,
       );
     } catch (exception) {
       setError(errorText(exception));
@@ -508,9 +554,18 @@ export default function Battle() {
 
   const myDecks = (selected: number | null | undefined, onPress: (id: number) => void) => (
     <>
-      {!user && <Notice text={t("로그인하고 덱을 동기화하면 내 덱으로 대전할 수 있습니다.")} />}
-      {user && !synced.length && <Notice text={t("서버에 저장된 덱이 없습니다. 덱 화면에서 덱을 만들어 주세요.")} />}
-      {synced.length > 1 && (
+      <View style={battleStyles.deckScope}>
+        <Segmented
+          values={DECK_SCOPES}
+          value={deckView.scope}
+          onChange={(scope) => setDeckView({ scope: scope === "public" ? "public" : "mine" })}
+        />
+      </View>
+      {!publicScope && !user && <Notice text={t("로그인하고 덱을 동기화하면 내 덱으로 대전할 수 있습니다.")} />}
+      {!publicScope && user && !synced.length && (
+        <Notice text={t("서버에 저장된 덱이 없습니다. 덱 화면에서 덱을 만들어 주세요.")} />
+      )}
+      {(publicScope || synced.length > 1) && (
         <View style={battleStyles.deckTools}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={battleStyles.deckToolRow}>
             {DECK_SORTS.map((item) => (
@@ -522,18 +577,18 @@ export default function Battle() {
               />
             ))}
           </ScrollView>
-          {deckCharacterIds.length > 1 && (
+          {filterCharacterIds.length > 1 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={battleStyles.deckToolRow}>
               <Chip
                 label="모든 캐릭터"
-                selected={deckCharacter == null}
+                selected={filterCharacter == null}
                 onPress={() => setDeckView({ character: null })}
               />
-              {deckCharacterIds.map((id) => (
+              {filterCharacterIds.map((id) => (
                 <Chip
                   key={id}
                   label={characterName(id)}
-                  selected={deckCharacter === id}
+                  selected={filterCharacter === id}
                   onPress={() => setDeckView({ character: id })}
                 />
               ))}
@@ -541,7 +596,12 @@ export default function Battle() {
           )}
         </View>
       )}
-      {arrangedDecks.map((deck) => (
+      {publicScope && publicDecks == null && <ActivityIndicator color={colors.accent} style={{ marginVertical: space.md }} />}
+      {publicScope && publicFailed && <Text style={styles.muted}>{t("공개 덱을 불러오지 못했습니다.")}</Text>}
+      {publicScope && publicDecks?.length === 0 && !publicFailed && (
+        <Text style={styles.muted}>{t("찾은 덱이 없습니다.")}</Text>
+      )}
+      {shownDecks.map((deck) => (
         <DeckRow
           key={deck.id}
           deck={deck}
@@ -551,7 +611,7 @@ export default function Battle() {
           onPress={() => onPress(deck.id)}
         />
       ))}
-      {unsynced > 0 && <Text style={styles.muted}>{t(`동기화되지 않은 덱 ${unsynced}개는 대전에 쓸 수 없습니다.`)}</Text>}
+      {!publicScope && unsynced > 0 && <Text style={styles.muted}>{t(`동기화되지 않은 덱 ${unsynced}개는 대전에 쓸 수 없습니다.`)}</Text>}
     </>
   );
 
@@ -561,7 +621,7 @@ export default function Battle() {
     onPick: (id: number) => void,
     accent?: string,
   ) => {
-    const deck = synced.find((d) => d.id === selected);
+    const deck = deckById(selected);
     return (
       <PlayerSlot
         label={label}
@@ -569,7 +629,7 @@ export default function Battle() {
         character={characterOf(deck?.character_id)}
         title={deck ? deck.name : t("덱 선택")}
         subtitle={deck ? characterName(deck.character_id) : t("눌러서 덱을 고릅니다.")}
-        onPress={() => setPicker({ title: "내 덱", selected, onPick })}
+        onPress={() => setPicker({ title: "덱 선택", selected, onPick })}
       />
     );
   };
@@ -912,6 +972,9 @@ export default function Battle() {
 }
 
 const battleStyles = StyleSheet.create({
+  deckScope: {
+    marginBottom: space.sm,
+  },
   deckTools: {
     gap: space.xs,
     marginBottom: space.sm,

@@ -25,7 +25,7 @@ from .models import LumenSimulatorSession
 from .game.ai_profile import STYLE_CHOICES, ProfileError
 from .play_start import active_ai_decks, opens_in_game_client, session_links, start_session
 from .simulator_services import role_for_token, simulator_queryset
-from .views import deck_rows, deck_search_rows
+from .views import deck_rows, deck_search_rows, public_deck_rows
 
 
 def _json_body(request):
@@ -70,7 +70,13 @@ def play(req):
 
 @require_GET
 def play_decks(req):
-    """Deck picker: ?q= searches like the start page, ?mine=1 lists the user's decks."""
+    """Deck picker: ?q= searches like the start page, ?mine=1 lists the user's decks,
+    ?public=1[&character=<id>&sort=<recent|bookmark|oldest|name|character>] lists public decks."""
+    if req.GET.get('public'):
+        character = str(req.GET.get('character') or '')
+        return JsonResponse(public_deck_rows(
+            req, int(character) if character.isdigit() else None, str(req.GET.get('sort') or 'recent'),
+        ))
     if req.GET.get('mine'):
         if not req.user.is_authenticated:
             return JsonResponse({'decks': [], 'login_required': True})

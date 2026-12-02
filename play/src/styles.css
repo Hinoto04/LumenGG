@@ -2520,6 +2520,33 @@ button.prep-tile-name {
   background: var(--bg-1);
 }
 
+.deck-scope {
+  display: flex;
+  gap: 0.25em;
+  padding: 0.2em;
+  border: 1px solid var(--line);
+  border-radius: 0.6em;
+  background: var(--bg-1);
+}
+
+.deck-scope button {
+  flex: 1;
+  font: inherit;
+  font-size: 0.85em;
+  padding: 0.35em 0.5em;
+  border: 0;
+  border-radius: 0.45em;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.deck-scope button.is-active {
+  color: var(--text);
+  background: var(--bg-2);
+  font-weight: 700;
+}
+
 .deck-list-tools {
   display: flex;
   gap: 0.4em;

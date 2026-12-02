@@ -9,7 +9,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from card.models import Card
-from deck.models import Deck
+from deck.models import Deck, DeckLike
 
 from .game.catalog import _json_hash
 from .models import LumenSimulatorSession, RulesetRelease
@@ -25,6 +25,35 @@ class PlayApiTests(TestCase):
         return (client or self.client).post(
             reverse('battlelog:playNew'), data=json.dumps(payload), content_type='application/json',
         )
+
+    def test_my_decks_mark_the_users_bookmarks(self):
+        DeckLike.objects.create(deck=self.decks[1], author=self.user, bookmark=True)
+        self.client.force_login(self.user)
+
+        rows = self.client.get(reverse('battlelog:playDecks'), {'mine': 1}).json()['decks']
+
+        marked = {row['id']: row['bookmarked'] for row in rows}
+        self.assertTrue(marked[self.decks[1].id])
+        self.assertFalse(marked[self.decks[0].id])
+
+    def test_public_decks_filter_by_character_and_put_bookmarks_first(self):
+        hidden = Deck.objects.get(pk=self.decks[0].pk)
+        hidden.visibility = Deck.VISIBILITY_PRIVATE
+        hidden.save()
+        DeckLike.objects.create(deck=self.decks[1], author=self.user, bookmark=True)
+        self.client.force_login(self.user)
+
+        data = self.client.get(reverse('battlelog:playDecks'), {'public': 1, 'sort': 'bookmark'}).json()
+
+        ids = [row['id'] for row in data['decks']]
+        self.assertNotIn(self.decks[0].id, ids)
+        self.assertEqual(ids[0], self.decks[1].id)
+        self.assertTrue(data['decks'][0]['bookmarked'])
+        self.assertIn(self.decks[1].character_id, [row['id'] for row in data['characters']])
+        other = self.client.get(
+            reverse('battlelog:playDecks'), {'public': 1, 'character': self.decks[1].character_id + 1000},
+        ).json()
+        self.assertEqual(other['decks'], [])
 
     def test_page_sets_csrf_cookie_and_loads_the_bundle(self):
         response = self.client.get(reverse('battlelog:play'))
