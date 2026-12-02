@@ -179,6 +179,10 @@ def project_player_state_tokens(state):
     return state
 
 
+# AI 관측 기억에 넣는 상대의 최근 레디 카드 수
+RECENT_READY_MEMORY = 6
+
+
 def opponent(side):
     return 'p2' if side == 'p1' else 'p1'
 
@@ -11581,11 +11585,20 @@ class AutomaticGameEngine:
 
         hand = known(self._zone(rival, 'hand'))
         readied = known(self._zone(rival, 'battle'))
+        # 상대가 최근 배틀에 낸 카드(공개된 판정 기록, 오래된 것부터). AI가 반복을 읽는 데 쓴다.
+        recent = [
+            str((entry.get('card') or {}).get('code') or '')
+            for entry in (self.engine_state.get('battle_result_history') or [])
+            if entry.get('player') == rival
+        ][-RECENT_READY_MEMORY:]
         if readied:
             # 뒷면 레디 뒤에는 어느 카드를 냈는지 모른다: 손패와 섞어 후보로만 준다.
             pool = sorted(hand + readied, key=lambda card: (str(card.get('code')), str(card.get('instance_id'))))
-            return {'rival_hand': [], 'rival_ready_pool': pool, 'rival_hand_size': len(hand)}
-        return {'rival_hand': hand, 'rival_hand_size': len(hand)}
+            return {
+                'rival_hand': [], 'rival_ready_pool': pool, 'rival_hand_size': len(hand),
+                'rival_recent_readies': recent,
+            }
+        return {'rival_hand': hand, 'rival_hand_size': len(hand), 'rival_recent_readies': recent}
 
     def _ui_card_ref(self, role, instance_id):
         """Locate a card by the position a role-filtered state exposes.

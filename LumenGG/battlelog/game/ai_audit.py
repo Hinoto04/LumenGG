@@ -180,6 +180,7 @@ class AuditRecorder:
         self._fp = {}
         self._streak = {}
         self._ready = {}
+        self._ready_obs = {}
         self._open = {}
 
     def _add(self, findings):
@@ -205,6 +206,7 @@ class AuditRecorder:
         if decision.action.get('type') == 'ready_card':
             # 레디한 카드를 AI가 본 그대로(기본 수치) 기억해 판정 예측에 쓴다.
             self._ready[side] = _action_card(observation, side, decision.action)
+            self._ready_obs[side] = observation
         if side not in self.ai_sides:
             return
         self._add(get_findings(observation, side, decision.action))
@@ -237,17 +239,29 @@ class AuditRecorder:
             mine_result, theirs_result = result.get(side), result.get(rival)
             lost = _damaged(theirs_result) and not _damaged(mine_result)
             code = str((cards.get(side) or {}).get('card_code') or '')
+            battle = {
+                'rival': str((cards.get(rival) or {}).get('card_code') or ''),
+                'rival_label': (cards.get(rival) or {}).get('card_label'),
+                'result': f'{mine_result}/{theirs_result}', 'turn': turn,
+            }
             streak = self._streak.get(side)
             if streak and streak['code'] == code and lost:
                 streak['count'] += 1
+                streak['battles'].append(battle)
             else:
-                streak = {'code': code, 'count': 1 if lost else 0, 'label': (cards.get(side) or {}).get('card_label')}
+                streak = {
+                    'code': code, 'count': 1 if lost else 0, 'label': (cards.get(side) or {}).get('card_label'),
+                    'battles': [battle] if lost else [],
+                }
             self._streak[side] = streak
             if side in self.ai_sides and streak['count'] == REPEAT_LOSSES:
                 self._add([Finding(
                     'repeat_loss', side, turn,
-                    f'{streak["label"]}을(를) {REPEAT_LOSSES}번 연속 레디해 연속으로 짐',
-                    {'card': code},
+                    f'{streak["label"]}을(를) {REPEAT_LOSSES}번 연속 레디해 연속으로 짐 '
+                    f'(상대: {", ".join(str(item["rival_label"]) for item in streak["battles"])})',
+                    {'card': code, 'battles': list(streak['battles'])},
+                    # 세 번째로 그 카드를 고른 순간의 관측(레디 판단을 다시 볼 수 있게).
+                    self._ready_obs.get(side),
                 )])
         mine, theirs = printed.get('p1'), printed.get('p2')
         if not (mine and theirs and is_ready_candidate(mine) and is_ready_candidate(theirs)):

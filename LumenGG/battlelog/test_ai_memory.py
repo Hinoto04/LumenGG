@@ -41,6 +41,18 @@ class PublicMemoryTests(SimpleTestCase):
         self.assertEqual([card['code'] for card in memory['rival_ready_pool']], ['RIVAL-A', 'RIVAL-B'])
         self.assertNotIn('rival_battle', memory)
 
+    def test_recent_readies_come_from_the_public_battle_history(self):
+        engine = engine_with([attack('mine', 'p1')], [attack('rival-a', 'p2')])
+        engine.engine_state['battle_result_history'] = [
+            {'player': side, 'card': {'code': code}}
+            for index in range(8) for side, code in (('p1', 'MINE'), ('p2', f'R{index}'))
+        ]
+
+        memory = engine.observe('p1', include_memory=True)['memory']
+
+        # 상대(p2)의 최근 6장만, 오래된 것부터
+        self.assertEqual(memory['rival_recent_readies'], ['R2', 'R3', 'R4', 'R5', 'R6', 'R7'])
+
 
 class BattleOutlookTests(SimpleTestCase):
     def observation(self, my_hand, rival_known, *, hidden=0):

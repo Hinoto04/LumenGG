@@ -9,7 +9,9 @@ from .ai_decisions import decide
 from .ai_hand import HandValue, hand_cards, is_defense_card
 from .ai_matrix import SCORE_PER_VALUE, choose_ready
 from .ai_preview import battle_outlook, certain_loss, fp_values, minimum_answer_cards, own_card
-from .ai_profile import counter_settings, hand_settings, profile_bonus, profile_weights, safety_settings
+from .ai_profile import (
+    counter_settings, hand_settings, profile_bonus, profile_weights, ready_settings, safety_settings,
+)
 
 
 DEFAULT_POLICY_VERSION = 'linear-selfplay-v1.4.0'
@@ -414,6 +416,7 @@ def choose_action(
         matrix_choice = choose_ready(
             observation, role, ranked, seed=seed, temperature=temperature,
             evaluator=ready_evaluator, row_bonus=row_bonus,
+            repetition=ready_settings(profile).get('repetition', 1.0),
         )
     if matrix_choice is not None:
         score, action, details = matrix_choice

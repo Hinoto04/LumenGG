@@ -94,6 +94,11 @@ HAND_KEEP_LIMIT = 10
 # 손패에 늘 남겨 둘 수비 카드 수. 상대가 이득 프레임을 얻으면 공격은 지고 위치가 맞는 가드만 남는다.
 DEFAULT_MIN_DEFENSE = 1
 MIN_DEFENSE_LIMIT = 3
+# 레디: 상대가 최근 거듭 낸 카드를 읽는 세기(ai_matrix.read_repetition). 0이면 균형만.
+# AI 대 AI A/B(2026-12-02, 루트·니아 각 276판)에서 같은 카드 연패는 줄었지만 승률은 1.0에서 -3.4%p,
+# 0.4에서 -4.0%p였다(최선 대응이 판정 오독을 키움). 그래서 기본은 끄고 덱 프로필에서만 켠다.
+DEFAULT_REPETITION = 0.0
+REPETITION_LIMIT = 3.0
 MAX_ITEMS = 30
 MAX_ROUTE_LENGTH = 10
 COUNTER_SCOPES = ('hand', 'hand_and_list')
@@ -223,7 +228,7 @@ def normalize_profile(raw, *, allowed_codes=None):
     errors = []
     known = {
         'style', 'weights', 'prefer', 'situation', 'combo', 'counter', 'safety', 'effect', 'effects',
-        'outcome', 'resources', 'hand',
+        'outcome', 'resources', 'hand', 'ready',
     }
     for key in raw:
         if key not in known:
@@ -475,6 +480,14 @@ def normalize_profile(raw, *, allowed_codes=None):
     if not isinstance(safety_raw, dict):
         errors.append('safety는 표(table)여야 합니다.')
         safety_raw = {}
+    ready_raw = raw.get('ready') or {}
+    if not isinstance(ready_raw, dict):
+        errors.append('ready는 표(table)여야 합니다.')
+        ready_raw = {}
+    repetition = _bounded(ready_raw.get('repetition', DEFAULT_REPETITION), REPETITION_LIMIT, 'ready.repetition', errors)
+    if repetition is not None and repetition < 0:
+        errors.append('ready.repetition은 0 이상이어야 합니다.')
+        repetition = None
 
     outcome = {}
     outcome_raw = raw.get('outcome') or {}
@@ -536,6 +549,7 @@ def normalize_profile(raw, *, allowed_codes=None):
             'require': bool(counter_raw.get('require', True)),
         },
         'safety': {'avoid_certain_loss': bool(safety_raw.get('avoid_certain_loss', True))},
+        'ready': {'repetition': repetition if repetition is not None else DEFAULT_REPETITION},
         'hand': {
             'enabled': bool(hand_raw.get('enabled', True)),
             'bonus': hand_bonus if hand_bonus is not None else DEFAULT_HAND_BONUS,
@@ -559,6 +573,7 @@ DEFAULT_COUNTER = {
     'guard_bonus': DEFAULT_GUARD_BONUS, 'guard_fp': DEFAULT_GUARD_FP, 'require': True,
 }
 DEFAULT_SAFETY = {'avoid_certain_loss': True}
+DEFAULT_READY = {'repetition': DEFAULT_REPETITION}
 DEFAULT_HAND = {
     'enabled': True, 'bonus': DEFAULT_HAND_BONUS, 'keep': DEFAULT_HAND_KEEP, 'swap_margin': DEFAULT_SWAP_MARGIN,
     'min_defense': DEFAULT_MIN_DEFENSE,
@@ -572,6 +587,10 @@ def counter_settings(profile):
 
 def hand_settings(profile):
     return {**DEFAULT_HAND, **((profile or {}).get('hand') or {})}
+
+
+def ready_settings(profile):
+    return {**DEFAULT_READY, **((profile or {}).get('ready') or {})}
 
 
 def safety_settings(profile):

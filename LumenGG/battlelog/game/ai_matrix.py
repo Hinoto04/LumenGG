@@ -20,6 +20,41 @@ from .ai_preview import battle_value, fp_values, is_ready_candidate, own_card, r
 SCORE_PER_VALUE = 6.0
 POLICY_TEMPERATURE = 0.75
 ITERATIONS = 400
+# 상대 반복 읽기: 최근 레디일수록 무겁게(한 배틀 전마다 RECENT_DECAY배), 가중 합 w에 대해
+# 최선 대응을 w / (w + RECENT_PRIOR)만큼 섞는다(같은 카드 3연속이면 약 0.47).
+RECENT_DECAY = 0.5
+RECENT_PRIOR = 2.0
+BEST_RESPONSE_TEMPERATURE = 0.5
+
+
+def recent_column_weights(observation, options):
+    """상대가 최근 배틀에 낸 카드로 본 열(상대 후보)별 가중치. 지금 낼 수 있는 카드만 센다."""
+    recent = ((observation.get('memory') or {}).get('rival_recent_readies') or [])
+    codes = [str(card.get('code') or '') for card in options]
+    weights = [0.0] * len(options)
+    for age, code in enumerate(reversed(recent)):
+        if code in codes:
+            # 같은 코드의 카드가 여럿이면 나눠 준다.
+            same = [index for index, other in enumerate(codes) if other == code]
+            for index in same:
+                weights[index] += RECENT_DECAY ** age / len(same)
+    return weights
+
+
+def read_repetition(matrix, mixed, weights, strength=1.0):
+    """균형 전략 ``mixed``에 상대의 최근 반복에 대한 최선 대응을 섞는다.
+
+    균형은 상대가 최적으로 섞는다고 보지만, 실제 상대(사람이든 AI든)는 같은 카드를 거듭 내곤 한다.
+    같은 가드를 내다 같은 공격에 세 번 연속 맞는 일이 많았다(AI 대 AI 감사).
+    """
+    total = sum(weights) * max(0.0, strength)
+    if total <= 0:
+        return mixed, 0.0
+    predicted = [weight / sum(weights) for weight in weights]
+    values = [sum(q * cell for q, cell in zip(predicted, row)) for row in matrix]
+    best = _softmax(values, BEST_RESPONSE_TEMPERATURE)
+    share = total / (total + RECENT_PRIOR)
+    return [(1.0 - share) * m + share * b for m, b in zip(mixed, best)], share
 
 
 def solve_zero_sum(matrix, iterations=ITERATIONS):
@@ -145,7 +180,7 @@ def dominated_free_columns(matrix, *, protected=(), tolerance=1e-9, margin=0.0):
     return keep or columns
 
 
-def choose_ready(observation, role, ranked, *, seed, temperature, evaluator=None, row_bonus=None):
+def choose_ready(observation, role, ranked, *, seed, temperature, evaluator=None, row_bonus=None, repetition=1.0):
     """Pick a Ready action from ``ranked`` (score, action) pairs, or ``None``.
 
     Returns ``(score, action, details)``.
@@ -161,6 +196,7 @@ def choose_ready(observation, role, ranked, *, seed, temperature, evaluator=None
     equilibrium = solve_zero_sum(matrix)
     policy = _softmax([score for score, _action in ready], POLICY_TEMPERATURE)
     mixed = [coverage * e + (1.0 - coverage) * p for e, p in zip(equilibrium, policy)]
+    mixed, repetition = read_repetition(matrix, mixed, recent_column_weights(observation, options), repetition)
     if temperature is not None and temperature <= 0:
         index = max(range(len(mixed)), key=lambda i: (mixed[i], ready[i][0]))
     else:
@@ -173,6 +209,7 @@ def choose_ready(observation, role, ranked, *, seed, temperature, evaluator=None
         'options': [card.get('code') for card in options],
         'probabilities': {a['card'].get('code'): round(p, 3) for a, p in zip(actions, mixed)},
         'matrix': matrix,
+        'repetition': round(repetition, 3),
         'engine_evaluated': evaluator is not None and not hasattr(evaluator, 'refine'),
     }
     if hasattr(evaluator, 'refine'):
