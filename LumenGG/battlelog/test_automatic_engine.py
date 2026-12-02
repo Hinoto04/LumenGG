@@ -31405,6 +31405,45 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(engine.card_stat(target, 'damage', 'p1'), 400)
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
+    def test_trait_negation_keeps_scheduled_legion_cooldown_release(self):
+        # 세션 385: 매혹이 레기온을 무효로 할 때 재축복 제한 해제 예약까지 지워져
+        # 무효가 끝난 뒤 세 레기온이 모두 막혀 "적용할 수 있는 효과 선택지가 없습니다"로 멈췄다.
+        trait = {
+            'instance_id': 'legion-trait', 'kind': 'card', 'owner': 'p1',
+            'code': 'LMI-PS-001', 'name': '레기온', 'type': '특성', 'face_up': True,
+        }
+        state = base_state([], [])
+        state['players']['p1']['zones']['passive'] = [trait]
+        engine = AutomaticGameEngine.initialize(state, ruleset(trait), seed='legion-negation')
+        context = {
+            'controller': 'p1', 'source_card': copy.deepcopy(trait),
+            'source_card_instance_id': 'legion-trait',
+        }
+        reset = {
+            'op': 'set_counter', 'player': {'controller': True},
+            'counter': 'legion_guardian_cooldown', 'value': 0, 'min': 0, 'max': 1,
+        }
+        engine.engine_state['scheduled'] = [
+            {
+                'when': {'event': 'turn_end'}, 'duration': 'turn',
+                'effect': {'op': 'lose_state', 'player': {'controller': True}, 'state': 'guardian'},
+                'context': copy.deepcopy(context),
+            },
+            {
+                'when': {'event': 'turn_end'}, 'duration': 'turn',
+                'effect': {
+                    'op': 'schedule', 'when': {'event': 'turn_end'},
+                    'duration': 'next_turn', 'effect': reset,
+                },
+                'context': copy.deepcopy(context),
+            },
+        ]
+        engine._cancel_trait_origin_effects()
+
+        kept = engine.engine_state['scheduled']
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0]['effect']['effect'], reset)
+
     def test_charge_passive_splits_ready_restriction_and_use_modifiers(self):
         definition = build_effect_draft(
             'ST2-PS1',

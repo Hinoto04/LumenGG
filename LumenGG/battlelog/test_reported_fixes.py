@@ -3428,3 +3428,78 @@ class NightmareJeteSpendingCatchTests(SimpleTestCase):
             if action['type'] == 'play_catch_card'
         }
         self.assertEqual(offered, {'st6-008', 'st6-005'})
+
+
+class SacredCircleListFollowupTests(SimpleTestCase):
+    """세이크리드 서클 ②(팔라딘): 세이크리드 서클만 2콤보로 내고 리스트의 성녀·팔라딘
+    기술을 3콤보로 이을 수 있다(Q&A 643). 패에 3콤보 기술이 없다는 이유로 콤보를 건너뛰었다."""
+
+    def test_list_saintess_technique_follows_sacred_circle_in_combo(self):
+        from .game.drafts import build_effect_draft
+
+        source = attack('sacred-source', 'p1', frame=5, hit='콤보')
+        circle = attack('sacred-circle', 'p1', code='DFR-AT-026', frame=6, damage=500)
+        listed = attack('sacred-list-saintess', 'p1', frame=7, damage=500)
+        listed['text'] = '①[[state:saintess]]: 테스트'
+        plain = attack('sacred-list-plain', 'p1', frame=7, damage=500)
+        opposing = attack('sacred-opposing', 'p2', frame=9)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [source]
+        state['players']['p1']['zones']['hand'] = [circle]
+        state['players']['p1']['zones']['list'] = [listed, plain]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        rules = ruleset(source, circle, listed, plain, opposing)
+        rules['cards']['DFR-AT-026']['effect_definition'] = build_effect_draft(
+            'DFR-AT-026',
+            '②[[state:paladin]]: 사용 후, 이번 턴 리스트에서 '
+            '[[state:paladin]] 혹은 [[state:saintess]] 효과가 있는 '
+            '기술을 1장 사용할 수 있다.',
+        )
+        engine = AutomaticGameEngine.initialize(state, rules, seed='sacred-followup')
+        engine.state['phase'] = 'battle'
+        engine.set_passive('p1', 'paladin', value=True)
+        engine.engine_state['battle'] = {
+            'p1': {'instance_id': 'sacred-source', 'card': source},
+            'p2': {'instance_id': 'sacred-opposing', 'card': opposing},
+        }
+
+        self.assertTrue(engine._combo_has_legal_initial_pair('p1', source='sacred-source'))
+        engine.grant_combo('p1', source='sacred-source')
+        pairs = [
+            action['payload']['card_instance_ids']
+            for action in engine._combo_actions('p1', engine.engine_state['combo'])
+            if action['type'] == 'play_combo_pair'
+        ]
+        self.assertEqual(pairs, [['sacred-circle', 'sacred-list-saintess']])
+
+        engine.set_passive('p1', 'paladin', value=False)
+        self.assertFalse(engine._combo_has_legal_initial_pair('p1', source='sacred-source'))
+
+
+class SpecialDodgeBattleResultTests(SimpleTestCase):
+    """해넘이(공격 특수 판정 회피)로 커팅을 회피하면 결과는 카운터지만 "회피했다면"을 만족한다.
+    푸른 연꽃 캐치의 데미지+300·패 회수가 일어나지 않던 문제."""
+
+    def test_attack_special_dodge_counts_as_dodge_for_battle_result(self):
+        dodger = attack('sunset', 'p1', frame=12, special='8속도 이하 상·중·하단 회피')
+        opposing = attack('cutting', 'p2', frame=5)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [dodger]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        engine = AutomaticGameEngine.initialize(state, ruleset(dodger, opposing), seed='special-dodge')
+        engine.state['phase'] = 'battle'
+        engine.engine_state['ready_cards'] = {'p1': 'sunset', 'p2': 'cutting'}
+        engine.engine_state['pipeline'] = {'kind': 'battle', 'stage': 'start'}
+        engine._continue()
+
+        judged = next(e for e in engine.events if e['type'] == 'battle_judged')
+        self.assertEqual(judged['payload']['result']['p1'], 'counter')
+        condition = {
+            'op': 'battle_result', 'player': {'controller': True},
+            'results': ['guard', 'dodge'], 'opponent_where': {'type_contains': '공격'},
+        }
+        from .game.effects import condition_matches
+        self.assertTrue(condition_matches(condition, engine.state, {'controller': 'p1'}))
+        self.assertFalse(condition_matches(condition, engine.state, {'controller': 'p2'}))

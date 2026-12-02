@@ -2069,14 +2069,23 @@ class AutomaticGameEngine:
             for side in PLAYER_SIDES
         ):
             self.engine_state['combo_time'] = True
+        # 공격끼리의 특수 판정 회피는 결과가 카운터지만 "회피 시"가 유발되는
+        # 회피다. "이번 턴 상대 공격을 회피했다면"(푸른 연꽃)도 이를 회피로 본다.
+        special_dodges = {
+            item_side for kind, item_side in battle.get('pre_result_triggers') or []
+            if kind == 'dodge'
+        }
         for side in PLAYER_SIDES:
-            self.engine_state.setdefault('battle_result_history', []).append({
+            entry = {
                 'turn': int(self.state.get('turn') or 1),
                 'player': side,
                 'result': result.get(side),
                 'card': copy.deepcopy(battle[side]['card']),
                 'opponent_card': copy.deepcopy(battle[opponent(side)]['card']),
-            })
+            }
+            if side in special_dodges and result.get(side) != 'dodge':
+                entry['dodged'] = True
+            self.engine_state.setdefault('battle_result_history', []).append(entry)
         battle['trigger_sequence'] = self._result_trigger_sequence(result, battle.get('pre_result_triggers'))
         self.emit('battle_judged', 'system', {
             'reference_speed': reference_speed,
@@ -3299,13 +3308,37 @@ class AutomaticGameEngine:
                     continue
                 if found_owner != role and not borrow_rule:
                     continue
+                pair_check_engine = None
                 if not self._combo_zone_allowed(role, live_card, found_zone, projected):
-                    continue
+                    # 2콤보 기술의 사용 후 효과가 3콤보를 다른 존에서 쓸 수 있게
+                    # 하는 경우(세이크리드 서클 ② 팔라딘: 리스트의 성녀·팔라딘
+                    # 기술, Q&A 643)에는 2콤보 처리를 마친 상태로 다시 본다.
+                    followup = None
+                    if (
+                        proposal_size == 2 and len(proposed_cards) == 1
+                        and not projected.get('special')
+                        and found_owner == role
+                    ):
+                        followup = followup_engine(
+                            proposed_cards[0], speeds[0], ignores[0],
+                            speed_ignores[0],
+                        )
+                    followup_card = (
+                        followup._find_card(instance_id) if followup else None
+                    )
+                    if not (
+                        followup_card
+                        and followup._combo_zone_allowed(
+                            role, followup_card, found_zone,
+                            followup.engine_state.get('combo') or projected,
+                        )
+                    ):
+                        continue
+                    pair_check_engine = followup
                 # 함께 제시하는 3콤보 기술은 2콤보 기술의 처리를 마친 상태에서
                 # 속도와 사용 조건을 본다. 2콤보 기술의 사용 후 효과가 상태를
                 # 바꾸면(다운 스탠스, Q&A 149) 3콤보 기술의 속도도 달라진다.
-                pair_check_engine = None
-                if (
+                if pair_check_engine is None and (
                     proposal_size == 2 and len(proposed_cards) == 1
                     and not projected.get('special')
                     and (
@@ -10266,10 +10299,21 @@ class AutomaticGameEngine:
                 or str(source.get('type') or '') == '특성'
             )
 
+        def counter_bookkeeping(effect):
+            # 레기온의 "축복한 레기온은 다음 턴 축복할 수 없다" 같은 제한 해제는
+            # 사용 기록과 같은 장부라 특성이 무효가 되어도 예정대로 풀린다. 이를
+            # 지우면 무효가 끝난 뒤 제한이 영영 남아 고를 레기온이 없어진다.
+            while isinstance(effect, dict) and effect.get('op') == 'schedule':
+                effect = effect.get('effect')
+            return isinstance(effect, dict) and effect.get('op') == 'set_counter'
+
         retained = []
         cancelled = []
         for item in list(self.engine_state.get('scheduled') or []):
-            if not from_trait(item.get('context')):
+            if (
+                not from_trait(item.get('context'))
+                or counter_bookkeeping(item.get('effect'))
+            ):
                 retained.append(item)
                 continue
             cancelled.append(item)

@@ -525,7 +525,10 @@ def condition_matches(condition, state, context):
         for item in state_path(state, 'engine.battle_result_history', []) or []:
             if item.get('player') != side or int(item.get('turn') or 0) != current_turn:
                 continue
-            if results and item.get('result') not in results:
+            item_results = {item.get('result')}
+            if item.get('dodged'):
+                item_results.add('dodge')
+            if results and not item_results & results:
                 continue
             if not card_matches(item.get('opponent_card') or {}, condition.get('opponent_where'), state, context):
                 continue
