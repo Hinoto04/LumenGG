@@ -278,6 +278,12 @@ LOGGING = {
             'level': 'INFO',
             'propagate': False,
         },
+        # 자동 판정 명령 처리 시간(0.5초 이상 INFO, 3초 이상 WARNING)
+        'battlelog.automatic.timing': {
+            'handlers': ['console', 'file'],
+            'level': 'INFO',
+            'propagate': False,
+        },
     }
 }
 

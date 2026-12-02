@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import logging
 import random
 import re
 import secrets
@@ -769,6 +770,25 @@ def _fallback_to_manual(session_id, failure, command_id):
         return locked
 
 
+command_timing_logger = logging.getLogger('battlelog.automatic.timing')
+COMMAND_TIMING_INFO_SECONDS = 0.5
+COMMAND_TIMING_WARNING_SECONDS = 3.0
+
+
+def _log_command_timing(session_id, role, action_type, started, locked_at, legal_at, submitted_at, *, ai):
+    finished = time.perf_counter()
+    total = finished - started
+    if total < COMMAND_TIMING_INFO_SECONDS:
+        return
+    level = logging.WARNING if total >= COMMAND_TIMING_WARNING_SECONDS else logging.INFO
+    command_timing_logger.log(
+        level,
+        'session=%s role=%s ai=%s action=%s total=%.2fs lock_wait=%.2fs legal_actions=%.2fs submit=%.2fs save=%.2fs',
+        session_id, role, ai, action_type, total,
+        locked_at - started, legal_at - locked_at, submitted_at - legal_at, finished - submitted_at,
+    )
+
+
 def perform_automatic_command(session, body, *, allow_ai=False):
     """Atomically validate, run and persist one idempotent automatic command."""
     command_id = str(body.get('command_id') or '').strip()
@@ -786,11 +806,13 @@ def perform_automatic_command(session, body, *, allow_ai=False):
         raise ValueError('selections는 객체여야 합니다.')
     fingerprint = _command_fingerprint(body)
 
+    started = time.perf_counter()
     try:
         with transaction.atomic():
             locked = LumenSimulatorSession.objects.select_for_update().get(
                 id=session.id,
             )
+            locked_at = time.perf_counter()
             if locked.mode != LumenSimulatorSession.MODE_AUTOMATIC:
                 raise AutomaticModeUnavailable('이 세션은 자동 모드가 아닙니다.')
             role = _role_for_command(locked, body)
@@ -835,6 +857,7 @@ def perform_automatic_command(session, body, *, allow_ai=False):
                 now=command_now, events=events_before, seed=f'session:{locked.id}',
             )
             action = next((item for item in engine.legal_actions(role) if item.get('action_id') == action_id), None)
+            legal_at = time.perf_counter()
             if expected_version != locked.version and not action:
                 raise StaleState(
                     f'상태 버전이 오래되었습니다. 현재 버전: {locked.version}',
@@ -847,6 +870,7 @@ def perform_automatic_command(session, body, *, allow_ai=False):
             ):
                 raise IllegalAction('되감을 사용자 명령이 없습니다.')
             engine.submit_action(role, action_id, selections, command_id=command_id)
+            submitted_at = time.perf_counter()
 
             if rewind_enabled:
                 state_after, events_after, rewound = _apply_accepted_rewind(
@@ -913,7 +937,10 @@ def perform_automatic_command(session, body, *, allow_ai=False):
             locked.version += 1
             locked.expires_at = command_now + timedelta(hours=1)
             locked.save(update_fields=['document', 'version', 'expires_at', 'updated_at'])
-            return locked
+        _log_command_timing(
+            locked.id, role, action_type, started, locked_at, legal_at, submitted_at, ai=allow_ai,
+        )
+        return locked
     except (PermissionDenied, CommandValidationError, IllegalAction, StaleState, AutomaticModeUnavailable):
         raise
     except Exception as exc:

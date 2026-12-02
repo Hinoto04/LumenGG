@@ -3,7 +3,9 @@ from collections import deque
 from urllib.parse import parse_qs
 
 from asgiref.sync import async_to_sync
+from channels.db import database_sync_to_async
 from channels.generic.websocket import JsonWebsocketConsumer
+from channels.consumer import get_handler_name
 from django.core.exceptions import PermissionDenied
 
 from common.language import normalize_language, ui_text
@@ -94,6 +96,26 @@ class RequestRateWarningMixin:
             'type': 'warning',
             'message': ui_text(message, self.language),
         })
+
+
+class ThreadPoolDispatchMixin:
+    """동기 컨슈머의 핸들러를 공용 스레드 하나가 아닌 스레드 풀에서 돌린다.
+
+    Channels의 SyncConsumer는 기본적으로 thread_sensitive=True라서 한 프로세스의 모든
+    연결이 스레드 하나를 차례로 쓴다. 자동 판정 명령 하나가 오래 걸리면 다른 대전의
+    명령·presence·clock_seen까지 모두 밀려 클라이언트가 시간 초과를 낸다.
+    한 연결 안의 메시지는 여전히 차례로 처리되고, 같은 세션의 동시 명령은
+    select_for_update로 직렬화된다.
+    """
+
+    async def dispatch(self, message):
+        await database_sync_to_async(self._dispatch_in_pool, thread_sensitive=False)(message)
+
+    def _dispatch_in_pool(self, message):
+        handler = getattr(self, get_handler_name(message), None)
+        if handler is None:
+            raise ValueError('No handler for message type %s' % message['type'])
+        handler(message)
 
 
 class BattleSessionConsumer(RequestRateWarningMixin, JsonWebsocketConsumer):
@@ -234,7 +256,7 @@ class TournamentBattleStateConsumer(JsonWebsocketConsumer):
         })
 
 
-class LumenSimulatorConsumer(RequestRateWarningMixin, JsonWebsocketConsumer):
+class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, JsonWebsocketConsumer):
     def connect(self):
         self.view_token = self.scope['url_route']['kwargs']['view_token']
         self.seat = _query_value(self.scope, 'seat')
