@@ -603,6 +603,17 @@ def _primary_effect_condition(text):
 def _marker_condition(text):
     body = re.sub(r'\s+', ' ', _normalise_text(text))
     conditions = []
+    if re.search(
+        r'(?:방어|상쇄)(?:\s*및\s*(?:방어|상쇄))?\s*시,?\s*'
+        r'패의 이 기술을 공개할 수 있다',
+        body,
+    ):
+        # 패에서 반응하는 효과라 상대의 방어·상쇄 이벤트도 받는다.
+        # 「방어 및 상쇄 시」는 이 카드 주인이 방어·상쇄했을 때만이다.
+        conditions.append({
+            'op': 'equals', 'left': 'context.event_controller',
+            'right': {'controller': True},
+        })
     if re.search(r'상대 기술의 속도가 고정되었을 시', body):
         conditions.append({
             'op': 'equals', 'left': 'context.event_controller',
@@ -3393,14 +3404,14 @@ def infer_effect_commands(text, *, continuous=False):
     )
     if saintess_list_catch:
         damage_bonus = re.search(r'캐치한 기술의 데미지\s*\+(\d+)', body)
-        return_source = bool(re.search(r'사용한 기술을 패로 가져온다', body))
+        return_caught = bool(re.search(r'사용한 기술을 패로 가져온다', body))
         located.append((saintess_list_catch.start(), {
             'op': 'grant_catch', 'player': {'controller': True},
             'allow_zones': ['list'],
             'where': {'text_contains': '[[state:saintess]]'},
             'max_speed': int(saintess_list_catch.group(1)),
             'damage_bonus': int(damage_bonus.group(1)) if damage_bonus else 0,
-            'return_source_to_hand': return_source,
+            **({'return_catch_to_hand_after_use': True} if return_caught else {}),
         }))
 
     inspect_defense = re.search(
@@ -5342,8 +5353,14 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'active_zones': ['hand'],
                 'allow_non_source_trigger': True,
                 'trigger': {'event': 'guard', 'events': ['guard', 'clash']},
+                # 패에서 반응하는 효과라 상대의 방어·상쇄에도 이벤트가 온다.
+                # 「방어 및 상쇄 시」는 이 카드 주인이 방어·상쇄했을 때만이다.
                 'condition': {
                     'op': 'all', 'conditions': [
+                        {
+                            'op': 'equals', 'left': 'context.event_controller',
+                            'right': {'controller': True},
+                        },
                         {
                             'op': 'has_state',
                             'player': {'controller': True},
@@ -8838,7 +8855,9 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                         'text_contains': '[[state:saintess]]',
                     },
                     'max_speed': 10, 'damage_bonus': 200,
-                    'return_source_to_hand': True,
+                    # 「캐치한 기술의 데미지+200, 사용한 기술을 패로 가져온다」:
+                    # 패로 가져오는 것은 사용을 마친 캐치 기술이다.
+                    'return_catch_to_hand_after_use': True,
                 }],
             },
         ]
@@ -17830,7 +17849,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
         }
         catch_where = {
             'is_technique': True,
-            'text_contains': '[[token:hidden_bond]]',
+            'consumes_counter': 'hidden_bond',
         }
         definition['play_condition'] = copy.deepcopy(hidden_bond_available)
         definition['defense_rules'] = [{
@@ -24363,7 +24382,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
             'zones': ['list'], 'min': 1, 'max': 1,
             'where': {
                 'is_technique': True,
-                'text_contains': '[[token:hidden_bond]]',
+                'consumes_counter': 'hidden_bond',
             },
         }
         definition['play_condition'] = copy.deepcopy(hidden_bond_available)

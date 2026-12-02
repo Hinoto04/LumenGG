@@ -3355,3 +3355,76 @@ class GetOpponentPlacedTokenTests(SimpleTestCase):
         engine.break_card('spider', reason='effect')
         engine._continue()
         self.assertIsNone(engine._find_card('spider'))
+
+
+NIGHTMARE_JETE_TEXT = (
+    '[[token:hidden_bond]]카운터가 없으면 사용할 수 없다.\n'
+    ' 이 기술은 10속도 이하 기술만 회피할 수 있다.\n'
+    ' ①히트 및 카운터 시, 리스트에서 [[token:hidden_bond]]카운터를 소모하는 기술로 '
+    '캐치할 수 있다.\n'
+    ' 그 경우, 이 기술을 브레이크한다면 캐치한 기술은 [[token:hidden_bond]]을 소모하지 않는다.'
+)
+
+
+class NightmareJeteSpendingCatchTests(SimpleTestCase):
+    """나이트메어 주테는 은연을 소모하는 기술로만 캐치한다(아리나 바트망은 은연이 있는지만 본다)."""
+
+    CARD_TEXTS = {
+        'ST6-007': (
+            '①콤보 시 [[token:hidden_bond]]카운터가 있다면 10, 12속도로 사용할 수 있다.\n'
+            '5콤보 후 사용했다면 데미지 보정이 적용되지 않는다.'
+        ),
+        'ST6-008': (
+            '상대는 이 기술을 회피할 수 없다.\n'
+            '①캐치 시 [[token:hidden_bond]]카운터를 1개 소모한다면 9속도로 사용할 수 있다.'
+        ),
+        'ST6-009': (
+            '이 기술은 [[token:hidden_bond]]카운터가 없다면 사용할 수 없다.\n'
+            '①판정 전 자신 FP가 유리하면 이 기술 데미지+300, 그 이외 시 이 기술의 속도가 8 빨라진다.'
+        ),
+        'ST6-005': (
+            '[[token:hidden_bond]]카운터가 없다면 사용할 수 없다.\n'
+            '①콤보 시 이 기술이 1콤보인 경우 [[token:hidden_bond]]카운터를 1개 소모한다.'
+        ),
+    }
+
+    def test_only_hidden_bond_spending_list_techniques_are_catch_options(self):
+        from .game.drafts import build_effect_draft
+
+        source = attack('nightmare-jete', 'p1', code='UNC-AT-037', frame=12, damage=500)
+        opposing = attack('opposing', 'p2', code='OPPOSING', frame=13)
+        listed = []
+        for code, text in self.CARD_TEXTS.items():
+            card = attack(code.lower(), 'p1', code=code, frame=10, damage=400)
+            card['text'] = text
+            listed.append(card)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [source]
+        state['players']['p1']['zones']['list'] = listed
+        state['players']['p2']['zones']['battle'] = [opposing]
+        release = ruleset(source, opposing, *listed)
+        release['cards']['UNC-AT-037']['effect_definition'] = build_effect_draft(
+            'UNC-AT-037', NIGHTMARE_JETE_TEXT,
+        )
+        engine = AutomaticGameEngine.initialize(state, release, seed='nightmare-jete-spenders')
+        engine.state['phase'] = 'battle'
+        engine.change_counter('p1', 'hidden_bond', 2)
+        engine.engine_state['battle'] = {
+            'p1': {'card': copy.deepcopy(source), 'instance_id': source['instance_id']},
+            'p2': {'card': copy.deepcopy(opposing), 'instance_id': opposing['instance_id']},
+            'result': {'p1': 'hit', 'p2': 'countered'},
+        }
+        engine._fire('hit', {
+            'controller': 'p1', 'source_card_instance_id': source['instance_id'],
+            'source_card': source, 'opponent_card': opposing,
+            'result': 'hit', 'source_battle_card_only': True,
+        })
+        engine._open_catch_or_cleanup()
+
+        offered = {
+            action['payload']['card_instance_id']
+            for action in engine.legal_actions('p1')
+            if action['type'] == 'play_catch_card'
+        }
+        self.assertEqual(offered, {'st6-008', 'st6-005'})

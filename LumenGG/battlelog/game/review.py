@@ -38548,7 +38548,7 @@ def _awl_at_044_engine(
     )
     eligible_attack.update({
         'name': '은연 소모 공격',
-        'text': '[[token:hidden_bond]] 1카운터를 제거한다.',
+        'text': '①콤보 시, [[token:hidden_bond]]카운터 1개를 소모한다.',
         'face_up': False,
     })
     eligible_special = _card(
@@ -38558,7 +38558,7 @@ def _awl_at_044_engine(
     eligible_special.update({
         'name': '은연 소모 특수', 'type': '특수',
         'frame': None, 'damage': None,
-        'text': '[[token:hidden_bond]] 2카운터를 제거한다.',
+        'text': '①사용 시, [[token:hidden_bond]]카운터를 2개 소모한다.',
         'face_up': False,
     })
     unrelated = _card(
@@ -38567,14 +38567,18 @@ def _awl_at_044_engine(
     )
     unrelated.update({
         'name': '은연을 쓰지 않는 기술',
-        'text': '히트 시 1FP를 얻는다.', 'face_up': False,
+        'text': (
+            '①콤보 시 [[token:hidden_bond]]카운터가 있다면 '
+            '10, 12속도로 사용할 수 있다.'
+        ),
+        'face_up': False,
     })
     marker_token = {
         'instance_id': f'{owner}-grand-crescendo-marker-token',
         'owner': owner, 'kind': 'token',
         'code': 'REVIEW-GRAND-CRESCENDO-MARKER-TOKEN',
         'name': '은연 문구 토큰', 'type': '토큰',
-        'text': '[[token:hidden_bond]] 1카운터를 제거한다.',
+        'text': '[[token:hidden_bond]]카운터 1개를 소모한다.',
         'face_up': False,
     }
     listed = (
@@ -38719,7 +38723,7 @@ def _review_awl_at_044_definition(definition, card_snapshot, extra_root):
     }
     acquisition_where = {
         'is_technique': True,
-        'text_contains': '[[token:hidden_bond]]',
+        'consumes_counter': 'hidden_bond',
     }
     valid = bool(
         extra_root == {'play_condition'}
@@ -39394,7 +39398,14 @@ def _unc_at_037_engine(
         'REVIEW-NIGHTMARE-UNRELATED', owner,
         f'{owner}-nightmare-unrelated',
     )
-    unrelated.update({'frame': 6, 'text': '', 'face_up': True})
+    # 아리나 바트망처럼 은연이 있는지만 보는 기술은 은연을 소모하는 기술이 아니다.
+    unrelated.update({
+        'frame': 6, 'face_up': True,
+        'text': (
+            '①콤보 시 [[token:hidden_bond]]카운터가 있다면 '
+            '10, 12속도로 사용할 수 있다.'
+        ),
+    })
     token = {
         'instance_id': f'{owner}-nightmare-token', 'kind': 'token',
         'owner': owner, 'code': 'REVIEW-NIGHTMARE-TOKEN',
@@ -39631,7 +39642,7 @@ def _review_unc_at_037_definition(definition, card_snapshot, extra_root):
     defense_rule = {'judgment': 'dodge', 'max_speed': 10}
     catch_where = {
         'is_technique': True,
-        'text_contains': '[[token:hidden_bond]]',
+        'consumes_counter': 'hidden_bond',
     }
     catch_condition = {
         'op': 'zone_count', 'player': {'controller': True},
@@ -39756,7 +39767,7 @@ def _review_unc_at_037_definition(definition, card_snapshot, extra_root):
             ),
         ),
         (
-            'only-list-technique-with-hidden-bond-text-is-offered', 'p1',
+            'only-list-technique-spending-hidden-bond-is-offered', 'p1',
             {'event_type': 'hit', 'hidden_bond': 1},
             lambda result: (
                 result['granted_before_combo'] == 1
@@ -104977,10 +104988,17 @@ def _run_lmi_at_010_catch_scenario(
             ),
             'selected_zone': selected_zone_at_use,
             'source_zone': engine._find_location(source['instance_id'])[1],
+            'caught_zone': engine._find_location(selected_id)[1],
             'source_returned_event': any(
                 event_item.get('type') == 'catch_source_returned'
                 and (event_item.get('payload') or {}).get('card_instance_id')
                 == source['instance_id']
+                for event_item in engine.events
+            ),
+            'caught_returned_event': any(
+                event_item.get('type') == 'catch_card_returned'
+                and (event_item.get('payload') or {}).get('card_instance_id')
+                == selected_id
                 for event_item in engine.events
             ),
         })
@@ -105034,7 +105052,7 @@ def _review_lmi_at_010_definition(definition, card_snapshot, extra_root):
             'text_contains': '[[state:saintess]]',
         },
         'max_speed': 10, 'damage_bonus': 200,
-        'return_source_to_hand': True,
+        'return_catch_to_hand_after_use': True,
     }
     exact = bool(
         extra_root == {'play_costs'}
@@ -105219,7 +105237,8 @@ def _review_lmi_at_010_definition(definition, card_snapshot, extra_root):
                 'option_ids': ['p1-soul-boundary', 'p1-soul-fast'],
                 'played': True, 'opponent_hp_loss': 600,
                 'selected_zone': 'battle', 'source_zone': 'hand',
-                'source_returned_event': True, 'n2_resolved': 1,
+                'caught_zone': 'hand', 'caught_returned_event': True,
+                'source_returned_event': False, 'n2_resolved': 1,
             }),
             ('owner-p2-catches-speed-ten-boundary', 'p2', {
                 'play': 'boundary',
@@ -105227,7 +105246,9 @@ def _review_lmi_at_010_definition(definition, card_snapshot, extra_root):
                 'grant_count': 1,
                 'option_ids': ['p2-soul-boundary', 'p2-soul-fast'],
                 'played': True, 'opponent_hp_loss': 700,
-                'source_zone': 'hand', 'source_returned_event': True,
+                'source_zone': 'hand', 'caught_zone': 'hand',
+                'caught_returned_event': True,
+                'source_returned_event': False,
             }),
             ('speed-eleven-saintess-is-not-legal', 'p1', {
                 'play': 'slow',
@@ -105251,7 +105272,7 @@ def _review_lmi_at_010_definition(definition, card_snapshot, extra_root):
                 'fast_damage_delta': 100,
             }, {
                 'played': True, 'opponent_hp_loss': 700,
-                'source_returned_event': True,
+                'caught_zone': 'hand', 'caught_returned_event': True,
             }),
             ('without-saintess-state-does-not-grant-catch', 'p1', {
                 'saintess': False,
@@ -128882,7 +128903,7 @@ def _review_cb02_at_012_definition(definition, card_snapshot, extra_root):
 def _run_cb02_at_035_catch_scenario(
     definition, card_snapshot, owner, *, saintess=True,
     initially_revealed=False, accept_effect=True, event_type='guard',
-    source_zone='hand', numbered_negated=False,
+    source_zone='hand', numbered_negated=False, opponent_event=False,
 ):
     engine, source, event_card = _st2_battle_engine(
         definition, card_snapshot, owner, source_zone=source_zone,
@@ -128893,8 +128914,9 @@ def _run_cb02_at_035_catch_scenario(
         live_source['face_up'] = bool(initially_revealed)
     if saintess:
         engine.set_passive(owner, 'saintess', value=True)
+    other = 'p2' if owner == 'p1' else 'p1'
     engine._fire(event_type, {
-        'controller': owner,
+        'controller': other if opponent_event else owner,
         'source_card_instance_id': event_card['instance_id'],
         'source_card': copy.deepcopy(event_card),
     })
@@ -129053,6 +129075,10 @@ def _review_cb02_at_035_definition(definition, card_snapshot, extra_root):
         and catch.get('condition') == {
             'op': 'all', 'conditions': [
                 {
+                    'op': 'equals', 'left': 'context.event_controller',
+                    'right': {'controller': True},
+                },
+                {
                     'op': 'has_state', 'player': {'controller': True},
                     'state': 'saintess',
                 },
@@ -129143,6 +129169,14 @@ def _review_cb02_at_035_definition(definition, card_snapshot, extra_root):
             ('wrong-event-does-not-offer-catch', 'p2', {
                 'event_type': 'hit',
             }, {'outer_kind': None, 'grant_count': 0, 'resolved': 0}),
+            ('opponent-guard-does-not-offer-catch', 'p1', {
+                'opponent_event': True,
+            }, {'outer_kind': None, 'face_up': False,
+                'grant_count': 0, 'resolved': 0}),
+            ('opponent-clash-does-not-offer-catch', 'p2', {
+                'event_type': 'clash', 'opponent_event': True,
+            }, {'outer_kind': None, 'face_up': False,
+                'grant_count': 0, 'resolved': 0}),
             ('source-outside-hand-is-inactive', 'p1', {
                 'source_zone': 'list',
             }, {'outer_kind': None, 'grant_count': 0, 'resolved': 0}),

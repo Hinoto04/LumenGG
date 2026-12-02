@@ -234,7 +234,7 @@ EFFECT_GROUPS = [
     ('콤보·캐치', [
         _item('start_combo', '현재 배틀 기술을 시동기로 콤보 타임을 시작한다.', 'player'),
         _item('end_combo', '현재 콤보 타임을 종료한다.', 'player, source_event_card'),
-        _item('grant_catch', '추가 캐치 후보 규칙을 부여한다.', 'player, allow_zones, where, min_speed, max_speed, source_only, source_attached, damage_bonus, return_source_to_hand, break_after_use, break_source_after_use, counter_exemption_on_source_break{counter}, effect_replacement{abilities}'),
+        _item('grant_catch', '추가 캐치 후보 규칙을 부여한다.', 'player, allow_zones, where, min_speed, max_speed, source_only, source_attached, damage_bonus, return_source_to_hand, return_catch_to_hand_after_use, break_after_use, break_source_after_use, counter_exemption_on_source_break{counter}, effect_replacement{abilities}'),
         _item('grant_flexible_use', 'list 등 추가 존의 카드를 콤보/캐치에 사용할 수 있게 한다.', 'player, allow_zones, where, max_uses=1, usage_scope=turn|battle|game, contexts=[combo,catch]'),
         _item('end_catch', '현재 연속 캐치 흐름을 종료한다.', 'player'),
         _item('modify_combo', '콤보 합법성·속도·데미지·사용 존·종료 규칙을 수정한다.', 'player, allow_zones, source_zones, where, after_where, min_combo, max_combo, max_combo_cap, extend_combo_to, extend_combo_by, max_speed_delta, speed_options, ignore_speed, optional_ignore_speed, any_speed, optional_any_speed, ignore_damage_penalty, optional_ignore_damage_penalty, damage_bonus, damage_bonus_speed, break_after_use, break_after_use_speeds, end_after_use, return_to_hand_after_use, skip_get_on_use, requires_followup, requires_followup_at_combo, counter_cost, optional_speed_cost, counter_on_speed_delta, usage_key/max_uses/usage_scope, allow_reuse, borrow_from, return_to_owner_zone_on_combo_end, duration, condition', '플래그가 많으므로 반드시 합법/불법 경계와 선택 분기를 격리 테스트한다.'),
@@ -328,6 +328,7 @@ CARD_FILTER_FIELDS = [
     ('battle_judgment_contains', 'special/g_top/g_mid/g_bot 전체에서 판정 문자열 검색'),
     ('keyword_any', '/로 구분된 키워드 중 하나 포함'),
     ('text_contains / text_contains_any / text_not_contains', '카드 텍스트 문자열 검색; hidden_bond 구 표기 호환 포함'),
+    ('consumes_counter', '그 카운터를 소모하는 문구가 있는 카드(카운터가 있는지만 보는 문구는 제외)'),
     ('text_effect_prefix', '줄 시작의 번호 효과 접두사(예: 사용 시:) 검색'),
     ('frame_gte / frame_lte / frame_parity', '인쇄 속도 범위 및 odd/even'),
     ('code_in', '카드 코드 배열 중 하나'),

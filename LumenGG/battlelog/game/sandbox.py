@@ -465,6 +465,7 @@ def _selector_fixture_snapshot(selector, code, name):
             'text_contains', 'text_contains_any', 'text_not_contains', 'type_in',
             'is_technique', 'special_truthy', 'special_contains', 'frame_gte',
             'frame_lte', 'code_in', 'owner', 'face_up', 'body',
+            'consumes_counter',
         }:
             continue
         snapshot[key] = copy.deepcopy(value)
@@ -484,6 +485,10 @@ def _selector_fixture_snapshot(selector, code, name):
         text_parts.append(text_part(where['text_contains']))
     if isinstance(where.get('text_contains_any'), list) and where['text_contains_any']:
         text_parts.append(text_part(where['text_contains_any'][0]))
+    if where.get('consumes_counter'):
+        text_parts.append(
+            f'[[token:{where["consumes_counter"]}]]카운터 1개를 소모한다.'
+        )
     snapshot['text'] = ' '.join(text_parts)
     if where.get('text_not_contains') and str(where['text_not_contains']) in snapshot['text']:
         snapshot['text'] = ''

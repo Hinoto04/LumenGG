@@ -41,6 +41,26 @@ def _normalized_filter_text(value):
 _STATE_MARKER = re.compile(r'\[\[state:[a-z0-9_]+\]\]')
 
 
+def _text_consumes_counter(text, counter):
+    """카드 텍스트가 그 카운터를 "소모하는" 기술인지 본다.
+
+    「[[token:x]]카운터 1개를 소모한다」「카운터를 1개 소모한다면」「2개를 소모할 수
+    있다」처럼 이 카드가 카운터를 쓰는 문구만 센다. 「카운터가 있다면」처럼 있는지만
+    보는 문구, 「카운터를 소모하는 기술」처럼 다른 기술을 가리키는 문구, 「소모하지
+    않는다」는 소모가 아니다.
+    """
+    counter = str(counter or '').strip()
+    if not counter:
+        return False
+    text = _normalized_filter_text(text)
+    marker = re.escape(f'[[token:{counter}]]')
+    return bool(re.search(
+        rf'{marker}\s*(?:카운터)?\s*(?:을|를)?\s*(?:\d+\s*개\s*(?:을|를)?\s*)?'
+        r'소모(?:한|하고|하여|하면|해|할)',
+        text,
+    ))
+
+
 def _text_has_filter_marker(text, marker):
     """카드 텍스트 필터. 상태 표식만 찾을 때는 "상태 효과가 있는 기술"로 본다.
 
@@ -602,6 +622,9 @@ def _card_matches(card, where, state=None, context=None):
                 return False
         elif key == 'text_contains':
             if not _text_has_filter_marker(card.get('text'), expected):
+                return False
+        elif key == 'consumes_counter':
+            if not _text_consumes_counter(card.get('text'), expected):
                 return False
         elif key == 'text_contains_any':
             if not any(
@@ -2402,6 +2425,9 @@ class EffectResolver:
                 'damage_bonus': effect.get('damage_bonus', 0),
                 **({'random_pick': True} if effect.get('random_pick') else {}),
                 'return_source_to_hand': bool(effect.get('return_source_to_hand')),
+                **({
+                    'return_catch_to_hand_after_use': True,
+                } if effect.get('return_catch_to_hand_after_use') else {}),
                 'break_after_use': bool(effect.get('break_after_use')),
                 'break_source_after_use': bool(effect.get('break_source_after_use')),
                 'counter_exemption_on_source_break': copy.deepcopy(

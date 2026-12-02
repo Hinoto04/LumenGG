@@ -6052,6 +6052,16 @@ class AutomaticGameEngine:
                 source_owner, source_zone, _index, _source_card = self._find_location(source_id)
                 if source_owner == role and source_zone not in {None, 'break'}:
                     self.break_card(source_id, reason='granted_catch_source_after_use')
+            if grant.get('return_catch_to_hand_after_use') and catch_card_id:
+                # 「캐치한 기술 … 사용한 기술을 패로 가져온다」: 사용을 마친 캐치 기술을
+                # 배틀 존에서 패로 가져온다.
+                catch_owner, catch_zone, _index, _catch_card = self._find_location(catch_card_id)
+                if catch_owner == role and catch_zone == 'battle':
+                    self.move_card(catch_card_id, 'hand', reason='granted_catch_return_after_use')
+                    self.emit('catch_card_returned', role, {
+                        'card_instance_id': catch_card_id,
+                        'source_card_instance_id': source_id,
+                    })
             if grant.get('return_source_to_hand') and source_id:
                 source_owner, source_zone, _index, _source_card = self._find_location(source_id)
                 if source_owner == role and source_zone not in {None, 'hand', 'side', 'break'}:

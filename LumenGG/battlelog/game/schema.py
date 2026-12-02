@@ -1169,6 +1169,14 @@ def _validate_effect(value, path, issues):
             _validate_value(value.get('damage_bonus'), f'{path}.damage_bonus', issues)
         if 'return_source_to_hand' in value and not isinstance(value.get('return_source_to_hand'), bool):
             _issue(issues, f'{path}.return_source_to_hand', '캐치 후 소스 회수 여부는 불리언이어야 합니다.')
+        if (
+            'return_catch_to_hand_after_use' in value
+            and not isinstance(value.get('return_catch_to_hand_after_use'), bool)
+        ):
+            _issue(
+                issues, f'{path}.return_catch_to_hand_after_use',
+                '캐치 기술의 사용 후 패 회수 여부는 불리언이어야 합니다.',
+            )
         if 'break_after_use' in value and not isinstance(value.get('break_after_use'), bool):
             _issue(issues, f'{path}.break_after_use', '캐치 기술의 사용 후 브레이크 여부는 불리언이어야 합니다.')
         if 'break_source_after_use' in value and not isinstance(value.get('break_source_after_use'), bool):

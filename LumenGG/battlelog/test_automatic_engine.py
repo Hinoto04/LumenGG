@@ -14649,7 +14649,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(waived['spends_waived'], 4)
         self.assertEqual(waived['hidden_bond'], 0)
         filtered = catch[
-            'only-list-technique-with-hidden-bond-text-is-offered'
+            'only-list-technique-spending-hidden-bond-is-offered'
         ]
         self.assertFalse(filtered['unrelated_offered'])
         self.assertFalse(filtered['token_offered'])
@@ -28437,7 +28437,7 @@ class AutomaticEngineTests(SimpleTestCase):
         ))
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
-    def test_saintess_list_catch_adds_damage_and_returns_ready_source(self):
+    def test_saintess_list_catch_adds_damage_and_returns_used_catch_card(self):
         definition = build_effect_draft(
             'LMI-AT-010',
             '②[[state:saintess]]: 방어 시, 자신의 루멘 존에 '
@@ -28476,7 +28476,9 @@ class AutomaticEngineTests(SimpleTestCase):
         engine._continue()
 
         self.assertEqual(engine.state['players']['p2']['hp'], 4300)
-        self.assertIsNotNone(engine._find_card(source['instance_id'], owner='p1', zone='hand'))
+        # 「사용한 기술을 패로 가져온다」: 패로 가져오는 것은 사용을 마친 캐치 기술이다.
+        self.assertIsNotNone(engine._find_card(candidate['instance_id'], owner='p1', zone='hand'))
+        self.assertIsNone(engine._find_card(source['instance_id'], owner='p1', zone='hand'))
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
     def test_cmyk_passive_stages_attaches_and_preserves_set_cards_until_battle_end(self):
@@ -31809,6 +31811,11 @@ class AutomaticEngineTests(SimpleTestCase):
             base_state([catch_card, other], []), release, seed='hand-catch',
         )
         engine.set_passive('p1', 'saintess', value=True)
+        # An opponent's guard/clash is not this card owner's guard/clash.
+        engine._fire('guard', {'controller': 'p2'})
+        engine._fire('clash', {'controller': 'p2'})
+        self.assertIsNone(engine.engine_state.get('pending_decision'))
+        self.assertFalse(engine.engine_state.get('granted_catches'))
         engine._fire('guard', {'controller': 'p1'})
         self.assertEqual(engine.engine_state['pending_decision']['kind'], 'optional_effect')
         self.act(engine, 'p1', 'submit_decision', {'selected': ['accept']})
@@ -36913,7 +36920,8 @@ class AutomaticEngineTests(SimpleTestCase):
         caught = scenarios['owner-p1-catches-fast-saintess-with-plus-200']
         self.assertEqual(caught['opponent_hp_loss'], 600)
         self.assertEqual(caught['selected_zone'], 'battle')
-        self.assertEqual(caught['source_zone'], 'hand')
+        self.assertEqual(caught['caught_zone'], 'hand')
+        self.assertFalse(caught['source_returned_event'])
         self.assertEqual(
             validate_effect_definition(definition, card_has_text=True), [],
         )
@@ -40353,7 +40361,7 @@ class AutomaticEngineTests(SimpleTestCase):
         )
 
         self.assertTrue(result.passed, result.as_dict())
-        self.assertEqual(result.as_dict()['scenario_count'], 21)
+        self.assertEqual(result.as_dict()['scenario_count'], 23)
         by_id = {ability.ability_id: ability for ability in result.abilities}
         catches = {
             item['name']: item for item in by_id['cb02-at-035-n1'].scenarios
