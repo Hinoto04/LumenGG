@@ -3465,7 +3465,12 @@ class AutomaticGameEngine:
         # 2-Combo speed.  The speed chain starts with the selected 2-Combo
         # Technique and is enforced for its follow-up from there.
         if not review_isolation and not (combo.get('used') or []):
-            proposal_seed.pop('last_speed', None)
+            # 속도 제약에서는 빼지만, 실제 사용 후 효과는 시동 기술 속도를
+            # 직전 속도로 본다(매튜드: 세츠메이 킥 8 → 2콤보 10이면 은연 +1).
+            # 함께 제시하는 뒤쪽 기술의 카운터 조건 미리보기에 남겨 둔다.
+            opening_speed = proposal_seed.pop('last_speed', None)
+            if opening_speed is not None:
+                proposal_seed['opening_speed'] = opening_speed
             if not combo.get('special'):
                 proposal_seed['initial_pair_proposal'] = True
         propose(proposal_seed, [], [], [], [], [])
@@ -4943,6 +4948,7 @@ class AutomaticGameEngine:
             'opponent_hp': self.state['players'][opponent(role)].get('hp'),
             'opponent_fp': self.state['players'][opponent(role)].get('fp'),
         }
+        condition_state = self._state_with_counter_overrides(role, combo)
         for rule in definition.get('combo_rules') or []:
             if not isinstance(rule, dict):
                 continue
@@ -4964,7 +4970,7 @@ class AutomaticGameEngine:
                 continue
             if rule.get('after_where') and not card_matches(last_card, rule.get('after_where')):
                 continue
-            if not condition_matches(rule.get('condition'), self.state, static_context):
+            if not condition_matches(rule.get('condition'), condition_state, static_context):
                 continue
             rules.append({
                 **copy.deepcopy(rule), 'controller': role, 'player': role,
@@ -5023,12 +5029,33 @@ class AutomaticGameEngine:
                 'combo_number': self._next_combo_number(combo),
                 'combo_previous_speed': combo.get('last_speed'),
             }
-            if not condition_matches(modifier.get('condition'), self.state, context):
+            if not condition_matches(modifier.get('condition'), condition_state, context):
                 continue
             if speed_bounds is not None:
                 modifier = {**modifier, 'own_speed_bounds': speed_bounds}
             rules.append(modifier)
         return rules
+
+    def _state_with_counter_overrides(self, role, combo):
+        """함께 제시한 앞쪽 기술의 사용 후 카운터 획득·소모를 반영한 조건 평가용 상태.
+
+        뒤쪽 기술의 콤보 규칙 조건(아리나 바트망: 은연이 있으면 10, 12속도)은
+        앞쪽 기술 처리를 마친 카운터로 본다(Q&A 625). 실제 처리 때는 진짜
+        상태로 다시 확인한다.
+        """
+        overrides = ((combo or {}).get('counter_overrides') or {}).get(role) or {}
+        if not overrides:
+            return self.state
+        players = dict(self.state['players'])
+        player = dict(players[role])
+        passive_state = dict(player.get('passive_state') or {})
+        for counter_key, count in overrides.items():
+            passive_state[counter_key] = {
+                **(passive_state.get(counter_key) or {}), 'count': _number(count),
+            }
+        player['passive_state'] = passive_state
+        players[role] = player
+        return {**self.state, 'players': players}
 
     def _combo_grant_own_speed_bounds(self, role, card, where):
         """"<8속도 이하> 기술을 콤보에 사용할 수 있다" 허가의 속도 조건을 자기 속도 선택지로 본다.
@@ -5187,6 +5214,8 @@ class AutomaticGameEngine:
                     )
 
         previous_speed = combo.get('last_speed')
+        if previous_speed is None:
+            previous_speed = combo.get('opening_speed')
         for rule in rules:
             gain = rule.get('counter_on_speed_delta') or {}
             key = str(gain.get('counter') or '')

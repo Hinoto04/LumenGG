@@ -3503,3 +3503,85 @@ class SpecialDodgeBattleResultTests(SimpleTestCase):
         from .game.effects import condition_matches
         self.assertTrue(condition_matches(condition, engine.state, {'controller': 'p1'}))
         self.assertFalse(condition_matches(condition, engine.state, {'controller': 'p2'}))
+
+
+class MatudeOpeningSpeedHiddenBondTests(SimpleTestCase):
+    """매튜드: 세츠메이 킥(8)으로 시동해 2콤보를 10속도로 이으면 사용 후 은연 +1이 된다.
+    함께 내는 3콤보 아리나 바트망은 그 은연으로 12속도를 쓸 수 있어야 하는데, 함께 제시할 때
+    시동 기술 속도를 지우고 콤보 규칙 조건도 실제 카운터로만 봐서 12속도가 빠졌다."""
+
+    def test_two_speed_link_from_opener_previews_hidden_bond_for_third_card(self):
+        passive = {
+            'instance_id': 'p1-matude', 'kind': 'card', 'owner': 'p1',
+            'code': 'ST6-PS1', 'name': '매튜드', 'type': '특성', 'face_up': True,
+        }
+        opener = attack('setsume-kick', 'p1', frame=8, hit='콤보')
+        second = attack('fouette', 'p1', frame=10)
+        third = attack('arina', 'p1', frame=11)
+        opposing = attack('arina-opposing', 'p2', frame=11)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['passive'] = [passive]
+        state['players']['p1']['zones']['battle'] = [opener]
+        state['players']['p1']['zones']['hand'] = [second, third]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        rules = ruleset(opener, second, third, opposing)
+        rules['cards']['ST6-PS1'] = {
+            'code': 'ST6-PS1', 'name': '매튜드', 'type': '특성',
+            'effect_definition': {'abilities': [{
+                'id': 'st6-ps1-grace-gain', 'kind': 'effect', 'mode': 'mandatory',
+                'timing': 'after_use', 'visibility': 'public',
+                'active_zones': ['passive'], 'trigger': {'event': 'after_use'},
+                'condition': {'op': 'all', 'conditions': [
+                    {'op': 'equals', 'left': 'context.event_controller', 'right': {'controller': True}},
+                    {'op': 'equals', 'left': 'context.combo', 'right': True},
+                    {'op': 'equals', 'left': 'context.combo_speed', 'right': {
+                        'op': 'add', 'values': [{'path': 'context.combo_previous_speed'}, 2],
+                    }},
+                ]},
+                'effects': [{
+                    'op': 'change_counter', 'player': {'controller': True},
+                    'counter': 'hidden_bond', 'amount': 1, 'min': 0, 'max': 3,
+                }],
+            }, {
+                'id': 'st6-ps1-grace-preview', 'kind': 'function', 'mode': 'continuous',
+                'timing': 'function', 'visibility': 'public', 'active_zones': ['passive'],
+                'effects': [{
+                    'op': 'modify_combo', 'player': {'controller': True},
+                    'max_speed_delta': 2,
+                    'counter_on_speed_delta': {
+                        'counter': 'hidden_bond', 'delta': 2, 'amount': 1, 'max': 3,
+                    },
+                    'duration': 'continuous',
+                }],
+            }]},
+        }
+        rules['cards']['ARINA']['effect_definition'] = {
+            'abilities': [],
+            'combo_rules': [{
+                'speed_options': [10, 12],
+                'condition': {
+                    'op': 'counter_at_least', 'player': {'controller': True},
+                    'counter': 'hidden_bond', 'value': 1,
+                },
+            }],
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='matude-opening')
+        engine.state['phase'] = 'battle'
+        engine.engine_state['battle'] = {
+            'p1': {'instance_id': 'setsume-kick', 'card': opener},
+            'p2': {'instance_id': 'arina-opposing', 'card': opposing},
+        }
+        engine.grant_combo('p1', source='setsume-kick')
+
+        pairs = [
+            action['payload']['combo_speeds']
+            for action in engine._combo_actions('p1', engine.engine_state['combo'])
+            if action['type'] == 'play_combo_pair'
+            and action['payload']['card_instance_ids'] == ['fouette', 'arina']
+        ]
+        self.assertIn([10, 12], pairs)
+        # 실제 은연은 아직 없다. 미리보기가 상태를 바꾸지 않는다.
+        self.assertFalse(
+            (engine.state['players']['p1']['passive_state'].get('hidden_bond') or {}).get('count')
+        )
