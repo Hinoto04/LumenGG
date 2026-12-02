@@ -67,6 +67,21 @@ export function reject(id: string | null | undefined) {
   if (ops.length !== before && lastServer) usePlay.getState().setEnvelope(applyAll(lastServer, ops));
 }
 
+/**
+ * 연결이 끊겼다. 응답(ack)을 기다리던 예측은 서버에 닿았는지 알 수 없으므로 모두 버린다.
+ * 남겨 두면 다시 연결된 뒤에도 서버 상태마다 예측이 다시 얹혀 행동 목록이 계속 비워진다
+ * (효과 선언·레디를 할 수 없게 된다). 서버에 닿았다면 다시 받은 서버 상태가 결과를 보여 준다.
+ */
+export function abandonPredictions() {
+  if (!ops.length) return;
+  ops = [];
+  // 화면이 마지막 서버 상태에 예측을 얹은 것일 때만 되돌린다(연출 재생 중이면 재생기가 맞춘다).
+  const shown = usePlay.getState().envelope;
+  if (lastServer && shown && shown.version === lastServer.version && shown.event_count === lastServer.event_count) {
+    usePlay.getState().setEnvelope(lastServer);
+  }
+}
+
 export function resetPredictions() {
   ops = [];
   lastServer = null;

@@ -553,6 +553,122 @@ class AiTimeoutSettlementTests(TransactionTestCase):
             await seat.disconnect()
 
 
+class ReconnectAfterInFlightCommandTests(TransactionTestCase):
+    """퀵 매치 도중 명령을 보낸 직후 연결이 끊겼다가 다시 붙어도 계속 둘 수 있어야 한다.
+
+    응답(ack)을 받기 전에 끊기면 클라이언트는 명령이 서버에 닿았는지 모른다. 다시 붙은
+    좌석은 접속 직후 받은 상태로 이어 가야 하고, 그 상태에는 다음 행동(레디·효과 선언)이
+    들어 있어야 한다. 예전 클라이언트는 끊기기 전 예측을 버리지 않아 이 행동 목록을 비웠다.
+    """
+
+    VIEW = 'reconnect-view'
+    TOKENS = {'p1': 'reconnect-p1', 'p2': 'reconnect-p2'}
+
+    def setUp(self):
+        p1_cards = [attack('rc-p1-a', 'p1', code='RC-P1A'), attack('rc-p1-b', 'p1', code='RC-P1B')]
+        p2_cards = [attack('rc-p2-a', 'p2', code='RC-P2A'), attack('rc-p2-b', 'p2', code='RC-P2B')]
+        release = RulesetRelease.objects.create(
+            version='reconnect-v1', snapshot=ruleset(*p1_cards, *p2_cards),
+            content_hash='f' * 64, source_manifest={},
+        )
+        document = initialize_automatic_document(
+            base_state(p1_cards, p2_cards), release, seed='reconnect',
+            settings=automatic_session_settings(ready_timeout_seconds=10, effect_timeout_seconds=30),
+        )
+        document['match'] = {'format': 'single'}
+        session = LumenSimulatorSession.objects.create(
+            view_token=self.VIEW, player1_token=self.TOKENS['p1'], player2_token=self.TOKENS['p2'],
+            mode=LumenSimulatorSession.MODE_AUTOMATIC, ruleset_release=release, document=document,
+        )
+        for seat, token in self.TOKENS.items():
+            envelope = serialize_simulator_session(session, seat, token)
+            confirm = next(action for action in envelope['legal_actions'] if action['type'] == 'confirm_opening_review')
+            session = perform_automatic_command(session, {
+                'command_id': f'reconnect-review-{seat}', 'action_id': confirm['action_id'],
+                'expected_version': session.version, 'selections': {},
+                'seat': seat, 'seat_token': token,
+            })
+        self.assertEqual(session.document['state']['phase'], 'ready')
+
+    def url(self, seat):
+        return f'/ws/battlelog/simulator/{self.VIEW}/?seat={seat}&seat_token={self.TOKENS[seat]}'
+
+    @staticmethod
+    async def receive_until(communicator, predicate, attempts=12):
+        for _attempt in range(attempts):
+            message = await communicator.receive_json_from(timeout=2)
+            if predicate(message):
+                return message
+        raise AssertionError('기다린 메시지를 받지 못했습니다.')
+
+    def test_seat_can_keep_playing_after_reconnecting_mid_command(self):
+        async_to_sync(self._exercise)()
+
+    async def _exercise(self):
+        app = URLRouter(websocket_urlpatterns)
+        p1 = WebsocketCommunicator(app, self.url('p1'))
+        self.assertTrue((await p1.connect())[0])
+        first = await p1.receive_json_from(timeout=2)
+        self.assertEqual(first['type'], 'state')
+        ready = next(action for action in first['state']['legal_actions'] if action['type'] == 'ready_card')
+        in_flight = {
+            'command_id': 'reconnect-ready-p1', 'action_id': ready['action_id'],
+            'expected_version': first['state']['version'], 'selections': {},
+        }
+        await p1.send_json_to({'type': 'command', 'request_id': 'in-flight', 'payload': in_flight})
+        # 명령은 서버에 닿았지만 클라이언트는 ack를 처리하기 전에 끊긴다.
+        await self.receive_until(p1, lambda message: message.get('request_id') == 'in-flight')
+        await p1.disconnect()
+
+        p1 = WebsocketCommunicator(app, self.url('p1'))
+        self.assertTrue((await p1.connect())[0])
+        p2 = None
+        try:
+            again = await p1.receive_json_from(timeout=2)
+            self.assertEqual(again['type'], 'state')
+            self.assertEqual(again['state']['role'], 'p1')
+            # 끊기기 전 명령이 반영된 최신 상태를 받는다.
+            self.assertGreater(again['state']['version'], first['state']['version'])
+            # 끊기기 전 화면으로 같은 행동을 다시 보내면 최신 상태와 함께 거절된다.
+            await p1.send_json_to({'type': 'command', 'request_id': 'replayed', 'payload': {
+                **in_flight, 'command_id': 'reconnect-ready-p1-retry',
+            }})
+            refused = await self.receive_until(p1, lambda message: message.get('request_id') == 'replayed')
+            self.assertEqual(refused['type'], 'error')
+            self.assertIn(refused.get('code'), ('stale_state', 'illegal_action'))
+
+            p2 = WebsocketCommunicator(app, self.url('p2'))
+            self.assertTrue((await p2.connect())[0])
+            p2_state = await self.receive_until(p2, lambda message: message['type'] == 'state')
+            p2_ready = next(action for action in p2_state['state']['legal_actions'] if action['type'] == 'ready_card')
+            await p2.send_json_to({'type': 'command', 'request_id': 'p2-ready', 'payload': {
+                'command_id': 'reconnect-ready-p2', 'action_id': p2_ready['action_id'],
+                'expected_version': p2_state['state']['version'], 'selections': {},
+            }})
+            acked = await self.receive_until(p2, lambda message: message.get('request_id') == 'p2-ready')
+            self.assertEqual(acked['type'], 'command_ack', acked)
+
+            # 다시 붙은 p1 소켓도 새 소식을 받고, 받은 상태로 다음 행동을 할 수 있다.
+            await self.receive_until(p1, lambda message: message['type'] == 'state_dirty')
+            await p1.send_json_to({'type': 'state', 'request_id': 'after-ready'})
+            latest = await self.receive_until(p1, lambda message: message.get('request_id') == 'after-ready')
+            self.assertEqual(latest['state']['engine_status']['status'], 'running')
+            playable = [action for action in latest['state']['legal_actions'] if action['type'] != 'concede']
+            self.assertTrue(playable, '다시 붙은 좌석에 할 수 있는 행동이 없습니다.')
+            action = playable[0]
+            selections = {'selected': [action['options'][0]['id']]} if action.get('options') else {}
+            await p1.send_json_to({'type': 'command', 'request_id': 'p1-next', 'payload': {
+                'command_id': 'reconnect-next-p1', 'action_id': action['action_id'],
+                'expected_version': latest['state']['version'], 'selections': selections,
+            }})
+            result = await self.receive_until(p1, lambda message: message.get('request_id') == 'p1-next')
+            self.assertEqual(result['type'], 'command_ack', result)
+        finally:
+            await p1.disconnect()
+            if p2 is not None:
+                await p2.disconnect()
+
+
 class GetPhaseSkipRuleTests(SimpleTestCase):
     """Comprehensive rules 4.5.3: only a hand at the hand limit may skip the get action."""
 

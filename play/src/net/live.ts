@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { pushEnvelope, pushEvents, resetPlayback } from "../anim/playback";
 import { syncCatalog } from "../catalog";
 import { installErrorReporter } from "./report";
-import { acknowledge, predict, predictCommand, predictManual, reject, resetPredictions } from "./optimistic";
+import { abandonPredictions, acknowledge, predict, predictCommand, predictManual, reject, resetPredictions } from "./optimistic";
 import type { LiveTarget } from "../mode";
 import type { ClientMessage, GameEvent, LegalAction, PlayEnvelope, Role, ServerMessage } from "../protocol";
 import { usePlay } from "../store";
@@ -168,8 +168,10 @@ export function connectLive(target: LiveTarget): () => void {
   /** 표시했다고 이미 알린 제한 시간 */
   const seenClocks = new Set<string>();
 
-  const send = (message: ClientMessage) => {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  const send = (message: ClientMessage): boolean => {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(message));
+    return true;
   };
 
   const clearBusy = () => {
@@ -291,6 +293,9 @@ export function connectLive(target: LiveTarget): () => void {
     socket.onclose = (event) => {
       clearInterval(heartbeat);
       clearBusy();
+      // 보낸 행동의 응답을 못 받고 끊겼다. 예측을 남겨 두면 다시 연결된 뒤 받은 상태에도
+      // 계속 얹혀 legal_actions가 비고, 효과 선언·레디를 할 수 없게 된다.
+      abandonPredictions();
       if (stopped) return;
       if (event.code === 4404) {
         useLive.setState({ status: "closed", fatal: t("대전을 찾을 수 없습니다. 만료되었거나 주소가 잘못되었습니다.") });
@@ -337,8 +342,8 @@ export function connectLive(target: LiveTarget): () => void {
     apply: (envelope) => applyEnvelope(envelope),
     seen(clockId) {
       if (seenClocks.has(clockId)) return;
-      seenClocks.add(clockId);
-      send({ type: "clock_seen", clock_id: clockId });
+      // 끊긴 동안에는 보내지 못한다. 기록해 두면 다시 연결된 뒤에도 알리지 않아 타이머가 멈춰 보인다.
+      if (send({ type: "clock_seen", clock_id: clockId })) seenClocks.add(clockId);
     },
     submit(action, selections) {
       let envelope = usePlay.getState().envelope;
