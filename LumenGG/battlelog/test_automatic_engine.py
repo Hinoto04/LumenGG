@@ -24969,6 +24969,9 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertTrue(
             after_use['qna-76-290-no-technique-skips-safely']['choice_skipped'],
         )
+        self.assertFalse(after_use['opponent-rai-mirror-does-not-offer']['decision'])
+        self.assertTrue(after_use['opponent-rai-mirror-does-not-offer']['passed'])
+        self.assertTrue(after_use['opponent-lefi-mirror-does-not-offer']['passed'])
         recovery = {
             item['name']: item
             for item in by_id['st1-ps1-over-limit-recovery'].scenarios
@@ -38619,6 +38622,14 @@ class AutomaticEngineTests(SimpleTestCase):
         release['cards']['ST1-PS1']['effect_definition'] = definition
         engine = AutomaticGameEngine.initialize(state, release, seed='over-limit-core')
         engine.state['phase'] = 'battle'
+
+        # 니아 미러전: 상대의 라이! 레피! 기술 사용 후에는 내 오버 리밋이 발동하지 않는다.
+        engine._fire('after_use', {
+            'controller': 'p2', 'source_card': used,
+            'source_card_instance_id': used['instance_id'],
+        })
+        self.assertIsNone(engine.engine_state.get('pending_decision'))
+        self.assertIsNotNone(engine._find_card(moved['instance_id'], owner='p1', zone='hand'))
 
         engine._fire('after_use', {
             'controller': 'p1', 'source_card': used,

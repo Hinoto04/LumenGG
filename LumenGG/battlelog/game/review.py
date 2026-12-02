@@ -72811,7 +72811,7 @@ def _st1_ps1_token(owner, instance_id):
 
 def _run_st1_ps1_after_use_scenario(
     definition, card_snapshot, owner, *, name, event_type='after_use',
-    candidate_count=2, selected_index=0,
+    candidate_count=2, selected_index=0, opponent_event=False,
 ):
     used = _st1_ps1_technique(
         'REVIEW-OVER-LIMIT-USED', owner, f'{owner}-over-limit-used',
@@ -72832,7 +72832,7 @@ def _run_st1_ps1_after_use_scenario(
         hand_cards=hand, list_cards=listed, battle_cards=[used],
     )
     engine._fire(event_type, {
-        'controller': owner,
+        'controller': ('p2' if owner == 'p1' else 'p1') if opponent_event else owner,
         'event_card': engine._find_card(used['instance_id']),
         'source_card_instance_id': used['instance_id'],
         'source_card': engine._find_card(used['instance_id']),
@@ -73143,6 +73143,11 @@ def _review_st1_ps1_definition(definition, card_snapshot, extra_root):
         and after_use.get('trigger') == {'event': 'after_use'}
         and (after_use.get('effects') or [{}])[0].get('selector')
         == expected_move_selector
+        and (after_use.get('condition') or {}).get('op') == 'all'
+        and {
+            'op': 'equals', 'left': 'context.event_controller',
+            'right': {'controller': True},
+        } in ((after_use.get('condition') or {}).get('conditions') or [])
         and modifier and modifier.get('mode') == 'continuous'
         and modifier.get('condition') == {
             'op': 'has_state', 'player': {'controller': True},
@@ -73194,15 +73199,20 @@ def _review_st1_ps1_definition(definition, card_snapshot, extra_root):
         ('qna-76-290-no-technique-skips-safely', 'p1', '라이! 피니시!', 'after_use', 0, 0, False, True),
         ('unrelated-name-does-not-offer', 'p1', '그냥 공격', 'after_use', 2, 0, False, False),
         ('wrong-trigger-does-not-offer', 'p1', '라이! 촙!', 'use', 2, 0, False, False),
+        ('opponent-rai-mirror-does-not-offer', 'p1', '라이! 레피! 로켓!', 'after_use', 2, 0, False, False, True),
+        ('opponent-lefi-mirror-does-not-offer', 'p2', '레피! 킥!', 'after_use', 2, 0, False, False, True),
     ):
-        name, owner, card_name, event_type, count, selected, expected_decision, skipped = spec
+        name, owner, card_name, event_type, count, selected, expected_decision, skipped = spec[:8]
+        opponent_event = bool(spec[8]) if len(spec) > 8 else False
         first = _run_st1_ps1_after_use_scenario(
             definition, card_snapshot, owner, name=card_name,
             event_type=event_type, candidate_count=count, selected_index=selected,
+            opponent_event=opponent_event,
         )
         second = _run_st1_ps1_after_use_scenario(
             definition, card_snapshot, owner, name=card_name,
             event_type=event_type, candidate_count=count, selected_index=selected,
+            opponent_event=opponent_event,
         )
         deterministic = _canonical(first) == _canonical(second)
         after_scenarios.append({

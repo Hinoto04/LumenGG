@@ -22467,18 +22467,29 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'mode': 'mandatory', 'timing': 'after_use',
                 'draft_compiled': True, 'active_zones': ['passive'],
                 'trigger': {'event': 'after_use'},
+                # 특성은 양쪽 플레이어의 사용 후 이벤트를 모두 받는다. 미러전에서
+                # 상대의 라이!/레피! 기술 사용 후에는 발동하지 않는다.
                 'condition': {
-                    'op': 'any',
+                    'op': 'all',
                     'conditions': [
                         {
-                            'op': 'card_matches',
-                            'card': {'path': 'context.event_card'},
-                            'where': {'name_contains': '라이!'},
+                            'op': 'equals', 'left': 'context.event_controller',
+                            'right': {'controller': True},
                         },
                         {
-                            'op': 'card_matches',
-                            'card': {'path': 'context.event_card'},
-                            'where': {'name_contains': '레피!'},
+                            'op': 'any',
+                            'conditions': [
+                                {
+                                    'op': 'card_matches',
+                                    'card': {'path': 'context.event_card'},
+                                    'where': {'name_contains': '라이!'},
+                                },
+                                {
+                                    'op': 'card_matches',
+                                    'card': {'path': 'context.event_card'},
+                                    'where': {'name_contains': '레피!'},
+                                },
+                            ],
                         },
                     ],
                 },
