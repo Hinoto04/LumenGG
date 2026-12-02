@@ -277,8 +277,13 @@ class AuditRecorder:
             )] += 1
 
 
-def run_audit_game(initial_state, ruleset, *, weights, profiles=None, seed='audit', recorder=None, max_commands=2500):
+def run_audit_game(
+    initial_state, ruleset, *, weights, profiles=None, seed='audit', recorder=None, max_commands=2500, ready_eval=None,
+):
     """운영 AI와 같은 판단(수치표 레디 평가, 덱 프로필)으로 한 판을 두고 ``recorder``에 기록한다.
+
+    ``ready_eval``: 좌석별 레디 평가 ``{'p1': {'mode': 'table', 'engine_cells': True}}``. 기본은 운영과 같은
+    수치표, 엔진 칸 없음(``ai_outcomes.build_ready_evaluator``).
 
     반환값은 ``(winner, reason)``. 엔진 오류는 ``(None, 'engine_error: ...')``로 돌려준다.
     """
@@ -303,10 +308,14 @@ def run_audit_game(initial_state, ruleset, *, weights, profiles=None, seed='audi
             return engine.engine_state.get('winner'), engine.engine_state.get('reason') or ''
         decisions = []
         for side in ('p1', 'p2'):
-            observation = annotate_effect_codes(engine.observe(side, include_memory=True), engine.ruleset)
+            setting = {'mode': 'table', 'engine_cells': False, 'judge': True, **((ready_eval or {}).get(side) or {})}
+            observation = annotate_effect_codes(
+                engine.observe(side, include_memory=True), engine.ruleset, judge=setting['judge'],
+            )
             profile = profiles.get(side)
             evaluator = build_ready_evaluator(
-                engine, observation, side, mode='table', weights=weights, profile=profile, engine_cells=False,
+                engine, observation, side, mode=setting['mode'], weights=weights, profile=profile,
+                engine_cells=bool(setting['engine_cells']),
             )
             decision = choose_action(
                 observation, side, weights=weights, seed=f'{seed}:{index}', profile=profile,
@@ -351,6 +360,7 @@ def init_worker(bundle):
     _WORKER.update(
         ruleset=bundle_ruleset(bundle), weights=bundle['weights'],
         profiles={'p1': None, 'p2': None, **(bundle.get('profiles') or {})}, pairs=bundle['pairs'],
+        ready_eval=bundle.get('ready_eval') or {},
     )
 
 
@@ -362,6 +372,7 @@ def play_job(job):
         winner, reason = run_audit_game(
             _WORKER['pairs'][label]['state'], _WORKER['ruleset'], weights=_WORKER['weights'],
             profiles=_WORKER['profiles'], seed=f'{seed}-{label}-{game}', recorder=recorder,
+            ready_eval=_WORKER['ready_eval'],
         )
     except Exception as exc:  # 한 판의 실패가 다른 판을 막지 않게 한다.
         winner, reason = None, f'engine_error: {type(exc).__name__}: {exc}'

@@ -1,13 +1,15 @@
 """Base-stat battle preview for the AI, using only role-filtered observations.
 
 This mirrors the core of ``AutomaticGameEngine._resolve_battle_judgment``
-(speed after FP, position keywords, guard/dodge/clash) but deliberately
-ignores card effects, continuous rules and rule blocks. It is a heuristic for
+(speed after FP, position keywords, guard/dodge/clash) plus the common
+judgment-changing effects of annotated cards (``ai_judge``); other card
+effects, continuous rules and rule blocks are ignored. It is a heuristic for
 choosing cards, never a judgment: the engine still decides every battle.
 """
 
 import math
 
+from .ai_judge import before_judgment, judgment_allowed
 from .engine import _guard_result, _is_attack, _is_defense, _is_special, _special_result
 
 DAMAGING = {'hit', 'counter'}
@@ -27,7 +29,13 @@ def _speed(card, fp):
 
 
 def preview_battle(mine, theirs, *, my_fp=0, their_fp=0):
-    """Return ``(my_result, their_result)`` for two readied cards."""
+    """Return ``(my_result, their_result)`` for two readied cards.
+
+    Cards annotated by ``ai_judge.annotate_judge`` also apply their common
+    judgment-changing effects: before-judgment speed/FP gains, judgment
+    restrictions (``defense_rules``) and judgment prevention.
+    """
+    mine, theirs, my_fp, their_fp = _before_judgment(mine, theirs, my_fp, their_fp)
     if _is_defense(mine) and _is_defense(theirs):
         return 'none', 'none'
     if _is_attack(mine) and _is_defense(theirs):
@@ -37,8 +45,16 @@ def preview_battle(mine, theirs, *, my_fp=0, their_fp=0):
         return mine_result, theirs_result
     if not (_is_attack(mine) and _is_attack(theirs)):
         return 'none', 'none'
-    r1 = _special_result(mine, theirs.get('pos'))
-    r2 = _special_result(theirs, mine.get('pos'))
+    r1 = _special_result(mine, theirs.get('pos'), theirs.get('frame'))
+    r2 = _special_result(theirs, mine.get('pos'), mine.get('frame'))
+    if not r1 and judgment_allowed(mine, theirs, 'clash', grant_only=True):
+        r1 = 'clash'
+    if not r2 and judgment_allowed(theirs, mine, 'clash', grant_only=True):
+        r2 = 'clash'
+    if r1 and not judgment_allowed(mine, theirs, r1):
+        r1 = ''
+    if r2 and not judgment_allowed(theirs, mine, r2):
+        r2 = ''
     if r1 == 'dodge' and r2 == 'dodge':
         return 'dodge', 'dodge'
     if r1 == 'dodge':
@@ -56,9 +72,24 @@ def preview_battle(mine, theirs, *, my_fp=0, their_fp=0):
     return 'countered', 'counter'
 
 
+def _before_judgment(mine, theirs, my_fp, their_fp):
+    """판정 전 효과(``ai_judge``): 두 카드 모두 공개 직후의 상대 카드를 보고 동시에 적용한다."""
+    if not ((mine or {}).get('judge') or (theirs or {}).get('judge')):
+        return mine, theirs, my_fp, their_fp
+    my_frame, my_gain = before_judgment(mine, theirs)
+    their_frame, their_gain = before_judgment(theirs, mine)
+    if my_frame and mine.get('frame') is not None:
+        mine = {**mine, 'frame': max(1.0, _number(mine.get('frame')) + my_frame)}
+    if their_frame and theirs.get('frame') is not None:
+        theirs = {**theirs, 'frame': max(1.0, _number(theirs.get('frame')) + their_frame)}
+    return mine, theirs, _number(my_fp) + my_gain, _number(their_fp) + their_gain
+
+
 def _attack_vs_defense(attack, defense):
     result = _guard_result(defense, attack.get('pos'))
-    if result == 'guard' and attack.get('unguardable'):
+    if result in {'dodge', 'clash'} and not judgment_allowed(defense, attack, result):
+        result = 'hit'
+    if result == 'guard' and (attack.get('unguardable') or not judgment_allowed(defense, attack, 'guard')):
         # "상대는 이 기술을 방어할 수 없다": 방어는 막히고 회피·상쇄는 그대로다(엔진의 규칙 차단과 같다).
         result = 'hit'
     if result == 'dodge':

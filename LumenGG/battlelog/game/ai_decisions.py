@@ -109,9 +109,14 @@ def effect_combo_codes(ruleset):
     return cached
 
 
-def annotate_effect_codes(observation, ruleset):
+def annotate_effect_codes(observation, ruleset, *, judge=True):
     """Attach ``effect_combo_codes`` to an observation built from an engine with ``ruleset``."""
     observation['effect_combo_codes'] = effect_combo_codes(ruleset)
+    # 판정을 바꾸는 효과(판정 전 속도·FP, 판정 제한)를 카드에 붙여 배틀 예측이 쓰게 한다.
+    if judge:
+        from .ai_judge import annotate_judge
+
+        annotate_judge(observation, ruleset)
     return observation
 
 

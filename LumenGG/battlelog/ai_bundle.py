@@ -1,6 +1,7 @@
 """AI 대전 묶음(bundle): DB 없이 다른 기계에서 AI 대 AI 대전을 돌리기 위한 JSON 한 파일.
 
 규칙 릴리스, 활성 AI 정책 가중치, 좌석별 AI 덱 프로필, 덱 조합별 시작 상태를 담는다.
+선택 항목 ``ready_eval``(좌석별 레디 평가, ``ai_audit.run_audit_game``)로 평가 방식을 비교할 수 있다.
 이 PC에서 ``export_ai_bundle``로 만들고, 작업자 기계에서는 ``audit_simulator_ai --bundle``로 읽는다.
 """
 
