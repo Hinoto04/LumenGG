@@ -11,7 +11,7 @@ Normalized shape (pinned into the session as ``document['ai_deck']``)::
         'prefer': {'UNC-AT-001': 2.5},
         'situations': [{'name': ..., 'when': {...}, 'prefer': {...}, 'weights': {...}}],
         'combos': [{'name': ..., 'cards': [...], 'bonus': 3.0, 'when': {...}}],
-        'counter': {'enabled': True, 'bonus': 2.0, 'scope': 'hand', 'guard_bonus': 6.0, 'guard_fp': 3.0},
+        'counter': {'enabled': True, 'bonus': 2.0, 'scope': 'hand', 'guard_bonus': 6.0, 'guard_fp': 3.0, 'require': True},
         'safety': {'avoid_certain_loss': True},
         'hand': {'enabled': True, 'bonus': 8.0, 'keep': 3, 'swap_margin': 0.1},
     }
@@ -526,6 +526,7 @@ def normalize_profile(raw, *, allowed_codes=None):
             'scope': scope,
             'guard_bonus': guard_bonus if guard_bonus is not None else DEFAULT_GUARD_BONUS,
             'guard_fp': guard_fp if guard_fp is not None else DEFAULT_GUARD_FP,
+            'require': bool(counter_raw.get('require', True)),
         },
         'safety': {'avoid_certain_loss': bool(safety_raw.get('avoid_certain_loss', True))},
         'hand': {
@@ -547,7 +548,7 @@ def normalize_profile(raw, *, allowed_codes=None):
 # Defaults for an AI seat without a registered deck profile.
 DEFAULT_COUNTER = {
     'enabled': True, 'bonus': DEFAULT_COUNTER_BONUS, 'scope': 'hand',
-    'guard_bonus': DEFAULT_GUARD_BONUS, 'guard_fp': DEFAULT_GUARD_FP,
+    'guard_bonus': DEFAULT_GUARD_BONUS, 'guard_fp': DEFAULT_GUARD_FP, 'require': True,
 }
 DEFAULT_SAFETY = {'avoid_certain_loss': True}
 DEFAULT_HAND = {

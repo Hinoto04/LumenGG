@@ -374,6 +374,7 @@ def choose_action(
     if rewind_decline:
         candidates = rewind_decline
     candidates = _drop_certain_losses(observation, role, candidates, profile)
+    candidates = _require_answer(observation, role, candidates, profile)
     counter_bonus = _counter_bonus(observation, role, candidates, profile)
     get_plan = _get_plan(observation, role, candidates, profile)
     ranked = sorted(
@@ -450,6 +451,25 @@ def _drop_certain_losses(observation, role, candidates, profile):
     if not losing or len(losing) == len(ready):
         return candidates
     return [action for action in candidates if id(action) not in losing]
+
+
+def _require_answer(observation, role, candidates, profile):
+    """겟 페이즈: 손패로 못 막는 상대 공격을 리스트 카드로 막을 수 있으면 그 카드만 고르게 한다.
+
+    대처 가산(``counter.bonus``)만으로는 공격 카드의 패 가치 가산이나 상위 몇 장 무작위 추출에
+    밀려 막을 카드를 두고 다른 카드를 가져오는 일이 많았다(AI 대 AI 감사 184판 중 128판).
+    ``counter.require = false``면 예전처럼 가산만 한다.
+    """
+    if not counter_settings(profile).get('require', True):
+        return candidates
+    targets = counter_targets(observation, role, candidates, profile)
+    if not targets:
+        return candidates
+    answers = [
+        action for action in candidates
+        if action.get('type') == 'select_get_card' and (action.get('card') or {}).get('instance_id') in targets
+    ]
+    return answers or candidates
 
 
 def counter_targets(observation, role, candidates, profile=None):

@@ -148,3 +148,45 @@ class PainPrisonTests(SimpleTestCase):
 
         self.assertEqual(_counter_bonus(self.obs, 'p1', self.obs['legal_actions'], None), {})
         self.assertEqual(HandValue(self.obs, 'p1').threats, [])
+
+
+class RequireAnswerTests(SimpleTestCase):
+    """AI 대 AI 감사(2026-12-02): 막을 카드(다운 가드)가 대처 가산으로 1위여도 무작위 추출이나 공격 카드의
+    패 가치 가산에 밀려 다른 카드를 가져오는 일이 184판 중 128판에서 나왔다. 이제 막는 카드만 고른다."""
+
+    def setUp(self):
+        from .game.ai_profile import parse_profile_text
+
+        # 상대 손패의 5속도 하단 공격: 손의 상단 공격으로는 맞기만 하고, 다운 가드만 막는다.
+        self.rival = {'hand': [visible(card(attack('slide', 'p2', frame=5, position='하단', hit='콤보'), 'ST2-002'))]}
+        self.hand = [
+            attack('astra', 'p1', frame=8, position='상단'),
+            attack('cutting', 'p1', frame=5, position='상단'),
+        ]
+        self.guard = down_guard()
+        self.attacks = [
+            attack('sweep', 'p1', frame=11, damage=1200, position='하단'),
+            attack('kit', 'p1', frame=8, damage=900, position='중단', hit='콤보'),
+            attack('jab', 'p1', frame=7, damage=300, position='상단'),
+        ]
+        self.obs = observation(rival=self.rival, my_hand=self.hand, my_list=[self.guard, *self.attacks])
+        self.obs['legal_actions'] = [get_action(item) for item in [self.guard, *self.attacks]]
+        self.parse = parse_profile_text
+
+    def test_always_takes_the_answer_whatever_the_seed(self):
+        picks = {choose_action(self.obs, 'p1', seed=f's{index}').action['action_id'] for index in range(30)}
+
+        self.assertEqual(picks, {'get-down-guard'})
+
+    def test_full_hand_does_not_pass_either(self):
+        self.obs['legal_actions'].append(PASS)
+
+        self.assertEqual(choose_action(self.obs, 'p1', seed='t', temperature=0).action['action_id'], 'get-down-guard')
+
+    def test_require_false_keeps_every_get(self):
+        from .game.ai import _require_answer
+
+        legal = self.obs['legal_actions']
+        self.assertEqual([item['action_id'] for item in _require_answer(self.obs, 'p1', legal, None)], ['get-down-guard'])
+        profile = self.parse('[counter]\nrequire = false\n')
+        self.assertEqual(_require_answer(self.obs, 'p1', legal, profile), legal)
