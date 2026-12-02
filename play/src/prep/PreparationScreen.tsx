@@ -358,8 +358,14 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
     if (!canMove(dragCard, drag.from, zone)) return drag.from === zone ? "is-from" : "is-blocked";
     return drag.over === zone ? "is-over" : "is-target";
   };
+  // 카탈로그에 없는 카드(릴리스에서 빠진 카드 등)는 이미지 없이 자리만 보여 준다.
+  // 없는 카드를 그대로 넘기면 화면 전체가 오류로 멈춘다.
   const copies = (zone: PrepZone, ids: number[]) =>
-    ids.map((cardId, index) => (
+    ids.map((cardId, index) => !catalog[cardId] ? (
+      <div key={`${zone}-${cardId}-${index}`} className={`prep-copy is-${zone} is-problem`} aria-label={t("알 수 없는 카드")}>
+        <span>?</span>
+      </div>
+    ) : (
       <CopyTile
         key={`${zone}-${cardId}-${index}`}
         card={catalog[cardId]}
@@ -444,7 +450,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
           <div className="prep-grid">
             {derived.traits.map((id) => (
               <div key={id} className={`prep-tile ${draft.trait_card_id === id ? "is-chosen" : ""}`}>
-                <Thumb card={catalog[id]} onPreview={setPreview} />
+                {catalog[id] ? <Thumb card={catalog[id]} onPreview={setPreview} /> : <span className="prep-thumb">?</span>}
                 <button
                   type="button"
                   className="prep-tile-name"

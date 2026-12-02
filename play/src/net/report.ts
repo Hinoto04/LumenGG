@@ -50,6 +50,9 @@ function reportClientError(value: unknown, context: string) {
     stack: String(error.stack ?? "").slice(0, 4000),
     context,
   };
+  // 다른 출처 스크립트(브라우저 확장·광고 차단기 등)의 오류는 브라우저가 내용을 가려
+  // "Script error."만 남긴다. 고칠 단서가 없으므로 보내지 않는다.
+  if (/^Script error\.?$/i.test(diagnostic.message) && !diagnostic.stack) return;
   const fingerprint = `${diagnostic.error_type}|${diagnostic.message}|${diagnostic.context}`;
   if (reported.has(fingerprint)) return;
   reported.add(fingerprint);

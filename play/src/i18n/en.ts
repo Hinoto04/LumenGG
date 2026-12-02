@@ -134,6 +134,7 @@ export const EN: Record<string, string> = {
   "등록된 AI 덱이 없습니다.": "No AI decks registered.",
   "디제스터 원": "Disaster One",
   "레귤레이션 없음": "No regulation",
+  "알 수 없는 카드": "Unknown card",
   "레디": "Ready",
   "레디 {ready} · 효과 선택 {effect}": "Ready {ready} · effect choice {effect}",
   "레디 · {card}": "Ready · {card}",
