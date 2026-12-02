@@ -218,6 +218,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_REDIRECT_URL = '/'
 
 # 로깅설정
+# 로그 폴더는 저장소에 없다(.gitignore). 새로 받은 기계에서도 파일 로그 설정이 실패하지 않게 만든다.
+(BASE_DIR / 'logs').mkdir(exist_ok=True)
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
