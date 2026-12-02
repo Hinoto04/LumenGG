@@ -26,6 +26,7 @@ import {
   pending,
   mergeSnapshot,
   saveDocument,
+  deleteDeck,
   disableDeckWrites,
 } from "./storage";
 import { request, ApiError, logOut } from "./api";
@@ -53,6 +54,8 @@ interface AppContextValue {
   setUser: (u: User | null) => Promise<void>;
   reload: () => Promise<void>;
   saveDeck: (deck: Deck) => Promise<void>;
+  /** 내 덱을 soft delete하고 동기화 대기열에 넣는다. */
+  deleteDeck: (deck: Deck) => Promise<void>;
   setAmount: (
     id: number,
     n: number | ((current: number) => number),
@@ -389,6 +392,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ...deck,
             schema_version: 2,
           });
+          await reload();
+          void sync();
+        },
+        deleteDeck: async (deck) => {
+          editEpoch.current++;
+          await deleteDeck(scopeRef.current, deck);
           await reload();
           void sync();
         },

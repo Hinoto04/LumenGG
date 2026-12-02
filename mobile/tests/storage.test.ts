@@ -13,8 +13,10 @@ import {
   userDb,
   importGuest,
   disableDeckWrites,
+  deleteDeck,
 } from "../src/storage-engine";
 import type { SyncResponse, Deck } from "../src/types";
+import { matchingDecks } from "../src/deck-display";
 let db: DatabaseSync;
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
@@ -184,4 +186,61 @@ test("read-only upgrade archives old deck edits and keeps collection synchroniza
     (await documents<Deck>("user:1", "deck"))[0]!.name,
     "web version",
   );
+});
+
+test("deleting my deck queues a soft delete, clears its detail cache and survives the server snapshot", async () => {
+  const deck = {
+    id: 7,
+    uuid: "mine",
+    name: "내 덱",
+    schema_version: 2,
+    character_id: 1,
+    visibility: "public",
+    cards: [],
+  } as unknown as Deck;
+  await saveDocument("user:1", "deck", "mine", deck);
+  const uploaded = await pending("user:1");
+  await mergeSnapshot(
+    "user:1",
+    {
+      ...snapshot(1, [
+        { operation_id: uploaded[0]!.operation.operation_id, ok: true },
+      ]),
+      decks: [deck],
+    },
+    uploaded,
+  );
+  await setPreference("deck-view:user:1:7:", deck);
+  await setPreference("deck-view:user:1:70:", deck);
+
+  await deleteDeck("user:1", deck);
+  const local = await documents<Deck>("user:1", "deck");
+  assert.equal(local[0]!.deleted, true);
+  assert.equal(matchingDecks(local, "").length, 0);
+  assert.equal(await preference("deck-view:user:1:7:", null), null);
+  assert.notEqual(await preference("deck-view:user:1:70:", null), null);
+  const queued = await pending("user:1");
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0]!.operation.action, "delete");
+  assert.equal(queued[0]!.operation.entity_id, "mine");
+  assert.equal(queued[0]!.operation.schema_version, 2);
+
+  // 오프라인 중 받은 예전 스냅샷이 지운 덱을 되살리지 않는다.
+  await mergeSnapshot("user:1", { ...snapshot(1), decks: [deck] }, []);
+  assert.equal(matchingDecks(await documents<Deck>("user:1", "deck"), "").length, 0);
+
+  await mergeSnapshot(
+    "user:1",
+    {
+      ...snapshot(1, [
+        { operation_id: queued[0]!.operation.operation_id, ok: true },
+      ]),
+      decks: [{ ...deck, deleted: true }],
+    },
+    queued,
+  );
+  assert.equal((await pending("user:1")).length, 0);
+  const synced = await documents<Deck>("user:1", "deck");
+  assert.equal(synced[0]!.deleted, true);
+  assert.equal(matchingDecks(synced, "").length, 0);
 });

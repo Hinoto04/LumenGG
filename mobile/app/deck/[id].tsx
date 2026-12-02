@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Alert,
   View,
   Text,
   ScrollView,
@@ -58,9 +59,11 @@ export default function DeckDetail() {
     bookmarks,
     setBookmark,
     rememberBookmarks,
+    deleteDeck,
     t,
   } = useApp();
-  const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [bookmarkBusy, setBookmarkBusy] = useState(false),
+    [deleting, setDeleting] = useState(false);
   const [loaded, setLoaded] = useState<{
       scope: string;
       id: string;
@@ -206,6 +209,30 @@ export default function DeckDetail() {
       setBookmarkBusy(false);
     }
   };
+  // 내 덱만, 대회에 묶이지 않았을 때 지울 수 있다. 서버와 같은 soft delete다.
+  const canDelete = !!own && !own.locked && !submission;
+  const confirmDelete = () => {
+    if (!own || deleting) return;
+    Alert.alert(t("덱 삭제"), `${own.name}
+${t("이 덱을 삭제합니다.")}`, [
+      { text: t("취소"), style: "cancel" },
+      {
+        text: t("삭제"),
+        style: "destructive",
+        onPress: async () => {
+          setDeleting(true);
+          try {
+            await deleteDeck(own);
+            if (router.canGoBack()) router.back();
+            else router.replace("/decks");
+          } catch (err) {
+            setMessage(userMessage(err));
+            setDeleting(false);
+          }
+        },
+      },
+    ]);
+  };
   const shareDeck = () => {
     void Share.share({
       message: JSON.stringify({
@@ -331,6 +358,16 @@ export default function DeckDetail() {
           filled
           onPress={shareDeck}
         />
+        {canDelete && (
+          <IconButton
+            icon="trash-outline"
+            label="덱 삭제"
+            filled
+            color={colors.danger}
+            disabled={deleting}
+            onPress={confirmDelete}
+          />
+        )}
       </View>
 
       {!!catalog?.rules.regulations?.length && (

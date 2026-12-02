@@ -152,6 +152,10 @@ export default function Decks() {
     sort,
     onlyBookmarked,
   ]);
+  // 방금 지운 내 덱은 공개 목록 캐시를 다시 받기 전에도 보이지 않게 한다.
+  const deletedIds = new Set(
+    decks.filter((d) => d.deleted && d.id).map((d) => d.id),
+  );
   // 상세 화면에서 북마크를 끈 덱은 다시 불러오기 전에도 목록에서 뺀다.
   const data = bookmarkedDecks(
     mode === "mine"
@@ -159,7 +163,7 @@ export default function Decks() {
           matchingDecks(decks, query, character, trait, regulation).reverse(),
           sort,
         )
-      : results,
+      : results.filter((d) => !deletedIds.has(d.id)),
     [...bookmarkSet],
     onlyBookmarked,
   );

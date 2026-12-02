@@ -265,3 +265,26 @@ export function disableDeckWrites() {
     }),
   );
 }
+
+/**
+ * 내 덱을 지운다. 서버와 같은 soft delete로 `deleted`를 표시하고 delete 연산을
+ * 동기화 대기열에 넣어, 오프라인이어도 다음 동기화 때 반영된다.
+ * 상세 화면이 보관한 덱 캐시도 함께 지운다.
+ */
+export async function deleteDeck(scope: string, deck: Deck) {
+  await saveDocument(
+    scope,
+    "deck",
+    deck.uuid,
+    { ...deck, schema_version: 2, deleted: true },
+    true,
+    "delete",
+  );
+  if (deck.id)
+    await write((db) =>
+      db.runAsync(
+        "DELETE FROM preferences WHERE key LIKE ?",
+        `deck-view:${scope}:${deck.id}:%`,
+      ),
+    );
+}
