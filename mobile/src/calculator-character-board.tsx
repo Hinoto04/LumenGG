@@ -476,7 +476,8 @@ const s = StyleSheet.create({
     backgroundColor: C.panel,
   },
   portrait: { position: "absolute", right: "-10%", top: 0, bottom: "-3%", width: "90%" },
-  head: { flexDirection: "row", alignItems: "center", gap: 8 },
+  // 누적 HP 변화 표시가 아래 체력바 위로 겹쳐 보이도록 체력바보다 위에 그린다.
+  head: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 3, elevation: 3 },
   avatar: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, overflow: "hidden" },
   name: { color: C.text, fontSize: 15, fontWeight: "800" },
   character: { fontSize: 11, opacity: 0.85 },
