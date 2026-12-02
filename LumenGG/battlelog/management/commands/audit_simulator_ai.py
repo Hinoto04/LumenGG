@@ -11,6 +11,7 @@ DB에는 쓰지 않는다. 시작 상태는 등록 덱 그대로(AI 기본 배�
 결과 파일은 ``merge_ai_audit``으로 합친다. 같은 묶음·같은 판 번호·같은 시드면 어느 기계에서나 같은 판이 나온다.
 """
 
+import gzip
 import json
 import os
 import time
@@ -36,6 +37,9 @@ class Command(BaseCommand):
         parser.add_argument('--examples', type=int, default=3, help='종류별로 출력할 예시 수')
         parser.add_argument('--json', help='모든 항목(관측 포함)을 저장할 JSON 경로')
         parser.add_argument('--seed', default='audit')
+        parser.add_argument(
+            '--positions', help='가치망 학습용 국면을 이어 붙일 파일(.jsonl.gz, ai_positions). 엔진 오류 판은 뺀다',
+        )
 
     def handle(self, *args, **options):
         try:
@@ -56,7 +60,15 @@ class Command(BaseCommand):
         summary.names = {label: entry['names'] for label, entry in bundle['pairs'].items()}
         started = time.monotonic()
 
+        position_file = gzip.open(options['positions'], 'at', encoding='utf-8') if options['positions'] else None
+        written = 0
+
         def on_result(result):
+            nonlocal written
+            if position_file and result.get('positions'):
+                for position in result['positions']:
+                    position_file.write(json.dumps(position, ensure_ascii=False) + '\n')
+                written += len(result['positions'])
             summary.add(result)
             elapsed = time.monotonic() - started
             self.stdout.write(
@@ -66,7 +78,15 @@ class Command(BaseCommand):
 
         self.stdout.write(f'{len(jobs)}판을 프로세스 {options["workers"]}개로 둡니다.')
         # 작업 프로세스에는 파일 경로를 넘겨 각자 읽게 한다(큰 묶음을 프로세스마다 복사해 보내지 않음).
-        run_jobs(jobs, options['bundle'] or bundle, workers=options['workers'], on_result=on_result)
+        try:
+            run_jobs(
+                jobs, options['bundle'] or bundle, workers=options['workers'], on_result=on_result,
+                positions=bool(position_file),
+            )
+        finally:
+            if position_file:
+                position_file.close()
+                self.stdout.write(f'국면 {written}개 추가: {options["positions"]}')
         elapsed = time.monotonic() - started
         self.stdout.write('\n'.join(summary.report(examples=options['examples'])))
         self.stdout.write(f'\n걸린 시간 {elapsed:.0f}초 (판당 {elapsed / max(1, summary.games):.1f}초)')

@@ -170,9 +170,11 @@ def ready_findings(observation, role, action):
 class AuditRecorder:
     """대전 한 판의 이상한 수와 판정 예측 불일치를 모은다."""
 
-    def __init__(self, *, ai_sides=('p1', 'p2'), keep_observation=True):
+    def __init__(self, *, ai_sides=('p1', 'p2'), keep_observation=True, positions=False):
         self.ai_sides = set(ai_sides)
         self.keep_observation = keep_observation
+        # 가치망 학습용 국면(ai_positions): 레디 결정마다 그 좌석의 국면
+        self.positions = [] if positions else None
         self.findings = []
         self.misjudged = Counter()
         self.judged = 0
@@ -203,6 +205,10 @@ class AuditRecorder:
         self._fp = {key: float((players.get(key) or {}).get('fp') or 0) for key in ('p1', 'p2')}
         if not decision:
             return
+        if decision.action.get('type') == 'ready_card' and self.positions is not None:
+            from .ai_positions import position_record
+
+            self.positions.append(position_record(observation, side))
         if decision.action.get('type') == 'ready_card':
             # 레디한 카드를 AI가 본 그대로(기본 수치) 기억해 판정 예측에 쓴다.
             self._ready[side] = _action_card(observation, side, decision.action)
@@ -348,7 +354,7 @@ def run_audit_game(
 _WORKER = {}
 
 
-def init_worker(bundle):
+def init_worker(bundle, positions=False):
     """작업 프로세스 준비: Django 설정을 읽고 묶음(경로 또는 dict)을 한 번만 올린다."""
     import django
 
@@ -360,14 +366,14 @@ def init_worker(bundle):
     _WORKER.update(
         ruleset=bundle_ruleset(bundle), weights=bundle['weights'],
         profiles={'p1': None, 'p2': None, **(bundle.get('profiles') or {})}, pairs=bundle['pairs'],
-        ready_eval=bundle.get('ready_eval') or {},
+        ready_eval=bundle.get('ready_eval') or {}, positions=positions,
     )
 
 
 def play_job(job):
     """한 판: ``job = (조합, 판 번호, 시드 접두)`` → JSON으로 옮길 수 있는 결과."""
     label, game, seed = job
-    recorder = AuditRecorder()
+    recorder = AuditRecorder(positions=_WORKER.get('positions', False))
     try:
         winner, reason = run_audit_game(
             _WORKER['pairs'][label]['state'], _WORKER['ruleset'], weights=_WORKER['weights'],
@@ -380,23 +386,34 @@ def play_job(job):
     for finding in recorder.findings:
         finding.detail.update(pair=label, game=game)
         findings.append(finding.__dict__)
+    positions = None
+    # 승자가 없는 판(명령 한도·엔진 오류)은 뺀다: 수백 국면이 모두 0.5가 되어 학습을 흐린다.
+    if recorder.positions is not None and winner is not None:
+        from .ai_positions import label_positions
+
+        final_turn = max((item.get('turn') or 0 for item in recorder.positions or []), default=0)
+        positions = [
+            {**item, 'pair': label, 'game': game}
+            for item in label_positions(recorder.positions or [], winner, final_turn)
+        ]
     return {
+        'positions': positions,
         'pair': label, 'game': game, 'winner': winner, 'reason': reason, 'judged': recorder.judged,
         'findings': findings,
         'misjudged': [[*key, count] for key, count in recorder.misjudged.items()],
     }
 
 
-def run_jobs(jobs, bundle, *, workers=1, on_result=None):
+def run_jobs(jobs, bundle, *, workers=1, on_result=None, positions=False):
     """``jobs``를 ``workers``개 프로세스로 나눠 두고 결과를 끝나는 순서대로 ``on_result``에 넘긴다."""
     if workers <= 1:
-        init_worker(bundle)
+        init_worker(bundle, positions)
         for job in jobs:
             on_result(play_job(job))
         return
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
-    with ProcessPoolExecutor(max_workers=workers, initializer=init_worker, initargs=(bundle,)) as pool:
+    with ProcessPoolExecutor(max_workers=workers, initializer=init_worker, initargs=(bundle, positions)) as pool:
         for future in as_completed([pool.submit(play_job, job) for job in jobs]):
             on_result(future.result())
 

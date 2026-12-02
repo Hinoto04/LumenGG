@@ -1,0 +1,3 @@
+# 가치망 학습 전용(.venv-train). 서버 의존성(LumenGG/requirements.txt)과 섞지 않는다.
+# PyTorch는 그래픽카드(CUDA)용 주소에서 설치한다 — scripts/value_net/README.md 참고.
+numpy
