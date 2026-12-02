@@ -190,3 +190,54 @@ class RequireAnswerTests(SimpleTestCase):
         self.assertEqual([item['action_id'] for item in _require_answer(self.obs, 'p1', legal, None)], ['get-down-guard'])
         profile = self.parse('[counter]\nrequire = false\n')
         self.assertEqual(_require_answer(self.obs, 'p1', legal, profile), legal)
+
+
+class MinDefenseTests(SimpleTestCase):
+    """AI 대 AI 감사(2026-12-02): 같은 FP에서 빠른 공격이 상대 카드를 다 이기는 것으로 보여 수비 없이
+    공격만 쥐는 일이 184판 중 113판. 손패에 수비가 없으면 리스트의 수비를 가져오고, 패 한도로 버릴 때도 남긴다."""
+
+    def setUp(self):
+        from .game.ai_profile import parse_profile_text
+
+        self.parse = parse_profile_text
+        # 상대의 공개된 공격은 모두 느린 중단: 손의 4속도 공격이 다 이긴다(막을 공개 위협 없음).
+        self.rival = {'hand': [visible(card(attack('slow', 'p2', frame=9, position='중단'), 'R-SLOW'))]}
+        self.hand = [attack('jab', 'p1', frame=4, position='상단'), attack('kick', 'p1', frame=5, position='상단')]
+        self.guard = down_guard()
+        self.attacks = [attack('sweep', 'p1', frame=11, damage=1200, position='하단'),
+                        attack('kit', 'p1', frame=4, damage=900, position='중단', hit='콤보')]
+        self.obs = observation(rival=self.rival, my_hand=self.hand, my_list=[self.guard, *self.attacks])
+        self.obs['legal_actions'] = [get_action(item) for item in [self.guard, *self.attacks]]
+
+    def test_takes_a_defense_when_the_hand_has_none(self):
+        picks = {choose_action(self.obs, 'p1', seed=f's{index}').action['action_id'] for index in range(30)}
+
+        self.assertEqual(picks, {'get-down-guard'})
+
+    def test_full_hand_takes_it_instead_of_passing(self):
+        self.obs['legal_actions'].append(PASS)
+
+        self.assertEqual(choose_action(self.obs, 'p1', seed='t', temperature=0).action['action_id'], 'get-down-guard')
+
+    def test_hand_with_a_defense_or_min_defense_0_is_free(self):
+        from .game.ai import _require_defense
+
+        legal = self.obs['legal_actions']
+        self.assertEqual(_require_defense(self.obs, 'p1', legal, self.parse('[hand]\nmin_defense = 0\n')), legal)
+        self.obs['state']['players']['p1']['zones']['hand'].append(card(down_guard(), 'ST1-012', instance_id='g2'))
+        self.assertEqual(_require_defense(self.obs, 'p1', legal, None), legal)
+
+    def test_hand_limit_discard_keeps_the_last_defense(self):
+        from .game.ai import _hand_limit_discard
+
+        # 다운 가드는 상대의 중단 공격을 못 막아 패 가치로는 가장 쓸모없는 카드다.
+        hand = [self.guard, *self.hand, attack('fast', 'p1', frame=3, position='상단')]
+        obs = observation(rival=self.rival, my_hand=hand)
+        obs['pending_decision'] = {'kind': 'hand_limit_discard'}
+        action = {'options': [{'id': item['instance_id']} for item in hand], 'minimum': 1}
+
+        kept = _hand_limit_discard(obs, 'p1', action, None)['selected']
+        dropped = _hand_limit_discard(obs, 'p1', action, self.parse('[hand]\nmin_defense = 0\n'))['selected']
+
+        self.assertNotIn('down-guard', kept)
+        self.assertEqual(dropped, ['down-guard'])

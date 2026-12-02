@@ -13,7 +13,7 @@ Normalized shape (pinned into the session as ``document['ai_deck']``)::
         'combos': [{'name': ..., 'cards': [...], 'bonus': 3.0, 'when': {...}}],
         'counter': {'enabled': True, 'bonus': 2.0, 'scope': 'hand', 'guard_bonus': 6.0, 'guard_fp': 3.0, 'require': True},
         'safety': {'avoid_certain_loss': True},
-        'hand': {'enabled': True, 'bonus': 8.0, 'keep': 3, 'swap_margin': 0.1},
+        'hand': {'enabled': True, 'bonus': 8.0, 'keep': 3, 'swap_margin': 0.1, 'min_defense': 1},
     }
 """
 
@@ -91,6 +91,9 @@ DEFAULT_HAND_BONUS = 8.0
 DEFAULT_HAND_KEEP = 3
 DEFAULT_SWAP_MARGIN = 0.1
 HAND_KEEP_LIMIT = 10
+# 손패에 늘 남겨 둘 수비 카드 수. 상대가 이득 프레임을 얻으면 공격은 지고 위치가 맞는 가드만 남는다.
+DEFAULT_MIN_DEFENSE = 1
+MIN_DEFENSE_LIMIT = 3
 MAX_ITEMS = 30
 MAX_ROUTE_LENGTH = 10
 COUNTER_SCOPES = ('hand', 'hand_and_list')
@@ -464,6 +467,10 @@ def normalize_profile(raw, *, allowed_codes=None):
     if swap_margin is not None and swap_margin < 0:
         errors.append('hand.swap_margin은 0 이상이어야 합니다.')
         swap_margin = None
+    min_defense = _bounded(hand_raw.get('min_defense', DEFAULT_MIN_DEFENSE), MIN_DEFENSE_LIMIT, 'hand.min_defense', errors)
+    if min_defense is not None and min_defense < 0:
+        errors.append('hand.min_defense는 0 이상이어야 합니다.')
+        min_defense = None
     safety_raw = raw.get('safety') or {}
     if not isinstance(safety_raw, dict):
         errors.append('safety는 표(table)여야 합니다.')
@@ -534,6 +541,7 @@ def normalize_profile(raw, *, allowed_codes=None):
             'bonus': hand_bonus if hand_bonus is not None else DEFAULT_HAND_BONUS,
             'keep': int(hand_keep) if hand_keep is not None else DEFAULT_HAND_KEEP,
             'swap_margin': swap_margin if swap_margin is not None else DEFAULT_SWAP_MARGIN,
+            'min_defense': int(min_defense) if min_defense is not None else DEFAULT_MIN_DEFENSE,
         },
         'effects': effects,
         'effect_settings': {'default_use': default_use},
@@ -553,6 +561,7 @@ DEFAULT_COUNTER = {
 DEFAULT_SAFETY = {'avoid_certain_loss': True}
 DEFAULT_HAND = {
     'enabled': True, 'bonus': DEFAULT_HAND_BONUS, 'keep': DEFAULT_HAND_KEEP, 'swap_margin': DEFAULT_SWAP_MARGIN,
+    'min_defense': DEFAULT_MIN_DEFENSE,
 }
 
 

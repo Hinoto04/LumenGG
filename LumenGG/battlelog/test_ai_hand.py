@@ -115,9 +115,14 @@ class GetPhaseTests(SimpleTestCase):
         self.assertEqual(self.choose(obs, profile).action['type'], 'select_get_card')
 
     def test_profile_settings_are_checked(self):
-        tuned = normalize_profile({'hand': {'bonus': 4, 'keep': 2, 'swap_margin': 0.3}})
+        tuned = normalize_profile({'hand': {'bonus': 4, 'keep': 2, 'swap_margin': 0.3, 'min_defense': 0}})
 
-        self.assertEqual(tuned['hand'], {'enabled': True, 'bonus': 4.0, 'keep': 2, 'swap_margin': 0.3})
+        self.assertEqual(
+            tuned['hand'], {'enabled': True, 'bonus': 4.0, 'keep': 2, 'swap_margin': 0.3, 'min_defense': 0},
+        )
+        self.assertEqual(normalize_profile({})['hand']['min_defense'], 1)
+        with self.assertRaises(ProfileError):
+            normalize_profile({'hand': {'min_defense': 4}})
         with self.assertRaises(ProfileError):
             normalize_profile({'hand': {'keep': 0}})
         with self.assertRaises(ProfileError):

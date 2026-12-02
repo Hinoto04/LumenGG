@@ -21,7 +21,7 @@ back by this value and add nothing to it.
 """
 
 from .ai_preview import (
-    _players, _zone, battle_value, defense_cost_blocked, fp_values, is_ready_candidate, rival_hand_view, threat_card,
+    _is_defense, _players, _zone, battle_value, defense_cost_blocked, fp_values, is_ready_candidate, rival_hand_view, threat_card,
     without_judgment,
 )
 
@@ -42,7 +42,7 @@ def rival_cards(observation, role):
 class HandValue:
     """Hand value against fixed opponent cards and FP, with cached matchups."""
 
-    def __init__(self, observation, role, *, keep=3):
+    def __init__(self, observation, role, *, keep=3, min_defense=0):
         self.threats = rival_cards(observation, role)
         self.total = sum(weight for _card, weight in self.threats)
         self.my_fp, self.their_fp = fp_values(observation, role)
@@ -51,6 +51,7 @@ class HandValue:
         # 수비 비용(차징 배리어 상쇄의 같은 위치 패 버리기)은 지금 손패로 치를 수 있는지 본다.
         self.cost_hand = [card for card in _zone(own, 'hand') if isinstance(card, dict)]
         self.keep = max(1, int(keep))
+        self.min_defense = max(0, int(min_defense))
         self._rows = {}
 
     @property
@@ -97,6 +98,9 @@ class HandValue:
         dropped = []
         for _ in range(max(0, count)):
             options = [card for card in cards if is_ready_candidate(card)] or cards
+            if sum(1 for card in cards if is_defense_card(card)) <= self.min_defense:
+                # 남겨 둘 수비 카드(hand.min_defense)는 돌려놓지 않는다.
+                options = [card for card in options if not is_defense_card(card)] or options
             if not options:
                 break
             worst = max(options, key=lambda card: (
@@ -116,6 +120,10 @@ class HandValue:
             dropped = self.best_discard(after)
             after = [other for other in after if all(other is not item for item in dropped)]
         return self.value(after) - before
+
+
+def is_defense_card(card):
+    return is_ready_candidate(card) and _is_defense(card)
 
 
 def hand_cards(observation, role):

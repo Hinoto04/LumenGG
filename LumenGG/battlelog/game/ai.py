@@ -6,7 +6,7 @@ import random
 from dataclasses import dataclass
 
 from .ai_decisions import decide
-from .ai_hand import HandValue, hand_cards
+from .ai_hand import HandValue, hand_cards, is_defense_card
 from .ai_matrix import SCORE_PER_VALUE, choose_ready
 from .ai_preview import battle_outlook, certain_loss, fp_values, minimum_answer_cards, own_card
 from .ai_profile import counter_settings, hand_settings, profile_bonus, profile_weights, safety_settings
@@ -267,7 +267,7 @@ def _defense_cost_payment(observation, role, action, profile):
     cards = [card for card in hand_cards(observation, role) if str(card.get('instance_id')) in ids]
     if len(cards) >= count:
         settings = hand_settings(profile)
-        hand = HandValue(observation, role, keep=settings.get('keep') or 1)
+        hand = HandValue(observation, role, keep=settings.get('keep') or 1, min_defense=settings.get('min_defense') or 0)
         if hand.known:
             return {'selected': [str(card.get('instance_id')) for card in hand.best_discard(cards, count)]}
     return {'selected': ids[:count]}
@@ -280,7 +280,7 @@ def _hand_limit_discard(observation, role, action, profile):
     settings = hand_settings(profile)
     if not settings.get('enabled'):
         return None
-    hand = HandValue(observation, role, keep=settings.get('keep') or 1)
+    hand = HandValue(observation, role, keep=settings.get('keep') or 1, min_defense=settings.get('min_defense') or 0)
     if not hand.known:
         return None
     ids = {str(option.get('id')) for option in action.get('options') or [] if isinstance(option, dict)}
@@ -303,7 +303,7 @@ def _get_plan(observation, role, candidates, profile):
     gets = [action for action in candidates if action.get('type') == 'select_get_card']
     if not settings.get('enabled') or not gets:
         return plan
-    hand = HandValue(observation, role, keep=settings.get('keep') or 1)
+    hand = HandValue(observation, role, keep=settings.get('keep') or 1, min_defense=settings.get('min_defense') or 0)
     pass_action = next((action for action in candidates if action.get('type') == 'pass_phase'), None)
     full = pass_action is not None
     if not hand.known:
@@ -374,7 +374,8 @@ def choose_action(
     if rewind_decline:
         candidates = rewind_decline
     candidates = _drop_certain_losses(observation, role, candidates, profile)
-    candidates = _require_answer(observation, role, candidates, profile)
+    answered = _require_answer(observation, role, candidates, profile)
+    candidates = answered if answered is not candidates else _require_defense(observation, role, candidates, profile)
     counter_bonus = _counter_bonus(observation, role, candidates, profile)
     get_plan = _get_plan(observation, role, candidates, profile)
     ranked = sorted(
@@ -470,6 +471,28 @@ def _require_answer(observation, role, candidates, profile):
         if action.get('type') == 'select_get_card' and (action.get('card') or {}).get('instance_id') in targets
     ]
     return answers or candidates
+
+
+def _require_defense(observation, role, candidates, profile):
+    """겟 페이즈: 손패의 수비 카드가 ``hand.min_defense``장보다 적으면 리스트의 수비 카드를 가져온다.
+
+    같은 FP에서는 빠른 공격이 상대의 모든 카드를 "이기는" 것으로 보여 수비를 전혀 쥐지 않는 일이
+    많았다(감사 184판 중 113판). 상대가 가드나 FP로 이득 프레임을 얻으면 공격은 지고 위치가 맞는
+    가드만 남는다. 궁극기 획득은 막지 않는다. 막아야 할 공개 위협(``_require_answer``)이 먼저다.
+    """
+    settings = hand_settings(profile)
+    need = int(settings.get('min_defense') or 0)
+    if not settings.get('enabled') or need <= 0:
+        return candidates
+    if sum(1 for card in hand_cards(observation, role) if is_defense_card(card)) >= need:
+        return candidates
+    defenses = [
+        action for action in candidates
+        if action.get('type') == 'select_get_card' and is_defense_card(_full_card(observation, role, action) or {})
+    ]
+    if not defenses:
+        return candidates
+    return defenses + [action for action in candidates if action.get('type') == 'select_ultimate']
 
 
 def counter_targets(observation, role, candidates, profile=None):
