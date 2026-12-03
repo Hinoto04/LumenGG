@@ -127,6 +127,22 @@ KNOWN_COMBO_MEMBERSHIP_REQUIRED_ABILITIES = {
 }
 
 
+def _trigger_info(item):
+    """선택 창에 '어떤 타이밍에 유발된 효과인지' 보여 줄 정보(유발 이벤트와 카드 텍스트의 타이밍)."""
+    context = item.get('context') or {}
+    info = {}
+    if context.get('event_type'):
+        info['trigger_event'] = str(context['event_type'])
+    timing = (item.get('ability') or {}).get('timing')
+    if timing:
+        info['trigger_timing'] = str(timing)
+    if context.get('event_type') == 'card_moved' and context.get('to_zone'):
+        info['trigger_zone'] = str(context['to_zone'])
+    if context.get('event_type') in {'phase_start', 'phase_end'} and context.get('phase'):
+        info['trigger_phase'] = str(context['phase'])
+    return info
+
+
 class EffectResolutionError(ValueError):
     pass
 
@@ -1299,6 +1315,7 @@ class EffectResolver:
                             ) else [])
                         ),
                         'ability_id': (candidate.get('ability') or {}).get('id'),
+                        **_trigger_info(candidate),
                     } for candidate in candidates],
                     minimum=0 if all_optional else 1, maximum=1,
                     default=[] if all_optional else [
@@ -1354,6 +1371,7 @@ class EffectResolver:
                                     or (item.get('context') or {}).get('source_zone')
                                 ) else [])
                             ),
+                            **_trigger_info(item),
                         },
                         {'id': 'decline', 'label': '발동하지 않음'},
                     ],

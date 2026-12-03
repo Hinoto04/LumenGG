@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef } from "react";
 import type { BoardCard, CardRef, DecisionOption, LegalAction, PlayEnvelope, VisibleCard, ZoneName } from "../protocol";
 import { moveCard } from "../net/optimistic";
-import { ZONE_LABELS } from "../labels";
+import { triggerLabel, ZONE_LABELS } from "../labels";
 import { perspective, refKey, usePlay } from "../store";
 import { Card } from "./Card";
 import { ClockBadge } from "./Clock";
@@ -156,6 +156,25 @@ function orderOptions(options: DecisionOption[]): DecisionOption[] {
   return [...options.filter((option) => option.ui?.card), ...options.filter((option) => !option.ui?.card)];
 }
 
+/**
+ * 효과의 발동 방식. 임의 효과는 발동하지 않을 수 있고 강제 효과는 반드시 해결한다.
+ * - 해결 순서 선택(effect_order): 선택지마다 서버가 effect_mode(optional·mandatory)를 준다.
+ * - 임의 효과 하나(optional_effect): "발동" 선택지가 그 임의 효과다.
+ */
+function effectMode(kind: string | undefined, option: DecisionOption): "optional" | "mandatory" | null {
+  if (kind === "effect_order") return option.effect_mode === "optional" ? "optional" : "mandatory";
+  if (kind === "optional_effect" && option.id === "accept") return "optional";
+  return null;
+}
+
+export function EffectModeTag({ mode }: { mode: "optional" | "mandatory" }) {
+  return (
+    <span className={`effect-mode is-${mode}`} title={mode === "optional" ? t("발동하지 않을 수 있는 효과") : t("반드시 해결하는 효과")}>
+      {mode === "optional" ? t("임의") : t("강제")}
+    </span>
+  );
+}
+
 /** 카드가 있는 존: "내 손패", "상대 리스트" … */
 function zoneTag(ref: CardRef, me: string): string {
   const zone = ZONE_LABELS[ref.zone] ?? ref.zone;
@@ -225,7 +244,21 @@ export function DecisionPanel({
 
   const toggle = (id: string) => toggleDecisionPick(id, maximum);
 
-  const ready = selected.length >= minimum && selected.length <= maximum;
+  // 발동하지 않기: 임의 효과 하나(발동/발동하지 않음)는 "발동하지 않음"을 선택지 대신 확정 옆 버튼으로 둔다.
+  // 임의 효과만 동시에 뜬 해결 순서 선택은 아무것도 발동하지 않을 수 있음을 같은 버튼으로 알린다.
+  const kind = decision?.kind;
+  const singleOptional = kind === "optional_effect" && options.some((option) => option.id === "decline");
+  const allOptionalOrder =
+    kind === "effect_order" && minimum === 0 && options.length > 0 && options.every((option) => option.effect_mode === "optional");
+  const canDecline = singleOptional || allOptionalOrder;
+  const shownOptions = singleOptional ? options.filter((option) => option.id !== "decline") : options;
+  const decline = () => onSubmit(action, { selected: singleOptional ? ["decline"] : [] });
+
+  // 발동하지 않기 버튼이 있으면 확정은 고른 효과를 발동할 때만 쓴다(빈 확정과 헷갈리지 않게).
+  const ready =
+    selected.length >= minimum &&
+    selected.length <= maximum &&
+    (!canDecline || (selected.length > 0 && !selected.includes("decline")));
 
   // 빠른 확정(설정): 옮겨야 할 장 수(최대)를 다 옮기면 바로 보낸다. 같은 선택은 한 번만 보낸다.
   const quickConfirm = usePlay((s) => s.quickConfirm);
@@ -264,8 +297,30 @@ export function DecisionPanel({
       ? t("{zone}(으)로 끌어 놓거나 눌러서 고르세요", { zone: ZONE_LABELS[destination!] })
       : t("빛나는 카드를 눌러서 고르세요");
   const { me } = perspective(envelope);
-  const countHint =
-    maximum <= 1 ? (minimum === 0 ? t("고르지 않아도 됩니다") : t("하나를 고르세요")) : minimum === maximum ? t("{n}개를 고르세요", { n: minimum }) : t("{min}~{max}개를 고르세요", { min: minimum, max: maximum });
+  const countHint = singleOptional
+    ? t("발동하려면 효과를 고르고 확정하세요")
+    : allOptionalOrder
+      ? t("먼저 발동할 효과를 고르세요. 모두 발동하지 않을 수도 있습니다")
+      : kind === "effect_order"
+        ? t("먼저 해결할 효과를 고르세요")
+        : maximum <= 1
+          ? minimum === 0
+            ? t("고르지 않아도 됩니다")
+            : t("하나를 고르세요")
+          : minimum === maximum
+            ? t("{n}개를 고르세요", { n: minimum })
+            : t("{min}~{max}개를 고르세요", { min: minimum, max: maximum });
+  const modes = new Set(shownOptions.map((option) => effectMode(kind, option)).filter(Boolean));
+  // 유발 효과를 고르는 창이면 어떤 타이밍에 유발된 효과인지 창 위에 적는다.
+  const triggers =
+    kind === "effect_order" || kind === "optional_effect"
+      ? [...new Set(shownOptions.map((option) => triggerLabel(option)).filter(Boolean))]
+      : [];
+  const declineButton = canDecline && (
+    <button type="button" className="btn-ghost decision-decline" disabled={busy} onClick={decline}>
+      {t("발동하지 않기")}
+    </button>
+  );
 
   // 자동 발동을 보내기 전·보내는 중에는 선택 창을 띄우지 않는다. 보내기에 실패해 같은 선택이
   // 남아 있으면(보낸 뒤 busy가 풀림) 창을 띄워 직접 고르게 한다.
@@ -310,6 +365,7 @@ export function DecisionPanel({
                 {t("모두 되돌리기")}
               </button>
             )}
+            {declineButton}
             <button type="button" className="btn-ghost" onClick={() => setCollapsed(false)}>
               {t("목록으로 보기")}
             </button>
@@ -343,26 +399,60 @@ export function DecisionPanel({
             transition={{ type: "spring", stiffness: 420, damping: 34 }}
           >
             <header>
-              <h2>{decision?.prompt || action.label}</h2>
+              {triggers.length > 0 && (
+                <p className="decision-trigger">
+                  <span className="decision-trigger-kicker">{t("유발 타이밍")}</span>
+                  {triggers.map((label) => (
+                    <span key={label} className="decision-trigger-chip">
+                      {label}
+                    </span>
+                  ))}
+                </p>
+              )}
+              <h2>
+                {singleOptional && <EffectModeTag mode="optional" />}
+                {decision?.prompt || action.label}
+              </h2>
               <span className="muted">
                 {countHint}
                 {maximum > 1 ? ` · ${t("{n}개 선택", { n: selected.length })}` : ""}
               </span>
+              {kind === "effect_order" && (
+                <span className="effect-mode-legend">
+                  {modes.has("optional") && (
+                    <span>
+                      <EffectModeTag mode="optional" /> {t("발동하지 않아도 됨")}
+                    </span>
+                  )}
+                  {modes.has("mandatory") && (
+                    <span>
+                      <EffectModeTag mode="mandatory" /> {t("반드시 해결")}
+                    </span>
+                  )}
+                </span>
+              )}
               <ClockBadge envelope={envelope} />
             </header>
             <div className="decision-group">
             <div className="decision-options">
-              {orderOptions(options).map((option) => {
+              {orderOptions(shownOptions).map((option) => {
                 const card = optionCard(envelope, option);
+                const mode = effectMode(kind, option);
+                // 임의 효과 하나: 어느 카드의 효과인지 잘 보이도록 카드를 크게 띄우고 버튼에 카드 이름을 붙인다.
+                const featured = singleOptional && option.id === "accept" && !!card;
+                const cardName = card && !card.hidden ? String((card as VisibleCard).name ?? "") : "";
                 const isOn = selected.includes(option.id);
                 const ref = option.ui?.card;
                 return (
-                  <div key={option.id} className={`decision-option ${isOn ? "is-selected" : ""} ${card ? "has-card" : ""}`}>
+                  <div
+                    key={option.id}
+                    className={`decision-option ${isOn ? "is-selected" : ""} ${card ? "has-card" : ""} ${mode ? `is-${mode}` : ""} ${featured ? "is-featured" : ""}`}
+                  >
                     {card && ref && (
                       <span className="decision-card">
                         <Card
                           card={card}
-                          size="board"
+                          size={featured ? "large" : "board"}
                           selected={isOn}
                           detached
                           onClick={() => toggle(option.id)}
@@ -371,7 +461,8 @@ export function DecisionPanel({
                       </span>
                     )}
                     <button type="button" className="decision-label" onClick={() => toggle(option.id)}>
-                      {option.label || option.id}
+                      {mode && kind === "effect_order" && <EffectModeTag mode={mode} />}
+                      {featured && cardName ? t("{card} 발동", { card: cardName }) : option.label || option.id}
                     </button>
                     {card && ref && (
                       <button type="button" className="decision-info" onClick={() => setInspect({ card, ref })}>
@@ -402,6 +493,7 @@ export function DecisionPanel({
               <button type="button" className="btn-ghost" onClick={() => setCollapsed(true)}>
                 {options.some((option) => option.ui?.card) ? t("보드에서 고르기") : t("보드 보기")}
               </button>
+              {declineButton}
               <button
                 type="button"
                 className="btn-primary"

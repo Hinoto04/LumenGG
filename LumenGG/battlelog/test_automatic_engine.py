@@ -1471,6 +1471,9 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(options['accept']['effect_mode'], 'optional')
         self.assertEqual(options['accept']['source_zone'], 'battle')
         self.assertEqual(options['accept']['active_zones'], ['battle'])
+        # 선택 창이 '어떤 타이밍에 유발된 효과인지' 보여 줄 수 있게 유발 이벤트와 타이밍을 싣는다.
+        self.assertEqual(options['accept']['trigger_event'], 'use')
+        self.assertEqual(options['accept']['trigger_timing'], 'use')
         self.assertNotIn('card_instance_id', options['decline'])
         self.act(engine, 'p1', 'submit_decision', {'selected': ['accept']})
 
@@ -1505,6 +1508,8 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(engine.state['phase'], 'battle')
         self.assertEqual(engine.engine_state['step'], 'battle_cleanup')
         self.assertEqual(engine.engine_state['pending_decision']['kind'], 'optional_effect')
+        accept = engine.engine_state['pending_decision']['options'][0]
+        self.assertEqual((accept['trigger_event'], accept['trigger_zone']), ('card_moved', 'hand'))
         self.act(engine, 'p1', 'submit_decision', {'selected': ['accept']})
         self.assertEqual(engine.state['phase'], 'get')
 

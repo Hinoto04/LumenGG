@@ -130,6 +130,11 @@ GET simulator/<view_token>/card-metadata/?ids=109,110   (최대 200개)
 없으면(효과 분기, 숫자 선택 등) 선택 창에 버튼으로 보여 준다.
 제출은 `selections: {selected: [option.id, ...]}`이며 개수는 `minimum`~`maximum` 사이여야 한다.
 
+유발 효과를 고르는 선택(`effect_order`, `optional_effect`의 `accept`)에는 `effect_mode`(`optional`·`mandatory`)와
+어떤 타이밍에 유발된 효과인지가 함께 온다: `trigger_event`(유발 이벤트, 예: `hit`, `turn_start`),
+`trigger_timing`(카드 텍스트의 타이밍), 카드 이동이면 `trigger_zone`(옮겨 간 존), 페이즈 시작·종료면 `trigger_phase`.
+클라이언트는 이것으로 선택 창 위에 "유발 타이밍 · 히트 시"처럼 적는다.
+
 ## 이벤트
 
 이벤트는 `seq` 순으로 재생한다. 애니메이션에 주로 쓰는 이벤트:

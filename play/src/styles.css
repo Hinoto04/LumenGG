@@ -5361,3 +5361,87 @@ a.record-row:focus-visible {
 .app.is-replay .btn-primary.is-waiting {
   display: none;
 }
+
+/* 효과 발동 방식(Decision.tsx EffectModeTag): 임의는 테두리만, 강제는 채운 붉은 표. */
+.effect-mode {
+  display: inline-block;
+  margin-right: 0.45em;
+  padding: 0.05em 0.5em;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 800;
+  line-height: 1.5;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+}
+
+.effect-mode.is-optional {
+  color: var(--accent-2);
+  border: 1px solid var(--accent-2);
+  background: rgba(91, 190, 176, 0.1);
+}
+
+.effect-mode.is-mandatory {
+  color: #fff;
+  border: 1px solid #c4525a;
+  background: #c4525a;
+}
+
+.decision-option.is-mandatory .decision-label {
+  border-color: rgba(196, 82, 90, 0.55);
+}
+
+.decision-option.is-optional:not(.is-selected) .decision-label {
+  border-style: dashed;
+}
+
+.effect-mode-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1em;
+  font-size: 0.8em;
+  color: var(--muted);
+}
+
+.decision footer .decision-decline {
+  margin-left: auto;
+}
+
+/* 임의 효과 하나(발동/발동하지 않기): 효과를 가진 카드를 크게 보여 준다. */
+.decision-option.is-featured {
+  width: auto;
+}
+
+.decision-option.is-featured .card-large {
+  --lw: min(calc(var(--cw) * 2), 34dvh, 48vw);
+}
+
+.decision-option.is-featured .decision-label {
+  font-size: 0.9em;
+}
+
+/* 유발 효과 선택 창 위: 어떤 타이밍에 유발된 효과인지 */
+.decision-trigger {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3em 0.45em;
+}
+
+.decision-trigger-kicker {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.decision-trigger-chip {
+  padding: 0.1em 0.65em;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  font-size: 0.95em;
+  font-weight: 800;
+  white-space: nowrap;
+}
