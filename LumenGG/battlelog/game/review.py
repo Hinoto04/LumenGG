@@ -138699,14 +138699,18 @@ def _crs_at_054_engine(
 
 
 def _crs_at_054_followup_modifiers(engine, owner, source_id=None):
+    """드리프트 컨버전이 건 콤보 변경. 3콤보 후 콤보 타임이 끝나면 사라지므로 이벤트로 센다."""
     return [
-        modifier for modifier in engine.engine_state.get('modifiers') or []
-        if modifier.get('op') == 'modify_combo'
-        and modifier.get('player') == owner
+        (event.get('payload') or {}).get('modifier') or {}
+        for event in engine.events
+        if event.get('type') == 'modifier_added'
+        and ((event.get('payload') or {}).get('modifier') or {}).get('op') == 'modify_combo'
+        and ((event.get('payload') or {}).get('modifier') or {}).get('player') == owner
         and (
-            modifier.get('source') == source_id
+            ((event.get('payload') or {}).get('modifier') or {}).get('source') == source_id
             if source_id else
-            str(modifier.get('source') or '').endswith('crs-at-054-source')
+            str(((event.get('payload') or {}).get('modifier') or {}).get('source') or '')
+            .endswith('crs-at-054-source')
         )
     ]
 
@@ -138729,7 +138733,8 @@ def _run_crs_at_054_conversion_scenario(
     event_owner=None, full_flow=False, single_hand_card=False,
     linked_third=False,
 ):
-    """드리프트 컨버전: 콤보 타임 진입 시, 적용하면 2·3콤보를 이을 수 있을 때 유발."""
+    """드리프트 컨버전(Q-AUTO-030): 콤보 타임 진입 때 묻지 않는다. 2콤보 기술을 고른 뒤
+    그 효과 없이는 이을 수 없는 3콤보 기술을 고르면 자동으로 사이드에서 브레이크한다."""
     fixture = _crs_at_054_engine(
         definition, card_snapshot, owner, source_zone=source_zone,
         numbered_negated=numbered_negated, prevent_break=prevent_break,
@@ -138748,51 +138753,61 @@ def _run_crs_at_054_conversion_scenario(
         event_owner, source=fixture['battle_source_id'], trigger_event=False,
     )
     engine._continue()
-    offered = (
+    entry_prompt = (
         (engine.engine_state.get('pending_decision') or {}).get('kind')
         == 'optional_effect'
     )
-    if offered:
-        decision = copy.deepcopy(engine.engine_state['pending_decision'])
-        engine._submit_decision(
-            owner, decision['id'], ['accept' if accept else 'decline'],
-        )
-        engine._continue()
+    link_followup = None
+    plain_linked = False
+    if not engine.engine_state.get('pending_decision'):
+        first = next((
+            action for action in engine.legal_actions(owner)
+            if action.get('type') == 'select_combo_first'
+            and (action.get('payload') or {}).get('card_instance_id')
+            == fixture['combo_two_id']
+        ), None)
+        if first:
+            engine.submit_action(owner, first['action_id'])
+            followups = [
+                action for action in engine.legal_actions(owner)
+                if action.get('type') == 'select_combo_followup'
+            ]
+            link_followup = next((
+                action for action in followups
+                if (action.get('payload') or {}).get('card_instance_id')
+                == fixture['combo_three_id']
+                and ((action.get('payload') or {}).get('proposal') or {}).get('link_grant')
+            ), None)
+            plain_linked = any(
+                (action.get('payload') or {}).get('card_instance_id')
+                == fixture['linked_id']
+                and not ((action.get('payload') or {}).get('proposal') or {}).get('link_grant')
+                for action in followups
+            )
+    offered = link_followup is not None
+    if offered and accept:
+        engine.submit_action(owner, link_followup['action_id'])
+    elif offered:
+        end_action = next((
+            action for action in engine.legal_actions(owner)
+            if action.get('type') == 'end_combo'
+        ), None)
+        if end_action:
+            engine.submit_action(owner, end_action['action_id'])
     modifier_count = len(_crs_at_054_followup_modifiers(
         engine, owner, fixture['source_id'],
     ))
-    slow_pair = False
-    third_used = False
-    fourth_offered = False
-    if full_flow and modifier_count:
-        combo = engine.engine_state.get('combo') or {}
-        pair = next((
-            action for action in engine._combo_actions(owner, combo)
-            if action.get('type') == 'play_combo_pair'
-            and (action.get('payload') or {}).get('card_instance_ids') == [
-                fixture['combo_two_id'], fixture['combo_three_id'],
-            ]
-        ), None)
-        slow_pair = pair is not None
-        if pair:
-            payload = pair.get('payload') or {}
-            engine._play_combo(
-                owner, payload.get('card_instance_ids'),
-                payload.get('combo_speeds'),
-                payload.get('ignore_damage_penalty') or [False, False],
-                payload.get('ignore_speed') or [False, False],
-            )
-            engine._continue()
-            third_used = any(
-                event.get('type') == 'combo_card_used'
-                and (event.get('payload') or {}).get('card_instance_id')
-                == fixture['combo_three_id']
-                for event in engine.events
-            )
-            fourth_offered = any(
-                event.get('type') == 'combo_continuation_opened'
-                for event in engine.events
-            )
+    slow_pair = bool(offered and accept)
+    third_used = any(
+        event.get('type') == 'combo_card_used'
+        and (event.get('payload') or {}).get('card_instance_id')
+        == fixture['combo_three_id']
+        for event in engine.events
+    )
+    fourth_offered = any(
+        event.get('type') == 'combo_continuation_opened'
+        for event in engine.events
+    )
     combo_ended = any(
         event.get('type') == 'combo_ended' and event.get('actor') == event_owner
         for event in engine.events
@@ -138806,7 +138821,13 @@ def _run_crs_at_054_conversion_scenario(
     return {
         'pair_before': pair_before,
         'combo_opens': combo_opens,
+        'entry_prompt': entry_prompt,
         'offered': offered,
+        'plain_linked': plain_linked,
+        'link_failed': any(
+            event.get('type') == 'combo_link_grant_failed'
+            for event in engine.events
+        ),
         'source_zone': source_location[1] if source_location else None,
         'modifier_count': modifier_count,
         'replenishment_count': replenishment_count,
@@ -138931,22 +138952,22 @@ def _review_crs_at_054_definition(definition, card_snapshot, extra_root):
     conversion_scenarios = _st2_scenarios(
         _run_crs_at_054_conversion_scenario, definition, card_snapshot,
         (
-            ('owner-p1-combo-entry-breaks-side-source', 'p1', {}, {
+            ('owner-p1-slow-third-breaks-side-source', 'p1', {}, {
                 'pair_before': False, 'combo_opens': True,
-                'offered': True, 'source_zone': 'break',
-                'modifier_count': 2, 'replenishment_count': 0,
-                'resolved': 1, 'pending': False,
+                'entry_prompt': False, 'offered': True,
+                'source_zone': 'break', 'modifier_count': 2,
+                'replenishment_count': 0, 'resolved': 1, 'pending': False,
             }),
-            ('owner-p2-combo-entry-breaks-side-source', 'p2', {}, {
-                'offered': True, 'source_zone': 'break',
-                'modifier_count': 2, 'replenishment_count': 0,
-                'resolved': 1,
+            ('owner-p2-slow-third-breaks-side-source', 'p2', {}, {
+                'entry_prompt': False, 'offered': True,
+                'source_zone': 'break', 'modifier_count': 2,
+                'replenishment_count': 0, 'resolved': 1,
             }),
-            ('declined-conversion-ends-unplayable-combo', 'p1', {
+            ('ending-combo-keeps-side-source', 'p1', {
                 'accept': False,
             }, {'offered': True, 'source_zone': 'side',
                 'modifier_count': 0, 'resolved': 0, 'combo_ended': True,
-                'pending': False}),
+                'third_used': False, 'pending': False}),
             ('opponent-combo-does-not-offer-conversion', 'p2', {
                 'event_owner': 'p1',
             }, {'offered': False, 'source_zone': 'side',
@@ -138956,9 +138977,10 @@ def _review_crs_at_054_definition(definition, card_snapshot, extra_root):
             }, {'pair_before': False, 'combo_opens': False,
                 'offered': False, 'source_zone': 'side',
                 'modifier_count': 0, 'resolved': 0}),
-            ('normal-pair-still-offers-conversion', 'p2', {
+            ('linked-third-stays-plain-slow-third-uses-conversion', 'p2', {
                 'linked_third': True,
             }, {'pair_before': True, 'combo_opens': True,
+                'entry_prompt': False, 'plain_linked': True,
                 'offered': True, 'source_zone': 'break',
                 'modifier_count': 2, 'resolved': 1}),
             ('source-outside-side-is-inactive', 'p2', {
@@ -138973,14 +138995,15 @@ def _review_crs_at_054_definition(definition, card_snapshot, extra_root):
                 'prevent_break': True,
             }, {'offered': True, 'source_zone': 'side',
                 'modifier_count': 0, 'break_prevented': True,
-                'resolved': 1}),
+                'link_failed': True, 'third_used': False,
+                'resolved': 1, 'pending': False}),
             ('qna594-full-flow-slow-third-then-combo-ends', 'p1', {
                 'full_flow': True,
             }, {'offered': True, 'source_zone': 'break',
                 'replenishment_count': 0, 'slow_pair': True,
                 'third_used': True, 'fourth_offered': False,
                 'combo_ended': True, 'resolved': 1, 'pending': False}),
-            ('full-flow-linked-third-also-ends-after-three', 'p2', {
+            ('full-flow-with-linked-third-also-ends-after-three', 'p2', {
                 'full_flow': True, 'linked_third': True,
             }, {'slow_pair': True, 'third_used': True,
                 'fourth_offered': False, 'combo_ended': True,

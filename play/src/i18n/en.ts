@@ -329,6 +329,7 @@ export const EN: Record<string, string> = {
   "이어 낼 2·3콤보 조합(속도 차 1)이 없어 콤보 생략": "Combo skipped: no 2–3 combo pair (speed difference 1) to follow up",
   "{who}: 고른 첫 카드에 이어 낼 콤보 카드가 없어 다시 선택": "{who}: no combo card can follow the chosen first card; choose again",
   "고른 첫 카드에 이어 낼 콤보 카드가 없습니다. 다른 카드를 골라 주세요.": "No combo card can follow the chosen first card. Choose another card.",
+  "{who}: 콤보를 잇는 효과가 실패해 그 3콤보 기술을 이을 수 없음": "{who}: the combo-linking effect failed, so that 3-combo Technique cannot follow",
   "이어하기": "Resume",
   "일시정지": "Paused",
   "자동 판정": "Automatic",

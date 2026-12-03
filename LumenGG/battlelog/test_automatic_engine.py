@@ -42009,9 +42009,14 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertFalse(full_flow['fourth_offered'])
         self.assertTrue(full_flow['combo_ended'])
         self.assertEqual(full_flow['replenishment_count'], 0)
-        entry = conversion['owner-p1-combo-entry-breaks-side-source']
+        entry = conversion['owner-p1-slow-third-breaks-side-source']
         self.assertFalse(entry['pair_before'])
         self.assertTrue(entry['combo_opens'])
+        # Q-AUTO-030: 콤보 타임 진입 때 묻지 않고 3콤보를 이을 때 자동으로 쓴다.
+        self.assertFalse(entry['entry_prompt'])
+        self.assertTrue(entry['offered'])
+        linked = conversion['linked-third-stays-plain-slow-third-uses-conversion']
+        self.assertTrue(linked['plain_linked'])
         self.assertFalse(
             conversion['no-second-technique-does-not-offer']['offered'],
         )

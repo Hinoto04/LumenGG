@@ -992,6 +992,12 @@ class AutomaticGameEngine:
             combo_speeds = proposal.get('combo_speeds') or []
             ignore_damage_penalty = proposal.get('ignore_damage_penalty') or [False] * len(card_ids)
             ignore_speed = proposal.get('ignore_speed') or [False] * len(card_ids)
+            if proposal.get('link_grant') and not self._apply_combo_link_grant(
+                role, proposal['link_grant'],
+            ):
+                # 효과가 실패하면(브레이크가 막힘) 그 3콤보는 이을 수 없다. 첫 카드 선택은
+                # 그대로 두고 다시 고르게 한다.
+                return
             self._play_combo(
                 role, list(card_ids), list(combo_speeds),
                 list(ignore_damage_penalty), list(ignore_speed),
@@ -2828,7 +2834,9 @@ class AutomaticGameEngine:
             self._fire('combo', combo_context)
         if announce_start and not special:
             # 콤보 타임 진입 시(2·3콤보를 제시하기 전). 드리프트 컨버전처럼 이번
-            # 콤보를 잇는 방법을 바꾸는 효과가 여기서 유발된다.
+            # 콤보를 잇는 방법을 바꾸는 효과(availability_combo_grant)는 여기서 묻지
+            # 않고, 3콤보 기술을 이을 때 그 효과로만 이을 수 있으면 자동으로 쓴다
+            # (_apply_combo_link_grant, Q-AUTO-030).
             entry_context = {
                 'controller': owner_side,
                 'source_card_instance_id': source,
@@ -2866,10 +2874,17 @@ class AutomaticGameEngine:
             item.get('owner'), source=item.get('source'),
         )
 
-    def _combo_entry_grant_available(self, role, *, source=None):
+    def _combo_link_grant_sources(self, role):
+        """콤보를 잇는 방법을 바꾸는 효과(드리프트 컨버전) 중 지금 쓸 수 있는 것.
+
+        ``availability_combo_grant``가 있고 콤보 타임 진입 시 유발하는 효과다. 콤보 타임 진입
+        때 묻지 않고, 2콤보 기술을 고른 뒤 3콤보 기술을 이을 때 그 효과 없이는 이을 수 없는
+        카드를 고르면 자동으로 쓴다. (카드, 효과) 목록을 돌려준다.
+        """
         if role not in PLAYER_SIDES:
-            return False
+            return []
         from .effects import _ability_limit_key
+        sources = []
         for zone_name, cards in self.state['players'][role]['zones'].items():
             for card in cards:
                 definition = self._definition_for_card(card)
@@ -2908,13 +2923,19 @@ class AutomaticGameEngine:
                         ability.get('condition'), self.state, context,
                     ):
                         continue
-                    if self._combo_has_legal_initial_pair(
-                        role, source=source,
-                        extra_modifiers=self._combo_grant_previews(
-                            spec, role, card.get('instance_id'),
-                        ),
-                    ):
-                        return True
+                    sources.append((card, ability))
+        return sources
+
+    def _combo_entry_grant_available(self, role, *, source=None):
+        for card, ability in self._combo_link_grant_sources(role):
+            if self._combo_has_legal_initial_pair(
+                role, source=source,
+                extra_modifiers=self._combo_grant_previews(
+                    ability.get('availability_combo_grant'), role,
+                    card.get('instance_id'),
+                ),
+            ):
+                return True
         return False
 
     @staticmethod
@@ -3119,12 +3140,129 @@ class AutomaticGameEngine:
         """
         if combo.get('proposal_submitted'):
             return []
+        actions = self._combo_actions_once(
+            role, combo, staged=staged, first_pair_only=first_pair_only,
+        )
+        if (
+            not staged or combo.get('special') or (combo.get('used') or [])
+            or combo.get('owner') != role or self._combo_review_isolation()
+        ):
+            return actions
+        if first_pair_only and actions:
+            return actions
+        grant = next(iter(self._combo_link_grant_sources(role)), None)
+        if grant is None:
+            return actions
+        card, ability = grant
+        granted_combo = copy.deepcopy(combo)
+        granted_combo['proposal_modifiers'] = [
+            *(combo.get('proposal_modifiers') or []),
+            *self._combo_grant_previews(
+                ability.get('availability_combo_grant'), role,
+                card.get('instance_id'),
+            ),
+        ]
+        granted = self._combo_actions_once(
+            role, granted_combo, staged=True, first_pair_only=first_pair_only,
+        )
+        link = {
+            'card_instance_id': card.get('instance_id'),
+            'ability_id': ability.get('id'),
+            'card_name': card.get('name') or '',
+        }
+        return self._merge_combo_link_actions(actions, granted, link)
+
+    def _combo_actions_once(self, role, combo, *, staged=False, first_pair_only=False):
         try:
             return self._combo_actions_impl(
                 role, combo, staged=staged, first_pair_only=first_pair_only,
             )
         except _ComboPairFound as found:
             return [found.action]
+
+    def _merge_combo_link_actions(self, actions, granted, link):
+        """드리프트 컨버전을 적용해야만 이을 수 있는 선택지를 덧붙인다.
+
+        첫 카드 목록에는 그 효과로만 이을 수 있는 첫 카드를 더하고, 이을 카드 목록에는
+        그 효과 없이는 이을 수 없는 3콤보 카드만 더한다(고르면 자동으로 효과를 쓴다).
+        """
+        def first_key(action):
+            payload = action.get('payload') or {}
+            return (
+                payload.get('card_instance_id'), _number(payload.get('combo_speed')),
+                bool(payload.get('ignore_damage_penalty')),
+                bool(payload.get('ignore_speed')),
+            )
+
+        merged = [action for action in actions if action.get('type') != 'cancel_combo_first']
+        if any(action.get('type') == 'select_combo_first' for action in granted):
+            known = {
+                first_key(action) for action in merged
+                if action.get('type') == 'select_combo_first'
+            }
+            for action in granted:
+                if action.get('type') == 'select_combo_first' and first_key(action) not in known:
+                    merged.append(action)
+                    known.add(first_key(action))
+            return merged
+        normal_followups = {
+            (action.get('payload') or {}).get('card_instance_id')
+            for action in merged if action.get('type') == 'select_combo_followup'
+        }
+        added = False
+        for action in granted:
+            if action.get('type') == 'select_combo_followup':
+                payload = copy.deepcopy(action.get('payload') or {})
+                if payload.get('card_instance_id') in normal_followups:
+                    continue
+                payload['proposal']['link_grant'] = {
+                    'card_instance_id': link['card_instance_id'],
+                    'ability_id': link['ability_id'],
+                }
+                ui = {
+                    key: value for key, value in action.items()
+                    if key not in {'action_id', 'type', 'label', 'payload'}
+                }
+                merged.append(self._action(
+                    'select_combo_followup',
+                    label=f'{action.get("label")} · {link["card_name"] or "효과"} 사용',
+                    payload=payload, **ui,
+                ))
+                added = True
+            elif action.get('type') in {'play_combo_pair', 'play_combo_sequence'} and not merged:
+                merged.append(action)
+        if any(action.get('type') == 'select_combo_followup' for action in merged):
+            merged.append(self._action('cancel_combo_first', label='첫 카드 다시 선택'))
+        return merged
+
+    def _apply_combo_link_grant(self, role, grant):
+        """3콤보를 잇기 직전에 드리프트 컨버전처럼 콤보를 잇는 방법을 바꾸는 효과를 쓴다."""
+        sources = {
+            (card.get('instance_id'), ability.get('id'))
+            for card, ability in self._combo_link_grant_sources(role)
+        }
+        key = (grant.get('card_instance_id'), grant.get('ability_id'))
+        if key not in sources:
+            raise IllegalAction('이 콤보를 잇는 효과를 지금 쓸 수 없습니다.')
+        combo = self.engine_state.get('combo') or {}
+        modifiers_before = len(self.engine_state.get('modifiers') or [])
+        context = {
+            'controller': role,
+            'source_card_instance_id': combo.get('source'),
+            'combo_number': 1,
+            'special_combo': False,
+            'combo_link_grant': grant.get('card_instance_id'),
+        }
+        self._fire('combo_time_start', context)
+        self.resolver.drain()
+        if self.engine_state.get('pending_decision'):
+            raise IllegalAction('콤보를 잇는 효과를 처리하는 중 선택이 필요합니다.')
+        applied = len(self.engine_state.get('modifiers') or []) > modifiers_before
+        if not applied:
+            self.emit('combo_link_grant_failed', role, {
+                'card_instance_id': grant.get('card_instance_id'),
+            })
+        return applied
 
     def _combo_actions_impl(self, role, combo, *, staged=False, first_pair_only=False):
         # A normal Combo begins by presenting its 2- and 3-Combo Techniques

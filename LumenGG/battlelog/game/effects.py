@@ -1034,6 +1034,19 @@ class EffectResolver:
                         )
                         if int(used) + pending >= int(limit.get('max', 1)):
                             continue
+                    # 콤보를 잇는 방법을 바꾸는 효과(드리프트 컨버전)는 콤보 타임 진입 때
+                    # 유발하지 않고, 3콤보를 이을 때 엔진이 그 카드만 골라 발동한다.
+                    link_grant_only = event_context.get('combo_link_grant')
+                    if event_type == 'combo_time_start' and (
+                        ability.get('availability_combo_grant')
+                        or link_grant_only
+                    ):
+                        if not (
+                            ability.get('availability_combo_grant')
+                            and link_grant_only
+                            and card.get('instance_id') == link_grant_only
+                        ):
+                            continue
                     if (
                         condition_matches(ability.get('condition'), self.state, context)
                         and self.engine.selector_has_minimum(
@@ -1072,6 +1085,11 @@ class EffectResolver:
                             'card_code': card.get('code'),
                             'ability': resolved_ability,
                             'context': context,
+                            # 3콤보를 고르면서 쓰기로 한 효과다. 다시 묻지 않는다.
+                            **(
+                                {'activation_preapproved': True}
+                                if link_grant_only else {}
+                            ),
                         })
         for item in extra or []:
             # 예약 효과는 같은 플레이어가 같은 시점에 유발한 효과와 같은 칸에 넣어

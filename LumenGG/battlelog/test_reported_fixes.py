@@ -673,7 +673,8 @@ DRIFT_TEXT = (
 
 
 class DriftConversionComboEntryTests(SimpleTestCase):
-    """드리프트 컨버전: 콤보 타임 진입 시, 적용하면 2·3콤보를 이을 수 있을 때 유발한다.
+    """드리프트 컨버전(Q-AUTO-030): 콤보 타임 진입 때 묻지 않는다. 2콤보 기술을 고른 뒤
+    그 효과 없이는 이을 수 없는 3콤보 기술을 고르면 자동으로 사이드에서 브레이크한다.
 
     3콤보만 패에서 속도를 무시하고 잇고, 3콤보 후 콤보 타임을 끝낸다.
     """
@@ -710,50 +711,66 @@ class DriftConversionComboEntryTests(SimpleTestCase):
             engine._continue()
         return can_open
 
-    def answer(self, engine, accept):
-        decision = engine.engine_state['pending_decision']
-        self.assertEqual(decision['kind'], 'optional_effect')
-        engine._submit_decision('p1', decision['id'], ['accept' if accept else 'decline'])
-        engine._continue()
-
-    def play_pair(self, engine, first, second):
+    def followups(self, engine, first):
         action = next(
             a for a in engine.legal_actions('p1')
             if a['type'] == 'select_combo_first' and a['payload'].get('card_instance_id') == first
         )
         engine.submit_action('p1', action['action_id'])
-        action = next(
-            a for a in engine.legal_actions('p1')
-            if a['type'] == 'select_combo_followup' and second in str(a['payload'])
-        )
+        return [a for a in engine.legal_actions('p1') if a['type'] == 'select_combo_followup']
+
+    def choose(self, engine, followups, second):
+        action = next(a for a in followups if a['payload']['card_instance_id'] == second)
         engine.submit_action('p1', action['action_id'])
 
-    def test_slow_third_combo_then_combo_time_ends(self):
+    def test_not_asked_on_combo_entry(self):
         engine = self.build([10, 2])
         self.assertTrue(self.open_combo(engine))
-        self.answer(engine, True)
+        self.assertIsNone(engine.engine_state.get('pending_decision'))
+        self.assertEqual(engine._find_location('drift')[1], 'side')
+
+    def test_slow_third_breaks_conversion_automatically(self):
+        engine = self.build([10, 2])
+        self.open_combo(engine)
+        followups = self.followups(engine, 'h0')
+        self.assertEqual(
+            [(a['payload']['card_instance_id'], bool(a['payload']['proposal'].get('link_grant'))) for a in followups],
+            [('h1', True)],
+        )
+        self.choose(engine, followups, 'h1')
         self.assertEqual(engine._find_location('drift')[1], 'break')
-        self.play_pair(engine, 'h0', 'h1')
         used = [e['payload']['card_instance_id'] for e in engine.events if e['type'] == 'combo_card_used']
         self.assertEqual(used, ['h0', 'h1'])
         self.assertTrue(any(e['type'] == 'combo_ended' for e in engine.events))
         self.assertFalse(any(e['type'] == 'combo_continuation_opened' for e in engine.events))
 
-    def test_combo_ends_after_three_even_with_linked_fourth(self):
+    def test_linkable_third_does_not_use_conversion(self):
         engine = self.build([10, 11, 12])
         self.open_combo(engine)
-        self.answer(engine, True)
-        self.play_pair(engine, 'h0', 'h1')
+        followups = self.followups(engine, 'h0')
+        by_card = {a['payload']['card_instance_id']: bool(a['payload']['proposal'].get('link_grant')) for a in followups}
+        # 11은 그냥 이을 수 있고, 12는 드리프트 컨버전으로만 이을 수 있다.
+        self.assertEqual(by_card, {'h1': False, 'h2': True})
+        self.choose(engine, followups, 'h1')
+        self.assertEqual(engine._find_location('drift')[1], 'side')
+        self.assertFalse(any(e['type'] == 'combo_ended' for e in engine.events))
+
+    def test_combo_ends_after_three_with_conversion(self):
+        engine = self.build([10, 11, 12])
+        self.open_combo(engine)
+        followups = self.followups(engine, 'h0')
+        self.choose(engine, followups, 'h2')
+        self.assertEqual(engine._find_location('drift')[1], 'break')
         self.assertTrue(any(e['type'] == 'combo_ended' for e in engine.events))
         self.assertFalse(any(e['type'] == 'combo_continuation_opened' for e in engine.events))
 
-    def test_declined_conversion_without_pair_ends_combo(self):
+    def test_ending_combo_keeps_conversion_in_side(self):
         engine = self.build([10, 2])
         self.open_combo(engine)
-        self.answer(engine, False)
+        end = next(a for a in engine.legal_actions('p1') if a['type'] == 'end_combo')
+        engine.submit_action('p1', end['action_id'])
         self.assertEqual(engine._find_location('drift')[1], 'side')
         self.assertTrue(any(e['type'] == 'combo_ended' for e in engine.events))
-        self.assertIsNone(engine.engine_state.get('pending_decision'))
 
     def test_not_offered_without_two_hand_techniques(self):
         engine = self.build([10])
