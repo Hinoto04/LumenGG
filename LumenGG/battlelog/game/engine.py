@@ -6257,6 +6257,15 @@ class AutomaticGameEngine:
             ],
         }
         self.engine_state['step'] = 'catch_resolution'
+        if counter_exemptions:
+            # Q&A 131: 나이트메어 주테를 브레이크하고 캐치한 기술은 「모든 효과」에서 은연을
+            # 소모하지 않는다. 캐치 처리가 끝난 뒤의 콤보 시(배드 캐쳐 ①) 등에서도 보이도록
+            # 이번 배틀이 끝날 때까지 남긴다.
+            waivers = self.engine_state.setdefault('counter_spend_exemptions', [])
+            for counter_key in sorted(counter_exemptions):
+                waiver = {'counter': counter_key, 'card_instance_id': instance_id}
+                if waiver not in waivers:
+                    waivers.append(waiver)
         catch_damage_bonus = _number(catch.get('damage_bonus'))
         if catch_damage_bonus:
             # 실제 데미지는 캐치 처리에서 더한다. 화면의 카드 데미지 표시(stat_changes)도
@@ -6744,6 +6753,7 @@ class AutomaticGameEngine:
         if stage == 'finalize':
             self.engine_state['battle'] = {}
             self.engine_state.pop('catch_damage_bonus', None)
+            self.engine_state.pop('counter_spend_exemptions', None)
             self.engine_state.pop('continuous_judgments', None)
             # 이번 배틀에서 남은 "배틀 페이즈 종료" 요청은 다음 배틀로 넘기지 않는다.
             self.engine_state.pop('end_battle_requested', None)
@@ -6795,6 +6805,7 @@ class AutomaticGameEngine:
             self.engine_state['ready_cards'] = {}
             self.engine_state['battle'] = {}
             self.engine_state.pop('catch_damage_bonus', None)
+            self.engine_state.pop('counter_spend_exemptions', None)
             return True
         self._advance_phase('get')
         return not self.is_waiting
@@ -7777,6 +7788,7 @@ class AutomaticGameEngine:
         self.engine_state['ready_cards'] = {}
         self.engine_state['battle'] = {}
         self.engine_state.pop('catch_damage_bonus', None)
+        self.engine_state.pop('counter_spend_exemptions', None)
         self.engine_state['pipeline'] = None
         self._clear_clock()
         self.emit('grab_negated', defender, {'card_instance_id': hand_grab_id})

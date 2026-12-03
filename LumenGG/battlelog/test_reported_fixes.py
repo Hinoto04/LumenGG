@@ -4046,3 +4046,88 @@ class SpeedLimitedDodgeUsesModifiedSpeedTests(SimpleTestCase):
             self.judge(faster=2, prison_fp=3), {'p1': 'countered', 'p2': 'counter'},
         )
 
+
+
+class JuteCatchComboCounterWaiverTests(SimpleTestCase):
+    """Q&A 131: 나이트메어 주테를 브레이크하고 캐치한 배드 캐쳐는 모든 효과에서 은연을 소모하지 않는다.
+
+    사용 후(②)뿐 아니라 캐치 처리 뒤 콤보 타임에 유발되는 「1콤보라면 은연 1개를 소모」(①)도
+    면제한다.
+    """
+
+    def run_catch(self, *, exempt):
+        jute = attack('jute', 'p1', code='UNC-AT-037', frame=12)
+        catcher = attack('catcher', 'p1', code='ST6-005', frame=9, damage=600, hit='콤보')
+        spend = {
+            'op': 'change_counter', 'player': {'controller': True},
+            'counter': 'hidden_bond', 'amount': -1, 'min': 0,
+        }
+        release = ruleset(jute, catcher)
+        release['cards']['ST6-005']['effect_definition'] = {
+            'schema_version': 1,
+            'abilities': [
+                {
+                    'id': 'catcher-combo-spend', 'kind': 'effect', 'mode': 'mandatory',
+                    'timing': 'combo', 'trigger': {'event': 'combo'},
+                    'condition': {
+                        'op': 'equals', 'left': 'context.combo_judgment', 'right': True,
+                    },
+                    'effects': [dict(spend)],
+                },
+                {
+                    'id': 'catcher-after-use-spend', 'kind': 'effect', 'mode': 'mandatory',
+                    'timing': 'after_use', 'trigger': {'event': 'after_use'},
+                    'effects': [dict(spend)],
+                },
+            ],
+        }
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [jute]
+        state['players']['p1']['zones']['list'] = [catcher]
+        state['players']['p1']['passive_state']['hidden_bond'] = {'count': 2, 'label': '은연'}
+        engine = AutomaticGameEngine.initialize(state, release, seed=f'jute-combo:{exempt}')
+        engine.state['phase'] = 'battle'
+        engine.engine_state['catch'] = {
+            'owner': 'p1', 'source': 'jute', 'allow_zones': ['list'],
+            'where': {'is_technique': True},
+            'counter_exemption_on_source_break': {'counter': 'hidden_bond'},
+        }
+        engine.engine_state['step'] = 'catch'
+        action = next(
+            a for a in engine.legal_actions('p1')
+            if a.get('type') == 'play_catch_card'
+            and (
+                (a.get('payload') or {}).get('source_break_counter_exemption') == 'hidden_bond'
+            ) == exempt
+        )
+        engine.submit_action('p1', action['action_id'], command_id='catch')
+        for _ in range(6):
+            decision = engine.engine_state.get('pending_decision')
+            if not decision:
+                break
+            options = [str(item.get('id')) for item in decision.get('options') or []]
+            engine._submit_decision('p1', decision.get('id'), options[-1:])
+            engine._continue()
+        return engine
+
+    def test_combo_effect_spend_is_waived_after_source_break(self):
+        engine = self.run_catch(exempt=True)
+        # 캐치한 콤보 기술의 1콤보 처리(콤보 시)까지 진행한 뒤 배틀이 끝난다.
+        self.assertTrue(any(e['type'] == 'combo_ended' for e in engine.events))
+        self.assertEqual(
+            engine.state['players']['p1']['passive_state']['hidden_bond']['count'], 2,
+        )
+        self.assertEqual(
+            sum(e['type'] == 'counter_spend_waived' for e in engine.events), 2,
+        )
+
+    def test_waiver_is_cleared_when_the_battle_ends(self):
+        engine = self.run_catch(exempt=True)
+        self.assertEqual(engine.state.get('phase'), 'get')
+        self.assertNotIn('counter_spend_exemptions', engine.engine_state)
+
+    def test_paid_catch_still_spends(self):
+        engine = self.run_catch(exempt=False)
+        self.assertFalse(any(e['type'] == 'counter_spend_waived' for e in engine.events))
+        self.assertNotIn('counter_spend_exemptions', engine.engine_state)

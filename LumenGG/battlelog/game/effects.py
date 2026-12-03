@@ -2040,7 +2040,10 @@ class EffectResolver:
                     exemption.get('card_instance_id')
                     == context.get('source_card_instance_id')
                     and exemption.get('counter') == counter_key
-                    for exemption in context.get('counter_spend_exemptions') or []
+                    for exemption in [
+                        *(context.get('counter_spend_exemptions') or []),
+                        *(self.engine.engine_state.get('counter_spend_exemptions') or []),
+                    ]
                     if isinstance(exemption, dict)
                 )
             )
