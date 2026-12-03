@@ -3851,3 +3851,58 @@ class ListComboGrantBreakScopeTests(SimpleTestCase):
     def test_list_technique_is_broken(self):
         engine = self.build()
         self.assertEqual(self.use(engine, 'thief-list', 11), 'break')
+
+
+class SimultaneousEffectCatchPriorityTests(SimpleTestCase):
+    """Q&A 641: 서로 효과로 캐치 권한을 얻으면 우선권이 있는 쪽이 먼저 캐치한다.
+    권한이 생긴 순서(호러블 킨드레드의 체력 지불 뒤 피의 잔향 선택 등)와 관계없다."""
+
+    def build(self, priority):
+        p1_battle = attack('prio-p1-battle', 'p1', frame=5)
+        p2_battle = attack('prio-p2-battle', 'p2', frame=5)
+        p1_hand = attack('prio-p1-hand', 'p1', frame=6)
+        p2_lumen = attack('prio-p2-lumen', 'p2', frame=6)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['priority_player'] = priority
+        state['players']['p1']['zones']['battle'] = [p1_battle]
+        state['players']['p2']['zones']['battle'] = [p2_battle]
+        state['players']['p1']['zones']['hand'] = [p1_hand]
+        state['players']['p2']['zones']['lumen'] = [p2_lumen]
+        engine = AutomaticGameEngine.initialize(
+            state, ruleset(p1_battle, p2_battle, p1_hand, p2_lumen), seed='catch-priority',
+        )
+        engine.state['phase'] = 'battle'
+        engine.state['priority_player'] = priority
+        engine.engine_state['battle'] = {
+            'p1': {'instance_id': 'prio-p1-battle', 'card': p1_battle},
+            'p2': {'instance_id': 'prio-p2-battle', 'card': p2_battle},
+        }
+        engine.engine_state['pipeline'] = None
+        # 우선권이 없는 p2(니야아앙)의 권한이 먼저 생겼다.
+        engine.engine_state['granted_catches'] = [
+            {'owner': 'p2', 'where': {}, 'allow_zones': ['lumen'], 'max_speed': 8,
+             'source': 'prio-p2-battle', 'damage_bonus': 0},
+            {'owner': 'p1', 'where': {}, 'allow_zones': ['hand'], 'max_speed': 8,
+             'source': 'prio-p1-battle', 'damage_bonus': 200},
+        ]
+        engine._open_catch_or_cleanup()
+        return engine
+
+    def test_priority_player_catches_first(self):
+        engine = self.build('p1')
+        self.assertEqual(engine.engine_state['catch']['owner'], 'p1')
+        self.assertEqual(
+            [item['owner'] for item in engine.engine_state['catch_queue']], ['p2'],
+        )
+
+    def test_other_priority_keeps_its_order(self):
+        engine = self.build('p2')
+        self.assertEqual(engine.engine_state['catch']['owner'], 'p2')
+
+    def test_catch_damage_bonus_is_kept_for_display_until_battle_ends(self):
+        engine = self.build('p1')
+        engine._play_catch('p1', 'prio-p1-hand')
+        self.assertEqual(
+            engine.engine_state.get('catch_damage_bonus'), {'prio-p1-hand': 200},
+        )

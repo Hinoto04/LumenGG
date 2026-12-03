@@ -32,9 +32,17 @@ def _number(value):
             return None
 
 
-def card_changes(engine, card, owner):
+def card_changes(engine, card, owner, zone=None):
     """카드 하나의 {필드: {'base': 인쇄값, 'current': 현재값}}. 바뀐 것이 없으면 빈 dict."""
     printed = engine._printed_card_snapshot(card)
+    # 캐치 권한이 주는 데미지 보너스(나의 영혼은 성녀를 위해 등)는 카드 수치가 아니라
+    # 캐치 처리에서 더해지므로, 배틀 존의 그 캐치 기술에 따로 더해 보여 준다.
+    catch_bonus = 0
+    if zone == 'battle':
+        catch_bonus = _number(
+            ((getattr(engine, 'engine_state', None) or {}).get('catch_damage_bonus') or {})
+            .get(str(card.get('instance_id') or ''))
+        ) or 0
     changes = {}
     # 수비 기술은 속도 비교 대상이 아니므로 FP 보정·속도 변화·고정이 있어도 속도를 내려보내지 않는다.
     defense = '수비' in str(card.get('type') or printed.get('type') or '')
@@ -45,6 +53,8 @@ def card_changes(engine, card, owner):
         if base is None:
             continue
         current = _number(engine.card_stat(card, stat, owner))
+        if stat == 'damage' and current is not None and catch_bonus:
+            current = max(0, current + catch_bonus)
         if current is not None and current != base:
             changes[stat] = {'base': base, 'current': current}
     for field in JUDGMENT_FIELDS:
@@ -66,7 +76,7 @@ def collect_card_changes(engine):
                 if not isinstance(card, dict) or not card.get('instance_id') or not card.get('code'):
                     continue
                 try:
-                    changes = card_changes(engine, card, owner)
+                    changes = card_changes(engine, card, owner, zone)
                 except Exception:  # 표시용 부가 정보라 계산 실패가 응답을 막지 않는다.
                     continue
                 if changes:

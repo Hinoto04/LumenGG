@@ -100,3 +100,24 @@ class CardChangesTests(SimpleTestCase):
         attach_card_changes(filtered, changes)
         self.assertEqual(filtered['players']['p1']['zones']['battle'][0]['stat_changes'], changes['p1-1'])
         self.assertNotIn('stat_changes', filtered['players']['p2']['zones']['battle'][0])
+
+
+class CatchDamageBonusDisplayTests(SimpleTestCase):
+    """나의 영혼은 성녀를 위해: 「캐치한 기술의 데미지+200」은 캐치 처리에서 더해지지만
+    배틀 존의 캐치 기술 데미지 표시에도 보여야 한다."""
+
+    def test_battle_catch_card_shows_catch_bonus(self):
+        caught = {'instance_id': 'p1-catch', 'code': 'AT-STAR', 'damage': 300, 'face_up': True}
+        same_in_list = {'instance_id': 'p1-list', 'code': 'AT-STAR', 'damage': 300, 'face_up': True}
+        state = {'players': {
+            'p1': {'zones': {'battle': [caught], 'hand': [same_in_list]}},
+            'p2': {'zones': {}},
+        }}
+        engine = StubEngine(state, {}, {('p1-catch', 'damage'): 100, ('p1-list', 'damage'): 100})
+        engine.engine_state = {'catch_damage_bonus': {'p1-catch': 200, 'p1-list': 200}}
+
+        changes = collect_card_changes(engine)
+
+        self.assertEqual(changes['p1-catch']['damage'], {'base': 300, 'current': 600})
+        # 배틀 존 밖의 카드에는 캐치 보너스를 더하지 않는다.
+        self.assertEqual(changes['p1-list']['damage'], {'base': 300, 'current': 400})

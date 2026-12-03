@@ -5838,7 +5838,7 @@ class AutomaticGameEngine:
             if self._limited_grant_available(catch, catch.get('owner'))
         ]
         self.engine_state['granted_catches'] = []
-        self.engine_state['catch_queue'] = catches
+        self.engine_state['catch_queue'] = self._catches_in_priority_order(catches)
         self.engine_state['catch_fp_history'] = []
         self._continue_catch_queue()
 
@@ -6257,6 +6257,13 @@ class AutomaticGameEngine:
             ],
         }
         self.engine_state['step'] = 'catch_resolution'
+        catch_damage_bonus = _number(catch.get('damage_bonus'))
+        if catch_damage_bonus:
+            # 실제 데미지는 캐치 처리에서 더한다. 화면의 카드 데미지 표시(stat_changes)도
+            # 이 캐치가 끝날 때까지 「캐치한 기술의 데미지+200」을 반영하도록 남긴다.
+            self.engine_state.setdefault('catch_damage_bonus', {})[instance_id] = (
+                catch_damage_bonus
+            )
         self._refresh_continuous_rules()
 
     def _catch_rules(self, role, card):
@@ -6556,12 +6563,24 @@ class AutomaticGameEngine:
             return
         self._continue_catch_queue()
 
+    def _catches_in_priority_order(self, catches):
+        """Q&A 641: 서로 효과로 캐치 권한을 얻으면 우선권이 있는 쪽이 먼저 캐치한다.
+
+        권한이 생긴 순서는 우선권을 따르지 않을 수 있다(호러블 킨드레드의 체력 지불이
+        피의 잔향 선택을 끼워 넣는 동안 니야아앙의 권한이 먼저 생기는 경우 등).
+        같은 플레이어의 권한끼리는 생긴 순서를 유지한다.
+        """
+        order = {side: index for index, side in enumerate(self._priority_order())}
+        return sorted(
+            catches, key=lambda catch: order.get(catch.get('owner'), len(order)),
+        )
+
     def _continue_catch_queue(self):
         queue = self.engine_state.get('catch_queue') or []
         newly_granted = list(self.engine_state.get('granted_catches') or [])
         if newly_granted:
             self.engine_state['granted_catches'] = []
-            queue[0:0] = newly_granted
+            queue[0:0] = self._catches_in_priority_order(newly_granted)
         while queue:
             next_catch = queue.pop(0)
             if not self._limited_grant_available(next_catch, next_catch.get('owner')):
@@ -6724,6 +6743,7 @@ class AutomaticGameEngine:
             return not self.is_waiting
         if stage == 'finalize':
             self.engine_state['battle'] = {}
+            self.engine_state.pop('catch_damage_bonus', None)
             self.engine_state.pop('continuous_judgments', None)
             # 이번 배틀에서 남은 "배틀 페이즈 종료" 요청은 다음 배틀로 넘기지 않는다.
             self.engine_state.pop('end_battle_requested', None)
@@ -6774,6 +6794,7 @@ class AutomaticGameEngine:
             self.engine_state['step'] = 'ready_actions'
             self.engine_state['ready_cards'] = {}
             self.engine_state['battle'] = {}
+            self.engine_state.pop('catch_damage_bonus', None)
             return True
         self._advance_phase('get')
         return not self.is_waiting
@@ -7755,6 +7776,7 @@ class AutomaticGameEngine:
         self.engine_state['step'] = 'ready_actions'
         self.engine_state['ready_cards'] = {}
         self.engine_state['battle'] = {}
+        self.engine_state.pop('catch_damage_bonus', None)
         self.engine_state['pipeline'] = None
         self._clear_clock()
         self.emit('grab_negated', defender, {'card_instance_id': hand_grab_id})
