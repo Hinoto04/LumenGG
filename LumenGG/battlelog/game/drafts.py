@@ -29489,6 +29489,10 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
             selected_key = 'pmp_at_049_hand_discard'
             discarded_key = 'pmp_at_049_hand_discarded'
             broken_key = 'pmp_at_049_source_broken'
+            hidden_keys = (
+                ('controller', 'pmp_at_049_own_hidden_hand'),
+                ('opponent', 'pmp_at_049_opponent_hidden_hand'),
+            )
             selector = {
                 'kind': 'card', 'player': {'controller': True},
                 'zones': ['hand'], 'min': 1, 'max': 1,
@@ -29551,7 +29555,22 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                                         },
                                         'right': 1,
                                     },
+                                    # 서로의 패는 그 자리에서 보여 주기만 한다. 원래 뒷면이던
+                                    # 패만 기억해 두었다가 처리 후 다시 뒷면으로 돌린다.
                                     'then': [
+                                        *[
+                                            {
+                                                'op': 'capture_selection',
+                                                'selector': {
+                                                    'kind': 'card',
+                                                    'player': {side: True},
+                                                    'zones': ['hand'],
+                                                    'where': {'face_up': False},
+                                                },
+                                                'selection_key': key,
+                                            }
+                                            for side, key in hidden_keys
+                                        ],
                                         {
                                             'op': 'reveal',
                                             'selector': {
@@ -29584,6 +29603,10 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                                             }],
                                             'else': [],
                                         },
+                                        *[
+                                            {'op': 'hide', 'selection_key': key}
+                                            for _side, key in hidden_keys
+                                        ],
                                     ],
                                     'else': [],
                                 },

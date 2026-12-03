@@ -151975,6 +151975,7 @@ def _run_pmp_at_049_recovery_scenario(
     definition, card_snapshot, owner, *, hp=4000, fp=1,
     opponent_fp=3, hand_count=2, accept=True, selected_index=0,
     phase='recovery', source_zone='lumen', numbered_negated=False,
+    known_own_card=False,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     engine, source, opposing = _st2_battle_engine(
@@ -151993,6 +151994,14 @@ def _run_pmp_at_049_recovery_scenario(
         card['face_up'] = False
         engine._zone(owner, 'hand').append(card)
         hand.append(card)
+    if known_own_card:
+        # 이미 공개되어 있던 패는 샤프 마인드 처리 후에도 공개 상태로 남는다.
+        known = _card(
+            'REVIEW-PMP-049-KNOWN', owner, f'{owner}-pmp-049-known-1',
+        )
+        known['face_up'] = True
+        engine._zone(owner, 'hand').append(known)
+        hand.append(known)
     opponent_hand = _card(
         'REVIEW-PMP-049-OPPONENT-HAND', other,
         f'{other}-pmp-049-hand-1',
@@ -152014,6 +152023,18 @@ def _run_pmp_at_049_recovery_scenario(
         engine._continue()
     source_location = engine._find_location(source['instance_id'])
     selected_location = engine._find_location(selected) if selected else None
+    revealed_ids = {
+        (event.get('payload') or {}).get('card_instance_id')
+        for event in engine.events
+        if event.get('type') == 'card_visibility_changed'
+        and (event.get('payload') or {}).get('face_up')
+    }
+    def shown(side):
+        cards = engine._zone(side, 'hand')
+        return bool(cards) and all(
+            card.get('face_up') or card['instance_id'] in revealed_ids
+            for card in cards
+        )
     return {
         'optional_kind': optional.get('kind'),
         'choice_kind': choice.get('kind'), 'option_count': len(options),
@@ -152021,8 +152042,10 @@ def _run_pmp_at_049_recovery_scenario(
         'source_zone': source_location[1] if source_location else None,
         'selected_zone': selected_location[1] if selected_location else None,
         'fp': engine.state['players'][owner]['fp'],
-        'own_hand_revealed': all(card.get('face_up') for card in engine._zone(owner, 'hand')),
-        'opponent_hand_revealed': all(card.get('face_up') for card in engine._zone(other, 'hand')),
+        'own_hand_revealed': shown(owner),
+        'opponent_hand_revealed': shown(other),
+        'own_face_up_after': sum(bool(card.get('face_up')) for card in engine._zone(owner, 'hand')),
+        'opponent_face_up_after': sum(bool(card.get('face_up')) for card in engine._zone(other, 'hand')),
         'replenish_pending': (engine.engine_state.get('pending_decision') or {}).get('kind') == 'break_replenish',
         'resolved': _st2_resolution_count(engine, 'pmp-at-049-n1'),
     }
@@ -152046,6 +152069,7 @@ def _review_pmp_at_049_definition(definition, card_snapshot, extra_root):
         and any(node.get('op') == 'discard' for node in recovery_nodes)
         and any(node.get('op') == 'break_card' for node in recovery_nodes)
         and sum(node.get('op') == 'reveal' for node in recovery_nodes) == 2
+        and sum(node.get('op') == 'hide' for node in recovery_nodes) == 2
         and _st2_snapshot_matches(card_snapshot, {
             'code': 'PMP-AT-049', 'name': '샤프 마인드', 'type': '특수',
             'character_id': 1, 'ultimate': False,
@@ -152065,7 +152089,8 @@ def _review_pmp_at_049_definition(definition, card_snapshot, extra_root):
         ('card-outside-side-does-not-move', 'p2', {'source_zone': 'lumen'}, {'lumen_count': 1, 'source_zone': 'lumen', 'resolved': 0}),
     ))
     recovery = _st2_scenarios(_run_pmp_at_049_recovery_scenario, definition, card_snapshot, (
-        ('p1-discards-breaks-reveals-and-gains-fp', 'p1', {}, {'option_count': 2, 'source_zone': 'break', 'selected_zone': 'list', 'fp': 2, 'own_hand_revealed': True, 'opponent_hand_revealed': True, 'replenish_pending': False, 'resolved': 1}),
+        ('p1-discards-breaks-reveals-and-gains-fp', 'p1', {}, {'option_count': 2, 'source_zone': 'break', 'selected_zone': 'list', 'fp': 2, 'own_hand_revealed': True, 'opponent_hand_revealed': True, 'own_face_up_after': 0, 'opponent_face_up_after': 0, 'replenish_pending': False, 'resolved': 1}),
+        ('already-public-hand-card-stays-public', 'p1', {'known_own_card': True}, {'option_count': 3, 'own_hand_revealed': True, 'opponent_hand_revealed': True, 'own_face_up_after': 1, 'opponent_face_up_after': 0, 'resolved': 1}),
         ('p2-equal-fp-does-not-gain', 'p2', {'fp': 3, 'opponent_fp': 3, 'selected_index': 1}, {'source_zone': 'break', 'selected_zone': 'list', 'fp': 3, 'resolved': 1}),
         ('decline-spends-nothing', 'p1', {'accept': False}, {'source_zone': 'lumen', 'fp': 1, 'resolved': 0}),
         ('hp-above-four-thousand-does-not-offer', 'p2', {'hp': 4001}, {'optional_kind': None, 'source_zone': 'lumen', 'resolved': 0}),

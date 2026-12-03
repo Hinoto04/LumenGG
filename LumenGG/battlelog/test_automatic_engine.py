@@ -44081,7 +44081,7 @@ class AutomaticEngineTests(SimpleTestCase):
                     'g_top': None, 'g_mid': None, 'g_bot': None,
                     'character_id': 1, 'ultimate': False,
                 },
-                3, 14,
+                3, 15,
             ),
         )
         definitions = {}
@@ -44152,6 +44152,20 @@ class AutomaticEngineTests(SimpleTestCase):
                 'p1-discards-breaks-reveals-and-gains-fp'
             ]['replenish_pending'],
         )
+        # 서로 보여준 패는 처리 후 다시 뒷면이 되고, 원래 공개된 패만 공개로 남는다.
+        sharp_reveal = evidence['PMP-AT-049']['pmp-at-049-n1'][
+            'p1-discards-breaks-reveals-and-gains-fp'
+        ]
+        self.assertTrue(sharp_reveal['own_hand_revealed'])
+        self.assertTrue(sharp_reveal['opponent_hand_revealed'])
+        self.assertEqual(sharp_reveal['own_face_up_after'], 0)
+        self.assertEqual(sharp_reveal['opponent_face_up_after'], 0)
+        self.assertEqual(
+            evidence['PMP-AT-049']['pmp-at-049-n1'][
+                'already-public-hand-card-stays-public'
+            ]['own_face_up_after'],
+            1,
+        )
 
         bad_empress = copy.deepcopy(definitions['PMP-AT-010'])
         bad_empress['abilities'][2]['effects'][1]['player'] = {'controller': True}
@@ -44172,6 +44186,23 @@ class AutomaticEngineTests(SimpleTestCase):
         bad_sharp_mind['deck_limit'] = 2
         self.assertFalse(review_automatic_definition(
             bad_sharp_mind, card_has_text=True, card_snapshot=cards[5][3],
+        ).passed)
+        lingering_sharp_mind = copy.deepcopy(definitions['PMP-AT-049'])
+        reveal_branch = next(
+            node for node in _effect_nodes(
+                lingering_sharp_mind['abilities'][2]['effects']
+            ) if any(
+                (child or {}).get('op') == 'hide'
+                for child in node.get('then') or []
+            )
+        )
+        reveal_branch['then'] = [
+            child for child in reveal_branch['then']
+            if child.get('op') != 'hide'
+        ]
+        self.assertFalse(review_automatic_definition(
+            lingering_sharp_mind, card_has_text=True,
+            card_snapshot=cards[5][3],
         ).passed)
 
 
