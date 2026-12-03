@@ -11375,13 +11375,30 @@ class AutomaticGameEngine:
                 'opponent': opponent(replacement.get('controller')) if replacement.get('controller') in PLAYER_SIDES else None,
                 'player': side,
                 'source_card': card,
-                'opponent_card': against_card,
+                'opponent_card': self._judged_card_view(against_card),
                 'rule_kind': kind,
             }
             if not condition_matches(replacement.get('condition'), self.state, context):
                 continue
             return replacement
         return None
+
+    def _judged_card_view(self, card):
+        """판정 제한 조건이 읽는 상대 기술. 속도는 효과로 바뀐 값(FP 제외)이다.
+
+        「N속도 이하 기술만 회피한다」(신출귀몰 등)는 인쇄 속도가 아니라 판정 때의
+        속도를 본다. 특수 판정·방어 규칙·방어 비용과 같은 기준이다(페인 프리즌이
+        8 빨라져 5속도가 되면 10속도 이하로 보고 회피한다).
+        """
+        owner = (card or {}).get('owner')
+        if not isinstance(card, dict) or owner not in PLAYER_SIDES:
+            return card
+        if card.get('frame') in (None, ''):
+            return card
+        speed = self.card_stat(card, 'frame', owner, include_fp=False)
+        if speed == card.get('frame'):
+            return card
+        return {**card, 'frame': speed}
 
     _UNAVAILABLE_OPERATION_LABELS = {
         'break_card': '브레이크할', 'move_card': '옮길', 'discard': '버릴',
