@@ -143,6 +143,29 @@ def accuracy(probabilities, labels):
     return float(((probabilities[decisive] > 0.5) == (labels[decisive] > 0.5)).mean())
 
 
+def export_json(model, vocab, rows, path, checks=20):
+    """서버 추론(``battlelog/game/ai_value.py``)용 JSON. 확인용 국면과 PyTorch가 계산한 확률을 함께 넣는다."""
+    model = model.cpu().eval()
+    layers = [
+        {'weight': layer.weight.detach().tolist(), 'bias': layer.bias.detach().tolist()}
+        for layer in model.layers if isinstance(layer, nn.Linear)
+    ]
+    samples = rows[:checks]
+    with torch.no_grad():
+        x = torch.from_numpy(np.stack([featurize(row, vocab) for row in samples]))
+        probabilities = torch.sigmoid(model(x)).tolist()
+    payload = {
+        'format': 1,
+        'vocab': {key: vocab[key] for key in ('cards', 'chars', 'counters')},
+        'layers': layers,
+        'checks': [
+            {'position': {key: row[key] for key in ('turn', 'side', 'me', 'rival')}, 'probability': p}
+            for row, p in zip(samples, probabilities)
+        ],
+    }
+    Path(path).write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('positions', nargs='+', help='국면 파일(.jsonl.gz), 여러 개 가능(기계별 파일)')
@@ -155,6 +178,10 @@ def main():
     parser.add_argument('--hidden', type=int, default=64, help='은닉층 크기(데이터가 적으면 작게)')
     parser.add_argument('--dropout', type=float, default=0.5)
     parser.add_argument('--weight-decay', type=float, default=1e-3)
+    parser.add_argument(
+        '--export-only', action='store_true',
+        help='학습하지 않고 --out의 model.pt·vocab.json을 서버용 value_net.json으로만 내보낸다',
+    )
     parser.add_argument('--patience', type=int, default=5, help='검증 손실이 이만큼 회차 동안 나아지지 않으면 멈춘다')
     args = parser.parse_args()
 
@@ -163,6 +190,14 @@ def main():
     print(f'장치: {device}' + (f' ({torch.cuda.get_device_name(0)})' if device == 'cuda' else ''))
 
     rows = read_positions(args.positions)
+    out = Path(args.out)
+    if args.export_only:
+        vocab = json.loads((out / 'vocab.json').read_text(encoding='utf-8'))
+        model = ValueNet(feature_size(vocab), vocab.get('hidden', args.hidden), vocab.get('dropout', args.dropout))
+        model.load_state_dict(torch.load(out / 'model.pt', map_location='cpu'))
+        export_json(model, vocab, rows, out / 'value_net.json')
+        print(f'내보냄: {out / "value_net.json"}')
+        return
     train_rows, valid_rows = split_by_game(rows, args.holdout, args.seed)
     vocab = build_vocab(train_rows)
     print(f'국면 {len(rows)}개 (학습 {len(train_rows)}, 검증 {len(valid_rows)}), 특징 {feature_size(vocab)}개')
@@ -185,7 +220,6 @@ def main():
 
     best = math.inf
     stale = 0
-    out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -219,7 +253,9 @@ def main():
     (out / 'vocab.json').write_text(json.dumps(
         {**vocab, 'hidden': args.hidden, 'dropout': args.dropout}, ensure_ascii=False,
     ), encoding='utf-8')
-    print(f'완료: 가장 낮은 검증 손실 {best:.4f}, 저장 위치 {out}')
+    model.load_state_dict(torch.load(out / 'model.pt', map_location=device))
+    export_json(model, vocab, valid_rows, out / 'value_net.json')
+    print(f'완료: 가장 낮은 검증 손실 {best:.4f}, 저장 위치 {out} (서버용 value_net.json 포함)')
 
 
 if __name__ == '__main__':

@@ -44,3 +44,35 @@ cd LumenGG
 (`--patience`). 가장 낮은 검증 손실의 가중치만 저장된다. 데이터(판 수)가 늘면 `--hidden`을 키워 본다.
 
 첫 결과(이 PC 1,080판, 국면 38,731개): 체력 차이만 0.713 → 가치망 0.769, 검증 손실 0.481(7회차).
+
+두 번째 결과(새 덱 22개, 선후 바꿈, 이 PC + iMac 국면 183,147개): 체력 차이만 0.707 → 가치망 0.737.
+데이터를 늘려도 정확도는 조금씩만 오른다.
+
+## 4. 운영 AI에 쓰기
+
+학습이 끝나면 `--out` 폴더에 `value_net.json`이 생긴다. 서버(PyTorch 없음)는 이 파일을 순수 파이썬으로 계산하고,
+파일 안의 확인용 국면(`checks`)으로 학습 쪽과 결과가 같은지 확인한다(`ValueNet.verify()`가 0이어야 한다).
+모델 파일만 다시 만들 때는 `--export-only`를 준다.
+
+운영 AI는 **겟 판단**에만 쓴다. 겟 후보마다 "그 카드를 손패로 가져온 뒤 국면의 승률 − 지금 승률"에
+배율 60을 곱해 점수에 더한다. AI 대 AI 2,892판 비교에서 선공 승률이 0.496 → 0.524로 올랐다(z=2.4).
+배율 120은 효과가 없었고, 레디 판단(결과표 칸)에 더하는 방식도 효과가 없었다.
+
+- 모델: `LumenGG/battlelog/game/ai_value_net.json`(소수 다섯째 자리로 줄여 커밋).
+- 설정: `LUMEN_AI_VALUE_NET`(경로, 빈 값이면 끔), `LUMEN_AI_VALUE_GET_SCALE`(기본 60, 0이면 끔).
+- 내 캐릭터나 상대 캐릭터가 학습에 없으면(니아, 새 캐릭터) 쓰지 않는다. 학습에 없던 새 카드는 계산에서 빠진다.
+
+### 다시 학습해서 바꾸기
+
+새 캐릭터·카드가 많이 나왔거나 덱 환경이 바뀌면 국면을 다시 모아 학습한다.
+
+1. 2·3번대로 모으고 학습한다. 비교 기준보다 검증 정확도가 높은지 본다.
+2. 소수 다섯째 자리로 줄여 `ai_value_net.json`을 바꾼다.
+
+   ```powershell
+   .venv\Scripts\python.exe -c "import json; p=json.load(open('.temp/value-net/model/value_net.json',encoding='utf-8')); p['layers']=[{'weight':[[round(w,5) for w in r] for r in l['weight']],'bias':[round(b,5) for b in l['bias']]} for l in p['layers']]; open('LumenGG/battlelog/game/ai_value_net.json','w',encoding='utf-8').write(json.dumps(p,ensure_ascii=False,separators=(',',':')))"
+   ```
+
+3. 같은 묶음·같은 판 번호로 기존 모델과 새 모델을 대전시켜 승률이 떨어지지 않았는지 본다. 묶음의
+   `ready_eval`에 `{"p1": {"value_net": {"path": "<모델 경로>", "get_scale": 60}}}`를 넣으면 선공 좌석에만 쓴다.
+4. `.\test.ps1 -TestLabel battlelog.test_ai_value`로 모델 확인 테스트를 통과시킨 뒤 커밋한다.

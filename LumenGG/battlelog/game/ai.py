@@ -326,6 +326,37 @@ def _get_plan(observation, role, candidates, profile):
     return plan
 
 
+def _value_get_bonus(observation, role, candidates, value_net):
+    """가치망이 본 "이 카드를 겟한 뒤 국면의 승률 변화" × ``scale`` (겟 행동별 점수 가산).
+
+    ``value_net``: ``{'net': ai_value.ValueNet, 'scale': 점수 단위 배율}``. 겟한 카드는 리스트에서
+    손패로 옮긴 국면으로 본다(패 한도 버리기는 다음 결정이라 보지 않는다).
+    """
+    gets = [action for action in candidates if action.get('type') == 'select_get_card']
+    if not value_net or not gets or not value_net.get('scale'):
+        return {}
+    from .ai_positions import position_record
+
+    net, scale = value_net['net'], float(value_net['scale'])
+    position = position_record(observation, role)
+    if not net.knows(position):
+        return {}
+    now = net.probability(position)
+    bonuses = {}
+    for action in gets:
+        code = str((_full_card(observation, role, action) or action.get('card') or {}).get('code') or '')
+        if not code:
+            continue
+        me = dict(position['me'])
+        listed = list(me.get('list') or [])
+        if code in listed:
+            listed.remove(code)
+        me['list'] = listed
+        me['hand'] = list(me.get('hand') or []) + [code]
+        bonuses[action.get('action_id')] = scale * (net.probability({**position, 'me': me}) - now)
+    return bonuses
+
+
 def choose_action(
     observation,
     role,
@@ -338,6 +369,7 @@ def choose_action(
     profile=None,
     ready_strategy='matrix',
     ready_evaluator=None,
+    value_net=None,
 ):
     """Choose one legal action from a role-filtered observation.
 
@@ -380,12 +412,15 @@ def choose_action(
     candidates = answered if answered is not candidates else _require_defense(observation, role, candidates, profile)
     counter_bonus = _counter_bonus(observation, role, candidates, profile)
     get_plan = _get_plan(observation, role, candidates, profile)
+    # 가치망 겟 가산: 운영은 ai_compute가 설정(LUMEN_AI_VALUE_GET_SCALE)대로 넘긴다.
+    value_bonus = _value_get_bonus(observation, role, candidates, value_net)
     ranked = sorted(
         (
             (
                 score_action(observation, role, action, weights, profile)
                 + counter_bonus.get(action.get('action_id'), 0.0)
-                + get_plan['bonus'].get(action.get('action_id'), 0.0),
+                + get_plan['bonus'].get(action.get('action_id'), 0.0)
+                + value_bonus.get(action.get('action_id'), 0.0),
                 action,
             )
             for action in candidates

@@ -321,11 +321,18 @@ def run_audit_game(
             profile = profiles.get(side)
             evaluator = build_ready_evaluator(
                 engine, observation, side, mode=setting['mode'], weights=weights, profile=profile,
-                engine_cells=bool(setting['engine_cells']),
+                engine_cells=bool(setting['engine_cells']), value_net=setting.get('value_net'),
             )
+            value_net = setting.get('value_net')
+            if value_net and value_net.get('get_scale'):
+                from .ai_value import load_value_net
+
+                value_net = {'net': load_value_net(str(value_net['path'])), 'scale': value_net['get_scale']}
+            else:
+                value_net = None
             decision = choose_action(
                 observation, side, weights=weights, seed=f'{seed}:{index}', profile=profile,
-                ready_evaluator=evaluator,
+                ready_evaluator=evaluator, value_net=value_net,
             )
             if decision:
                 decisions.append((side, decision, observation))

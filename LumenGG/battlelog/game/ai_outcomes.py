@@ -277,6 +277,11 @@ class TableReadyEvaluator:
         return own_card(self.observation, self.role, card.get('instance_id')) or card
 
     def __call__(self, action, rival_card):
+        cell = self.outcome(action, rival_card)
+        return None if cell is None else cell[0]
+
+    def outcome(self, action, rival_card):
+        """``(value, mine, mine_gain, theirs_gain)`` or ``None``."""
         mine = self._mine(action)
         if not (is_ready_candidate(mine) and is_ready_candidate(rival_card)):
             return None
@@ -294,7 +299,7 @@ class TableReadyEvaluator:
             value += WIN_VALUE
         if self.my_hp > 0 and theirs_gain['damage'] >= self.my_hp:
             value -= WIN_VALUE
-        return value
+        return value, mine, mine_gain, theirs_gain
 
     def protect_column(self, rival_card):
         """Keep this column when pruning: its table values may be wrong."""
@@ -313,6 +318,49 @@ class TableReadyEvaluator:
         if value is not None:
             self.refined += 1
         return value
+
+
+class ValueNetReadyEvaluator(TableReadyEvaluator):
+    """수치표 칸 값에 가치망이 본 "배틀 뒤 국면의 승률 변화"를 더한다.
+
+    배틀 뒤 국면은 수치표 예측으로 만든다: 체력에서 예측 데미지를 빼고, FP는 판정 뒤 FP로 두고,
+    낸 카드는 손패에서 뺀다. 칸 값 = 수치표 값 + ``scale`` × (배틀 뒤 승률 − 지금 승률).
+    수치표 값 1이 배틀 한 번 승패이므로 ``scale`` 10이면 승률 10%p를 배틀 한 번으로 본다.
+    """
+
+    def __init__(self, observation, role, *, net, scale=10.0, **kwargs):
+        super().__init__(observation, role, **kwargs)
+        from .ai_positions import position_record
+
+        self.net = net
+        self.scale = scale
+        self.position = position_record(observation, role)
+        self.now = net.probability(self.position)
+
+    def after(self, mine, rival_card, mine_gain, theirs_gain):
+        me, rival = dict(self.position['me']), dict(self.position['rival'])
+        me['hp'] = max(0.0, _number(me.get('hp')) - theirs_gain['damage'])
+        rival['hp'] = max(0.0, _number(rival.get('hp')) - mine_gain['damage'])
+        me['fp'], rival['fp'] = mine_gain['fp'], theirs_gain['fp']
+        hand = list(me.get('hand') or [])
+        if _code(mine) in hand:
+            hand.remove(_code(mine))
+        me['hand'] = hand
+        known = list(rival.get('hand_known') or [])
+        if _code(rival_card) in known:
+            known.remove(_code(rival_card))
+        rival['hand_known'] = known
+        rival['hand_size'] = max(0, int(_number(rival.get('hand_size'))) - 1)
+        rival['recent'] = (list(rival.get('recent') or []) + [_code(rival_card)])[-6:]
+        return {**self.position, 'me': me, 'rival': rival}
+
+    def outcome(self, action, rival_card):
+        cell = super().outcome(action, rival_card)
+        if cell is None:
+            return None
+        value, mine, mine_gain, theirs_gain = cell
+        later = self.net.probability(self.after(mine, rival_card, mine_gain, theirs_gain))
+        return value + self.scale * (later - self.now), mine, mine_gain, theirs_gain
 
 
 # --- measuring the table -------------------------------------------------
@@ -511,7 +559,9 @@ def _averaged(rows):
 READY_EVAL_MODES = ('table', 'engine', 'base')
 
 
-def build_ready_evaluator(engine, observation, role, *, mode='table', weights=None, profile=None, engine_cells=True):
+def build_ready_evaluator(
+    engine, observation, role, *, mode='table', weights=None, profile=None, engine_cells=True, value_net=None,
+):
     """Ready-matrix evaluator for one decision, or ``None`` (printed stats only).
 
     ``table``: outcome table, with engine simulation only for cells whose
@@ -528,4 +578,12 @@ def build_ready_evaluator(engine, observation, role, *, mode='table', weights=No
         return EngineReadyEvaluator(engine, role, weights=weights) if engine_cells else None
     table, rates = table_for_profile(profile)
     refiner = EngineReadyEvaluator(engine, role, weights=weights) if engine_cells else None
+    if value_net and float(value_net.get('scale') or 0):
+        # value_net: {'path': value_net.json, 'scale': 10} (ai_value). 실험용, 운영 기본값은 끔.
+        from .ai_value import load_value_net
+
+        return ValueNetReadyEvaluator(
+            observation, role, net=load_value_net(str(value_net['path'])), scale=float(value_net.get('scale', 10.0)),
+            table=table, rates=rates, refiner=refiner,
+        )
     return TableReadyEvaluator(observation, role, table=table, rates=rates, refiner=refiner)

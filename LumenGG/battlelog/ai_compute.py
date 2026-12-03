@@ -15,6 +15,8 @@ Settings
 - ``LUMEN_AI_ENGINE_READY_EVAL`` (default ``True``): engine-simulated Ready
   cells. Under load (more queued decisions than ``LUMEN_AI_SHED_QUEUE``
   times the pool size) a decision falls back to base-stat cells.
+- ``LUMEN_AI_VALUE_NET`` / ``LUMEN_AI_VALUE_GET_SCALE``: value-net bonus on
+  get decisions (see ``game.ai_value.get_bonus_setting``). On by default.
 """
 
 import multiprocessing
@@ -23,6 +25,8 @@ import threading
 from concurrent.futures import ProcessPoolExecutor
 
 from django.conf import settings
+
+from .game.ai_value import get_bonus_setting
 
 SHED_QUEUE_FACTOR = 2
 _pool = None
@@ -104,6 +108,7 @@ def compute_decision(job):
     from .game.ai import choose_action
     from .game.ai_decisions import annotate_effect_codes
     from .game.ai_outcomes import build_ready_evaluator
+    from .game.ai_value import load_get_bonus
     from .game.engine import AutomaticGameEngine
 
     engine = AutomaticGameEngine(
@@ -124,6 +129,7 @@ def compute_decision(job):
     return choose_action(
         observation, role, weights=job['weights'], seed=job['seed'],
         profile=job['profile'], ready_evaluator=evaluator,
+        value_net=load_get_bonus(job.get('value_get')),
     )
 
 
@@ -138,6 +144,7 @@ def choose_ai_decision(job):
         'engine_eval': bool(job.get('engine_eval', True)) and _engine_eval_allowed(),
         'ready_eval': job.get('ready_eval') or getattr(settings, 'LUMEN_AI_READY_EVAL', 'table'),
         'table_engine_cells': getattr(settings, 'LUMEN_AI_TABLE_ENGINE_CELLS', False),
+        'value_get': get_bonus_setting(),
     }
     if not getattr(settings, 'LUMEN_AI_PROCESS_POOL', True):
         return compute_decision(job)
