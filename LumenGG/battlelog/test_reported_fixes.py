@@ -4011,7 +4011,7 @@ class SpeedLimitedDodgeUsesModifiedSpeedTests(SimpleTestCase):
         ability['effects'][0]['amount'] = -amount
         return ability
 
-    def judge(self, *, faster):
+    def judge(self, *, faster, prison_fp=0):
         shin = attack('shin', 'p1', frame=12, position='하단', special='하단 회피')
         prison = attack('prison', 'p2', frame=13, position='하단')
         rules = ruleset(shin, prison)
@@ -4020,7 +4020,8 @@ class SpeedLimitedDodgeUsesModifiedSpeedTests(SimpleTestCase):
             'abilities': [self.faster_by(faster)],
         }
         engine = AutomaticGameEngine.initialize(
-            base_state([shin], [prison]), rules, seed=f'shin-{faster}',
+            base_state([shin], [prison], p2_fp=prison_fp), rules,
+            seed=f'shin-{faster}-{prison_fp}',
             run_startup=False,
         )
         act = lambda role, kind: engine.submit_action(role, next(
@@ -4038,3 +4039,10 @@ class SpeedLimitedDodgeUsesModifiedSpeedTests(SimpleTestCase):
     def test_still_above_limit_after_effect_is_not_dodged(self):
         # 13 → 11속도: 여전히 10속도를 넘으므로 회피하지 못하고 빠른 쪽이 카운터한다.
         self.assertEqual(self.judge(faster=2), {'p1': 'countered', 'p2': 'counter'})
+
+    def test_fp_speed_up_is_not_counted_for_dodge_limit(self):
+        # 13 → 11속도(효과), FP 3으로 판정 속도는 8이지만 회피 제한은 FP를 빼고 11로 본다.
+        self.assertEqual(
+            self.judge(faster=2, prison_fp=3), {'p1': 'countered', 'p2': 'counter'},
+        )
+
