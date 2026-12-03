@@ -7,17 +7,33 @@ export interface LiveTarget {
   token: string;
 }
 
-export type AppMode = { kind: "fixtures" } | { kind: "live"; target: LiveTarget } | { kind: "lobby" };
+/** 지난 게임 다시 보기. seat는 그 게임에서 사람이 앉았던 자리 중 볼 시점(없으면 서버가 고른다). */
+export interface ReplayTarget {
+  token: string;
+  seat: Side | "";
+}
+
+export type AppMode =
+  | { kind: "fixtures" }
+  | { kind: "live"; target: LiveTarget }
+  | { kind: "replay"; target: ReplayTarget }
+  | { kind: "lobby" };
 
 /**
  * URL로 화면을 고른다.
  *   ?game=<view_token>&seat=p1&token=<seat_token>  실제 대전(좌석 생략 시 관전)
+ *   ?replay=<record_token>&seat=p1                   리플레이(지난 게임 다시 보기)
  *   ?fixtures#step=3&role=p1                         픽스처 보기(개발)
  *   (없음)                                           새 대전 만들기
  */
 export function readMode(search = location.search): AppMode {
   const query = new URLSearchParams(search);
   if (query.has("fixtures")) return { kind: "fixtures" };
+  const replay = query.get("replay");
+  if (replay) {
+    const seat = query.get("seat");
+    return { kind: "replay", target: { token: replay, seat: seat === "p1" || seat === "p2" ? seat : "" } };
+  }
   const view = query.get("game");
   if (view) {
     const seat = query.get("seat");
@@ -36,5 +52,13 @@ export function liveUrl(target: LiveTarget): string {
     query.set("seat", target.seat);
     query.set("token", target.token);
   }
+  return `${location.pathname}?${query}`;
+}
+
+export function replayUrl(target: ReplayTarget): string {
+  const query = new URLSearchParams({ replay: target.token });
+  if (target.seat) query.set("seat", target.seat);
+  const lang = new URLSearchParams(location.search).get("lang");
+  if (lang) query.set("lang", lang);
   return `${location.pathname}?${query}`;
 }

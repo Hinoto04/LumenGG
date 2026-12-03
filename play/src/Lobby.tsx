@@ -4,6 +4,7 @@ import { getJson, postJson } from "./net/http";
 import { lastGame } from "./net/live";
 import { QuickPanel, RoomPanel, rememberedRoom } from "./RoomLobby";
 import { completedLessons, startTutorial } from "./components/TutorialCoach";
+import { RecordsPanel } from "./components/Records";
 import { seconds as formatSeconds, t } from "./i18n";
 import { arrangeDecks, deckCharacters, DECK_SCOPES, DECK_SORTS, loadDeckListView, saveDeckListView, type DeckListView, type DeckSort } from "./deckListView";
 
@@ -349,6 +350,16 @@ const TUTORIAL_LEVELS: [string, string][] = [
   ["intermediate", "중급"],
 ];
 const TUTORIAL_FOLDERS_KEY = "lumen-play-tutorial-folders";
+/** 튜토리얼이 필요 없는 사용자가 로비에서 과정 카드를 접어 둔다(기기마다). */
+const TUTORIAL_HIDDEN_KEY = "lumen-play-tutorial-hidden";
+
+function storedTutorialHidden(): boolean {
+  try {
+    return localStorage.getItem(TUTORIAL_HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /** 사용자가 직접 접거나 편 단계 묶음(기기마다). 없으면 기본값(다음 단원이 있는 묶음만 펼침). */
 function savedFolders(): Record<string, boolean> {
@@ -368,6 +379,15 @@ function TutorialPanel() {
   const [starting, setStarting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [folders, setFolders] = useState<Record<string, boolean>>(savedFolders);
+  const [hidden, setHidden] = useState(storedTutorialHidden);
+  const hide = (value: boolean) => {
+    setHidden(value);
+    try {
+      localStorage.setItem(TUTORIAL_HIDDEN_KEY, value ? "1" : "0");
+    } catch {
+      /* 기억하지 못해도 이번 화면에는 적용된다 */
+    }
+  };
   useEffect(() => {
     getJson<{ tutorials: TutorialRow[] }>("/battlelog/play/api/tutorials/")
       .then((data) => setLessons(data.tutorials.filter((row) => row.available)))
@@ -387,77 +407,95 @@ function TutorialPanel() {
       setStarting(null);
     }
   };
-  return (
-    <aside className="lobby-aside" aria-label={t("튜토리얼")}>
-      <section className="lobby-card lobby-tutorial">
+  if (hidden) {
+    return (
+      <section className="lobby-card lobby-tutorial is-hidden" aria-label={t("튜토리얼")}>
         <span className="lobby-kicker">{t("튜토리얼")}</span>
-        <p>
-          {allDone
-            ? t("모든 단원을 마쳤습니다. 언제든 다시 해 볼 수 있어요.")
-            : t("처음이신가요? 단원마다 몇 분씩 직접 해 보며 기본 규칙을 배워 보세요.")}
-        </p>
-        {TUTORIAL_LEVELS.map(([level, label]) => {
-          const rows = lessons.filter((row) => (row.level ?? "basic") === level);
-          if (!rows.length) return null;
-          const done = rows.filter((row) => completed[row.id]).length;
-          const holdsNext = rows.some((row) => row.id === next?.id);
-          const open = folders[level] ?? (allDone ? level === TUTORIAL_LEVELS[0][0] : holdsNext);
-          const toggle = () => {
-            const changed = { ...folders, [level]: !open };
-            setFolders(changed);
-            try {
-              localStorage.setItem(TUTORIAL_FOLDERS_KEY, JSON.stringify(changed));
-            } catch {
-              /* 접힘 기억은 편의 기능일 뿐이다 */
-            }
-          };
-          return (
-            <div key={level} className={`tutorial-level ${open ? "is-open" : ""}`}>
-              <button
-                type="button"
-                className="tutorial-level-title"
-                aria-expanded={open}
-                aria-controls={`tutorial-level-${level}`}
-                onClick={toggle}
-              >
-                <span className="tutorial-level-chevron" aria-hidden="true">
-                  ▸
-                </span>
-                <span>{t(label)}</span>
-                <span className="tutorial-level-count">
-                  {done} / {rows.length}
-                </span>
-              </button>
-              <ol className="tutorial-lessons" id={`tutorial-level-${level}`} hidden={!open}>
-                {rows.map((row, index) => (
-                  <li key={row.id}>
-                    <button
-                      type="button"
-                      className={`${completed[row.id] ? "is-done" : ""} ${next?.id === row.id ? "is-next" : ""}`}
-                      disabled={!!starting}
-                      onClick={() => start(row.id)}
-                    >
-                      <span className="tutorial-lesson-no">{completed[row.id] ? "✓" : index + 1}</span>
-                      <span className="tutorial-lesson-text">
-                        <b>{row.title}</b>
-                        {row.summary && <small>{row.summary}</small>}
-                      </span>
-                      {starting === row.id && <span className="muted">{t("만드는 중…")}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          );
-        })}
-        {next && (
-          <button type="button" className="btn-primary" disabled={!!starting} onClick={() => start(next.id)}>
-            {next.id === lessons[0].id ? t("튜토리얼 시작") : t("이어서: {title}", { title: next.title })}
-          </button>
-        )}
-        {error && <p className="lobby-error">{error}</p>}
+        <button type="button" className="lobby-text-button" onClick={() => hide(false)}>
+          {t("다시 보이기")}
+        </button>
       </section>
-    </aside>
+    );
+  }
+  return (
+    <section className="lobby-card lobby-tutorial" aria-label={t("튜토리얼")}>
+      <div className="lobby-card-head">
+        <span className="lobby-kicker">{t("튜토리얼")}</span>
+        <button
+          type="button"
+          className="lobby-text-button"
+          onClick={() => hide(true)}
+          title={t("튜토리얼이 필요 없으면 접어 둘 수 있어요. 언제든 다시 보이게 할 수 있습니다.")}
+        >
+          {t("숨기기")}
+        </button>
+      </div>
+      <p>
+        {allDone
+          ? t("모든 단원을 마쳤습니다. 언제든 다시 해 볼 수 있어요.")
+          : t("처음이신가요? 단원마다 몇 분씩 직접 해 보며 기본 규칙을 배워 보세요.")}
+      </p>
+      {TUTORIAL_LEVELS.map(([level, label]) => {
+        const rows = lessons.filter((row) => (row.level ?? "basic") === level);
+        if (!rows.length) return null;
+        const done = rows.filter((row) => completed[row.id]).length;
+        const holdsNext = rows.some((row) => row.id === next?.id);
+        const open = folders[level] ?? (allDone ? level === TUTORIAL_LEVELS[0][0] : holdsNext);
+        const toggle = () => {
+          const changed = { ...folders, [level]: !open };
+          setFolders(changed);
+          try {
+            localStorage.setItem(TUTORIAL_FOLDERS_KEY, JSON.stringify(changed));
+          } catch {
+            /* 접힘 기억은 편의 기능일 뿐이다 */
+          }
+        };
+        return (
+          <div key={level} className={`tutorial-level ${open ? "is-open" : ""}`}>
+            <button
+              type="button"
+              className="tutorial-level-title"
+              aria-expanded={open}
+              aria-controls={`tutorial-level-${level}`}
+              onClick={toggle}
+            >
+              <span className="tutorial-level-chevron" aria-hidden="true">
+                ▸
+              </span>
+              <span>{t(label)}</span>
+              <span className="tutorial-level-count">
+                {done} / {rows.length}
+              </span>
+            </button>
+            <ol className="tutorial-lessons" id={`tutorial-level-${level}`} hidden={!open}>
+              {rows.map((row, index) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className={`${completed[row.id] ? "is-done" : ""} ${next?.id === row.id ? "is-next" : ""}`}
+                    disabled={!!starting}
+                    onClick={() => start(row.id)}
+                  >
+                    <span className="tutorial-lesson-no">{completed[row.id] ? "✓" : index + 1}</span>
+                    <span className="tutorial-lesson-text">
+                      <b>{row.title}</b>
+                      {row.summary && <small>{row.summary}</small>}
+                    </span>
+                    {starting === row.id && <span className="muted">{t("만드는 중…")}</span>}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        );
+      })}
+      {next && (
+        <button type="button" className="btn-primary" disabled={!!starting} onClick={() => start(next.id)}>
+          {next.id === lessons[0].id ? t("튜토리얼 시작") : t("이어서: {title}", { title: next.title })}
+        </button>
+      )}
+      {error && <p className="lobby-error">{error}</p>}
+    </section>
   );
 }
 
@@ -597,7 +635,12 @@ export function Lobby() {
           )}
         </div>
         {/* 넓은 화면은 오른쪽 옆 열에 늘 붙어 있고, 좁은 화면은 대전 설정 아래에 온다. */}
-        {!rivalUrl && <TutorialPanel />}
+        {!rivalUrl && (
+          <aside className="lobby-aside" aria-label={t("튜토리얼과 전적")}>
+            <TutorialPanel />
+            <RecordsPanel />
+          </aside>
+        )}
       </div>
     </main>
   );

@@ -49,6 +49,14 @@ def broadcast_battle_session(session):
 
 
 def broadcast_simulator_session(session):
+    _notify_simulator_session(session)
+    # 전적·리플레이 장면(play_records). 화면에 먼저 알린 뒤 남긴다.
+    from .play_records import capture
+
+    capture(session)
+
+
+def _notify_simulator_session(session):
     channel_layer = get_channel_layer()
     if channel_layer is None:
         return

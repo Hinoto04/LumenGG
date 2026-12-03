@@ -4531,6 +4531,12 @@ body.play-lobby-page #root.play-embedded {
 .lobby-aside {
   width: min(30em, 100%);
   display: grid;
+  gap: 1em;
+  align-content: start;
+}
+
+.lobby-aside:empty {
+  display: none;
 }
 
 .lobby-aside .lobby-card {
@@ -4583,7 +4589,7 @@ body.play-lobby-page #root.play-embedded {
       gap: 1.2em 1.6em;
     }
 
-    .lobby-layout:has(> .lobby-aside) {
+    .lobby-layout:has(> .lobby-aside:not(:empty)) {
       width: min(100%, 86em);
       grid-template-columns: minmax(0, 1fr) minmax(18em, 22em);
     }
@@ -5088,4 +5094,270 @@ body.play-lobby-page #root.play-embedded {
     flex: 1;
     max-width: none;
   }
+}
+
+/* 로비 카드 머리줄: 제목(kicker)과 오른쪽의 작은 글자 버튼(튜토리얼 숨기기, 전적 합계) */
+.lobby-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8em;
+}
+
+.lobby-text-button {
+  padding: 0.15em 0.3em;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85em;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+  justify-self: center;
+}
+
+.lobby-text-button:hover,
+.lobby-text-button:focus-visible {
+  color: var(--text);
+}
+
+/* 숨긴 튜토리얼: 한 줄로 접어 두고 다시 보이기만 남긴다 */
+.lobby-tutorial.is-hidden {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7em 1.1em;
+  border-color: var(--line-solid);
+}
+
+/* 전적(components/Records.tsx) */
+.lobby-records {
+  gap: 0.7em;
+}
+
+.record-summary {
+  font-weight: 800;
+  font-size: 0.9em;
+}
+
+.record-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35em;
+}
+
+.record-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.45em 0.6em;
+  border-radius: 0.6em;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.record-row:hover,
+a.record-row:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.record-result {
+  flex: none;
+  min-width: 2.6em;
+  text-align: center;
+  padding: 0.15em 0.4em;
+  border-radius: 0.4em;
+  font-size: 0.8em;
+  font-weight: 900;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+}
+
+.record-result.is-win {
+  background: rgba(47, 213, 138, 0.18);
+  color: #2fd58a;
+}
+
+.record-result.is-loss {
+  background: rgba(240, 90, 90, 0.18);
+  color: #ff7b7b;
+}
+
+.record-icon {
+  flex: none;
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.record-icon.is-empty {
+  display: inline-block;
+}
+
+.record-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.record-text b,
+.record-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-text small {
+  color: var(--muted);
+}
+
+.record-replay {
+  flex: none;
+  font-size: 0.8em;
+  color: var(--accent);
+}
+
+.record-note {
+  margin: 0;
+  font-size: 0.8em;
+}
+
+/* 리플레이(components/Replay.tsx): 오른쪽 위 재생 막대. 실제 대전의 메뉴 버튼 자리다. */
+.replay-bar {
+  position: fixed;
+  top: 0.5em;
+  right: var(--gutter);
+  z-index: 39;
+  display: grid;
+  gap: 0.35em;
+  width: min(25em, calc(100vw - 2 * var(--gutter)));
+  padding: 0.45em 0.6em;
+  border-radius: 0.7em;
+  border: 1px solid var(--line);
+  background: rgba(20, 20, 20, 0.82);
+  backdrop-filter: blur(4px);
+  font-size: 0.9em;
+}
+
+.replay-head,
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  min-width: 0;
+}
+
+.replay-tag {
+  font-weight: 900;
+  color: var(--accent);
+  font-size: 0.85em;
+}
+
+.replay-scene {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.replay-result {
+  font-weight: 900;
+}
+
+.replay-result.is-win {
+  color: #2fd58a;
+}
+
+.replay-result.is-loss {
+  color: #ff7b7b;
+}
+
+.replay-exit {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 0 0.3em;
+}
+
+.replay-exit:hover {
+  color: var(--text);
+}
+
+.replay-controls button {
+  flex: none;
+  min-width: 2em;
+  padding: 0.2em 0.45em;
+  border-radius: 0.4em;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.replay-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.replay-controls .replay-play {
+  background: var(--accent);
+  color: #1a1206;
+  border-color: transparent;
+}
+
+.replay-controls input[type="range"] {
+  flex: 1;
+  min-width: 3em;
+  accent-color: var(--accent);
+}
+
+.replay-count {
+  flex: none;
+  font-size: 0.85em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-seat {
+  flex: none;
+  font-size: 0.8em;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.replay-error {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1em;
+  background: var(--bg-1, #111);
+  text-align: center;
+}
+
+/* 휴대폰: 재생 막대를 위쪽 가운데에 좁게 두고 상대 손패를 가리지 않게 한다 */
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
+  .replay-bar {
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    width: min(23em, calc(100vw - 2 * var(--gutter)));
+    font-size: 0.8em;
+    padding: 0.35em 0.5em;
+  }
+}
+
+/* 리플레이에는 제한 시간과 "상대 차례" 표시가 의미 없다(그때의 시계일 뿐이다). */
+.app.is-replay .clock-badge,
+.app.is-replay .btn-primary.is-waiting {
+  display: none;
 }

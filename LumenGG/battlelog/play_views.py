@@ -406,3 +406,46 @@ def play_quick(req, body):
 
     room, token = quick_match(req.user, body)
     return _room_json(room, token, status=201)
+
+
+# ---------------------------------------------------------------------------
+# 전적 · 리플레이 (play_records.py)
+
+@require_GET
+def play_records(req):
+    """로그인한 계정의 최근 전적과 합계."""
+    from .play_records import user_records
+
+    if not req.user.is_authenticated:
+        return JsonResponse({'records': [], 'summary': None, 'login_required': True})
+    return JsonResponse(user_records(req.user))
+
+
+def _replay_record(token):
+    from .models import SimulatorGameRecord
+
+    return get_object_or_404(SimulatorGameRecord, token=str(token or ''))
+
+
+@require_GET
+def play_replay(req, token):
+    """리플레이 장면. ``?seat=p1|p2``로 시점을 고른다(그 자리에 사람이 앉았던 경우만)."""
+    from .play_records import replay_available, replay_payload
+
+    record = _replay_record(token)
+    if not replay_available(record):
+        return JsonResponse({'ok': False, 'error': '리플레이를 볼 수 없습니다. 보관 기간이 지났거나 기록되지 않은 게임입니다.'}, status=404)
+    user = req.user if req.user.is_authenticated else None
+    return JsonResponse(replay_payload(record, str(req.GET.get('seat') or ''), user))
+
+
+@require_GET
+def play_replay_card_metadata(req, token):
+    """리플레이 카드 이미지·효과문. 세션이 지워진 뒤에도 볼 수 있도록 기록 토큰으로 받는다."""
+    from .simulator_services import serialize_simulator_card_metadata
+    from .views import _simulator_card_ids
+
+    _replay_record(token)
+    return JsonResponse({
+        'cards': serialize_simulator_card_metadata(_simulator_card_ids(req), language=get_language(req)),
+    })

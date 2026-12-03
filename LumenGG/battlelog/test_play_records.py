@@ -1,0 +1,168 @@
+"""전적과 리플레이(play_records.py): 장면 기록, 게임 종료 시 압축, 목록·리플레이 API, 정리."""
+
+import uuid
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from deck import test_regulations as fixtures
+
+from .models import SimulatorGameRecord, SimulatorReplayFrame
+from .play_records import capture, cleanup, load_replay
+from .preparation_services import perform_simulator_preparation
+from .realtime import broadcast_simulator_session
+from .simulator_services import create_simulator_session
+
+
+class PlayRecordTests(TestCase):
+    setUp_regulation = fixtures.RegulationTests.setUp
+
+    def setUp(self):
+        from .game.catalog import build_ruleset_snapshot
+        from .models import RulesetRelease
+
+        self.setUp_regulation()
+        self.guest = User.objects.create_user('guest')
+        self.release = RulesetRelease.objects.create(
+            version='test-records', content_hash='e' * 64, snapshot=build_ruleset_snapshot(),
+        )
+        patcher = patch('battlelog.automatic_services.automatic_mode_release', return_value=self.release)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def start(self, seat_users=None):
+        session = create_simulator_session(
+            'A', 'B', self.deck, self.deck, mode='automatic',
+            seat_users=seat_users if seat_users is not None else {'p1': self.user.id, 'p2': self.guest.id},
+        )
+        for side in ('p1', 'p2'):
+            session = perform_simulator_preparation(session, {
+                'request_id': str(uuid.uuid4()), 'expected_version': session.document['preparation']['version'],
+                'preparation_action': 'ready', 'seat': side,
+                'seat_token': session.player1_token if side == 'p1' else session.player2_token,
+            })
+        self.assertEqual(session.document['preparation']['status'], 'playing')
+        return session
+
+    def act(self, session, side, action_type):
+        from .automatic_services import automatic_observation, perform_automatic_command
+
+        action = next(a for a in automatic_observation(session, side, include_state=False)['legal_actions'] if a['type'] == action_type)
+        return perform_automatic_command(session, {
+            'command_id': str(uuid.uuid4()), 'action_id': action['action_id'], 'expected_version': session.version,
+            'seat': side, 'seat_token': session.player1_token if side == 'p1' else session.player2_token,
+        })
+
+    def concede(self, session, side='p1'):
+        # 시작 패 확인을 마쳐야 기권할 수 있다.
+        for seat in ('p1', 'p2'):
+            session = self.act(session, seat, 'confirm_opening_review')
+        return self.act(session, side, 'concede')
+
+    def test_frames_are_recorded_per_seat_and_compressed_when_the_game_ends(self):
+        session = self.start()
+        broadcast_simulator_session(session)
+        broadcast_simulator_session(session)  # 새 이벤트가 없으면 장면을 더하지 않는다
+        record = SimulatorGameRecord.objects.get(session=session)
+        self.assertEqual((record.status, record.frame_count, record.seats), ('playing', 1, ['p1', 'p2']))
+        frame = SimulatorReplayFrame.objects.get(record=record).data
+        self.assertEqual(set(frame), {'p1', 'p2'})
+        self.assertEqual(frame['p1']['role'], 'p1')
+        self.assertEqual(frame['p1']['legal_actions'], [])
+        self.assertNotIn('player1_url', frame['p1'])
+        self.assertEqual(frame['p1']['events'], [])
+        # 각 자리의 장면은 그 자리에서 보이던 것만 담는다(상대의 비공개 카드는 가려져 있다).
+        opponent_zones = frame['p1']['state']['players']['p2']['zones']
+        self.assertTrue(any(card['hidden'] for cards in opponent_zones.values() for card in cards))
+
+        session = self.concede(session, 'p1')
+        broadcast_simulator_session(session)
+        record.refresh_from_db()
+        self.assertEqual((record.status, record.winner, record.reason), ('finished', 'p2', 'concede'))
+        self.assertEqual(record.frame_count, 2)  # 시작 패 확인과 기권은 한 장면으로 이어 본다
+        self.assertFalse(SimulatorReplayFrame.objects.filter(record=record).exists())
+        frames = load_replay(record)
+        self.assertEqual(len(frames), 2)
+        self.assertTrue(any(event['type'] == 'game_finished' for event in frames[1]['p1']['events']))
+        self.assertGreater(frames[1]['p1']['version'], frames[0]['p1']['version'])
+
+        # 끝난 뒤의 알림은 기록을 바꾸지 않는다.
+        broadcast_simulator_session(session)
+        record.refresh_from_db()
+        self.assertEqual(record.frame_count, 2)
+
+    def test_games_without_a_signed_in_seat_or_tutorials_are_not_recorded(self):
+        session = self.start(seat_users={})
+        capture(session)
+        self.assertFalse(SimulatorGameRecord.objects.exists())
+
+    def test_record_list_and_replay_api(self):
+        session = self.start()
+        capture(session)
+        capture(self.concede(session, 'p1'))
+        record = SimulatorGameRecord.objects.get()
+
+        response = self.client.get(reverse('battlelog:playRecords'))
+        self.assertTrue(response.json()['login_required'])
+
+        self.client.force_login(self.user)
+        data = self.client.get(reverse('battlelog:playRecords')).json()
+        self.assertEqual(data['summary'], {'win': 0, 'loss': 1, 'draw': 0})
+        row = data['records'][0]
+        self.assertEqual((row['side'], row['result'], row['kind'], row['replay']), ('p1', 'loss', 'pvp', True))
+        self.assertEqual(row['replay_url'], f'/battlelog/play/?replay={record.token}&seat=p1')
+
+        self.client.force_login(self.guest)
+        self.assertEqual(self.client.get(reverse('battlelog:playRecords')).json()['records'][0]['result'], 'win')
+
+        self.client.logout()
+        replay = self.client.get(reverse('battlelog:playReplay', args=[record.token]), {'seat': 'p2'}).json()
+        self.assertEqual((replay['seat'], replay['seats'], len(replay['frames'])), ('p2', ['p1', 'p2'], 2))
+        self.assertEqual(replay['frames'][0]['role'], 'p2')
+        self.assertEqual(self.client.get(reverse('battlelog:playReplay', args=['missing'])).status_code, 404)
+
+        card_id = next(
+            card['card_id'] for cards in replay['frames'][0]['state']['players']['p2']['zones'].values()
+            for card in cards if not card['hidden'] and card.get('card_id')
+        )
+        metadata = self.client.get(reverse('battlelog:playReplayCardMetadata', args=[record.token]), {'ids': card_id}).json()
+        self.assertIn(str(card_id), metadata['cards'])
+
+    def test_app_endpoint_returns_an_absolute_replay_url(self):
+        from rest_framework.test import APIClient
+
+        session = self.start()
+        capture(session)
+        capture(self.concede(session, 'p1'))
+        record = SimulatorGameRecord.objects.get()
+
+        self.assertTrue(APIClient().get('/api/mobile/v1/simulator/records').json()['login_required'])
+        client = APIClient()
+        client.force_authenticate(self.guest)
+        row = client.get('/api/mobile/v1/simulator/records').json()['records'][0]
+        self.assertEqual((row['side'], row['result']), ('p2', 'win'))
+        self.assertEqual(row['replay_url'], f'http://testserver/battlelog/play/?replay={record.token}&seat=p2')
+
+    def test_cleanup_closes_abandoned_games_and_expires_old_replays(self):
+        session = self.start()
+        capture(session)
+        session.delete()
+        record = SimulatorGameRecord.objects.get()
+        self.assertIsNone(record.session_id)
+        cleanup()
+        record.refresh_from_db()
+        self.assertEqual(record.status, 'abandoned')
+        self.assertEqual(len(load_replay(record)), 1)
+
+        SimulatorGameRecord.objects.filter(id=record.id).update(finished_at=timezone.now() - timedelta(days=31))
+        cleanup()
+        record.refresh_from_db()
+        self.assertIsNone(record.replay)
+        self.client.force_login(self.user)
+        row = self.client.get(reverse('battlelog:playRecords')).json()['records'][0]
+        self.assertEqual((row['result'], row['replay']), ('abandoned', False))
+        self.assertEqual(self.client.get(reverse('battlelog:playReplay', args=[record.token])).status_code, 404)

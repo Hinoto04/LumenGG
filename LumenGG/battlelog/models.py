@@ -656,3 +656,86 @@ class SimulatorPlayerSettings(models.Model):
 
     def __str__(self):
         return f'{self.user} 시뮬레이터 설정'
+
+
+class SimulatorGameRecord(models.Model):
+    """자동 판정 대전 한 게임의 전적과 리플레이(``play_records.py``).
+
+    덱 준비를 거친 대전(AI·방·퀵 매치)에서 로그인한 플레이어가 앉은 게임만 남긴다. 진행 중에는
+    장면을 ``SimulatorReplayFrame``에 쌓고, 끝나면 압축해 ``replay``에 합친다. 세션은 한 시간 뒤
+    지워지지만 전적은 남는다. 리플레이 본문은 보관 기간이 지나면 지우고 전적 줄만 남긴다.
+    """
+
+    STATUS_PLAYING = 'playing'
+    STATUS_FINISHED = 'finished'
+    STATUS_ABANDONED = 'abandoned'
+    STATUS_CHOICES = [
+        (STATUS_PLAYING, '진행 중'),
+        (STATUS_FINISHED, '끝남'),
+        (STATUS_ABANDONED, '중단'),
+    ]
+
+    token = models.CharField(max_length=64, unique=True)
+    session = models.ForeignKey(
+        LumenSimulatorSession, on_delete=models.SET_NULL, related_name='game_records', null=True, blank=True,
+    )
+    game_number = models.PositiveIntegerField(default=1)
+    player1_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name='+', null=True, blank=True,
+    )
+    player2_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, related_name='+', null=True, blank=True,
+    )
+    player1_name = models.CharField(max_length=60, default='')
+    player2_name = models.CharField(max_length=60, default='')
+    player1_controller = models.CharField(max_length=12, default='human')
+    player2_controller = models.CharField(max_length=12, default='human')
+    # {"id", "name", "icon_img"} — 캐릭터가 지워지거나 바뀌어도 그때 모습을 보여 준다.
+    player1_character = models.JSONField(default=dict, blank=True)
+    player2_character = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_PLAYING)
+    winner = models.CharField(max_length=2, blank=True, default='')
+    reason = models.CharField(max_length=60, blank=True, default='')
+    turns = models.PositiveIntegerField(default=0)
+    match_format = models.CharField(max_length=12, blank=True, default='')
+    ruleset_version = models.CharField(max_length=60, blank=True, default='')
+    # 장면을 기록한 시점(사람 자리). 예: ["p1"]
+    seats = models.JSONField(default=list, blank=True)
+    frame_count = models.PositiveIntegerField(default=0)
+    last_event_count = models.PositiveIntegerField(default=0)
+    # xz(lzma)로 압축한 JSON {"frames": [{"p1": envelope, ...}, ...]}. 보관 기간이 지나면 비운다.
+    replay = models.BinaryField(null=True, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-started_at']
+        verbose_name = '대전 전적'
+        verbose_name_plural = '대전 전적'
+        constraints = [
+            models.UniqueConstraint(fields=['session', 'game_number'], name='unique_simulator_game_record'),
+        ]
+        indexes = [
+            models.Index(fields=['player1_user', '-started_at']),
+            models.Index(fields=['player2_user', '-started_at']),
+            models.Index(fields=['status', 'updated_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.player1_name} vs {self.player2_name} ({self.get_status_display()})'
+
+
+class SimulatorReplayFrame(models.Model):
+    """진행 중인 게임의 리플레이 장면 하나. 게임이 끝나면 ``SimulatorGameRecord.replay``로 합치고 지운다."""
+
+    record = models.ForeignKey(SimulatorGameRecord, on_delete=models.CASCADE, related_name='frames')
+    index = models.PositiveIntegerField()
+    # 자리별 envelope {"p1": {...}}. 행동 목록·주소처럼 다시 볼 때 필요 없는 것은 뺀다.
+    data = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ['record', 'index']
+        constraints = [
+            models.UniqueConstraint(fields=['record', 'index'], name='unique_simulator_replay_frame'),
+        ]

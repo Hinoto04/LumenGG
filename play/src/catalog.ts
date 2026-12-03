@@ -70,6 +70,7 @@ export function cardDetailText(view: CardView | null): string {
 // 실제 연결: 상태에 보이는 card_id 중 아직 없는 것만 card-metadata로 받는다.
 
 const requested = new Set<string>();
+/** card-metadata 주소(대전은 세션, 리플레이는 기록) */
 let source: string | null = null;
 
 function visibleCardIds(envelope: PlayEnvelope): string[] {
@@ -85,14 +86,20 @@ function visibleCardIds(envelope: PlayEnvelope): string[] {
 }
 
 export function syncCatalog(viewToken: string, envelope: PlayEnvelope): void {
-  source = viewToken;
+  source = `/battlelog/simulator/${encodeURIComponent(viewToken)}/card-metadata/`;
   requestCards(visibleCardIds(envelope));
+}
+
+/** 리플레이: 세션이 지워진 뒤에도 기록 토큰으로 카드 정보를 받는다. */
+export function syncReplayCatalog(recordToken: string, envelopes: PlayEnvelope[]): void {
+  source = `/battlelog/play/api/replays/${encodeURIComponent(recordToken)}/card-metadata/`;
+  requestCards(envelopes.flatMap(visibleCardIds));
 }
 
 /** 이벤트로 처음 드러난 카드처럼 상태 밖에서 알게 된 card_id도 받아 둔다. */
 export function requestCards(ids: (string | number | null | undefined)[]): void {
-  const viewToken = source;
-  if (!viewToken) return;
+  const endpoint = source;
+  if (!endpoint) return;
   const known = useCatalog.getState().cards;
   const missing = [...new Set(ids.filter((id) => id != null).map(String))].filter(
     (id) => !known[id] && !requested.has(id),
@@ -100,7 +107,7 @@ export function requestCards(ids: (string | number | null | undefined)[]): void 
   for (let start = 0; start < missing.length; start += 200) {
     const batch = missing.slice(start, start + 200);
     batch.forEach((id) => requested.add(id));
-    fetch(`/battlelog/simulator/${encodeURIComponent(viewToken)}/card-metadata/?ids=${batch.join(",")}`)
+    fetch(`${endpoint}?ids=${batch.join(",")}`)
       .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
       .then((data: { cards?: Record<string, CardMeta> }) => useCatalog.getState().merge(data.cards ?? {}))
       .catch(() => batch.forEach((id) => requested.delete(id)));

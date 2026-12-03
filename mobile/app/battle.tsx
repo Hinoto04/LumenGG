@@ -9,6 +9,7 @@ import {
   createRoom,
   fetchAiDecks,
   fetchPublicDecks,
+  fetchRecords,
   joinRoom,
   joinedRoom,
   lastBattle,
@@ -25,6 +26,7 @@ import {
   setRoomReady,
   type AiDeck,
   type BattleMode,
+  type BattleRecords,
   type LastBattle,
 } from "../src/battle";
 import {
@@ -333,6 +335,92 @@ function SeatCard({ seat, label, character }: { seat: RoomSeat; label: string; c
  * 사람끼리 대전은 각자 자기 덱만 고른다(서버 battlelog/play_rooms.py). 덱은 서버에 저장된(동기화된) 덱만 쓸 수 있다.
  * 대전 화면은 WebView(/play)로 연다.
  */
+const RECORD_RESULTS: Record<string, string> = {
+  win: "승리",
+  loss: "패배",
+  draw: "무승부",
+  abandoned: "중단",
+  playing: "진행 중",
+};
+
+/**
+ * 최근 전적(서버 battlelog/play_records.py). 로그인한 계정만 보인다.
+ * 리플레이가 남은 게임은 눌러서 대전 화면(WebView)으로 다시 본다.
+ */
+function RecordList({ characterOf }: { characterOf: (id?: number | null) => Character | undefined }) {
+  const { user, t } = useApp();
+  const [data, setData] = useState<BattleRecords | null>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!user) {
+        setData(null);
+        return;
+      }
+      let alive = true;
+      fetchRecords()
+        .then((loaded) => alive && setData(loaded))
+        .catch(() => alive && setData(null));
+      return () => {
+        alive = false;
+      };
+    }, [user?.id]),
+  );
+
+  if (!user || !data || data.login_required) return null;
+  const rows = expanded ? data.records : data.records.slice(0, 5);
+  return (
+    <View style={[styles.panel, { marginTop: space.lg }]}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text style={styles.title}>{t("전적")}</Text>
+        {data.summary && (
+          <Text style={[styles.text, { fontWeight: "700" }]}>
+            {t("{win}승 {loss}패").replace("{win}", String(data.summary.win)).replace("{loss}", String(data.summary.loss))}
+          </Text>
+        )}
+      </View>
+      {!data.records.length ? (
+        <Text style={styles.muted}>{t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")}</Text>
+      ) : (
+        rows.map((row) => {
+          const color = row.result === "win" ? "#2fd58a" : row.result === "loss" ? "#ff7b7b" : colors.muted;
+          const details = [
+            row.kind === "ai" ? "AI" : "",
+            row.started_at ? new Date(row.started_at).toLocaleDateString() : "",
+            row.turns > 0 ? t("{n}턴").replace("{n}", String(row.turns)) : "",
+          ].filter(Boolean);
+          return (
+            <Pressable
+              key={row.token}
+              accessibilityRole={row.replay ? "button" : undefined}
+              disabled={!row.replay}
+              onPress={() => router.push({ pathname: "/play", params: { url: row.replay_url } })}
+              style={battleStyles.recordRow}
+            >
+              <Text style={[battleStyles.recordResult, { color }]}>{t(RECORD_RESULTS[row.result] ?? row.result)}</Text>
+              <CharacterAvatar character={characterOf(row.opponent.character.id)} size={32} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.text, { fontWeight: "700" }]} numberOfLines={1}>
+                  {row.opponent.name}
+                </Text>
+                <Text style={styles.muted} numberOfLines={1}>
+                  {details.join(" · ")}
+                </Text>
+              </View>
+              {row.replay && <Icon name="play-circle-outline" size={22} color={colors.accent} />}
+            </Pressable>
+          );
+        })
+      )}
+      {data.records.length > 5 && (
+        <Button label={expanded ? "접기" : "더 보기"} size="sm" onPress={() => setExpanded((value) => !value)} />
+      )}
+      <Text style={styles.muted}>{t("리플레이는 30일 동안 볼 수 있습니다.")}</Text>
+    </View>
+  );
+}
+
 export default function Battle() {
   const { decks, catalog, language, user, bookmarks, t } = useApp();
   const [tab, setTab] = useState<Tab>("ai");
@@ -953,6 +1041,8 @@ export default function Battle() {
       {tab === "room" && roomTab}
       {tab === "quick" && quickTab}
 
+      <RecordList characterOf={characterOf} />
+
       <BottomSheet
         visible={!!picker}
         title={picker?.title || ""}
@@ -1029,6 +1119,13 @@ const battleStyles = StyleSheet.create({
     backgroundColor: colors.panel,
   },
   seatLabel: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  recordRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingVertical: space.xs,
+  },
+  recordResult: { width: 44, fontSize: 13, fontWeight: "800", textAlign: "center" },
   resume: {
     flexDirection: "row",
     alignItems: "center",

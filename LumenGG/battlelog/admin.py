@@ -22,6 +22,7 @@ from .models import (
     RulesetRelease,
     SimulatorAIDeck,
     SimulatorAIPolicy,
+    SimulatorGameRecord,
 )
 
 
@@ -77,6 +78,23 @@ class LumenSimulatorSessionAdmin(admin.ModelAdmin):
     list_filter = ['mode', 'player1_controller', 'player2_controller', 'ruleset_release', 'ai_policy']
     search_fields = ['player1_name', 'player2_name', 'view_token', 'player1_token', 'player2_token']
     readonly_fields = ['view_token', 'player1_token', 'player2_token', 'created_at', 'updated_at']
+
+
+@admin.register(SimulatorGameRecord)
+class SimulatorGameRecordAdmin(admin.ModelAdmin):
+    """대전 전적(play_records.py). 리플레이 본문(압축)은 목록·편집 화면에 싣지 않는다."""
+
+    list_display = ['id', 'player1_name', 'player2_name', 'status', 'winner', 'reason', 'turns', 'frame_count', 'started_at', 'finished_at']
+    list_filter = ['status', 'player1_controller', 'player2_controller']
+    search_fields = ['player1_name', 'player2_name', 'token', 'player1_user__username', 'player2_user__username']
+    exclude = ['replay']
+    readonly_fields = [
+        'token', 'session', 'game_number', 'player1_user', 'player2_user', 'player1_character', 'player2_character',
+        'seats', 'frame_count', 'last_event_count', 'started_at', 'finished_at', 'updated_at',
+    ]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).defer('replay')
 
 
 @admin.register(SimulatorAIPolicy)

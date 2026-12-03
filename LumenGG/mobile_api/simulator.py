@@ -115,3 +115,17 @@ def quick_status(request):
     """퀵 매치 메뉴: 지금 매칭을 기다리는 플레이어 수(전체·진행 방식별). 숫자만 준다."""
     # 여러 방식을 받아들이는 사람은 방식별 인원에 각각 들어가므로 전체 인원은 따로 센다.
     return Response({'ok': True, 'waiting': play_rooms.quick_waiting_count(), 'formats': play_rooms.quick_waiting_counts()})
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def records(request):
+    """앱의 전적 목록(JWT 계정). 리플레이 주소는 WebView로 여는 절대 주소다(battlelog/play_records.py)."""
+    from battlelog.play_records import user_records
+
+    if not request.user.is_authenticated:
+        return Response({'records': [], 'summary': None, 'login_required': True})
+    data = user_records(request.user)
+    for row in data['records']:
+        row['replay_url'] = request.build_absolute_uri(row['replay_url'])
+    return Response(data)

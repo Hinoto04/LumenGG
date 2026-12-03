@@ -12,6 +12,7 @@ import { PlayerSheet } from "./components/Manual";
 import { CardSidePanel, SelectionPopover, useCompact } from "./components/Selection";
 import { GameOver, LiveBar } from "./components/GameChrome";
 import { PanelToggle } from "./components/PanelToggle";
+import { ReplayBar, replaySubmit } from "./components/Replay";
 import { PauseNotice, RewindPrompt } from "./components/SystemUi";
 import { CardInspector, Notice, ZoneSheet } from "./components/Overlays";
 import { isEmbedded } from "./dev/DevicePreview";
@@ -81,10 +82,14 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
         submitAction(action, selections);
         return;
       }
+      if (mode.kind === "replay") {
+        replaySubmit();
+        return;
+      }
       console.info("[play] action", action.type, action.action_id, action.payload, selections);
       flash(t("픽스처 모드: \"{label}\" 행동은 보내지 않습니다", { label: action.label }));
     },
-    [flash, live],
+    [flash, live, mode.kind],
   );
   const onAction = useCallback((action: Parameters<SubmitAction>[0]) => onSubmit(action), [onSubmit]);
 
@@ -96,8 +101,9 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
   }, [envelope]);
 
   return (
-    <div className="app">
+    <div className={`app ${mode.kind === "replay" ? "is-replay" : ""}`}>
       {mode.kind === "fixtures" && import.meta.env.DEV && <FixtureBar headless={isEmbedded()} />}
+      {mode.kind === "replay" && <ReplayBar target={mode.target} />}
       {live && <LiveBar envelope={envelope} onSubmit={onSubmit} />}
       {envelope && isPreparing(envelope) ? (
         <PreparationScreen key={`${envelope.preparation?.game_number}`} envelope={envelope} />

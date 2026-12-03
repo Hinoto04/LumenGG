@@ -541,6 +541,43 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 | `GET /battlelog/play/api/tutorials/` | `{tutorials: [{id, title, steps, available}]}` |
 | `POST /battlelog/play/api/tutorial/` 본문 `{lesson}` | 로그인 불필요. `{ok, view_token, seats: {p1}, urls: {p1, viewer}}`(201). 준비 안 됨 503, 주소당 10분 20회 초과 429 |
 
+튜토리얼이 필요 없는 사용자는 로비의 튜토리얼 카드에서 "숨기기"를 눌러 한 줄로 접어 둔다. 기기에 기억하고(`localStorage`
+`lumen-play-tutorial-hidden`), "다시 보이기"로 되돌린다.
+
+## 전적과 리플레이
+
+서버 `battlelog/play_records.py`, 모델 `SimulatorGameRecord`·`SimulatorReplayFrame`.
+
+- 기록 대상: 덱 준비를 거친 자동 판정 대전(AI·방·퀵 매치)에서 로그인한 계정이 앉은 게임(`seat_users`).
+  튜토리얼·시나리오·수동 대전, 계정 없이 시작한 대전은 남기지 않는다. 같은 상대와 이어 하는 매치는 게임마다 한 줄이다.
+- 장면: `broadcast_simulator_session`이 화면에 알린 뒤 `play_records.capture`가 새 이벤트가 있으면 사람 자리마다
+  그 자리의 envelope를 한 장씩 남긴다. 행동 목록·시계·주소는 빼고 덱 준비 정보는 단계 값만 남긴다.
+  envelope의 `events`에는 지난 장면 뒤에 생긴 이벤트만 들어 있다. 실패해도 대전에는 영향이 없다(로그만 남김).
+- 시점: 그 자리에서 보이던 그대로다. 상대 손패처럼 비공개였던 카드는 리플레이에서도 가려져 있다.
+  사람끼리 대전은 두 자리를 다 남기므로 리플레이에서 "상대 시점"으로 바꿀 수 있다.
+- 끝: 게임이 끝나면 장면을 xz로 압축해 `replay`에 합치고 장면 행을 지운다(4턴 37장면 약 22KB).
+  끝나지 않고 세션이 사라졌거나 3시간 움직임이 없으면 `cleanup_battle_sessions`가 "중단"으로 닫는다.
+- 보관: 리플레이 본문은 30일 뒤 비우고 전적 줄은 남긴다.
+
+| 주소 | 설명 |
+|---|---|
+| `GET /battlelog/play/api/records/` | 로그인 계정의 최근 50게임 `{records: [...], summary: {win, loss, draw}}`. 비로그인은 `{login_required: true}` |
+| `GET /api/mobile/v1/simulator/records` | 앱(JWT). 같은 형태이고 `replay_url`이 절대 주소다 |
+| `GET /battlelog/play/api/replays/<token>/?seat=p1` | `{record, seat, seats, frames: [envelope…]}`. 토큰을 아는 사람은 볼 수 있다. 없거나 보관 기간이 지나면 404 |
+| `GET /battlelog/play/api/replays/<token>/card-metadata/?ids=` | 세션이 지워진 뒤에도 쓰는 카드 카탈로그 |
+
+전적 한 줄: `token, side, result(win·loss·draw·abandoned·playing), reason, turns, game_number, match_format, kind(ai·pvp),
+me{name, character}, opponent{name, character, controller}, started_at, finished_at, replay(볼 수 있는지), replay_url`.
+
+화면
+
+- 로비 오른쪽 열의 전적 카드(`components/Records.tsx`, 로그인했을 때만): 승패 합계, 최근 5게임(더 보기로 50게임).
+  리플레이가 남은 줄을 누르면 `?replay=<token>&seat=<내 자리>`로 연다. 앱은 대전 화면 아래 같은 목록을 두고 WebView로 연다
+  (`battle-nav`가 `?replay=`를 WebView 안에 둔다).
+- 리플레이(`components/Replay.tsx`): 오른쪽 위(휴대폰은 위 가운데) 재생 막대. 처음·이전·재생/멈춤·다음, 장면 막대, 장면 번호.
+  다음 장면으로 한 칸 갈 때는 그 사이 이벤트를 실제 대전처럼 재생하고, 건너뛸 때는 바로 그 장면을 보여 준다.
+  키보드 ←/→, Home/End, 스페이스(재생). 보드는 누를 수 없고, 제한 시간·"상대 차례" 표시는 숨긴다. 마지막 장면에서 승패를 보여 준다.
+
 ## 픽스처
 
 서버 없이 화면을 만들 수 있도록, 계약 테스트가 진행한 대전의 각 단계를 역할별 envelope로 저장한다.

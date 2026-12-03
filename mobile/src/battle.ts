@@ -56,6 +56,32 @@ export async function fetchAiDecks(language: string): Promise<AiDeck[]> {
   return (data?.ai_decks ?? []) as AiDeck[];
 }
 
+/** 전적 한 줄(서버 battlelog/play_records.py record_row). replay_url은 WebView로 여는 절대 주소다. */
+export interface BattleRecord {
+  token: string;
+  side: "p1" | "p2";
+  result: "win" | "loss" | "draw" | "abandoned" | "playing";
+  reason: string;
+  turns: number;
+  kind: "ai" | "pvp";
+  me: { name: string; character: { id?: number; name?: string; icon_img?: string } };
+  opponent: { name: string; character: { id?: number; name?: string; icon_img?: string }; controller: string };
+  started_at: string | null;
+  replay: boolean;
+  replay_url: string;
+}
+
+export interface BattleRecords {
+  records: BattleRecord[];
+  summary: { win: number; loss: number; draw: number } | null;
+  login_required?: boolean;
+}
+
+/** 로그인한 계정의 최근 전적. 로그인하지 않았으면 login_required. */
+export async function fetchRecords(): Promise<BattleRecords> {
+  return request("/simulator/records");
+}
+
 // ---------------------------------------------------------------------------
 // 사람끼리 대전: 방(코드로 참가)과 퀵 매치. 각자 자기 덱만 고른다. 자리 토큰은 본문 `token`으로만 보낸다.
 

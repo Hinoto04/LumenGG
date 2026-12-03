@@ -1884,4 +1884,7 @@ def cleanup_expired_sessions(now=None):
     flush_pending_battle_events()
     from .simulator_services import cleanup_expired_simulator_sessions
     simulator_deleted = cleanup_expired_simulator_sessions(now)
-    return standalone_deleted + tournament_deleted + simulator_deleted
+    # 세션이 사라진 진행 중 전적은 "중단"으로 닫고, 보관 기간이 지난 리플레이 본문을 비운다.
+    from .play_records import cleanup as cleanup_game_records
+    records_changed = cleanup_game_records(now)
+    return standalone_deleted + tournament_deleted + simulator_deleted + records_changed
