@@ -908,6 +908,11 @@ button {
   place-items: center;
 }
 
+.overlay.is-light {
+  background: rgba(8, 8, 8, 0.22);
+  backdrop-filter: none;
+}
+
 .inspector {
   display: flex;
   gap: 1.5em;
@@ -2231,6 +2236,16 @@ button.prep-tile-name {
   background: rgba(27, 27, 27, 0.96);
   border: 1px solid var(--line);
   box-shadow: 0 1em 3em rgba(0, 0, 0, 0.55);
+}
+
+/* 펼친 더미(왼쪽)와 함께 보일 때는 그 오른쪽으로 민다(.zone-dock의 left + width) */
+.card-side-panel.beside-dock {
+  left: calc(max(12px, 1.6vw) + min(30vw, 400px) + 1em);
+}
+
+/* 영역 목록(ZoneSheet, 40)을 연 채로 카드 정보를 읽는다 */
+.app:has(.zone-sheet) .card-side-panel {
+  z-index: 41;
 }
 
 .card-side-panel .card-large {

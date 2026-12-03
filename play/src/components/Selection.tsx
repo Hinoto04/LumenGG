@@ -5,6 +5,7 @@ import type { LegalAction, PlayEnvelope } from "../protocol";
 import { cardActions, indexActions, refKey, usePlay } from "../store";
 import { Card } from "./Card";
 import { ManualCardActions } from "./Manual";
+import { usePanels } from "./PanelToggle";
 import { actionVerb, CardDetails } from "./Overlays";
 import { t } from "../i18n";
 
@@ -67,7 +68,10 @@ function useAnchor(key: string | null) {
 
 export function SelectionPopover({ envelope, onAction }: { envelope: PlayEnvelope; onAction: (action: LegalAction) => void }) {
   useSelectedStillValid(envelope);
-  const selected = usePlay((s) => s.selected);
+  // Tab·눈 버튼으로 숨긴 동안에는 사용 버튼도 가린다(PanelToggle).
+  const hidden = usePanels((s) => s.cardHidden);
+  const picked = usePlay((s) => s.selected);
+  const selected = hidden ? null : picked;
   const key = selected ? refKey(selected.ref) : null;
   const rect = useAnchor(key);
   const close = () => usePlay.getState().setSelected(null);
@@ -114,14 +118,19 @@ export function SelectionPopover({ envelope, onAction }: { envelope: PlayEnvelop
 export function CardSidePanel() {
   const selectedCard = usePlay((s) => s.selected);
   const peek = usePlay((s) => s.peek);
+  const hidden = usePanels((s) => s.cardHidden);
+  // 펼친 더미가 왼쪽에 있으면 겹치지 않게 그 오른쪽으로 민다.
+  const dockPresent = usePanels((s) => s.dockPresent);
+  const dockHidden = usePlay((s) => s.dockHidden);
+  const dockOpen = dockPresent && !dockHidden;
   // 우클릭으로 띄운 카드가 있으면 그쪽을 먼저 보여 준다.
-  const selected = peek ?? selectedCard;
+  const selected = hidden ? null : (peek ?? selectedCard);
   return (
     <AnimatePresence>
       {selected && (
         <motion.aside
           key={`${peek ? "peek" : "sel"}:${refKey(selected.ref)}`}
-          className="card-side-panel"
+          className={`card-side-panel ${dockOpen ? "beside-dock" : ""}`}
           initial={{ opacity: 0, x: -24 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -24 }}

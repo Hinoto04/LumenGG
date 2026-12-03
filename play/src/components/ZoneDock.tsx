@@ -8,6 +8,7 @@ import { Card } from "./Card";
 import { useCardHandlers } from "./Board";
 import { decisionCandidates, movesOnBoard, optionForCard } from "./Decision";
 import { t, cardCount } from "../i18n";
+import { setDockPresent, usePanels } from "./PanelToggle";
 
 /** 장 수만 보이는 더미 */
 const DOCK_ZONES = new Set<ZoneName>(["lumen", "break", "ultimate", "side"]);
@@ -39,6 +40,8 @@ export function ZoneDock({
   const drag = usePlay((s) => s.drag);
   const hidden = usePlay((s) => s.dockHidden);
   const setHidden = usePlay((s) => s.setDockHidden);
+  // Tab·눈 버튼으로 한꺼번에 숨긴 동안에는 "펼치기" 탭도 가린다(PanelToggle).
+  const allHidden = usePanels((s) => s.allHidden);
   const { me } = perspective(envelope);
 
   const decision = useMemo(() => {
@@ -77,12 +80,19 @@ export function ZoneDock({
     return [...found.values()];
   }, [decision, drag, envelope.legal_actions, me]);
 
+  // 카드 정보 패널이 더미 패널과 겹치지 않게 펼친 더미가 있는지 알린다.
+  const present = zones.length > 0;
+  useEffect(() => {
+    setDockPresent(present);
+  }, [present]);
+  useEffect(() => () => setDockPresent(false), []);
+
   const title = (zone: DockZone) =>
     zone.owner === me ? t("내 {zone}", { zone: ZONE_LABELS[zone.zone] }) : t("상대 {zone}", { zone: ZONE_LABELS[zone.zone] });
 
   return (
     <AnimatePresence>
-      {zones.length > 0 && hidden && (
+      {zones.length > 0 && hidden && !allHidden && (
         <motion.button
           key="dock-tab"
           type="button"

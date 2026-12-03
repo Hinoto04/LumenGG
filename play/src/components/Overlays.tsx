@@ -10,6 +10,7 @@ import { shownStat } from "./StatChanges";
 import { ManualCardActions } from "./Manual";
 import { decisionCandidates, optionForCard, stagedIds, toggleDecisionPick } from "./Decision";
 import { t, cardCount } from "../i18n";
+import { useCompact } from "./Selection";
 
 /** 카드 확대 보기. 그 카드에 묶인 행동이 여러 개면 여기서 고른다. */
 export function CardInspector({
@@ -141,6 +142,9 @@ export function ZoneSheet({ envelope }: { envelope: PlayEnvelope }) {
   const openZone = usePlay((s) => s.openZone);
   const setOpenZone = usePlay((s) => s.setOpenZone);
   const setInspect = usePlay((s) => s.setInspect);
+  const setPeek = usePlay((s) => s.setPeek);
+  // PC는 카드를 누르면 왼쪽 카드 정보 패널에 보인다(목록을 연 채로 읽는다). 좁은 화면은 확대 보기.
+  const compact = useCompact();
   const picks = usePlay((s) => s.decisionPicks);
   const candidates = decisionCandidates(envelope);
   const staged = stagedIds(envelope, picks);
@@ -154,7 +158,8 @@ export function ZoneSheet({ envelope }: { envelope: PlayEnvelope }) {
     <AnimatePresence>
       {openZone && (
         <motion.div
-          className="overlay"
+          // 흐림 없이 옅게만 가려 카드 정보·기록을 그대로 읽을 수 있게 한다.
+          className="overlay is-light"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -193,7 +198,11 @@ export function ZoneSheet({ envelope }: { envelope: PlayEnvelope }) {
                     selected={!!optionId && !isStaged && picks.includes(optionId)}
                     staged={isStaged}
                     onClick={() =>
-                      optionId ? toggleDecisionPick(optionId, candidates.maximum) : setInspect({ card, ref })
+                      optionId
+                        ? toggleDecisionPick(optionId, candidates.maximum)
+                        : compact
+                          ? setInspect({ card, ref })
+                          : setPeek({ card, ref })
                     }
                   />
                 );

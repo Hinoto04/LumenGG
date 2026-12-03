@@ -121,7 +121,7 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
           <ZoneSheet envelope={board ?? envelope} />
           <PlayerSheet envelope={envelope} />
           {/* PC 전용: 좁은 화면은 기록이 모달이고 선택 창은 "선택하기"로 접고 편다 */}
-          {!compact && <PanelToggle decisionPresent={!!decision} logAvailable={live} />}
+          {!compact && <PanelToggle decisionPresent={!!decision} />}
         </LayoutGroup>
       ) : (
         <p className="loading">{t("불러오는 중…")}</p>
