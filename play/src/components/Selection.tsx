@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { isManual } from "../net/live";
 import type { LegalAction, PlayEnvelope } from "../protocol";
-import { cardActions, indexActions, refKey, usePlay } from "../store";
+import { COMPACT_QUERY, cardActions, indexActions, refKey, usePlay } from "../store";
 import { Card } from "./Card";
 import { ManualCardActions } from "./Manual";
 import { usePanels } from "./PanelToggle";
@@ -15,8 +15,6 @@ import { t } from "../i18n";
  * - 화면 왼쪽 사이드 패널(CardSidePanel)에 카드 정보가 나온다.
  * 좁은 화면(모바일)은 대신 확대 보기 모달(CardInspector)을 연다.
  */
-
-const COMPACT_QUERY = "(orientation: portrait), (max-width: 760px)";
 
 export function useCompact(): boolean {
   const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_QUERY).matches);

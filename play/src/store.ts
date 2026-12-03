@@ -143,13 +143,17 @@ export function indexActions(actions: LegalAction[]): ActionIndex {
   return index;
 }
 
-/** 좁은 화면(세로 또는 760px 이하)은 정보를 모달로, 넓은 화면은 왼쪽 패널로 보여 준다. */
-const COMPACT_INFO_QUERY = "(orientation: portrait), (max-width: 760px)";
+/**
+ * 모바일 화면: 세로, 760px 이하, 또는 높이 500px 이하(휴대폰 가로). 카드 정보를 모달로 보여 주고
+ * 터치 조작을 쓴다. 넓은 화면은 왼쪽 패널로 보여 준다. styles.css의 같은 미디어 쿼리와 맞춘다.
+ * 휴대폰 가로는 그 위에 가로 전용 보드 배치(styles.css 끝의 휴대폰 가로 블록)를 덧씌운다.
+ */
+export const COMPACT_QUERY = "(orientation: portrait), (max-width: 760px), (max-height: 500px)";
 
 /** 카드 우클릭: PC는 왼쪽 정보 패널(사용 버튼 없이), 모바일은 카드 정보 모달 */
 export function showCardInfo(target: InspectTarget) {
   if (target.card.hidden) return;
-  if (window.matchMedia(COMPACT_INFO_QUERY).matches) usePlay.getState().setInspect(target);
+  if (window.matchMedia(COMPACT_QUERY).matches) usePlay.getState().setInspect(target);
   else usePlay.setState({ peek: target });
 }
 

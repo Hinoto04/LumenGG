@@ -1400,6 +1400,11 @@ button {
   color: var(--accent-2);
 }
 
+/* 카드 확대 보기를 연 동안에는 안내가 그 위를 덮지 않게 숨긴다 */
+.app:has(.inspector) .decision-hint {
+  visibility: hidden;
+}
+
 .decision-group {
   display: grid;
   gap: 0.4em;
@@ -1589,7 +1594,7 @@ button {
   text-shadow: 0 0 0.5em rgba(255, 80, 100, 0.5);
 }
 
-@media (orientation: portrait), (max-width: 760px) {
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
   .decision-option.has-card {
     width: calc(var(--cw) * 1.1);
   }
@@ -2690,7 +2695,7 @@ button.prep-tile-name {
   text-align: center;
 }
 
-@media (orientation: portrait), (max-width: 760px) {
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
   :root {
     --cw: clamp(44px, min(19vw, 10.4dvh), 120px);
     --gutter: 10px;
@@ -3093,7 +3098,7 @@ button.prep-tile-name {
   cursor: pointer;
 }
 
-@media (orientation: portrait), (max-width: 760px) {
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
   /* 모바일: 상대 필드를 덮는다. 위쪽 안내(decision-hint)와 겹치지 않게 상대 필드 아래쪽(가운데 줄 바로 위)에 붙이고, 더미는 좌우로 나눈다 */
   .zone-dock {
     left: 8px;
@@ -4264,7 +4269,7 @@ body.play-lobby-page #root.play-embedded {
 }
 
 /* 세로 화면·좁은 화면은 가운데에 띄운다. */
-@media (orientation: portrait), (max-width: 760px) {
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
   .fx-activation.is-mine,
   .fx-activation.is-theirs {
     justify-self: center;
@@ -4687,7 +4692,7 @@ body.play-lobby-page #root.play-embedded {
   color: var(--muted);
 }
 
-@media (orientation: portrait), (max-width: 760px) {
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
   .tutorial-progress .tutorial-title {
     display: none;
   }
@@ -4857,4 +4862,230 @@ body.play-lobby-page #root.play-embedded {
 
 .panel-toggle.is-open {
   color: var(--accent-2);
+}
+
+/* ------------------------------------------------------------------ 휴대폰 가로 화면 */
+
+/*
+ * 높이 500px 이하 가로 화면(휴대폰 가로·앱 WebView). 위의 모바일(세로) 규칙을 그대로 받되 보드만 가로로 다시 놓는다.
+ * 높이가 가장 모자라므로 한 진영을 한 줄에 놓는다: [캐릭터 | 배틀존 | 리스트 | 더미].
+ * 위아래 진영 사이에는 가운데 선을 한 줄로, 맨 아래에는 손패(가운데)와 행동 버튼(오른쪽)을 놓는다.
+ * 메뉴 버튼은 왼쪽 위(상대 캐릭터 패널 위 빈칸)에 둔다.
+ */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --cw: clamp(40px, min(17dvh, 8.4vw), 76px);
+    /* 손패 양옆(장 수 · 행동 버튼) 자리 */
+    --side-w: calc(var(--cw) * 1.75);
+    /* 캐릭터 패널 열 폭(쓰는 곳의 글자 크기 기준) */
+    --lead-w: clamp(8.5em, 19vw, 13em);
+    --gutter: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+
+  .app {
+    font-size: clamp(10px, calc(var(--cw) * 0.2), 15px);
+  }
+
+  .board {
+    padding-top: 0;
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  }
+
+  /* 상대 손패는 위 가장자리에 조금만 내민다. */
+  .opp-hand {
+    height: calc(var(--cw) * 0.36);
+    margin-top: calc(var(--cw) * -0.46);
+  }
+
+  .count-badge {
+    top: calc(var(--cw) * 0.48);
+  }
+
+  .field {
+    --battle-w: calc(var(--cw) * 1.45);
+    grid-template-columns: var(--lead-w) var(--battle-w) minmax(0, 1fr) auto;
+    gap: 0.4em 0.7em;
+    padding: 0.25em 0;
+  }
+
+  .field-opp {
+    grid-template-areas: "portrait battle list piles";
+    align-items: end;
+    align-content: end;
+  }
+
+  .field-me {
+    grid-template-areas: "portrait battle list piles";
+    align-items: start;
+    align-content: start;
+  }
+
+  .battle-zone {
+    min-height: calc(var(--ch) + 0.8em);
+    padding: 0.3em;
+  }
+
+  /* 리스트가 여러 줄이면 카드를 더 줄여 배틀존 높이 안에 들어가게 한다. 카드가 있으면 제목은 뺀다. */
+  .list-cards {
+    --list-len: 100cqw;
+    --list-max: calc(var(--cw) * (0.62 - (var(--rows) - 1) * 0.13));
+  }
+
+  .list-zone:has(.card) > .zone-title {
+    display: none;
+  }
+
+  .list-zone {
+    container-type: inline-size;
+  }
+
+  /* 상대 진영은 가운데 선 쪽(아래)에, 내 진영은 위에 붙인다. */
+  .field-opp .portrait,
+  .field-opp .piles,
+  .field-opp .list-zone {
+    align-self: end;
+  }
+
+  .field-me .portrait,
+  .field-me .piles,
+  .field-me .list-zone {
+    align-self: start;
+  }
+
+  /* 더미 다섯 개(패시브·얼티밋·루멘·브레이크·사이드)는 3열 2줄 */
+  .piles {
+    grid-template-columns: repeat(3, auto);
+    gap: 0.35em 0.5em;
+  }
+
+  .pile-label {
+    font-size: 0.72em;
+  }
+
+  /* 캐릭터 패널: 이름·FP 한 줄, 그 아래 HP 막대, 패시브 */
+  .field .portrait {
+    width: 100%;
+  }
+
+  .portrait-info {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .portrait-name {
+    max-width: none;
+  }
+
+  .portrait-info .fp {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .portrait-info .hp-bar {
+    grid-column: 1 / -1;
+  }
+
+  /* 가운데 선: 턴 · 페이즈 · 안내를 한 줄로 */
+  .midline {
+    flex-wrap: nowrap;
+    gap: 0.8em;
+    padding: 0.2em 0.6em;
+  }
+
+  .status-line {
+    flex-basis: auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 손패는 가운데, 왼쪽에 장 수, 오른쪽에 행동 버튼. 양쪽 자리를 비우고 그 안에서 겹친다. */
+  .my-hand {
+    margin-top: 0;
+    height: calc(var(--cw) * 1.15 * 1.357 + 0.4em);
+    padding-bottom: 0.2em;
+  }
+
+  .hand-cards {
+    --hand-len: calc(100vw - 2 * var(--gutter) - 2 * var(--side-w));
+    max-width: none;
+  }
+
+  .hand-count {
+    top: auto;
+    bottom: 0.6em;
+  }
+
+  .action-dock {
+    right: var(--gutter);
+    bottom: 0.5em;
+    max-width: var(--side-w);
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .action-dock .btn-primary,
+  .action-dock .btn-secondary {
+    padding: 0.7em 0.9em;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  .live-menu-btn {
+    top: 0.4em;
+    left: var(--gutter);
+    right: auto;
+  }
+
+  /* 펼친 더미: 상대 진영 위를 덮는다(가운데 선 위까지) */
+  .zone-dock {
+    top: 0.4em;
+    bottom: calc(50% + 1.2em);
+    height: auto;
+    left: calc(var(--gutter) + 3em);
+    right: var(--gutter);
+  }
+
+  .zone-dock-tab {
+    bottom: calc(50% + 1.2em);
+  }
+
+  /* 효과 선택 창: 보드가 양옆으로 보이게 폭을 줄인다 */
+  .decision-backdrop {
+    padding: 8px;
+  }
+
+  .decision {
+    width: min(44em, 100%);
+    max-height: calc(100dvh - 16px);
+    gap: 0.7em;
+    padding: 0.8em 1.1em;
+  }
+
+  /* 보드에서 고르는 동안의 안내: 상대 배틀존·더미를 가리지 않게 상대 리스트 위쪽(보통 비어 있다)에 띄운다 */
+  .decision-hint {
+    top: 0.3em;
+    left: calc(var(--gutter) + var(--lead-w) + var(--cw) * 1.45 + 1.5em);
+    right: calc(var(--gutter) + 17em);
+    translate: none;
+    max-width: none;
+    padding: 0.35em 0.8em;
+  }
+
+  /* 카드 확대 보기: 그림 왼쪽, 설명 오른쪽 */
+  .inspector {
+    flex-direction: row;
+    align-items: flex-start;
+    padding: 1em;
+    gap: 1em;
+    max-height: calc(100dvh - 16px);
+    max-width: calc(100vw - 2 * var(--gutter));
+  }
+
+  .inspector-body {
+    width: auto;
+    flex: 1;
+    max-width: none;
+  }
 }
