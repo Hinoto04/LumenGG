@@ -44,7 +44,9 @@ export default function Play() {
   }
 
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: "#111111" }}>
+    // 가로 화면에서는 안드로이드 탐색 버튼·카메라 구멍이 왼쪽이나 오른쪽에 온다.
+    // 좌우 안전 영역도 비워야 오른쪽 위 메뉴와 오른쪽 아래 창 토글이 가려지지 않는다.
+    <SafeAreaView edges={["top", "bottom", "left", "right"]} style={{ flex: 1, backgroundColor: "#111111" }}>
       {failed ? (
         <View style={[styles.screen, { justifyContent: "center", alignItems: "center", gap: 12 }]}>
           <Text style={styles.text}>대전 화면을 불러오지 못했습니다.</Text>
