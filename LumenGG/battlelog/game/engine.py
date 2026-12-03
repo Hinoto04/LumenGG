@@ -4452,6 +4452,7 @@ class AutomaticGameEngine:
             any(
                 self._combo_rule_breaks_after_use(
                     rule, pipeline.get('combo_speed'),
+                    source_zone=pipeline.get('source_from_zone'),
                     use_optional_ignore=bool(
                         pipeline.get(
                             'used_optional_ignore_damage_penalty'
@@ -4521,9 +4522,15 @@ class AutomaticGameEngine:
 
     @staticmethod
     def _combo_rule_breaks_after_use(
-        rule, selected_speed, *, use_optional_ignore=False,
+        rule, selected_speed, *, use_optional_ignore=False, source_zone=None,
     ):
         if not (rule or {}).get('break_after_use'):
+            return False
+        # 「리스트에 있는 기술 1장을 콤보에 사용할 수 있다. 그 경우 해당 기술을 브레이크한다」
+        # (시프 기믹 등): 다른 존에서 쓰게 해 주는 허가의 브레이크는 그 존에서 꺼내 쓴
+        # 기술에만 적용한다. 허가가 남아 있는 동안 패에서 쓴 기술은 브레이크하지 않는다.
+        allow_zones = rule.get('allow_zones') or []
+        if allow_zones and source_zone is not None and source_zone not in allow_zones:
             return False
         if (
             rule.get('break_on_optional_ignore_damage_penalty')

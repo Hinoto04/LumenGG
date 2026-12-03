@@ -3795,3 +3795,59 @@ class LazyComboFirstCardTests(SimpleTestCase):
             if action['type'] == 'select_combo_followup'
         ]
         self.assertEqual(followups, ['lazy-follower'])
+
+
+class ListComboGrantBreakScopeTests(SimpleTestCase):
+    """시프 기믹: 「리스트에 있는 기술 1장을 콤보에 사용할 수 있다. 그 경우 해당 기술을
+    브레이크한다」. 허가가 남아 있어도 패에서 쓴 기술은 브레이크하지 않는다."""
+
+    def build(self):
+        source = attack('thief-source', 'p1', frame=9, hit='콤보')
+        hand_card = attack('thief-hand', 'p1', frame=10)
+        list_card = attack('thief-list', 'p1', frame=11)
+        opposing = attack('thief-opposing', 'p2', frame=9)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [source]
+        state['players']['p1']['zones']['hand'] = [hand_card]
+        state['players']['p1']['zones']['list'] = [list_card]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        rules = ruleset(source, hand_card, list_card, opposing)
+        engine = AutomaticGameEngine.initialize(state, rules, seed='thief-break-scope')
+        engine.state['phase'] = 'battle'
+        engine.engine_state['battle'] = {
+            'p1': {'instance_id': 'thief-source', 'card': source},
+            'p2': {'instance_id': 'thief-opposing', 'card': opposing},
+        }
+        engine.add_modifier({
+            'op': 'modify_combo', 'controller': 'p1', 'player': 'p1',
+            'allow_zones': ['list'], 'break_after_use': True,
+            'usage_key': 'st4-005-list-combo', 'usage_key_source_scoped': True,
+            'usage_scope': 'battle', 'max_uses': 1, 'duration': 'battle',
+            'source': 'thief-source',
+        })
+        engine.engine_state['step'] = 'combo'
+        engine.engine_state['pipeline'] = None
+        engine.engine_state['combo'] = {
+            'owner': 'p1', 'source': 'thief-source', 'special': False,
+            'used': [], 'next_penalty': 100, 'last_speed': 9,
+            'proposal_submitted': False,
+        }
+        return engine
+
+    def use(self, engine, instance_id, speed):
+        engine._start_combo_card('p1', [instance_id], [speed], [False], [])
+        engine._continue()
+        return engine._find_location(instance_id)[1]
+
+    def test_hand_technique_is_not_broken(self):
+        engine = self.build()
+        self.assertNotEqual(self.use(engine, 'thief-hand', 10), 'break')
+        self.assertNotIn('combo_rule_after_use', [
+            (event.get('payload') or {}).get('reason')
+            for event in engine.events if event.get('type') == 'card_broken'
+        ])
+
+    def test_list_technique_is_broken(self):
+        engine = self.build()
+        self.assertEqual(self.use(engine, 'thief-list', 11), 'break')
