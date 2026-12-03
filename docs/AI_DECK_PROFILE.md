@@ -260,6 +260,7 @@ repetition = 0.0
 | `hand_defense_min` / `hand_defense_max` | 내 손패의 수비 기술 장수 이상 / 이하 |
 | `my_lumen_min` / `my_lumen_max` | 내 루멘 존 카드 장수 이상 / 이하 |
 | `my_counter_min` / `my_counter_max` | 내 패시브 카운터 이상 / 이하. 예: `{ foresight = 2 }`, `{ howling = 5 }` |
+| `my_state` / `not_my_state` | 내 패시브 상태(켜짐/꺼짐 값) 중 하나라도 켜져 있으면 / 모두 꺼져 있으면. 예: `["intimidation"]`(울프 위압), `["down_stance"]`(델피 다운 스탠스) |
 | `rival_combo_threat` | `true`면 상대가 이번 배틀에서 콤보를 낼 수 있어 보일 때, `false`면 아닐 때. 레디 공개 뒤(배틀 카드가 보일 때)의 효과 선택용입니다. ① 상대 기술이 「콤보」 판정으로 히트·카운터할 것으로 예측될 때 ② 판정 FP로 상대가 캐치를 얻고, 상대의 공개·기억한 손패에 그 속도 이하의 콤보 시동기(히트가 「콤보」)가 있을 때 ③ 상대 배틀 카드가 효과로 콤보 타임을 열거나 캐치를 얻는 카드(`start_combo`·`grant_catch`)이거나, 상대의 공개 카드(손패·루멘·패시브) 중 효과로 콤보 타임을 여는 카드가 있을 때 |
 
 예: `when = { hp_lead_max = -1000, action = ["ready", "catch"] }` → 1000 이상 지고 있을 때의 레디·캐치.

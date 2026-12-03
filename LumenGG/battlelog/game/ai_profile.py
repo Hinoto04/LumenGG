@@ -153,6 +153,8 @@ CONDITION_KEYS = {
     'speed_lead_max': ('number', '속도 우위 이하. 예: 0이면 내가 빠르지 않음'),
     'my_counter_min': ('counters', '내 패시브 카운터 이상. 예: { foresight = 2 }'),
     'my_counter_max': ('counters', '내 패시브 카운터 이하. 예: { howling = 4 }'),
+    'my_state': ('states', '내가 이 상태(패시브 상태 키) 중 하나라도 켜져 있으면. 예: ["intimidation"], ["down_stance"]'),
+    'not_my_state': ('states', '내가 이 상태들이 모두 꺼져 있으면. 예: ["down_stance"]'),
 }
 
 # [[effect]] rules: activation and choices of optional effects and passives.
@@ -311,6 +313,13 @@ def normalize_profile(raw, *, allowed_codes=None):
                     errors.append(f'{where}: {key}는 true 또는 false여야 합니다.')
                 else:
                     result[key] = item
+            elif kind == 'states':
+                items = item if isinstance(item, list) else [item]
+                names = [str(entry).strip() for entry in items if str(entry).strip()]
+                if not names:
+                    errors.append(f'{where}: {key}는 상태 이름 목록이어야 합니다.')
+                else:
+                    result[key] = names
             elif kind == 'kinds':
                 items = item if isinstance(item, list) else [item]
                 bad = [str(entry) for entry in items if entry not in ACTION_KINDS]
@@ -676,6 +685,16 @@ def speed_lead(observation, role):
     return theirs - mine
 
 
+def _active_states(player):
+    """Names of boolean passive states that are on (e.g. ``intimidation``, ``down_stance``)."""
+    active = set()
+    for name, entry in (player.get('passive_state') or {}).items():
+        value = entry.get('value') if isinstance(entry, dict) else entry
+        if value is True:
+            active.add(str(name))
+    return active
+
+
 def condition_matches(when, observation, role, action=None):
     """True when every ``when`` condition holds for this observation/action."""
     if not when:
@@ -715,6 +734,12 @@ def condition_matches(when, observation, role, action=None):
                     return False
                 if key == 'my_counter_max' and count > bound:
                     return False
+        elif key in ('my_state', 'not_my_state'):
+            active = _active_states(own)
+            if key == 'my_state' and not set(expected) & active:
+                return False
+            if key == 'not_my_state' and set(expected) & active:
+                return False
         elif key == 'i_hold':
             if not set(expected) & _zone_codes(own, ('hand',), visible_only=False):
                 return False

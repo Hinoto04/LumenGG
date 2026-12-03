@@ -156,6 +156,23 @@ class AIProfileScoringTests(SimpleTestCase):
         self.assertFalse(condition_matches({'rival_shows': ['SECRET']}, obs, 'p1', ready))
         self.assertTrue(condition_matches({'i_hold': ['MINE']}, obs, 'p1', ready))
 
+    def test_state_conditions(self):
+        obs = observation()
+        obs['state']['players']['p1']['passive_state'] = {
+            'intimidation': {'value': True, 'label': 'intimidation'},
+            'down_stance': {'value': False},
+            'howling': {'count': 0},
+        }
+        ready = card_action('ready_card', 'X')
+        profile = normalize_profile({'situation': [{'when': {'my_state': 'intimidation'}, 'prefer': {'X': 2}}]})
+
+        self.assertEqual(profile['situations'][0]['when'], {'my_state': ['intimidation']})
+        self.assertTrue(condition_matches({'my_state': ['intimidation']}, obs, 'p1', ready))
+        self.assertFalse(condition_matches({'my_state': ['down_stance']}, obs, 'p1', ready))
+        self.assertTrue(condition_matches({'not_my_state': ['down_stance']}, obs, 'p1', ready))
+        self.assertFalse(condition_matches({'not_my_state': ['intimidation', 'down_stance']}, obs, 'p1', ready))
+        self.assertEqual(profile_bonus(obs, 'p1', ready, profile), 2)
+
     def test_preferences_apply_always_and_by_situation(self):
         profile = normalize_profile({
             'prefer': {'A': 2},
