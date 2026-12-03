@@ -172,8 +172,9 @@ def _winter_fangs(code):
             timing='opponent_dodge', active_zones=['battle'], trigger={'event': 'opponent_dodge'},
             effects=[
                 {'op': 'change_fp', 'player': {'opponent': True}, 'amount': 2},
-                # Q-AUTO-010: FP는 상대가 얻고, 리스트로 보낼 기술은 사용자가 고른다.
-                _lumen_bukuki_to_list('cb04_at_002_dodge_list', chooser='controller'),
+                # Q-AUTO-010(2026-12-04 수정): 상대가 2FP를 얻고, 사용자 루멘 존의
+                # [부쿠키] 기술 중 리스트로 보낼 1장도 상대가 고른다.
+                _lumen_bukuki_to_list('cb04_at_002_dodge_list', chooser='opponent'),
             ],
         ),
         _ability(

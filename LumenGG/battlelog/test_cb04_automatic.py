@@ -177,7 +177,7 @@ class CB04AutomaticEffectTests(SimpleTestCase):
             'op': 'lte', 'left': 'context.controller_hp', 'right': 2500,
         })
 
-    def test_winter_fangs_dodge_gives_opponent_fp_and_user_picks_lumen_bukuki(self):
+    def test_winter_fangs_dodge_gives_opponent_fp_and_opponent_picks_lumen_bukuki(self):
         fangs = bukuki(attack('fangs', 'p1', code='CB04-AT-002', frame=5))
         stored = bukuki(attack('stored', 'p1', code='CB04-AT-007'))
         unrelated = attack('unrelated', 'p1', code='OTHER-002')
@@ -193,8 +193,9 @@ class CB04AutomaticEffectTests(SimpleTestCase):
             'source_card_instance_id': 'fangs', 'opponent_card': enemy,
         })
         decision = engine.engine_state.get('pending_decision') or {}
-        # Q-AUTO-010: 리스트로 보낼 기술은 윈터 팽스 사용자가 고른다.
-        self.assertEqual(decision.get('owner'), 'p1')
+        # Q-AUTO-010(2026-12-04 수정): 사용자 루멘 존의 부쿠키 기술 중 리스트로 보낼
+        # 1장은 상대가 고른다.
+        self.assertEqual(decision.get('owner'), 'p2')
         self.assertEqual([item['id'] for item in decision['options']], ['stored'])
         self.resolve(engine)
 
