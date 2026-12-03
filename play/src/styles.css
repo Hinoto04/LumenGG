@@ -5445,3 +5445,114 @@ a.record-row:focus-visible {
   font-weight: 800;
   white-space: nowrap;
 }
+
+/* 전적·리플레이 카드의 탭(최근 전적 · 저장 · 공개) */
+.record-tabs {
+  display: flex;
+  gap: 0.3em;
+  padding: 0.2em;
+  border-radius: 0.6em;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.record-tabs button {
+  flex: 1;
+  padding: 0.35em 0.5em;
+  border: 0;
+  border-radius: 0.45em;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.record-tabs button.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.record-search {
+  width: 100%;
+  padding: 0.45em 0.7em;
+  border-radius: 0.55em;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9em;
+}
+
+.record-empty {
+  margin: 0;
+  font-size: 0.88em;
+}
+
+.record-flag {
+  flex: none;
+  font-size: 0.8em;
+  color: var(--accent);
+}
+
+/* 리플레이 막대: 저장(☆)·링크 복사 */
+.replay-icon {
+  flex: none;
+  padding: 0 0.3em;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.05em;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.replay-icon:hover,
+.replay-icon[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.replay-icon.is-saved {
+  color: var(--accent);
+}
+
+.replay-save {
+  display: grid;
+  gap: 0.45em;
+  padding-top: 0.45em;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.replay-save input[type="text"] {
+  width: 100%;
+  padding: 0.4em 0.6em;
+  border-radius: 0.45em;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font: inherit;
+}
+
+.replay-save-public {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.replay-save-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.replay-save-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4em;
+}
+
+.replay-save-actions button {
+  padding: 0.3em 0.9em;
+  font-size: 0.9em;
+}

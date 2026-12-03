@@ -9,8 +9,10 @@
 - 끝: 게임이 끝나면 장면을 xz(lzma)로 압축해 기록 한 줄(``replay``)로 합친다. 끝나지 않고 세션이
   사라진 게임은 정리 명령(``cleanup_battle_sessions``)이 "중단"으로 닫는다. 장면마다 캐릭터·카드 정보가
   거의 그대로 되풀이되므로 사전이 큰 xz가 zlib보다 훨씬 작다(4턴 37장면: zlib 520KB, xz 22KB).
-- 보관: 리플레이 본문은 ``REPLAY_LIFETIME`` 뒤 지우고, 전적 줄은 남긴다.
+- 보관: 리플레이 본문은 ``REPLAY_LIFETIME`` 뒤 지우고, 전적 줄은 남긴다. 누군가 저장한(``SavedReplay``)
+  리플레이는 지우지 않는다.
 - 열람: 리플레이 주소의 토큰을 아는 사람(그 게임의 플레이어가 공유한 사람 포함). 전적 목록은 본인 것만.
+  그 게임의 플레이어가 저장하며 공개한 리플레이는 "공개 리플레이" 목록에서 누구나 찾아 볼 수 있다.
 """
 
 import json
@@ -31,6 +33,14 @@ ABANDON_AFTER = timedelta(hours=3)
 # 한 게임에 남길 장면 수 상한(비정상적으로 긴 게임이 기록을 키우지 않게)
 FRAME_LIMIT = 2000
 RECORD_LIST_LIMIT = 50
+# 계정 하나가 저장해 둘 수 있는 리플레이 수
+SAVED_LIMIT = 100
+SAVED_TITLE_MAX = 80
+PUBLIC_LIST_LIMIT = 30
+
+
+class ReplayError(ValueError):
+    """저장·공개 요청을 받아들일 수 없을 때. 메시지는 화면에 그대로 보인다."""
 
 # 다시 볼 때 필요 없거나 그때만 의미 있는 envelope 필드
 _DROPPED_FIELDS = (
@@ -212,9 +222,11 @@ def expire_replays(now=None):
     from .models import SimulatorGameRecord
 
     now = now or timezone.now()
-    return SimulatorGameRecord.objects.filter(
+    expired = SimulatorGameRecord.objects.filter(
         finished_at__lte=now - REPLAY_LIFETIME, replay__isnull=False,
-    ).update(replay=None)
+    ).exclude(saves__isnull=False)
+    # 저장한 리플레이는 남긴다. 저장 해제한 뒤 다음 정리 때 지운다.
+    return SimulatorGameRecord.objects.filter(id__in=list(expired.values_list('id', flat=True))).update(replay=None)
 
 
 def cleanup(now=None):
@@ -231,7 +243,17 @@ def replay_available(record, now=None):
     if record.status == SimulatorGameRecord.STATUS_PLAYING or not record.replay:
         return False
     now = now or timezone.now()
-    return not record.finished_at or record.finished_at > now - REPLAY_LIFETIME
+    if not record.finished_at or record.finished_at > now - REPLAY_LIFETIME:
+        return True
+    return _is_kept(record)
+
+
+def _is_kept(record):
+    """누군가 저장해 둔 리플레이인가. 목록은 ``save_count``를 미리 붙여 쿼리를 줄인다."""
+    count = getattr(record, 'save_count', None)
+    if count is not None:
+        return count > 0
+    return record.saves.exists()
 
 
 def record_side(record, user):
@@ -254,7 +276,7 @@ def _result(record, side):
     return 'win' if record.winner == side else 'loss'
 
 
-def record_row(record, side, now=None):
+def record_row(record, side, now=None, *, has_replay=None):
     other = 'p2' if side == 'p1' else 'p1'
     names = {'p1': record.player1_name, 'p2': record.player2_name}
     characters = {'p1': record.player1_character or {}, 'p2': record.player2_character or {}}
@@ -272,21 +294,52 @@ def record_row(record, side, now=None):
         'opponent': {'name': names[other], 'character': characters[other], 'controller': controllers[other]},
         'started_at': record.started_at.isoformat() if record.started_at else None,
         'finished_at': record.finished_at.isoformat() if record.finished_at else None,
-        'replay': replay_available(record, now),
+        'replay': _row_replay(record, now, has_replay),
         'replay_url': f'/battlelog/play/?replay={record.token}&seat={side}',
     }
+
+
+def _row_replay(record, now, has_replay):
+    if has_replay is None:
+        return replay_available(record, now)
+    if not has_replay or record.status == record.STATUS_PLAYING:
+        return False
+    now = now or timezone.now()
+    return not record.finished_at or record.finished_at > now - REPLAY_LIFETIME or _is_kept(record)
+
+
+def _saved_model():
+    from .models import SavedReplay
+
+    return SavedReplay
 
 
 def user_records(user, limit=RECORD_LIST_LIMIT):
     """계정의 최근 전적과 합계. 합계는 끝난 게임만 센다."""
     from .models import SimulatorGameRecord
 
+    from django.db.models import Count
+
     base = SimulatorGameRecord.objects.filter(Q(player1_user=user) | Q(player2_user=user))
     now = timezone.now()
-    rows = [
-        record_row(record, record_side(record, user), now)
-        for record in base.defer('replay').order_by('-started_at', '-id')[:limit]
-    ]
+    saved = dict(
+        _saved_model().objects.filter(user=user, record__in=base).values_list('record_id', 'is_public'),
+    )
+    rows = []
+    # replay 본문은 크므로 있는지만 본다.
+    records = list(
+        base.annotate(save_count=Count('saves'))
+        .defer('replay').order_by('-started_at', '-id')[:limit],
+    )
+    has_replay = set(
+        SimulatorGameRecord.objects.filter(id__in=[record.id for record in records], replay__isnull=False)
+        .values_list('id', flat=True),
+    )
+    for record in records:
+        row = record_row(record, record_side(record, user), now, has_replay=record.id in has_replay)
+        row['saved'] = record.id in saved
+        row['public'] = bool(saved.get(record.id))
+        rows.append(row)
     summary = {'win': 0, 'loss': 0, 'draw': 0}
     for winner, p1_user, p2_user in base.filter(status=SimulatorGameRecord.STATUS_FINISHED).values_list(
         'winner', 'player1_user_id', 'player2_user_id',
@@ -316,13 +369,113 @@ def replay_payload(record, seat, user=None):
     if seat not in seats:
         seat = mine if mine in seats else (seats[0] if seats else 'p1')
     frames = [frame.get(seat) for frame in load_replay(record) if isinstance(frame, dict) and frame.get(seat)]
+    saved = None
+    if user is not None and getattr(user, 'is_authenticated', False):
+        saved = _saved_model().objects.filter(user=user, record=record).first()
     return {
         'ok': True,
         'record': record_row(record, seat),
         'seat': seat,
         'seats': seats,
         'frames': frames,
+        # 로그인했으면 저장할 수 있고, 그 게임의 플레이어면 공개할 수 있다.
+        'can_save': user is not None and getattr(user, 'is_authenticated', False),
+        'can_publish': mine is not None,
+        'saved': _saved_info(saved) if saved else None,
     }
+
+
+# ---------------------------------------------------------------------------
+# 저장한 리플레이 · 공개 리플레이
+
+
+def _saved_info(saved):
+    return {
+        'title': saved.title,
+        'public': saved.is_public,
+        'seat': saved.seat,
+        'saved_at': saved.created_at.isoformat() if saved.created_at else None,
+    }
+
+
+def saved_row(saved, now=None):
+    record = saved.record
+    seat = saved.seat if saved.seat in (record.seats or []) else ((record.seats or ['p1'])[0])
+    row = record_row(record, seat, now)
+    row['title'] = saved.title
+    row['public'] = saved.is_public
+    row['saved_at'] = saved.created_at.isoformat() if saved.created_at else None
+    row['mine'] = record_side(record, saved.user) is not None
+    return row
+
+
+def save_replay(user, record, *, seat='', title='', public=False):
+    """리플레이를 계정에 저장한다(이미 저장했으면 제목·공개 여부만 바꾼다)."""
+    SavedReplay = _saved_model()
+    if not replay_available(record):
+        raise ReplayError('리플레이를 볼 수 없어 저장할 수 없습니다.')
+    side = record_side(record, user)
+    if public and side is None:
+        raise ReplayError('리플레이 공개는 그 게임의 플레이어만 할 수 있습니다.')
+    seats = [item for item in (record.seats or []) if item in ('p1', 'p2')]
+    if seat not in seats:
+        seat = side if side in seats else (seats[0] if seats else 'p1')
+    title = ' '.join(str(title or '').split())[:SAVED_TITLE_MAX]
+    with transaction.atomic():
+        saved = SavedReplay.objects.select_for_update().filter(user=user, record=record).first()
+        if saved is None:
+            if SavedReplay.objects.filter(user=user).count() >= SAVED_LIMIT:
+                raise ReplayError(f'리플레이는 {SAVED_LIMIT}개까지 저장할 수 있습니다. 필요 없는 리플레이를 지워 주세요.')
+            try:
+                with transaction.atomic():
+                    saved = SavedReplay.objects.create(
+                        user=user, record=record, seat=seat, title=title, is_public=bool(public),
+                    )
+            except IntegrityError:
+                saved = SavedReplay.objects.select_for_update().get(user=user, record=record)
+        saved.seat = seat
+        saved.title = title
+        saved.is_public = bool(public)
+        saved.save(update_fields=['seat', 'title', 'is_public', 'updated_at'])
+    return saved
+
+
+def unsave_replay(user, record):
+    return _saved_model().objects.filter(user=user, record=record).delete()[0] > 0
+
+
+def user_saved(user):
+    now = timezone.now()
+    saves = _saved_model().objects.filter(user=user).select_related('record', 'user').defer('record__replay')
+    return {'saved': [saved_row(saved, now) for saved in saves.order_by('-created_at', '-id')[:SAVED_LIMIT]], 'limit': SAVED_LIMIT}
+
+
+def public_replays(query='', offset=0, limit=PUBLIC_LIST_LIMIT):
+    """공개 리플레이 목록. 제목·플레이어 이름·캐릭터 이름으로 찾는다. 같은 게임은 한 번만 보인다."""
+    saves = (
+        _saved_model().objects.filter(is_public=True, record__replay__isnull=False)
+        .select_related('record', 'user').defer('record__replay')
+    )
+    query = ' '.join(str(query or '').split())[:60]
+    if query:
+        saves = saves.filter(
+            Q(title__icontains=query) | Q(record__player1_name__icontains=query)
+            | Q(record__player2_name__icontains=query)
+            | Q(record__player1_character__name__icontains=query)
+            | Q(record__player2_character__name__icontains=query)
+        )
+    offset = max(int(offset or 0), 0)
+    rows, seen = [], set()
+    now = timezone.now()
+    page = list(saves.order_by('-created_at', '-id')[offset:offset + limit + 1])
+    for saved in page[:limit]:
+        if saved.record_id in seen:
+            continue
+        seen.add(saved.record_id)
+        row = saved_row(saved, now)
+        row.pop('mine', None)
+        rows.append(row)
+    return {'replays': rows, 'next_offset': offset + limit if len(page) > limit else None}
 
 
 def replay_card_ids(frames):

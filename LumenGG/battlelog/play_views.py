@@ -440,6 +440,56 @@ def play_replay(req, token):
 
 
 @require_GET
+def play_saved_replays(req):
+    """로그인한 계정이 저장한 리플레이."""
+    from .play_records import user_saved
+
+    if not req.user.is_authenticated:
+        return JsonResponse({'saved': [], 'login_required': True})
+    return JsonResponse(user_saved(req.user))
+
+
+@require_GET
+def play_public_replays(req):
+    """플레이어가 공개한 리플레이. ``?q=``로 제목·플레이어·캐릭터 이름을 찾고 ``?offset=``으로 더 본다."""
+    from .play_records import public_replays
+
+    try:
+        offset = int(req.GET.get('offset') or 0)
+    except ValueError:
+        offset = 0
+    return JsonResponse(public_replays(str(req.GET.get('q') or ''), offset))
+
+
+@require_POST
+def play_replay_save(req, token):
+    """리플레이 저장(또는 제목·공개 여부 변경). 본문 {seat, title, public}."""
+    from .play_records import ReplayError, save_replay, _saved_info
+
+    if not req.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': '로그인해야 리플레이를 저장할 수 있습니다.'}, status=401)
+    record = _replay_record(token)
+    body = _json_body(req)
+    try:
+        saved = save_replay(
+            req.user, record, seat=str(body.get('seat') or ''), title=str(body.get('title') or ''),
+            public=bool(body.get('public')),
+        )
+    except ReplayError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    return JsonResponse({'ok': True, 'saved': _saved_info(saved)})
+
+
+@require_POST
+def play_replay_unsave(req, token):
+    from .play_records import unsave_replay
+
+    if not req.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': '로그인이 필요합니다.'}, status=401)
+    return JsonResponse({'ok': True, 'removed': unsave_replay(req.user, _replay_record(token))})
+
+
+@require_GET
 def play_replay_card_metadata(req, token):
     """리플레이 카드 이미지·효과문. 세션이 지워진 뒤에도 볼 수 있도록 기록 토큰으로 받는다."""
     from .simulator_services import serialize_simulator_card_metadata

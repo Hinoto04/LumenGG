@@ -551,7 +551,7 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 
 ## 전적과 리플레이
 
-서버 `battlelog/play_records.py`, 모델 `SimulatorGameRecord`·`SimulatorReplayFrame`.
+서버 `battlelog/play_records.py`, 모델 `SimulatorGameRecord`·`SimulatorReplayFrame`·`SavedReplay`.
 
 - 기록 대상: 덱 준비를 거친 자동 판정 대전(AI·방·퀵 매치)에서 로그인한 계정이 앉은 게임(`seat_users`).
   튜토리얼·시나리오·수동 대전, 계정 없이 시작한 대전은 남기지 않는다. 같은 상대와 이어 하는 매치는 게임마다 한 줄이다.
@@ -562,7 +562,11 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
   사람끼리 대전은 두 자리를 다 남기므로 리플레이에서 "상대 시점"으로 바꿀 수 있다.
 - 끝: 게임이 끝나면 장면을 xz로 압축해 `replay`에 합치고 장면 행을 지운다(4턴 37장면 약 22KB).
   끝나지 않고 세션이 사라졌거나 3시간 움직임이 없으면 `cleanup_battle_sessions`가 "중단"으로 닫는다.
-- 보관: 리플레이 본문은 30일 뒤 비우고 전적 줄은 남긴다.
+- 보관: 리플레이 본문은 30일 뒤 비우고 전적 줄은 남긴다. 누군가 저장한 리플레이는 비우지 않는다.
+  저장을 모두 풀면 다음 정리 때 비운다.
+- 저장: 로그인한 계정은 볼 수 있는 리플레이를 100개까지 저장한다(제목, 시점). 주소를 받은 다른 플레이어의 리플레이도 저장할 수 있다.
+- 공개: 그 게임의 플레이어만 저장하면서 공개할 수 있다. 공개한 리플레이는 "공개 리플레이" 목록에서 누구나 찾아 본다.
+  운영진은 관리자 화면(저장한 리플레이)에서 공개를 끄거나 지운다.
 
 | 주소 | 설명 |
 |---|---|
@@ -570,18 +574,26 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 | `GET /api/mobile/v1/simulator/records` | 앱(JWT). 같은 형태이고 `replay_url`이 절대 주소다 |
 | `GET /battlelog/play/api/replays/<token>/?seat=p1` | `{record, seat, seats, frames: [envelope…]}`. 토큰을 아는 사람은 볼 수 있다. 없거나 보관 기간이 지나면 404 |
 | `GET /battlelog/play/api/replays/<token>/card-metadata/?ids=` | 세션이 지워진 뒤에도 쓰는 카드 카탈로그 |
+| `POST /battlelog/play/api/replays/<token>/save/` | 본문 `{seat, title, public}`. 저장하거나 제목·공개 여부를 바꾼다. `{saved: {title, public, seat, saved_at}}`. 비로그인 401, 플레이어가 아닌데 공개하거나 저장 한도를 넘으면 400 |
+| `POST /battlelog/play/api/replays/<token>/unsave/` | 저장 해제 `{removed}` |
+| `GET /battlelog/play/api/replays/saved/` | 내가 저장한 리플레이 `{saved: [...], limit}` |
+| `GET /battlelog/play/api/replays/public/?q=&offset=` | 공개 리플레이 30개씩 `{replays: [...], next_offset}`. 제목·플레이어 이름·캐릭터 이름으로 찾는다 |
 
 전적 한 줄: `token, side, result(win·loss·draw·abandoned·playing), reason, turns, game_number, match_format, kind(ai·pvp),
 me{name, character}, opponent{name, character, controller}, started_at, finished_at, replay(볼 수 있는지), replay_url`.
+내 전적 줄에는 `saved`·`public`, 저장·공개 목록 줄에는 `title, public, saved_at`(저장 목록은 `mine`: 내가 플레이한 게임인지)이 더 붙는다.
+리플레이 응답에는 `can_save`(로그인), `can_publish`(그 게임의 플레이어), `saved`(내 저장 정보 또는 null)가 더 붙는다.
 
 화면
 
-- 로비 오른쪽 열의 전적 카드(`components/Records.tsx`, 로그인했을 때만): 승패 합계, 최근 5게임(더 보기로 50게임).
+- 로비 오른쪽 열의 전적·리플레이 카드(`components/Records.tsx`): 탭 "최근"(승패 합계, 최근 5게임, 더 보기로 50게임) ·
+  "저장"(★, 🌐는 공개) · "공개"(검색, 더 보기). 로그인하지 않았으면 공개 리플레이만 보인다.
   리플레이가 남은 줄을 누르면 `?replay=<token>&seat=<내 자리>`로 연다. 앱은 대전 화면 아래 같은 목록을 두고 WebView로 연다
   (`battle-nav`가 `?replay=`를 WebView 안에 둔다).
 - 리플레이(`components/Replay.tsx`): 오른쪽 위(휴대폰은 위 가운데) 재생 막대. 처음·이전·재생/멈춤·다음, 장면 막대, 장면 번호.
   다음 장면으로 한 칸 갈 때는 그 사이 이벤트를 실제 대전처럼 재생하고, 건너뛸 때는 바로 그 장면을 보여 준다.
   키보드 ←/→, Home/End, 스페이스(재생). 보드는 누를 수 없고, 제한 시간·"상대 차례" 표시는 숨긴다. 마지막 장면에서 승패를 보여 준다.
+  ☆(저장한 리플레이는 ★)로 제목을 붙여 저장하고, 플레이어면 "공개 리플레이 목록에 올리기"를 고른다. 🔗는 리플레이 주소를 복사한다.
 
 ## 픽스처
 

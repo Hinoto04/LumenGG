@@ -22,7 +22,7 @@ from .models import (
     RulesetRelease,
     SimulatorAIDeck,
     SimulatorAIPolicy,
-    SimulatorGameRecord,
+    SavedReplay, SimulatorGameRecord,
 )
 
 
@@ -95,6 +95,17 @@ class SimulatorGameRecordAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).defer('replay')
+
+
+@admin.register(SavedReplay)
+class SavedReplayAdmin(admin.ModelAdmin):
+    """계정이 저장한 리플레이. 부적절한 공개 리플레이는 공개를 끄거나 지운다."""
+
+    list_display = ['id', 'title', 'user', 'record', 'seat', 'is_public', 'created_at']
+    list_filter = ['is_public']
+    search_fields = ['title', 'user__username', 'record__player1_name', 'record__player2_name', 'record__token']
+    raw_id_fields = ['user', 'record']
+    readonly_fields = ['created_at', 'updated_at']
 
 
 @admin.register(SimulatorAIPolicy)

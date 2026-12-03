@@ -5,7 +5,7 @@ import { syncReplayCatalog } from "../catalog";
 import { t } from "../i18n";
 import { PHASE_LABELS } from "../labels";
 import { replayUrl, type ReplayTarget } from "../mode";
-import { getJson } from "../net/http";
+import { getJson, postJson } from "../net/http";
 import type { PlayEnvelope, Side } from "../protocol";
 import { usePlay } from "../store";
 
@@ -25,6 +25,19 @@ export interface RecordRow {
   finished_at: string | null;
   replay: boolean;
   replay_url: string;
+  /** 저장·공개 리플레이 목록에만 있다. */
+  title?: string;
+  public?: boolean;
+  saved?: boolean;
+  saved_at?: string | null;
+  mine?: boolean;
+}
+
+interface SavedInfo {
+  title: string;
+  public: boolean;
+  seat: Side;
+  saved_at: string | null;
 }
 
 interface ReplayData {
@@ -32,6 +45,9 @@ interface ReplayData {
   seat: Side;
   seats: Side[];
   frames: PlayEnvelope[];
+  can_save?: boolean;
+  can_publish?: boolean;
+  saved?: SavedInfo | null;
 }
 
 export const RESULT_LABELS: Record<RecordRow["result"], string> = {
@@ -62,6 +78,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const [error, setError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
+  const [panel, setPanel] = useState(false);
   const shown = useRef<number | null>(null);
   const playing = useFx((s) => s.playing || s.behind);
   const frames = data?.frames ?? [];
@@ -152,6 +169,10 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   if (!data) return null;
 
   const record = data.record;
+  const share = async () => {
+    const link = `${location.origin}${replayUrl({ token: record.token, seat: data.seat })}`;
+    usePlay.getState().flash((await copyText(link)) ? t("리플레이 링크를 복사했습니다") : link);
+  };
   const atEnd = index >= last;
   const otherSeats = data.seats.filter((seat) => seat !== data.seat);
   return (
@@ -160,6 +181,19 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
         <span className="replay-tag">{t("리플레이")}</span>
         <span className="replay-scene">{sceneLabel(frames[index])}</span>
         {atEnd && <span className={`replay-result is-${record.result}`}>{RESULT_LABELS[record.result]}</span>}
+        <button
+          type="button"
+          className={`replay-icon${data.saved ? " is-saved" : ""}`}
+          aria-expanded={panel}
+          aria-label={data.saved ? t("저장한 리플레이") : t("리플레이 저장")}
+          title={data.saved ? t("저장한 리플레이") : t("리플레이 저장")}
+          onClick={() => setPanel((value) => !value)}
+        >
+          {data.saved ? "★" : "☆"}
+        </button>
+        <button type="button" className="replay-icon" aria-label={t("링크 복사")} title={t("링크 복사")} onClick={share}>
+          🔗
+        </button>
         <a className="replay-exit" href={location.pathname} aria-label={t("리플레이 닫기")} title={t("리플레이 닫기")}>
           ✕
         </a>
@@ -200,8 +234,96 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
           </a>
         ))}
       </div>
+      {panel && (
+        <ReplaySave
+          key={data.saved ? "saved" : "new"}
+          data={data}
+          seat={data.seat}
+          onSaved={(saved) => {
+            setData((current) => (current ? { ...current, saved } : current));
+            if (saved) setPanel(false);
+          }}
+        />
+      )}
     </div>
   );
+}
+
+/**
+ * 리플레이 저장·공유. 저장한 리플레이는 보관 기간이 지나도 남고 로비의 "저장" 목록에 보인다.
+ * 그 게임의 플레이어는 공개해서 다른 플레이어가 "공개" 목록에서 찾아 보게 할 수 있다.
+ */
+function ReplaySave({ data, seat, onSaved }: { data: ReplayData; seat: Side; onSaved: (saved: SavedInfo | null) => void }) {
+  const saved = data.saved ?? null;
+  const [title, setTitle] = useState(saved?.title ?? "");
+  const [shared, setShared] = useState(saved?.public ?? false);
+  const [busy, setBusy] = useState(false);
+  const url = `/battlelog/play/api/replays/${encodeURIComponent(data.record.token)}`;
+  const flash = (message: string) => usePlay.getState().flash(message);
+
+  const save = () => {
+    setBusy(true);
+    postJson<{ saved: SavedInfo }>(`${url}/save/`, { title, public: shared, seat })
+      .then((result) => {
+        onSaved(result.saved);
+        flash(result.saved.public ? t("리플레이를 저장하고 공개했습니다") : t("리플레이를 저장했습니다"));
+      })
+      .catch((exception: Error) => flash(exception.message))
+      .finally(() => setBusy(false));
+  };
+  const remove = () => {
+    setBusy(true);
+    postJson(`${url}/unsave/`, {})
+      .then(() => {
+        onSaved(null);
+        flash(t("저장을 해제했습니다"));
+      })
+      .catch((exception: Error) => flash(exception.message))
+      .finally(() => setBusy(false));
+  };
+
+  if (!data.can_save) {
+    return <p className="replay-save-note">{t("로그인하면 리플레이를 저장할 수 있습니다.")}</p>;
+  }
+  const versus = t("{me} vs {opponent}", { me: data.record.me.name, opponent: data.record.opponent.name });
+  return (
+    <form
+      className="replay-save"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <input type="text" value={title} maxLength={80} placeholder={versus} aria-label={t("리플레이 제목")} onChange={(event) => setTitle(event.target.value)} />
+      {data.can_publish ? (
+        <label className="replay-save-public">
+          <input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} />
+          {t("공개 리플레이 목록에 올리기")}
+        </label>
+      ) : (
+        <p className="replay-save-note">{t("다른 플레이어의 리플레이는 나만 볼 수 있게 저장합니다.")}</p>
+      )}
+      <div className="replay-save-actions">
+        {saved && (
+          <button type="button" className="btn-ghost" disabled={busy} onClick={remove}>
+            {t("저장 해제")}
+          </button>
+        )}
+        <button type="submit" className="btn-primary" disabled={busy}>
+          {saved ? t("변경 저장") : t("저장")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 리플레이 중에는 보드 조작을 받지 않는다. */

@@ -739,3 +739,34 @@ class SimulatorReplayFrame(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['record', 'index'], name='unique_simulator_replay_frame'),
         ]
+
+
+class SavedReplay(models.Model):
+    """계정이 저장한 리플레이(``play_records.py``). 저장한 리플레이는 보관 기간이 지나도 지우지 않는다.
+
+    리플레이 주소를 받은 사람도 저장할 수 있다. 공개(``is_public``)는 그 게임의 플레이어만 고를 수 있고,
+    공개한 리플레이는 로비의 "공개 리플레이" 목록에 올라 누구나 볼 수 있다.
+    """
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='saved_replays')
+    record = models.ForeignKey(SimulatorGameRecord, on_delete=models.CASCADE, related_name='saves')
+    # 저장한 사람이 고른 시점(p1·p2)
+    seat = models.CharField(max_length=2, default='p1')
+    title = models.CharField(max_length=80, blank=True, default='')
+    is_public = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = '저장한 리플레이'
+        verbose_name_plural = '저장한 리플레이'
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'record'], name='unique_saved_replay'),
+        ]
+        indexes = [
+            models.Index(fields=['is_public', '-created_at']),
+        ]
+
+    def __str__(self):
+        return self.title or str(self.record)

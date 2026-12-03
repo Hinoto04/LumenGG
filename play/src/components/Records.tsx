@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { LANGUAGE, t } from "../i18n";
 import { replayUrl } from "../mode";
 import { getJson } from "../net/http";
@@ -10,10 +10,23 @@ interface RecordsResponse {
   login_required?: boolean;
 }
 
+interface SavedResponse {
+  saved: RecordRow[];
+  limit?: number;
+  login_required?: boolean;
+}
+
+interface PublicResponse {
+  replays: RecordRow[];
+  next_offset: number | null;
+}
+
+type Tab = "recent" | "saved" | "public";
+
 /** 처음에 보여 줄 줄 수. 나머지는 "더 보기"로 편다. */
 const FIRST_ROWS = 5;
 
-function playedAt(value: string | null): string {
+function playedAt(value: string | null | undefined): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -26,75 +39,210 @@ function Portrait({ src, name }: { src?: string; name?: string }) {
 }
 
 /**
- * 로비의 전적 카드(서버 battlelog/play_records.py). 로그인한 계정의 최근 게임과 승패를 보여 주고,
- * 리플레이가 남은 게임은 다시 볼 수 있다. 로그인하지 않았으면 보이지 않는다.
+ * 전적·리플레이 한 줄.
+ * - 내 전적(recent): 결과, 상대, 날짜. 저장한 게임은 ★.
+ * - 저장·공개 리플레이: 제목(없으면 "나 vs 상대")과 그 시점의 결과.
+ */
+function RecordLine({ row, titled }: { row: RecordRow; titled: boolean }) {
+  const details = [
+    row.kind === "ai" ? "AI" : "",
+    playedAt(row.started_at),
+    row.turns > 0 ? t("{n}턴", { n: row.turns }) : "",
+  ];
+  const versus = t("{me} vs {opponent}", { me: row.me.name, opponent: row.opponent.name });
+  const heading = titled ? row.title || versus : row.opponent.name;
+  if (titled && row.title) details.unshift(versus);
+  const content = (
+    <>
+      <span className={`record-result is-${row.result}`}>{RESULT_LABELS[row.result]}</span>
+      <Portrait src={(titled ? row.me : row.opponent).character.icon_img} name={(titled ? row.me : row.opponent).character.name} />
+      <span className="record-text">
+        <b>{heading}</b>
+        <small>{details.filter(Boolean).join(" · ")}</small>
+      </span>
+      {row.public && (
+        <span className="record-flag" title={t("공개한 리플레이")} aria-label={t("공개한 리플레이")}>
+          🌐
+        </span>
+      )}
+      {!titled && row.saved && (
+        <span className="record-flag" title={t("저장한 리플레이")} aria-label={t("저장한 리플레이")}>
+          ★
+        </span>
+      )}
+      {row.replay && (
+        <span className="record-replay" aria-label={t("리플레이")} title={t("리플레이")}>
+          ▶
+        </span>
+      )}
+    </>
+  );
+  return (
+    <li>
+      {row.replay ? (
+        <a className="record-row" href={replayUrl({ token: row.token, seat: row.side })}>
+          {content}
+        </a>
+      ) : (
+        <div className="record-row">{content}</div>
+      )}
+    </li>
+  );
+}
+
+function RecordList({ rows, titled, empty }: { rows: RecordRow[]; titled: boolean; empty: string }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!rows.length) return <p className="muted record-empty">{empty}</p>;
+  const shown = expanded ? rows : rows.slice(0, FIRST_ROWS);
+  return (
+    <>
+      <ol className="record-list">
+        {shown.map((row) => (
+          <RecordLine key={`${row.token}-${row.side}`} row={row} titled={titled} />
+        ))}
+      </ol>
+      {rows.length > FIRST_ROWS && (
+        <button type="button" className="lobby-text-button" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? t("접기") : t("더 보기")}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** 공개 리플레이: 다른 플레이어가 공개한 리플레이를 찾아 본다. 로그인하지 않아도 볼 수 있다. */
+function PublicReplays() {
+  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<RecordRow[] | null>(null);
+  const [next, setNext] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback((q: string, offset: number) => {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (offset) params.set("offset", String(offset));
+    getJson<PublicResponse>(`/battlelog/play/api/replays/public/?${params}`)
+      .then((data) => {
+        setError(null);
+        setRows((current) => (offset && current ? [...current, ...data.replays] : data.replays));
+        setNext(data.next_offset);
+      })
+      .catch((exception: Error) => setError(exception.message));
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => load(query, 0), query ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [load, query]);
+
+  return (
+    <>
+      <input
+        type="search"
+        className="record-search"
+        value={query}
+        placeholder={t("제목, 플레이어, 캐릭터로 찾기")}
+        aria-label={t("공개 리플레이 찾기")}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {error && <p className="muted record-empty">{error}</p>}
+      {rows && (
+        <ol className="record-list">
+          {rows.map((row) => (
+            <RecordLine key={`${row.token}-${row.side}`} row={{ ...row, public: false }} titled />
+          ))}
+        </ol>
+      )}
+      {rows && !rows.length && (
+        <p className="muted record-empty">{query ? t("찾는 리플레이가 없습니다.") : t("아직 공개된 리플레이가 없습니다.")}</p>
+      )}
+      {next !== null && (
+        <button type="button" className="lobby-text-button" onClick={() => load(query, next)}>
+          {t("더 보기")}
+        </button>
+      )}
+    </>
+  );
+}
+
+/**
+ * 로비의 전적·리플레이 카드(서버 battlelog/play_records.py).
+ * - 최근: 로그인한 계정의 최근 게임과 승패. 리플레이는 30일 동안 남는다.
+ * - 저장: 리플레이 화면에서 저장한 것. 보관 기간이 지나도 남는다.
+ * - 공개: 플레이어가 공개한 리플레이. 로그인하지 않아도 보인다.
  */
 export function RecordsPanel() {
-  const [data, setData] = useState<RecordsResponse | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [records, setRecords] = useState<RecordsResponse | null>(null);
+  const [saved, setSaved] = useState<SavedResponse | null>(null);
+  const [tab, setTab] = useState<Tab | null>(null);
 
   useEffect(() => {
     getJson<RecordsResponse>("/battlelog/play/api/records/")
-      .then(setData)
-      .catch(() => setData(null));
+      .then((data) => {
+        setRecords(data);
+        setTab((current) => current ?? (data.login_required ? "public" : "recent"));
+      })
+      .catch(() => setTab((current) => current ?? "public"));
   }, []);
 
-  if (!data || data.login_required) return null;
-  const rows = expanded ? data.records : data.records.slice(0, FIRST_ROWS);
-  const summary = data.summary;
+  const signedIn = !!records && !records.login_required;
+  useEffect(() => {
+    if (tab !== "saved" || saved) return;
+    getJson<SavedResponse>("/battlelog/play/api/replays/saved/")
+      .then(setSaved)
+      .catch(() => setSaved({ saved: [] }));
+  }, [saved, tab]);
+
+  if (!tab) return null;
+  const summary = records?.summary;
+  const tabs: [Tab, string][] = signedIn
+    ? [
+        ["recent", t("최근")],
+        ["saved", t("저장")],
+        ["public", t("공개")],
+      ]
+    : [];
 
   return (
-    <section className="lobby-card lobby-records" aria-label={t("전적")}>
+    <section className="lobby-card lobby-records" aria-label={t("전적과 리플레이")}>
       <div className="lobby-card-head">
-        <span className="lobby-kicker">{t("전적")}</span>
-        {summary && (
+        <span className="lobby-kicker">{signedIn ? t("전적과 리플레이") : t("공개 리플레이")}</span>
+        {summary && tab === "recent" && (
           <span className="record-summary">
             {t("{win}승 {loss}패", { win: summary.win, loss: summary.loss })}
             {summary.draw > 0 && ` ${t("{n}무", { n: summary.draw })}`}
           </span>
         )}
       </div>
-      {!data.records.length ? (
-        <p className="muted">{t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")}</p>
-      ) : (
-        <ol className="record-list">
-          {rows.map((row) => {
-            const details = [row.kind === "ai" ? "AI" : "", playedAt(row.started_at), row.turns > 0 ? t("{n}턴", { n: row.turns }) : ""];
-            const content = (
-              <>
-                <span className={`record-result is-${row.result}`}>{RESULT_LABELS[row.result]}</span>
-                <Portrait src={row.opponent.character.icon_img} name={row.opponent.character.name} />
-                <span className="record-text">
-                  <b>{row.opponent.name}</b>
-                  <small>{details.filter(Boolean).join(" · ")}</small>
-                </span>
-                {row.replay && (
-                  <span className="record-replay" aria-label={t("리플레이")} title={t("리플레이")}>
-                    ▶
-                  </span>
-                )}
-              </>
-            );
-            return (
-              <li key={row.token}>
-                {row.replay ? (
-                  <a className="record-row" href={replayUrl({ token: row.token, seat: row.side })}>
-                    {content}
-                  </a>
-                ) : (
-                  <div className="record-row">{content}</div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+      {tabs.length > 0 && (
+        <div className="record-tabs" role="tablist">
+          {tabs.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "is-active" : ""} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
       )}
-      {data.records.length > FIRST_ROWS && (
-        <button type="button" className="lobby-text-button" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? t("접기") : t("더 보기")}
-        </button>
+      {tab === "recent" && records && (
+        <>
+          <RecordList
+            rows={records.records}
+            titled={false}
+            empty={t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")}
+          />
+          <p className="record-note muted">{t("리플레이는 30일 동안 볼 수 있습니다. 리플레이 화면에서 저장하면 계속 남습니다.")}</p>
+        </>
       )}
-      <p className="record-note muted">{t("리플레이는 30일 동안 볼 수 있습니다.")}</p>
+      {tab === "saved" &&
+        (saved ? (
+          <>
+            <RecordList rows={saved.saved} titled empty={t("저장한 리플레이가 없습니다. 리플레이 화면의 ☆ 저장으로 남겨 둘 수 있습니다.")} />
+            {saved.limit && <p className="record-note muted">{t("{n}개까지 저장할 수 있습니다.", { n: saved.limit })}</p>}
+          </>
+        ) : (
+          <p className="muted record-empty">{t("불러오는 중…")}</p>
+        ))}
+      {tab === "public" && <PublicReplays />}
     </section>
   );
 }

@@ -166,3 +166,73 @@ class PlayRecordTests(TestCase):
         row = self.client.get(reverse('battlelog:playRecords')).json()['records'][0]
         self.assertEqual((row['result'], row['replay']), ('abandoned', False))
         self.assertEqual(self.client.get(reverse('battlelog:playReplay', args=[record.token])).status_code, 404)
+
+    def finished_record(self):
+        session = self.start()
+        capture(session)
+        capture(self.concede(session, 'p1'))
+        return SimulatorGameRecord.objects.get()
+
+    def post(self, name, token, body=None):
+        import json
+
+        return self.client.post(
+            reverse(name, args=[token]), data=json.dumps(body or {}), content_type='application/json',
+        )
+
+    def test_saved_replays_survive_expiry_and_show_in_the_saved_list(self):
+        record = self.finished_record()
+        self.assertEqual(self.post('battlelog:playReplaySave', record.token).status_code, 401)
+
+        self.client.force_login(self.user)
+        saved = self.post('battlelog:playReplaySave', record.token, {'title': '  첫   승부 ', 'seat': 'p2'}).json()
+        self.assertEqual((saved['saved']['title'], saved['saved']['seat'], saved['saved']['public']), ('첫 승부', 'p2', False))
+        replay = self.client.get(reverse('battlelog:playReplay', args=[record.token])).json()
+        self.assertEqual((replay['can_save'], replay['can_publish'], replay['saved']['title']), (True, True, '첫 승부'))
+        rows = self.client.get(reverse('battlelog:playSavedReplays')).json()['saved']
+        self.assertEqual((rows[0]['token'], rows[0]['side'], rows[0]['mine']), (record.token, 'p2', True))
+        self.assertTrue(self.client.get(reverse('battlelog:playRecords')).json()['records'][0]['saved'])
+
+        # 보관 기간이 지나도 저장한 리플레이는 지우지 않는다.
+        SimulatorGameRecord.objects.filter(id=record.id).update(finished_at=timezone.now() - timedelta(days=90))
+        cleanup()
+        record.refresh_from_db()
+        self.assertIsNotNone(record.replay)
+        self.assertEqual(self.client.get(reverse('battlelog:playReplay', args=[record.token])).status_code, 200)
+        self.assertTrue(self.client.get(reverse('battlelog:playRecords')).json()['records'][0]['replay'])
+
+        # 저장을 풀면 다음 정리 때 지운다.
+        self.assertTrue(self.post('battlelog:playReplayUnsave', record.token).json()['removed'])
+        cleanup()
+        record.refresh_from_db()
+        self.assertIsNone(record.replay)
+
+    def test_only_players_can_publish_and_public_replays_are_listed(self):
+        record = self.finished_record()
+        outsider = User.objects.create_user('outsider')
+        self.client.force_login(outsider)
+        # 주소를 받은 사람은 저장할 수 있지만 공개할 수는 없다.
+        self.assertEqual(self.post('battlelog:playReplaySave', record.token, {'public': True}).status_code, 400)
+        self.assertEqual(self.post('battlelog:playReplaySave', record.token).status_code, 200)
+        self.assertEqual(self.client.get(reverse('battlelog:playPublicReplays')).json()['replays'], [])
+        self.assertFalse(self.client.get(reverse('battlelog:playSavedReplays')).json()['saved'][0]['mine'])
+
+        self.client.force_login(self.guest)
+        self.post('battlelog:playReplaySave', record.token, {'public': True, 'title': '역전승'})
+        self.client.logout()
+        listed = self.client.get(reverse('battlelog:playPublicReplays')).json()
+        self.assertEqual([(row['token'], row['title'], row['side'], row['result']) for row in listed['replays']],
+                         [(record.token, '역전승', 'p2', 'win')])
+        self.assertIsNone(listed['next_offset'])
+        self.assertEqual(len(self.client.get(reverse('battlelog:playPublicReplays'), {'q': '역전'}).json()['replays']), 1)
+        self.assertEqual(len(self.client.get(reverse('battlelog:playPublicReplays'), {'q': record.player1_name}).json()['replays']), 1)
+        self.assertEqual(self.client.get(reverse('battlelog:playPublicReplays'), {'q': '없는 이름'}).json()['replays'], [])
+
+    def test_saved_replay_limit(self):
+        from . import play_records
+
+        record = self.finished_record()
+        self.client.force_login(self.user)
+        with patch.object(play_records, 'SAVED_LIMIT', 0):
+            response = self.post('battlelog:playReplaySave', record.token)
+        self.assertEqual(response.status_code, 400)
