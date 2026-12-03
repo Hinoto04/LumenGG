@@ -4131,3 +4131,77 @@ class JuteCatchComboCounterWaiverTests(SimpleTestCase):
         engine = self.run_catch(exempt=False)
         self.assertFalse(any(e['type'] == 'counter_spend_waived' for e in engine.events))
         self.assertNotIn('counter_spend_exemptions', engine.engine_state)
+
+
+class DefenseOverSurvivesEventArchiveTests(SimpleTestCase):
+    """디펜스 오버(9.4.1)는 배틀 중 일어난 일로만 센다.
+
+    긴 대전에서는 서버가 명령 사이에 오래된 이벤트를 보관함으로 옮긴다. 배틀 도중
+    (결정 대기 등) 옮겨지면 이벤트 총수 비교가 어긋나 아무 일 없는 수비 배틀도
+    연속 횟수를 0으로 되돌렸다.
+    """
+
+    def make_engine(self):
+        p1 = defense('p1-standing', 'p1')
+        p2 = defense('p2-down', 'p2')
+        state = base_state([p1], [p2])
+        engine = AutomaticGameEngine.initialize(state, ruleset(p1, p2), seed='defense-over', run_startup=False)
+        return engine, p1, p2
+
+    def quiet_battle(self, engine, p1, p2, *, archive=False, activity=None):
+        engine.engine_state['battle'] = {
+            'p1': {'card': p1}, 'p2': {'card': p2}, 'defense_over_activity': False,
+        }
+        if activity:
+            activity(engine)
+        if archive:
+            # 배틀 도중 다음 명령에서 엔진을 다시 만들 때 앞쪽 이벤트가 빠진 상태
+            reloaded = AutomaticGameEngine(
+                engine.state, engine.ruleset, events=engine.events[-1:], seed='defense-over',
+            )
+            return reloaded._record_defense_over(reloaded.engine_state['battle']), reloaded
+        return engine._record_defense_over(engine.engine_state['battle']), engine
+
+    def test_archive_during_quiet_battles_still_counts_to_defense_over(self):
+        engine, p1, p2 = self.make_engine()
+        # 앞선 턴의 기록. 보관함으로 옮겨지면 이벤트 총수가 줄어든다.
+        for event_type in ('effect_resolved', 'fp_changed', 'damage_dealt'):
+            engine.emit(event_type, 'p1', {})
+        results = []
+        for _ in range(3):
+            result, engine = self.quiet_battle(engine, p1, p2, archive=True)
+            results.append(result)
+        self.assertEqual(results, [False, False, True])
+
+    def test_fp_change_during_battle_still_resets_count(self):
+        engine, p1, p2 = self.make_engine()
+        engine.state['players']['p1']['fp'] = 2
+        self.quiet_battle(engine, p1, p2)
+        self.quiet_battle(engine, p1, p2)
+        result, engine = self.quiet_battle(
+            engine, p1, p2, archive=True,
+            activity=lambda e: e.set_fp('p1', 0, source='battle_speed'),
+        )
+        self.assertFalse(result)
+        self.assertEqual(engine.engine_state['defense_over_count'], 0)
+
+    def test_effect_and_damage_during_battle_reset_count(self):
+        for event_type in ('effect_resolved', 'damage_dealt'):
+            engine, p1, p2 = self.make_engine()
+            self.quiet_battle(engine, p1, p2)
+            self.quiet_battle(engine, p1, p2)
+            result, engine = self.quiet_battle(
+                engine, p1, p2,
+                activity=lambda e: e.emit(event_type, 'p1', {}),
+            )
+            self.assertFalse(result, event_type)
+            self.assertEqual(engine.engine_state['defense_over_count'], 0)
+
+    def test_real_defense_battle_records_quiet_battle(self):
+        engine, p1, p2 = self.make_engine()
+        act = lambda role, kind: engine.submit_action(role, next(
+            a for a in engine.legal_actions(role) if a['type'] == kind)['action_id'])
+        act('p1', 'pass_phase'); act('p2', 'pass_phase')
+        act('p1', 'ready_card'); act('p2', 'ready_card')
+        self.assertTrue(any(e['type'] == 'battle_judged' for e in engine.events))
+        self.assertEqual(engine.engine_state['defense_over_count'], 1)

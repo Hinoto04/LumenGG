@@ -35,6 +35,8 @@ class EngineError(ValueError):
 CLOCK_GRACE_SECONDS = 2
 # 두 플레이어가 함께 진행하는 페이즈. 한쪽만 스킵하면 그 플레이어만 처리를 건너뛴다.
 PER_PLAYER_SKIP_PHASES = frozenset({'lumen', 'recovery'})
+# 배틀 중 하나라도 일어나면 디펜스 오버 연속 횟수를 0으로 되돌리는 이벤트(9.4.1).
+DEFENSE_OVER_RESET_EVENTS = frozenset({'damage_dealt', 'fp_changed', 'effect_resolved'})
 # 제한 시간은 그 차례의 플레이어 화면에 표시된 뒤(clock_seen)부터 흐른다.
 # 화면이 알려 오지 않으면(연결 끊김·AI) 이만큼 더 기다렸다가 정산한다.
 CLOCK_ACK_WAIT_SECONDS = 15
@@ -655,6 +657,10 @@ class AutomaticGameEngine:
             'created_at': self.now.isoformat(),
         }
         self.events.append(event)
+        if event['type'] in DEFENSE_OVER_RESET_EVENTS:
+            battle = self.engine_state.get('battle')
+            if isinstance(battle, dict) and 'defense_over_activity' in battle:
+                battle['defense_over_activity'] = True
         return event
 
     def _next_id(self, kind):
@@ -1784,9 +1790,9 @@ class AutomaticGameEngine:
             battle['starting_fp'] = {
                 side: _number(self.state['players'][side].get('fp')) for side in PLAYER_SIDES
             }
-            battle['effect_count_before'] = sum(1 for event in self.events if event.get('type') == 'effect_resolved')
-            battle['fp_event_count_before'] = sum(1 for event in self.events if event.get('type') == 'fp_changed')
-            battle['damage_event_count_before'] = sum(1 for event in self.events if event.get('type') == 'damage_dealt')
+            # 디펜스 오버(9.4.1) 판정용. 이벤트 총수를 비교하면 배틀 도중 서버가 오래된
+            # 이벤트를 보관함으로 옮길 때 어긋나므로 이 배틀에서 일어났는지만 기록한다.
+            battle['defense_over_activity'] = False
             battle['actual_damage_received'] = {side: 0 for side in PLAYER_SIDES}
             self.emit('battle_revealed', 'system', {
                 side: {
@@ -6812,13 +6818,20 @@ class AutomaticGameEngine:
 
     def _record_defense_over(self, battle):
         both_defense = all(_is_defense((battle.get(side) or {}).get('card')) for side in PLAYER_SIDES)
-        damage_count = sum(1 for event in self.events if event.get('type') == 'damage_dealt')
-        no_damage = damage_count == _number(battle.get('damage_event_count_before'))
-        fp_count = sum(1 for event in self.events if event.get('type') == 'fp_changed')
-        no_fp = fp_count == _number(battle.get('fp_event_count_before'))
-        effect_count = sum(1 for event in self.events if event.get('type') == 'effect_resolved')
-        no_effect = effect_count == _number(battle.get('effect_count_before'))
-        if both_defense and no_damage and no_fp and no_effect:
+        if 'defense_over_activity' in battle:
+            quiet = not battle.get('defense_over_activity')
+        else:
+            # 배포 전에 시작된 배틀이나 이벤트 수로 배틀을 꾸민 검수 시나리오.
+            quiet = all(
+                sum(1 for event in self.events if event.get('type') == event_type)
+                == _number(battle.get(key))
+                for event_type, key in (
+                    ('damage_dealt', 'damage_event_count_before'),
+                    ('fp_changed', 'fp_event_count_before'),
+                    ('effect_resolved', 'effect_count_before'),
+                )
+            )
+        if both_defense and quiet:
             count = _number(self.engine_state.get('defense_over_count')) + 1
         else:
             count = 0
