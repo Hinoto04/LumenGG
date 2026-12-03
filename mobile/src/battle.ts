@@ -77,6 +77,23 @@ export interface BattleRecords {
   login_required?: boolean;
 }
 
+/** 계정의 진행 중인 대전(서버 battlelog/play_active.py). 웹(PC·휴대폰)에서 시작한 대전도 이어받는다. */
+export interface ActiveGame {
+  view_token: string;
+  seat: "p1" | "p2";
+  /** WebView로 여는 절대 주소(자리 토큰 포함) */
+  url: string;
+  status: "playing" | "preparing";
+  kind: "ai" | "pvp";
+  opponent: { name: string; character: { id?: number; name?: string; icon_img?: string }; controller: string };
+  turn: number;
+  phase: string;
+}
+
+export async function fetchActiveGames(): Promise<{ games: ActiveGame[]; login_required?: boolean }> {
+  return request("/simulator/active");
+}
+
 /** 로그인한 계정의 최근 전적. 로그인하지 않았으면 login_required. */
 export async function fetchRecords(): Promise<BattleRecords> {
   return request("/simulator/records");

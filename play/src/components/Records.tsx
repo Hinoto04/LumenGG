@@ -22,6 +22,37 @@ interface PublicResponse {
 }
 
 type Tab = "recent" | "saved" | "public";
+/** 상대 종류 필터: 사람끼리(pvp) · AI와 대전(ai) */
+type KindFilter = "" | "pvp" | "ai";
+/** 결과 필터(내 전적·저장 목록). 공개 목록은 누구 시점이냐에 따라 달라져 쓰지 않는다. */
+type ResultFilter = "" | "win" | "loss";
+
+const KIND_FILTERS: [KindFilter, string][] = [
+  ["", t("전체")],
+  ["pvp", t("플레이어")],
+  ["ai", t("AI")],
+];
+const RESULT_FILTERS: [ResultFilter, string][] = [
+  ["", t("모든 결과")],
+  ["win", t("승리")],
+  ["loss", t("패배")],
+];
+
+function matches(row: RecordRow, kind: KindFilter, result: ResultFilter): boolean {
+  return (!kind || row.kind === kind) && (!result || row.result === result);
+}
+
+function FilterChips<T extends string>({ label, options, value, onChange }: { label: string; options: [T, string][]; value: T; onChange: (value: T) => void }) {
+  return (
+    <div className="record-chips" role="group" aria-label={label}>
+      {options.map(([id, text]) => (
+        <button key={id || "all"} type="button" aria-pressed={value === id} className={value === id ? "is-active" : ""} onClick={() => onChange(id)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** 처음에 보여 줄 줄 수. 나머지는 "더 보기"로 편다. */
 const FIRST_ROWS = 5;
@@ -111,15 +142,16 @@ function RecordList({ rows, titled, empty }: { rows: RecordRow[]; titled: boolea
 }
 
 /** 공개 리플레이: 다른 플레이어가 공개한 리플레이를 찾아 본다. 로그인하지 않아도 볼 수 있다. */
-function PublicReplays() {
+function PublicReplays({ kind }: { kind: KindFilter }) {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<RecordRow[] | null>(null);
   const [next, setNext] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback((q: string, offset: number) => {
+  const load = useCallback((q: string, offset: number, filter: KindFilter) => {
     const params = new URLSearchParams();
     if (q.trim()) params.set("q", q.trim());
+    if (filter) params.set("kind", filter);
     if (offset) params.set("offset", String(offset));
     getJson<PublicResponse>(`/battlelog/play/api/replays/public/?${params}`)
       .then((data) => {
@@ -131,9 +163,9 @@ function PublicReplays() {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => load(query, 0), query ? 300 : 0);
+    const timer = setTimeout(() => load(query, 0, kind), query ? 300 : 0);
     return () => clearTimeout(timer);
-  }, [load, query]);
+  }, [load, query, kind]);
 
   return (
     <>
@@ -154,10 +186,10 @@ function PublicReplays() {
         </ol>
       )}
       {rows && !rows.length && (
-        <p className="muted record-empty">{query ? t("찾는 리플레이가 없습니다.") : t("아직 공개된 리플레이가 없습니다.")}</p>
+        <p className="muted record-empty">{query || kind ? t("찾는 리플레이가 없습니다.") : t("아직 공개된 리플레이가 없습니다.")}</p>
       )}
       {next !== null && (
-        <button type="button" className="lobby-text-button" onClick={() => load(query, next)}>
+        <button type="button" className="lobby-text-button" onClick={() => load(query, next, kind)}>
           {t("더 보기")}
         </button>
       )}
@@ -175,6 +207,8 @@ export function RecordsPanel() {
   const [records, setRecords] = useState<RecordsResponse | null>(null);
   const [saved, setSaved] = useState<SavedResponse | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
+  const [kind, setKind] = useState<KindFilter>("");
+  const [result, setResult] = useState<ResultFilter>("");
 
   useEffect(() => {
     getJson<RecordsResponse>("/battlelog/play/api/records/")
@@ -223,12 +257,21 @@ export function RecordsPanel() {
           ))}
         </div>
       )}
+      <div className="record-filters">
+        <FilterChips label={t("상대")} options={KIND_FILTERS} value={kind} onChange={setKind} />
+        {tab !== "public" && <FilterChips label={t("결과")} options={RESULT_FILTERS} value={result} onChange={setResult} />}
+      </div>
       {tab === "recent" && records && (
         <>
           <RecordList
-            rows={records.records}
+            key={`${kind}-${result}`}
+            rows={records.records.filter((row) => matches(row, kind, result))}
             titled={false}
-            empty={t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")}
+            empty={
+              records.records.length
+                ? t("조건에 맞는 게임이 없습니다.")
+                : t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")
+            }
           />
           <p className="record-note muted">{t("리플레이는 30일 동안 볼 수 있습니다. 리플레이 화면에서 저장하면 계속 남습니다.")}</p>
         </>
@@ -236,13 +279,18 @@ export function RecordsPanel() {
       {tab === "saved" &&
         (saved ? (
           <>
-            <RecordList rows={saved.saved} titled empty={t("저장한 리플레이가 없습니다. 리플레이 화면의 ☆ 저장으로 남겨 둘 수 있습니다.")} />
+            <RecordList
+              key={`${kind}-${result}`}
+              rows={saved.saved.filter((row) => matches(row, kind, result))}
+              titled
+              empty={saved.saved.length ? t("조건에 맞는 리플레이가 없습니다.") : t("저장한 리플레이가 없습니다. 리플레이 화면의 ☆ 저장으로 남겨 둘 수 있습니다.")}
+            />
             {saved.limit && <p className="record-note muted">{t("{n}개까지 저장할 수 있습니다.", { n: saved.limit })}</p>}
           </>
         ) : (
           <p className="muted record-empty">{t("불러오는 중…")}</p>
         ))}
-      {tab === "public" && <PublicReplays />}
+      {tab === "public" && <PublicReplays kind={kind} />}
     </section>
   );
 }

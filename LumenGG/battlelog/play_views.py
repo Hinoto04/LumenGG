@@ -412,6 +412,16 @@ def play_quick(req, body):
 # 전적 · 리플레이 (play_records.py)
 
 @require_GET
+def play_active_games(req):
+    """로그인한 계정의 진행 중인 대전(다른 기기에서 이어받기). 자리 주소를 준다."""
+    from .play_active import active_games
+
+    if not req.user.is_authenticated:
+        return JsonResponse({'games': [], 'login_required': True})
+    return JsonResponse({'games': active_games(req.user)})
+
+
+@require_GET
 def play_records(req):
     """로그인한 계정의 최근 전적과 합계."""
     from .play_records import user_records
@@ -451,14 +461,14 @@ def play_saved_replays(req):
 
 @require_GET
 def play_public_replays(req):
-    """플레이어가 공개한 리플레이. ``?q=``로 제목·플레이어·캐릭터 이름을 찾고 ``?offset=``으로 더 본다."""
+    """플레이어가 공개한 리플레이. ``?q=``로 제목·플레이어·캐릭터 이름을 찾고 ``?kind=ai|pvp``로 거르며 ``?offset=``으로 더 본다."""
     from .play_records import public_replays
 
     try:
         offset = int(req.GET.get('offset') or 0)
     except ValueError:
         offset = 0
-    return JsonResponse(public_replays(str(req.GET.get('q') or ''), offset))
+    return JsonResponse(public_replays(str(req.GET.get('q') or ''), offset, kind=str(req.GET.get('kind') or '')))
 
 
 @require_POST

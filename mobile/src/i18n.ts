@@ -1,5 +1,9 @@
 import type { Language } from "./types";
 const words: Record<string, [string, string]> = {
+  "조건에 맞는 게임이 없습니다.": ["No games match the filter.", "条件に合う対戦はありません。"],
+  "덱 준비 중": ["Preparing decks", "デッキ準備中"],
+  "진행 중인 대전": ["Game in progress", "進行中の対戦"],
+  "진행 중인 대전 · {n}턴": ["Game in progress · Turn {n}", "進行中の対戦・{n}ターン"],
   "대회 계산기에 연결 중입니다.": [
     "Connecting to the match calculator.",
     "試合計算機に接続しています。",

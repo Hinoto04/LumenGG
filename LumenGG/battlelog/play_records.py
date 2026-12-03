@@ -450,7 +450,7 @@ def user_saved(user):
     return {'saved': [saved_row(saved, now) for saved in saves.order_by('-created_at', '-id')[:SAVED_LIMIT]], 'limit': SAVED_LIMIT}
 
 
-def public_replays(query='', offset=0, limit=PUBLIC_LIST_LIMIT):
+def public_replays(query='', offset=0, limit=PUBLIC_LIST_LIMIT, kind=''):
     """공개 리플레이 목록. 제목·플레이어 이름·캐릭터 이름으로 찾는다. 같은 게임은 한 번만 보인다."""
     saves = (
         _saved_model().objects.filter(is_public=True, record__replay__isnull=False)
@@ -464,6 +464,12 @@ def public_replays(query='', offset=0, limit=PUBLIC_LIST_LIMIT):
             | Q(record__player1_character__name__icontains=query)
             | Q(record__player2_character__name__icontains=query)
         )
+    # kind: ai(AI와 대전) · pvp(사람끼리). 그 밖의 값은 거르지 않는다.
+    ai_game = Q(record__player1_controller='ai') | Q(record__player2_controller='ai')
+    if kind == 'ai':
+        saves = saves.filter(ai_game)
+    elif kind == 'pvp':
+        saves = saves.exclude(ai_game)
     offset = max(int(offset or 0), 0)
     rows, seen = [], set()
     now = timezone.now()

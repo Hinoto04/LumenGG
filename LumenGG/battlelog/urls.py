@@ -16,6 +16,7 @@ urlpatterns = [
     path('play/api/tutorials/', play_views.play_tutorials, name='playTutorials'),
     path('play/api/tutorial/', play_views.play_tutorial_new, name='playTutorialNew'),
     path('play/api/records/', play_views.play_records, name='playRecords'),
+    path('play/api/active-games/', play_views.play_active_games, name='playActiveGames'),
     path('play/api/replays/saved/', play_views.play_saved_replays, name='playSavedReplays'),
     path('play/api/replays/public/', play_views.play_public_replays, name='playPublicReplays'),
     path('play/api/replays/<str:token>/', play_views.play_replay, name='playReplay'),

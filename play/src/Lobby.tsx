@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { liveUrl } from "./mode";
 import { getJson, postJson } from "./net/http";
-import { lastGame } from "./net/live";
 import { QuickPanel, RoomPanel, rememberedRoom } from "./RoomLobby";
 import { completedLessons, startTutorial } from "./components/TutorialCoach";
 import { RecordsPanel } from "./components/Records";
+import { ResumePanel } from "./components/Resume";
 import { seconds as formatSeconds, t } from "./i18n";
 import { arrangeDecks, deckCharacters, DECK_SCOPES, DECK_SORTS, loadDeckListView, saveDeckListView, type DeckListView, type DeckSort } from "./deckListView";
 
@@ -529,7 +529,6 @@ export function Lobby() {
   } | null>(null);
   const [readyTimer, setReadyTimer] = useState(10);
   const [effectTimer, setEffectTimer] = useState(30);
-  const [resume] = useState(lastGame);
 
   useEffect(() => {
     getJson<{ decks: DeckRow[]; login_required?: boolean }>("/battlelog/play/api/decks/?mine=1")
@@ -586,14 +585,7 @@ export function Lobby() {
             <span className="lobby-kicker">LUMEN CONDENSOR SIMULATOR</span>
             <h1>{t("루멘콘덴서 대전")}</h1>
           </header>
-          {resume && !rivalUrl && (
-            <section className="lobby-card lobby-resume">
-              <p>{t("진행 중이던 대전이 있습니다.")}</p>
-              <a className="btn-primary" href={liveUrl(resume)}>
-                {t("이어하기")}
-              </a>
-            </section>
-          )}
+          {!rivalUrl && <ResumePanel />}
           <div className="lobby-row segmented lobby-tabs" role="tablist" aria-label={t("대전 종류")}>
             {TABS.map(([value, label]) => (
               <button

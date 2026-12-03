@@ -5556,3 +5556,57 @@ a.record-row:focus-visible {
   padding: 0.3em 0.9em;
   font-size: 0.9em;
 }
+
+/* 전적·리플레이 필터(상대 종류 · 결과) */
+.record-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em 0.6em;
+}
+
+.record-chips {
+  display: flex;
+  gap: 0.25em;
+}
+
+.record-chips button {
+  padding: 0.2em 0.6em;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8em;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.record-chips button.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+/* 진행 중인 대전 여러 개(components/Resume.tsx): 다른 기기에서 시작한 대전 포함 */
+.lobby-resume.is-list {
+  grid-template-columns: 1fr;
+  gap: 0.5em;
+}
+
+.resume-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4em;
+}
+
+.resume-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+}
+
+.resume-list .btn-primary {
+  flex: none;
+  padding: 0.35em 0.9em;
+}

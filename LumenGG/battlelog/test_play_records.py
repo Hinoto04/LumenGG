@@ -236,3 +236,43 @@ class PlayRecordTests(TestCase):
         with patch.object(play_records, 'SAVED_LIMIT', 0):
             response = self.post('battlelog:playReplaySave', record.token)
         self.assertEqual(response.status_code, 400)
+
+    def test_active_games_let_another_device_take_over_the_seat(self):
+        from rest_framework.test import APIClient
+
+        session = self.start()
+        self.assertTrue(self.client.get(reverse('battlelog:playActiveGames')).json()['login_required'])
+
+        self.client.force_login(self.user)
+        games = self.client.get(reverse('battlelog:playActiveGames')).json()['games']
+        self.assertEqual(len(games), 1)
+        game = games[0]
+        self.assertEqual((game['view_token'], game['seat'], game['seat_token'], game['status'], game['kind']),
+                         (session.view_token, 'p1', session.player1_token, 'playing', 'pvp'))
+        self.assertIn(f'token={session.player1_token}', game['url'])
+        self.assertEqual(game['opponent']['name'], session.document['state']['players']['p2']['name'])
+
+        # 다른 계정에게는 그 계정의 자리만 보인다.
+        self.client.force_login(self.guest)
+        self.assertEqual([g['seat'] for g in self.client.get(reverse('battlelog:playActiveGames')).json()['games']], ['p2'])
+        self.client.force_login(User.objects.create_user('stranger'))
+        self.assertEqual(self.client.get(reverse('battlelog:playActiveGames')).json()['games'], [])
+
+        # 앱(JWT)은 WebView로 여는 절대 주소를 받는다.
+        app = APIClient()
+        app.force_authenticate(self.user)
+        url = app.get('/api/mobile/v1/simulator/active').json()['games'][0]['url']
+        self.assertTrue(url.startswith('http://testserver/battlelog/play/?game='))
+
+        # 끝난 게임은 이어받을 것이 없다.
+        self.concede(session, 'p1')
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse('battlelog:playActiveGames')).json()['games'], [])
+
+    def test_public_replays_filter_by_opponent_kind(self):
+        record = self.finished_record()
+        self.client.force_login(self.user)
+        self.post('battlelog:playReplaySave', record.token, {'public': True})
+        url = reverse('battlelog:playPublicReplays')
+        self.assertEqual(len(self.client.get(url, {'kind': 'pvp'}).json()['replays']), 1)
+        self.assertEqual(self.client.get(url, {'kind': 'ai'}).json()['replays'], [])

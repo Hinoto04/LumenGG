@@ -9,6 +9,7 @@ import {
   createRoom,
   fetchAiDecks,
   fetchPublicDecks,
+  fetchActiveGames,
   fetchRecords,
   joinRoom,
   joinedRoom,
@@ -24,6 +25,7 @@ import {
   savedDeckListView,
   rememberDeckListView,
   setRoomReady,
+  type ActiveGame,
   type AiDeck,
   type BattleMode,
   type BattleRecords,
@@ -351,6 +353,8 @@ function RecordList({ characterOf }: { characterOf: (id?: number | null) => Char
   const { user, t } = useApp();
   const [data, setData] = useState<BattleRecords | null>(null);
   const [expanded, setExpanded] = useState(false);
+  // 상대 종류 필터: 전체 · 플레이어(사람끼리) · AI
+  const [kind, setKind] = useState<"all" | "pvp" | "ai">("all");
 
   useFocusEffect(
     React.useCallback(() => {
@@ -369,7 +373,8 @@ function RecordList({ characterOf }: { characterOf: (id?: number | null) => Char
   );
 
   if (!user || !data || data.login_required) return null;
-  const rows = expanded ? data.records : data.records.slice(0, 5);
+  const filtered = kind === "all" ? data.records : data.records.filter((row) => row.kind === kind);
+  const rows = expanded ? filtered : filtered.slice(0, 5);
   return (
     <View style={[styles.panel, { marginTop: space.lg }]}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -380,8 +385,26 @@ function RecordList({ characterOf }: { characterOf: (id?: number | null) => Char
           </Text>
         )}
       </View>
-      {!data.records.length ? (
-        <Text style={styles.muted}>{t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")}</Text>
+      {data.records.length > 0 && (
+        <Segmented
+          values={[
+            { key: "all", label: "전체" },
+            { key: "pvp", label: "플레이어" },
+            { key: "ai", label: "AI" },
+          ]}
+          value={kind}
+          onChange={(value) => {
+            setKind(value as typeof kind);
+            setExpanded(false);
+          }}
+        />
+      )}
+      {!filtered.length ? (
+        <Text style={styles.muted}>
+          {data.records.length
+            ? t("조건에 맞는 게임이 없습니다.")
+            : t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")}
+        </Text>
       ) : (
         rows.map((row) => {
           const color = row.result === "win" ? "#2fd58a" : row.result === "loss" ? "#ff7b7b" : colors.muted;
@@ -413,7 +436,7 @@ function RecordList({ characterOf }: { characterOf: (id?: number | null) => Char
           );
         })
       )}
-      {data.records.length > 5 && (
+      {filtered.length > 5 && (
         <Button label={expanded ? "접기" : "더 보기"} size="sm" onPress={() => setExpanded((value) => !value)} />
       )}
       <Text style={styles.muted}>{t("리플레이는 30일 동안 볼 수 있습니다.")}</Text>
@@ -438,6 +461,8 @@ export default function Battle() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [resume, setResume] = useState<LastBattle | null>(null);
+  // 계정이 앉은 진행 중인 대전(다른 기기에서 시작한 것 포함). 있으면 이 기기의 기억(resume)보다 우선한다.
+  const [activeGames, setActiveGames] = useState<ActiveGame[]>([]);
   const [waitingSince, setWaitingSince] = useState(() => Date.now());
   const [, setClock] = useState(0);
   // 퀵 매치 진행 방식. 웹 로비처럼 마지막에 고른 방식을 기억한다.
@@ -467,7 +492,18 @@ export default function Battle() {
   useFocusEffect(
     React.useCallback(() => {
       lastBattle().then(setResume);
-    }, []),
+      if (!user) {
+        setActiveGames([]);
+        return;
+      }
+      let alive = true;
+      fetchActiveGames()
+        .then((data) => alive && setActiveGames(data.games ?? []))
+        .catch(() => alive && setActiveGames([]));
+      return () => {
+        alive = false;
+      };
+    }, [user?.id]),
   );
 
   const characterName = (id: number) =>
@@ -1004,7 +1040,30 @@ export default function Battle() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={{ width: "100%", maxWidth: 760, alignSelf: "center", paddingBottom: 40 }}>
-      {resume && (
+      {activeGames.map((game) => (
+        <View key={`${game.view_token}-${game.seat}`} style={battleStyles.resume}>
+          <CharacterAvatar character={characterOf(game.opponent.character.id)} size={32} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.muted}>
+              {game.status === "preparing"
+                ? t("덱 준비 중")
+                : game.turn
+                  ? t("진행 중인 대전 · {n}턴").replace("{n}", String(game.turn))
+                  : t("진행 중인 대전")}
+            </Text>
+            <Text style={[styles.text, { fontWeight: "700" }]} numberOfLines={1}>
+              {`vs ${game.opponent.name}${game.kind === "ai" ? " (AI)" : ""}`}
+            </Text>
+          </View>
+          <Button
+            label="이어하기"
+            variant="primary"
+            size="sm"
+            onPress={() => router.push({ pathname: "/play", params: { url: game.url } })}
+          />
+        </View>
+      ))}
+      {resume && !activeGames.length && (
         <View style={battleStyles.resume}>
           <Icon name="play-circle" size={28} color={colors.accent} />
           <View style={{ flex: 1 }}>

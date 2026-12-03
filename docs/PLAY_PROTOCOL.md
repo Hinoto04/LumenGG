@@ -577,7 +577,7 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 | `POST /battlelog/play/api/replays/<token>/save/` | 본문 `{seat, title, public}`. 저장하거나 제목·공개 여부를 바꾼다. `{saved: {title, public, seat, saved_at}}`. 비로그인 401, 플레이어가 아닌데 공개하거나 저장 한도를 넘으면 400 |
 | `POST /battlelog/play/api/replays/<token>/unsave/` | 저장 해제 `{removed}` |
 | `GET /battlelog/play/api/replays/saved/` | 내가 저장한 리플레이 `{saved: [...], limit}` |
-| `GET /battlelog/play/api/replays/public/?q=&offset=` | 공개 리플레이 30개씩 `{replays: [...], next_offset}`. 제목·플레이어 이름·캐릭터 이름으로 찾는다 |
+| `GET /battlelog/play/api/replays/public/?q=&kind=&offset=` | 공개 리플레이 30개씩 `{replays: [...], next_offset}`. 제목·플레이어 이름·캐릭터 이름으로 찾고 `kind=ai`(AI와 대전)·`pvp`(사람끼리)로 거른다 |
 
 전적 한 줄: `token, side, result(win·loss·draw·abandoned·playing), reason, turns, game_number, match_format, kind(ai·pvp),
 me{name, character}, opponent{name, character, controller}, started_at, finished_at, replay(볼 수 있는지), replay_url`.
@@ -588,12 +588,29 @@ me{name, character}, opponent{name, character, controller}, started_at, finished
 
 - 로비 오른쪽 열의 전적·리플레이 카드(`components/Records.tsx`): 탭 "최근"(승패 합계, 최근 5게임, 더 보기로 50게임) ·
   "저장"(★, 🌐는 공개) · "공개"(검색, 더 보기). 로그인하지 않았으면 공개 리플레이만 보인다.
+  필터: 상대(전체·플레이어·AI)는 모든 탭, 결과(승리·패배)는 최근·저장 탭. 앱 전적 목록에도 상대 필터가 있다.
   리플레이가 남은 줄을 누르면 `?replay=<token>&seat=<내 자리>`로 연다. 앱은 대전 화면 아래 같은 목록을 두고 WebView로 연다
   (`battle-nav`가 `?replay=`를 WebView 안에 둔다).
 - 리플레이(`components/Replay.tsx`): 오른쪽 위(휴대폰은 위 가운데) 재생 막대. 처음·이전·재생/멈춤·다음, 장면 막대, 장면 번호.
   다음 장면으로 한 칸 갈 때는 그 사이 이벤트를 실제 대전처럼 재생하고, 건너뛸 때는 바로 그 장면을 보여 준다.
   키보드 ←/→, Home/End, 스페이스(재생). 보드는 누를 수 없고, 제한 시간·"상대 차례" 표시는 숨긴다. 마지막 장면에서 승패를 보여 준다.
   ☆(저장한 리플레이는 ★)로 제목을 붙여 저장하고, 플레이어면 "공개 리플레이 목록에 올리기"를 고른다. 🔗는 리플레이 주소를 복사한다.
+
+## 다른 기기에서 이어하기
+
+서버 `battlelog/play_active.py`. 자리 토큰은 대전을 시작한 기기에만 남으므로(웹 localStorage `lumen-play-last-game`,
+앱 설정 저장소), 로그인한 계정이 앉은 자리(`document.seat_users`)를 서버가 찾아 그 자리 주소를 같은 계정의 다른 기기에 준다.
+PC 웹 ↔ 휴대폰 웹 ↔ 앱 어디서 시작했든 이어받는다. 한 자리에 여러 기기가 함께 접속할 수 있어 먼저 연 기기를 끊지는 않는다.
+
+| 주소 | 설명 |
+|---|---|
+| `GET /battlelog/play/api/active-games/` | 로그인 계정의 진행 중인 자동 대전(최근 움직인 순, 5개) `{games: [...]}`. 비로그인은 `{login_required: true}` |
+| `GET /api/mobile/v1/simulator/active` | 앱(JWT). 같은 형태이고 `url`이 WebView로 여는 절대 주소다 |
+
+한 줄: `view_token, seat, seat_token, url, status(playing·preparing), kind(ai·pvp), me{name, character},
+opponent{name, character, controller}, turn, phase, game_number, updated_at`. 끝난 게임, 만료된 세션, 튜토리얼·시나리오는 빠진다.
+
+화면: 웹 로비 맨 위 "진행 중인 대전"(`components/Resume.tsx`), 앱 대전 화면 맨 위. 계정 목록이 비었으면 이 기기에 남은 자리만 보인다.
 
 ## 픽스처
 

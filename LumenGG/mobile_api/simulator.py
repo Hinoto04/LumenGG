@@ -119,6 +119,20 @@ def quick_status(request):
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
+def active(request):
+    """앱: JWT 계정의 진행 중인 대전. 웹(PC·휴대폰)에서 시작한 대전도 WebView로 이어받는다(battlelog/play_active.py)."""
+    from battlelog.play_active import active_games
+
+    if not request.user.is_authenticated:
+        return Response({'games': [], 'login_required': True})
+    games = active_games(request.user)
+    for game in games:
+        game['url'] = request.build_absolute_uri(game['url'])
+    return Response({'games': games})
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
 def records(request):
     """앱의 전적 목록(JWT 계정). 리플레이 주소는 WebView로 여는 절대 주소다(battlelog/play_records.py)."""
     from battlelog.play_records import user_records
