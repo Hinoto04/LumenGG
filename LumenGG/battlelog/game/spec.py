@@ -28,6 +28,7 @@ CORE_RULE_SOURCES = {
 
 TRIGGERS = {
     'game_start', 'turn_start', 'turn_end', 'phase_start', 'phase_end', 'battle_end',
+    'get_turn_start',
     'ready', 'battle_reveal', 'use', 'before_judgment', 'dodge', 'opponent_dodge',
     'guard', 'opponent_guard', 'hit', 'opponent_hit', 'counter',
     'opponent_counter', 'clash', 'opponent_clash', 'combo', 'combo_window', 'combo_time_start', 'catch',

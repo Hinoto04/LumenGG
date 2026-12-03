@@ -59,6 +59,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
   turn_end: t("턴 종료 시"),
   phase_start: t("페이즈 시작 시"),
   phase_end: t("페이즈 종료 시"),
+  get_turn_start: t("자신의 Get 시"),
   battle_end: t("배틀 종료 시"),
   ready: t("레디 시"),
   battle_reveal: t("배틀 공개 시"),

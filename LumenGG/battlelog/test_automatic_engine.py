@@ -24802,7 +24802,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertTrue(result.passed, result.as_dict())
         self.assertEqual(len(result.abilities), 5)
         self.assertEqual(
-            sum(len(item.scenarios) for item in result.abilities), 28,
+            sum(len(item.scenarios) for item in result.abilities), 29,
         )
         self.assertTrue(all(
             item.passed and len(item.scenarios) >= 3
@@ -24845,6 +24845,13 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(replaced['guisum_zone'], 'lumen')
         self.assertTrue(replaced['get_replaced'])
         self.assertEqual(replaced['legal_get_count'], 0)
+        self.assertFalse(replaced['triggered_on_phase_start'])
+        second = alternate_get[
+            'owner-p2-second-triggers-after-opponent-get-ends'
+        ]
+        self.assertFalse(second['triggered_before_own_turn'])
+        self.assertEqual(second['decision_owner'], 'p2')
+        self.assertEqual(second['get_done'], ['p1', 'p2'])
         failed = alternate_get['failed-move-does-not-consume-normal-get']
         self.assertTrue(failed['move_ignored'])
         self.assertFalse(failed['get_replaced'])

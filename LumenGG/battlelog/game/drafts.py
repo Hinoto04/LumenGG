@@ -12151,11 +12151,13 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'where': {'code': 'RFS-AT-002'},
                 'as_operation': 'move_card', 'to_zone': 'lumen',
             }
+            # 겟 페이즈 시작이 아니라 자신의 Get 차례가 왔을 때 유발된다.
+            # 상대가 우선권 플레이어면 상대의 Get이 끝난 뒤에 고른다.
             alternate_get.update({
                 'kind': 'effect', 'mode': 'mandatory',
                 'timing': 'function', 'active_zones': ['passive'],
                 'draft_compiled': True,
-                'trigger': {'event': 'phase_start'},
+                'trigger': {'event': 'get_turn_start'},
                 'condition': {'op': 'phase_is', 'phase': 'get'},
                 'effects': [{
                     'op': 'request_choice',

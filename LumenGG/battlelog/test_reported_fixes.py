@@ -2629,6 +2629,76 @@ class GwihwaRecoveryOrderTests(SimpleTestCase):
         self.assertEqual(engine.engine_state['pending_decision']['kind'], 'effect_choice')
 
 
+class BamkkachiOwnGetTurnTests(SimpleTestCase):
+    """밤까치 ②는 겟 페이즈 시작이 아니라 자신의 Get 차례가 왔을 때 유발된다."""
+
+    def build(self, priority):
+        from .game.drafts import build_effect_draft
+
+        passive = {
+            'instance_id': 'bamkkachi', 'kind': 'card', 'owner': 'p1', 'code': 'RFS-PS-001',
+            'name': '밤까치', 'type': '패시브', 'face_up': True,
+        }
+        guisum = attack('guisum-0', 'p1', code='RFS-AT-002', frame=3, damage=100)
+        p1_list = attack('p1-list', 'p1', code='LIST-P1')
+        p2_list = attack('p2-list', 'p2', code='LIST-P2')
+        state = base_state([], [])
+        state['priority_player'] = priority
+        state['players']['p1']['zones']['passive'].append(passive)
+        state['players']['p1']['zones']['side'] = [guisum]
+        state['players']['p1']['zones']['list'] = [p1_list]
+        state['players']['p2']['zones']['list'] = [p2_list]
+        rules = ruleset(guisum, p1_list, p2_list)
+        rules['cards']['RFS-PS-001'] = {
+            **passive, 'effect_definition': build_effect_draft('RFS-PS-001', BAMKKACHI_TEXT),
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='bamkkachi-get', run_startup=False)
+        engine._advance_phase('get')
+        engine._continue()
+        return engine
+
+    def get(self, engine, role):
+        [action] = [
+            item for item in engine.legal_actions(role)
+            if item['type'] == 'select_get_card'
+        ]
+        engine.submit_action(role, action['action_id'])
+
+    def test_priority_owner_chooses_at_own_get_turn(self):
+        engine = self.build('p1')
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual((decision['kind'], decision['owner']), ('effect_choice', 'p1'))
+        engine._submit_decision('p1', decision['id'], ['guisum-0'])
+        engine._continue()
+        self.assertEqual(engine._find_location('guisum-0')[1], 'lumen')
+        self.assertEqual(engine.engine_state['get_done'], ['p1'])
+        self.assertEqual(engine.engine_state['current_actor'], 'p2')
+
+    def test_second_owner_waits_until_opponent_get_finishes(self):
+        engine = self.build('p2')
+        self.assertIsNone(engine.engine_state.get('pending_decision'))
+        self.assertEqual(engine.engine_state['current_actor'], 'p2')
+        self.get(engine, 'p2')
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual((decision['kind'], decision['owner']), ('effect_choice', 'p1'))
+        self.assertEqual(engine.engine_state['get_done'], ['p2'])
+        engine._submit_decision('p1', decision['id'], ['guisum-0'])
+        engine._continue()
+        self.assertEqual(engine._find_location('guisum-0')[1], 'lumen')
+        self.assertEqual(engine.state['phase'], 'recovery')
+
+    def test_declining_keeps_normal_get(self):
+        engine = self.build('p2')
+        self.get(engine, 'p2')
+        decision = engine.engine_state['pending_decision']
+        engine._submit_decision('p1', decision['id'], [])
+        engine._continue()
+        self.assertEqual(engine.engine_state['current_actor'], 'p1')
+        self.get(engine, 'p1')
+        self.assertEqual(engine._find_location('p1-list')[1], 'hand')
+        self.assertEqual(engine._find_location('guisum-0')[1], 'side')
+
+
 class LaterCallingCardTokenTests(SimpleTestCase):
     """스타터 밖의 예고장도 예고장으로 표시되어 「예고」 ①로 사이드 덱에서 배치된다(Q&A 484)."""
 
@@ -3906,3 +3976,65 @@ class SimultaneousEffectCatchPriorityTests(SimpleTestCase):
         self.assertEqual(
             engine.engine_state.get('catch_damage_bonus'), {'prio-p1-hand': 200},
         )
+
+
+class SpeedLimitedDodgeUsesModifiedSpeedTests(SimpleTestCase):
+    """신출귀몰 「<10속도 이하> 기술만 회피한다」는 판정 때의 속도(FP 제외)를 본다.
+
+    페인 프리즌(13속도)이 판정 전 효과로 8 빨라져 5속도가 되면 회피할 수 있다.
+    회피 여부가 결과를 가르도록 회피하는 쪽을 12속도로 둔다.
+    """
+
+    DODGE_LIMIT = {
+        'id': 'shin-function', 'kind': 'function', 'mode': 'continuous',
+        'timing': 'function', 'visibility': 'public',
+        'effects': [{
+            'op': 'prevent', 'kind': 'dodge', 'player': {'controller': True},
+            'duration': 'continuous',
+            'condition': {
+                'op': 'gt', 'left': 'context.opponent_card.frame', 'right': 10,
+            },
+        }],
+    }
+    FASTER = {
+        'id': 'prison-faster', 'kind': 'effect', 'mode': 'mandatory',
+        'timing': 'before_judgment', 'visibility': 'public',
+        'trigger': {'event': 'before_judgment'},
+        'effects': [{
+            'op': 'modify_stat', 'player': {'controller': True},
+            'stat': 'frame', 'amount': -8, 'duration': 'battle',
+        }],
+    }
+
+    def faster_by(self, amount):
+        ability = copy.deepcopy(self.FASTER)
+        ability['effects'][0]['amount'] = -amount
+        return ability
+
+    def judge(self, *, faster):
+        shin = attack('shin', 'p1', frame=12, position='하단', special='하단 회피')
+        prison = attack('prison', 'p2', frame=13, position='하단')
+        rules = ruleset(shin, prison)
+        rules['cards']['SHIN']['effect_definition'] = {'abilities': [self.DODGE_LIMIT]}
+        rules['cards']['PRISON']['effect_definition'] = {
+            'abilities': [self.faster_by(faster)],
+        }
+        engine = AutomaticGameEngine.initialize(
+            base_state([shin], [prison]), rules, seed=f'shin-{faster}',
+            run_startup=False,
+        )
+        act = lambda role, kind: engine.submit_action(role, next(
+            a for a in engine.legal_actions(role) if a['type'] == kind)['action_id'])
+        act('p1', 'pass_phase'); act('p2', 'pass_phase')
+        act('p1', 'ready_card'); act('p2', 'ready_card')
+        return next(
+            e for e in engine.events if e['type'] == 'battle_judged'
+        )['payload']['result']
+
+    def test_dodges_technique_made_faster_below_limit(self):
+        # 13 → 5속도: 10속도 이하이므로 회피한다(공격끼리의 회피는 카운터).
+        self.assertEqual(self.judge(faster=8), {'p1': 'counter', 'p2': 'countered'})
+
+    def test_still_above_limit_after_effect_is_not_dodged(self):
+        # 13 → 11속도: 여전히 10속도를 넘으므로 회피하지 못하고 빠른 쪽이 카운터한다.
+        self.assertEqual(self.judge(faster=2), {'p1': 'countered', 'p2': 'counter'})

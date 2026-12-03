@@ -115872,7 +115872,16 @@ def _run_rfs_ps_001_get_scenario(
         'current_actor': other if owner_second else owner,
         'replaced_get': {},
     })
+    # 겟 페이즈 시작에는 유발되지 않고, 자신의 Get 차례가 왔을 때 유발된다.
     engine._fire('phase_start', {'phase': 'get'})
+    triggered_on_phase_start = bool(engine.engine_state.get('pending_decision'))
+    engine._begin_get_turn(engine.engine_state['current_actor'])
+    triggered_before_own_turn = triggered_on_phase_start or bool(
+        engine.engine_state.get('pending_decision')
+    )
+    if owner_second and not engine.engine_state.get('pending_decision'):
+        # 상대(우선권 플레이어)의 Get이 완전히 끝나야 자신의 차례가 된다.
+        engine._finish_get_action(other, None)
     decision = copy.deepcopy(engine.engine_state.get('pending_decision') or {})
     option_ids = [str(item.get('id')) for item in decision.get('options') or []]
     selected = []
@@ -115891,15 +115900,17 @@ def _run_rfs_ps_001_get_scenario(
             }
         engine._submit_decision(owner, decision['id'], selected)
         engine._continue()
-    if owner_second and engine.state.get('phase') == 'get':
-        engine._finish_get_action(other, None)
-        engine._continue()
     legal_get_count = sum(
         action.get('type') in {'select_get_card', 'select_ultimate'}
         for action in engine.legal_actions(owner)
     )
     return {
         'decision_kind': decision.get('kind'),
+        'decision_owner': decision.get('owner'),
+        'triggered_on_phase_start': triggered_on_phase_start,
+        'triggered_before_own_turn': (
+            triggered_before_own_turn if owner_second else None
+        ),
         'option_ids': option_ids, 'selected_ids': selected,
         'guisum_zone': (
             engine._find_location(guisums[0]['instance_id'])[1]
@@ -116026,7 +116037,7 @@ def _review_rfs_ps_001_definition(definition, card_snapshot, extra_root):
         and alternate_get.get('kind') == 'effect'
         and alternate_get.get('mode') == 'mandatory'
         and alternate_get.get('active_zones') == ['passive']
-        and alternate_get.get('trigger') == {'event': 'phase_start'}
+        and alternate_get.get('trigger') == {'event': 'get_turn_start'}
         and alternate_get.get('condition') == {
             'op': 'phase_is', 'phase': 'get',
         }
@@ -116145,14 +116156,26 @@ def _review_rfs_ps_001_definition(definition, card_snapshot, extra_root):
         _run_rfs_ps_001_get_scenario, definition, card_snapshot,
         (
             ('owner-p1-places-guisum-and-consumes-normal-get', 'p1', {}, {
-                'decision_kind': 'effect_choice', 'guisum_zone': 'lumen',
+                'decision_kind': 'effect_choice', 'decision_owner': 'p1',
+                'triggered_on_phase_start': False,
+                'guisum_zone': 'lumen',
                 'get_done': ['p1'], 'current_actor': 'p2',
                 'get_replaced': True, 'legal_get_count': 0,
                 'pending': False}),
-            ('owner-p2-second-get-is-consumed-when-turn-arrives', 'p2', {
+            ('owner-p2-second-triggers-after-opponent-get-ends', 'p2', {
                 'owner_second': True,
-            }, {'guisum_zone': 'lumen', 'phase': 'recovery',
+            }, {'decision_kind': 'effect_choice', 'decision_owner': 'p2',
+                'triggered_on_phase_start': False,
+                'triggered_before_own_turn': False,
+                'guisum_zone': 'lumen', 'phase': 'recovery',
                 'get_done': ['p1', 'p2'], 'get_replaced': True}),
+            ('owner-p1-second-declines-and-keeps-normal-get', 'p1', {
+                'owner_second': True, 'choose': False,
+            }, {'decision_kind': 'effect_choice', 'decision_owner': 'p1',
+                'triggered_before_own_turn': False,
+                'guisum_zone': 'side', 'phase': 'get',
+                'current_actor': 'p1', 'get_done': ['p2'],
+                'get_replaced': False, 'legal_get_count': 1}),
             ('declining-alternative-keeps-normal-get', 'p1', {
                 'choose': False,
             }, {'guisum_zone': 'side', 'phase': 'get',

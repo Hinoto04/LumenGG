@@ -36,6 +36,7 @@ TRIGGER_DETAILS = {
     'turn_end': '턴 종료가 확정될 때 발생한다.',
     'phase_start': 'context.phase에 표시된 페이즈가 시작될 때 발생한다.',
     'phase_end': 'context.phase에 표시된 페이즈가 끝날 때 발생한다.',
+    'get_turn_start': '겟 페이즈에서 한 플레이어의 Get 차례가 열릴 때 그 플레이어의 효과만 유발한다. 우선권 플레이어가 아니면 상대의 Get이 끝난 뒤다. context.get_player가 차례인 플레이어다.',
     'battle_end': '판정·데미지·사용 후·콤보·캐치가 끝나 배틀을 정리할 때 발생한다.',
     'ready': '해당 기술이 레디되었을 때 발생한다.',
     'battle_reveal': '양쪽 레디 기술이 공개되어 배틀 카드가 확정될 때 발생한다.',

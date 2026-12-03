@@ -572,6 +572,7 @@ export const EN: Record<string, string> = {
   "턴 종료 시": "At end of turn",
   "페이즈 시작 시": "At start of phase",
   "페이즈 종료 시": "At end of phase",
+  "자신의 Get 시": "On your Get",
   "{phase} 페이즈 시": "At {phase} Phase",
   "{phase} 페이즈 종료 시": "At end of {phase} Phase",
   "배틀 종료 시": "At end of battle",
