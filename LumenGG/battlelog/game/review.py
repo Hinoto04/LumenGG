@@ -8086,11 +8086,14 @@ def _run_crs_at_045_scenario(
         engine._submit_decision(owner, decision.get('id'), selected)
         engine._continue()
     engine.engine_state['defense_over_count'] = 2
+    # 일륜개화는 레디한 수비 기술이므로 자신의 효과 발동이 디펜스 오버를 막는다.
     defense_over_triggered = engine._record_defense_over({
-        'p1': {'card': {'type': '수비'}},
-        'p2': {'card': {'type': '수비'}},
-        **before_counts,
-    })
+        side: {
+            'card': {'type': '수비'},
+            'instance_id': source['instance_id'] if side == owner else None,
+        }
+        for side in ('p1', 'p2')
+    } | before_counts)
     passive = engine.state['players'][owner].get('passive_state') or {}
     return {
         'decisions': decisions,

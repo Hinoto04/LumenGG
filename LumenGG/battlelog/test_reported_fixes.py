@@ -4133,12 +4133,15 @@ class JuteCatchComboCounterWaiverTests(SimpleTestCase):
         self.assertNotIn('counter_spend_exemptions', engine.engine_state)
 
 
-class DefenseOverSurvivesEventArchiveTests(SimpleTestCase):
-    """디펜스 오버(9.4.1)는 배틀 중 일어난 일로만 센다.
+class DefenseOverConditionTests(SimpleTestCase):
+    """디펜스 오버(운영 결정 2026-12-04, Q-AUTO-031).
 
-    긴 대전에서는 서버가 명령 사이에 오래된 이벤트를 보관함으로 옮긴다. 배틀 도중
-    (결정 대기 등) 옮겨지면 이벤트 총수 비교가 어긋나 아무 일 없는 수비 배틀도
-    연속 횟수를 0으로 되돌렸다.
+    1. 양 플레이어가 모두 수비 기술을 냈다.
+    2. 레디한 수비 기술의 효과가 발동하지 않았다.
+    3. FP 보정(배틀 속도에 쓴 FP)을 제외한 방법으로 FP나 체력이 변하지 않았다.
+
+    긴 대전에서는 서버가 명령 사이에 오래된 이벤트를 보관함으로 옮기므로 이벤트
+    총수가 아니라 배틀마다 기록한 플래그로 판정한다.
     """
 
     def make_engine(self):
@@ -4148,54 +4151,60 @@ class DefenseOverSurvivesEventArchiveTests(SimpleTestCase):
         engine = AutomaticGameEngine.initialize(state, ruleset(p1, p2), seed='defense-over', run_startup=False)
         return engine, p1, p2
 
-    def quiet_battle(self, engine, p1, p2, *, archive=False, activity=None):
+    def battle(self, engine, p1, p2, *, archive=False, activity=None):
         engine.engine_state['battle'] = {
-            'p1': {'card': p1}, 'p2': {'card': p2}, 'defense_over_activity': False,
+            'p1': {'card': p1, 'instance_id': p1['instance_id']},
+            'p2': {'card': p2, 'instance_id': p2['instance_id']},
+            'defense_over_activity': False,
         }
         if activity:
             activity(engine)
         if archive:
             # 배틀 도중 다음 명령에서 엔진을 다시 만들 때 앞쪽 이벤트가 빠진 상태
-            reloaded = AutomaticGameEngine(
+            engine = AutomaticGameEngine(
                 engine.state, engine.ruleset, events=engine.events[-1:], seed='defense-over',
             )
-            return reloaded._record_defense_over(reloaded.engine_state['battle']), reloaded
         return engine._record_defense_over(engine.engine_state['battle']), engine
+
+    def third_battle(self, activity):
+        engine, p1, p2 = self.make_engine()
+        self.battle(engine, p1, p2)
+        self.battle(engine, p1, p2)
+        return self.battle(engine, p1, p2, activity=activity)[0]
 
     def test_archive_during_quiet_battles_still_counts_to_defense_over(self):
         engine, p1, p2 = self.make_engine()
         # 앞선 턴의 기록. 보관함으로 옮겨지면 이벤트 총수가 줄어든다.
         for event_type in ('effect_resolved', 'fp_changed', 'damage_dealt'):
-            engine.emit(event_type, 'p1', {})
+            engine.emit(event_type, 'p1', {'amount': 1})
         results = []
         for _ in range(3):
-            result, engine = self.quiet_battle(engine, p1, p2, archive=True)
+            result, engine = self.battle(engine, p1, p2, archive=True)
             results.append(result)
         self.assertEqual(results, [False, False, True])
 
-    def test_fp_change_during_battle_still_resets_count(self):
-        engine, p1, p2 = self.make_engine()
-        engine.state['players']['p1']['fp'] = 2
-        self.quiet_battle(engine, p1, p2)
-        self.quiet_battle(engine, p1, p2)
-        result, engine = self.quiet_battle(
-            engine, p1, p2, archive=True,
-            activity=lambda e: e.set_fp('p1', 0, source='battle_speed'),
-        )
-        self.assertFalse(result)
-        self.assertEqual(engine.engine_state['defense_over_count'], 0)
+    def test_readied_defense_effect_resets(self):
+        self.assertFalse(self.third_battle(lambda e: e.emit(
+            'effect_resolved', 'p1', {'card_instance_id': 'p1-standing'})))
 
-    def test_effect_and_damage_during_battle_reset_count(self):
-        for event_type in ('effect_resolved', 'damage_dealt'):
-            engine, p1, p2 = self.make_engine()
-            self.quiet_battle(engine, p1, p2)
-            self.quiet_battle(engine, p1, p2)
-            result, engine = self.quiet_battle(
-                engine, p1, p2,
-                activity=lambda e: e.emit(event_type, 'p1', {}),
-            )
-            self.assertFalse(result, event_type)
-            self.assertEqual(engine.engine_state['defense_over_count'], 0)
+    def test_other_card_effect_without_fp_or_hp_change_does_not_reset(self):
+        # 세션 1372: 루멘 존의 R ARM: 파워 건틀릿이 매 배틀 발동했다.
+        self.assertTrue(self.third_battle(lambda e: e.emit(
+            'effect_resolved', 'p2', {'card_instance_id': 'p2-power-gauntlet'})))
+
+    def test_fp_spent_on_battle_speed_does_not_reset(self):
+        def spend(engine):
+            engine.state['players']['p2']['fp'] = 5
+            engine.set_fp('p2', 0, source='battle_speed')
+        self.assertTrue(self.third_battle(spend))
+
+    def test_fp_change_by_effect_resets(self):
+        self.assertFalse(self.third_battle(
+            lambda e: e.change_fp('p1', 1, source='effect')))
+
+    def test_hp_change_resets(self):
+        self.assertFalse(self.third_battle(
+            lambda e: e.change_hp('p1', -200, source='effect')))
 
     def test_real_defense_battle_records_quiet_battle(self):
         engine, p1, p2 = self.make_engine()

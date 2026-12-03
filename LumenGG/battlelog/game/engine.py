@@ -35,8 +35,11 @@ class EngineError(ValueError):
 CLOCK_GRACE_SECONDS = 2
 # 두 플레이어가 함께 진행하는 페이즈. 한쪽만 스킵하면 그 플레이어만 처리를 건너뛴다.
 PER_PLAYER_SKIP_PHASES = frozenset({'lumen', 'recovery'})
-# 배틀 중 하나라도 일어나면 디펜스 오버 연속 횟수를 0으로 되돌리는 이벤트(9.4.1).
-DEFENSE_OVER_RESET_EVENTS = frozenset({'damage_dealt', 'fp_changed', 'effect_resolved'})
+# 디펜스 오버 연속 횟수를 0으로 되돌릴 수 있는 이벤트. 실제로 되돌리는지는
+# AutomaticGameEngine._breaks_defense_over가 정한다.
+DEFENSE_OVER_RESET_EVENTS = frozenset({'damage_dealt', 'hp_changed', 'fp_changed', 'effect_resolved'})
+# 배틀 속도 계산에 쓴 FP를 0으로 돌리는 것은 FP 보정이라 디펜스 오버를 막지 않는다.
+DEFENSE_OVER_FP_CORRECTION_SOURCES = frozenset({'battle_speed'})
 # 제한 시간은 그 차례의 플레이어 화면에 표시된 뒤(clock_seen)부터 흐른다.
 # 화면이 알려 오지 않으면(연결 끊김·AI) 이만큼 더 기다렸다가 정산한다.
 CLOCK_ACK_WAIT_SECONDS = 15
@@ -659,7 +662,10 @@ class AutomaticGameEngine:
         self.events.append(event)
         if event['type'] in DEFENSE_OVER_RESET_EVENTS:
             battle = self.engine_state.get('battle')
-            if isinstance(battle, dict) and 'defense_over_activity' in battle:
+            if (
+                isinstance(battle, dict) and 'defense_over_activity' in battle
+                and self._breaks_defense_over(event, battle)
+            ):
                 battle['defense_over_activity'] = True
         return event
 
@@ -6816,21 +6822,50 @@ class AutomaticGameEngine:
         self._advance_phase('get')
         return not self.is_waiting
 
+    def _breaks_defense_over(self, event, battle):
+        """이 이벤트가 디펜스 오버 연속 횟수를 0으로 되돌리는가(운영 결정 2026-12-04).
+
+        디펜스 오버는 양쪽이 수비 기술을 냈고, 레디한 그 수비 기술의 효과가 발동하지
+        않았고, FP 보정(배틀 속도에 쓴 FP)을 제외하면 FP·체력이 변하지 않았을 때 센다.
+        루멘 존·패시브 등 다른 카드의 효과는 FP·체력을 바꾸지 않으면 되돌리지 않는다.
+        """
+        payload = event.get('payload') or {}
+        event_type = event.get('type')
+        if event_type == 'effect_resolved':
+            readied = {
+                (battle.get(side) or {}).get('instance_id')
+                or ((battle.get(side) or {}).get('card') or {}).get('instance_id')
+                for side in PLAYER_SIDES
+            } - {None, ''}
+            return payload.get('card_instance_id') in readied
+        if event_type == 'fp_changed':
+            return (
+                _number(payload.get('amount')) != 0
+                and payload.get('source') not in DEFENSE_OVER_FP_CORRECTION_SOURCES
+            )
+        if event_type in ('hp_changed', 'damage_dealt'):
+            return _number(payload.get('amount')) != 0
+        return False
+
     def _record_defense_over(self, battle):
         both_defense = all(_is_defense((battle.get(side) or {}).get('card')) for side in PLAYER_SIDES)
         if 'defense_over_activity' in battle:
             quiet = not battle.get('defense_over_activity')
         else:
             # 배포 전에 시작된 배틀이나 이벤트 수로 배틀을 꾸민 검수 시나리오.
-            quiet = all(
-                sum(1 for event in self.events if event.get('type') == event_type)
-                == _number(battle.get(key))
-                for event_type, key in (
-                    ('damage_dealt', 'damage_event_count_before'),
-                    ('fp_changed', 'fp_event_count_before'),
-                    ('effect_resolved', 'effect_count_before'),
-                )
-            )
+            # 배틀 시작 뒤에 생긴 같은 종류의 이벤트만 본다.
+            quiet = True
+            for event_type, key in (
+                ('damage_dealt', 'damage_event_count_before'),
+                ('fp_changed', 'fp_event_count_before'),
+                ('effect_resolved', 'effect_count_before'),
+            ):
+                same = [event for event in self.events if event.get('type') == event_type]
+                if any(
+                    self._breaks_defense_over(event, battle)
+                    for event in same[_number(battle.get(key)):]
+                ):
+                    quiet = False
         if both_defense and quiet:
             count = _number(self.engine_state.get('defense_over_count')) + 1
         else:
