@@ -28657,6 +28657,10 @@ class AutomaticEngineTests(SimpleTestCase):
         inspected_event = next(event for event in engine.events if event['type'] == 'card_inspected')
         self.assertEqual(inspected_event['visibility'], 'public')
         self.assertEqual(inspected_event['payload']['card']['code'], inspected['code'])
+        # 「서로 확인한다」: 화면이 확인 모션을 띄우도록 표시하고, 판정을 얻었는지 알린다.
+        self.assertTrue(inspected_event['payload']['mutual'])
+        self.assertTrue(inspected_event['payload']['defense_copied'])
+        self.assertEqual(inspected_event['payload']['card']['instance_id'], inspected['instance_id'])
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
     def test_advance_notice_borrows_opponent_list_combo_and_returns_it_with_effects_negated(self):

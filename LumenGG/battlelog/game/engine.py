@@ -9477,13 +9477,22 @@ class AutomaticGameEngine:
         battle_card = entry.get('card')
         if side not in PLAYER_SIDES or not selected or not isinstance(battle_card, dict):
             raise EngineError('수비 판정을 복사할 카드를 찾을 수 없습니다.')
+        # 오더: 아이기스 ①「상대 패를 1장 골라 서로 확인한다」. 요한의 추측과 달리 뒤따르는
+        # card_guess_resolved가 없으므로, 화면이 확인 모션을 띄우도록 mutual을 표시한다.
+        inspected = self._private_action_card(selected)
+        inspected.update({
+            'instance_id': selected.get('instance_id'),
+            'owner': selected.get('owner'),
+            'face_up': True, 'hidden': False,
+        })
+        for key in ('code', 'name', 'type', 'frame', 'g_top', 'g_mid', 'g_bot'):
+            inspected.setdefault(key, copy.deepcopy(selected.get(key)))
         self.emit('card_inspected', side, {
             'card_instance_id': selected.get('instance_id'),
-            'card': {
-                key: copy.deepcopy(selected.get(key))
-                for key in ('code', 'name', 'type', 'frame', 'g_top', 'g_mid', 'g_bot')
-            },
+            'card': inspected,
             'source': source,
+            'mutual': True,
+            'defense_copied': _is_defense(selected),
         })
         if not _is_defense(selected):
             return False

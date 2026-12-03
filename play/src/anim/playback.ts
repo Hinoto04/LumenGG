@@ -675,6 +675,27 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       return { envelope, ms: 350 };
 
     // 요한 선언(디제스터 원·판도라 박스 등): 고른 상대 패를 양쪽이 잠시 함께 확인한다.
+    case "card_inspected": {
+      // 오더: 아이기스 ①: 상대 패 1장을 골라 서로 확인한다(mutual). 요한의 추측은
+      // card_guess_resolved가 같은 카드를 보여 주므로 여기서는 띄우지 않는다.
+      if (!payload.mutual) return { envelope, ms: 0 };
+      const card = payload.card as VisibleCard | undefined;
+      if (!card || card.hidden) return { envelope, ms: 0 };
+      const mine = actor === me;
+      const copied = !!payload.defense_copied;
+      showBanner(
+        {
+          kind: "card",
+          title: mine ? t("상대 패 확인") : t("상대가 내 패를 확인"),
+          sub: copied ? t("수비 기술: 수비 판정을 모두 얻음") : t("수비 기술이 아님"),
+          card: { ...card, face_up: true, hidden: false },
+          tone: envelope.role === "viewer" ? "neutral" : copied === mine ? "good" : "bad",
+        },
+        dur(2200),
+      );
+      return { envelope, ms: 1200 };
+    }
+
     case "card_guess_resolved": {
       const card = payload.card as VisibleCard | undefined;
       if (!card || card.hidden) return { envelope, ms: 0 };

@@ -43,8 +43,6 @@ const HIDDEN = new Set([
   "clock_stopped",
   "combo_proposed",
   "combo_first_selected",
-  // 요한의 추측: card_guess_resolved 한 항목으로 보여 준다(같은 카드를 확인한 기록)
-  "card_inspected",
   "modifier_added",
 ]);
 
@@ -109,6 +107,9 @@ const zone = (name: unknown) => ZONE_LABELS[name as ZoneName] ?? String(name ?? 
 
 export function logEntry(event: GameEvent, envelope: PlayEnvelope, me: Side): LogEntry | null {
   if (HIDDEN.has(event.type)) return null;
+  // 요한의 추측은 card_guess_resolved 한 항목으로 보여 준다(같은 카드를 확인한 기록).
+  // 서로 확인하는 효과(오더: 아이기스 ①)만 따로 남긴다.
+  if (event.type === "card_inspected" && !(event.payload as Payload | undefined)?.mutual) return null;
   const p = event.payload as Payload;
   const base = { seq: event.seq, side: sideOf(event.actor, me), cards: [] as LogCard[], deltas: [] as LogEntry["deltas"] };
   const one = (card: LogCard | null) => (card ? [card] : []);
@@ -238,6 +239,15 @@ export function logEntry(event: GameEvent, envelope: PlayEnvelope, me: Side): Lo
         ...base,
         title: t("추측 · {guess} → {result}", { guess, result: p.correct ? t("적중") : t("빗나감") }),
         detail: [source?.name ? String(source.name) : "", card?.name ? t("확인한 카드: {card}", { card: String(card.name) }) : ""].filter(Boolean).join(" · ") || undefined,
+        cards: one(cardFrom(card ? { ...card, card_code: card.code } : undefined, (card?.owner as Side | undefined))),
+      };
+    }
+    case "card_inspected": {
+      const card = p.card as Payload | undefined;
+      return {
+        ...base,
+        title: t("서로 확인 · {card}", { card: String(card?.name ?? t("카드")) }),
+        detail: p.defense_copied ? t("수비 기술: 수비 판정을 모두 얻음") : t("수비 기술이 아님"),
         cards: one(cardFrom(card ? { ...card, card_code: card.code } : undefined, (card?.owner as Side | undefined))),
       };
     }
