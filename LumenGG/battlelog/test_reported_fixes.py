@@ -3681,3 +3681,100 @@ class ComboProposalShortcutTests(SimpleTestCase):
             {action['type'] for action in full} - {'select_combo_first'},
             {action['type'] for action in quick} - {'play_combo_pair'},
         )
+
+
+class LazyComboFirstCardTests(SimpleTestCase):
+    """이어질 카드를 확인하려면 첫 카드 처리를 시뮬레이션해야 하는 경우(뒤 카드에 사용 조건이
+    있음) 첫 카드 목록은 시뮬레이션 없이 제시하고, 첫 카드를 고를 때 그 한 장만 확인한다."""
+
+    def build(self, *, follower_allowed):
+        """첫 카드는 사용 후 상태를 얻는다. follower_allowed면 그 상태가 뒤 카드의 사용 조건이다."""
+        source = attack('lazy-source', 'p1', frame=5, hit='콤보')
+        first = attack('lazy-first', 'p1', frame=6)
+        follower = attack('lazy-follower', 'p1', frame=7)
+        opposing = attack('lazy-opposing', 'p2', frame=9)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [source]
+        state['players']['p1']['zones']['hand'] = [first, follower]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        rules = ruleset(source, first, follower, opposing)
+        rules['cards']['LAZY-FIRST']['effect_definition'] = {
+            'schema_version': 1,
+            'abilities': [{
+                'id': 'lazy-first-after-use', 'kind': 'effect',
+                'mode': 'mandatory', 'timing': 'after_use',
+                'visibility': 'public',
+                'trigger': {'event': 'after_use'},
+                'effects': [{
+                    'op': 'gain_state', 'player': {'controller': True},
+                    'state': 'lazy_ready' if follower_allowed else 'lazy_other',
+                }],
+            }],
+        }
+        rules['cards']['LAZY-FOLLOWER']['effect_definition'] = {
+            'schema_version': 1, 'abilities': [],
+            'play_condition': {
+                'op': 'has_state', 'player': {'controller': True}, 'state': 'lazy_ready',
+            },
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='lazy-combo')
+        engine.state['phase'] = 'battle'
+        engine.engine_state['battle'] = {
+            'p1': {'instance_id': 'lazy-source', 'card': source},
+            'p2': {'instance_id': 'lazy-opposing', 'card': opposing},
+        }
+        engine.engine_state['step'] = 'combo'
+        engine.engine_state['pipeline'] = None
+        engine.engine_state['combo'] = {
+            'owner': 'p1', 'source': 'lazy-source', 'special': False,
+            'used': [], 'next_penalty': 100, 'proposal_submitted': False,
+        }
+        return engine
+
+    def first_choices(self, engine):
+        return [
+            action for action in engine.legal_actions('p1')
+            if action['type'] == 'select_combo_first'
+        ]
+
+    def test_first_card_is_listed_without_simulation(self):
+        engine = self.build(follower_allowed=False)
+        calls = []
+        original = engine._simulate_combo_first_card
+
+        def counted(*args, **kwargs):
+            calls.append(args)
+            return original(*args, **kwargs)
+
+        engine._simulate_combo_first_card = counted
+        choices = self.first_choices(engine)
+        self.assertEqual(
+            [action['payload']['card_instance_id'] for action in choices], ['lazy-first'],
+        )
+        self.assertEqual(calls, [])
+
+    def test_dead_first_card_is_rejected_and_removed(self):
+        engine = self.build(follower_allowed=False)
+        choice = self.first_choices(engine)[0]
+        engine.submit_action('p1', choice['action_id'], {})
+        combo = engine.engine_state.get('combo') or {}
+        self.assertFalse(combo.get('initial_selection'))
+        self.assertIn('combo_first_unavailable', [event['type'] for event in engine.events])
+        self.assertNotIn(
+            'select_combo_first',
+            [action['type'] for action in engine.legal_actions('p1')],
+        )
+
+    def test_live_first_card_offers_followups(self):
+        engine = self.build(follower_allowed=True)
+        choice = self.first_choices(engine)[0]
+        engine.submit_action('p1', choice['action_id'], {})
+        self.assertEqual(
+            engine.engine_state['combo']['initial_selection']['card_instance_id'], 'lazy-first',
+        )
+        followups = [
+            action['payload']['card_instance_id'] for action in engine.legal_actions('p1')
+            if action['type'] == 'select_combo_followup'
+        ]
+        self.assertEqual(followups, ['lazy-follower'])

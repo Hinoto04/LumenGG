@@ -967,7 +967,19 @@ class AutomaticGameEngine:
                 'ignore_damage_penalty': bool(payload.get('ignore_damage_penalty')),
                 'ignore_speed': bool(payload.get('ignore_speed')),
             }
-            self.emit('combo_first_selected', role, copy.deepcopy(combo['initial_selection']))
+            # 첫 카드 목록은 이어질 카드를 시뮬레이션하지 않고 제시하기도 한다. 고른 첫 카드
+            # 하나만 확인해, 이을 카드가 없으면 선택을 되돌리고 목록에서 뺀다.
+            if not self._combo_actions(role, combo, staged=True, first_pair_only=True):
+                selection = combo.pop('initial_selection')
+                combo.setdefault('dead_first_keys', []).append([
+                    selection['card_instance_id'],
+                    _number(selection['combo_speed']),
+                    selection['ignore_damage_penalty'],
+                    selection['ignore_speed'],
+                ])
+                self.emit('combo_first_unavailable', role, copy.deepcopy(selection))
+            else:
+                self.emit('combo_first_selected', role, copy.deepcopy(combo['initial_selection']))
         elif action_type == 'cancel_combo_first':
             combo = self.engine_state.get('combo') or {}
             if combo.get('owner') != role or not combo.get('initial_selection'):
@@ -3166,6 +3178,19 @@ class AutomaticGameEngine:
             and not combo.get('initial_selection')
         )
         first_keys_with_pair = set()
+        # 이어질 카드를 확인하려면 첫 카드의 처리를 시뮬레이션해야 하는 경우(사용 조건,
+        # 사용 후 효과로 열리는 존 등), 첫 카드 목록에서는 시뮬레이션하지 않고 일단 제시한다.
+        # 실제로 이어질 카드가 있는지는 그 첫 카드를 고를 때 한 장만 확인한다
+        # (select_combo_first). 리타처럼 첫 카드마다 시뮬레이션하면 명령 하나가 수 초 걸렸다.
+        lazy_first_keys = set()
+        first_entries = {}
+        dead_first_keys = {
+            (
+                item[0], _number(item[1]), bool(item[2]), bool(item[3]),
+            )
+            for item in combo.get('dead_first_keys') or []
+            if isinstance(item, (list, tuple)) and len(item) == 4
+        } if first_card_only else set()
         # 첫 카드를 고른 뒤에는 그 카드(같은 속도·선택)로 시작하는 조합만 쓴다.
         selected_first = (
             combo.get('initial_selection') or {}
@@ -3356,12 +3381,22 @@ class AutomaticGameEngine:
                 proposed_cards, speeds, ignores, speed_ignores,
             ) != selected_key:
                 return
+            if first_card_only and len(proposed_cards) == 1:
+                key = first_key(proposed_cards, speeds, ignores, speed_ignores)
+                if key in dead_first_keys:
+                    return
+                if key not in first_entries:
+                    first_entries[key] = {
+                        'speed': speeds[0],
+                        'ignore': bool(ignores[0]),
+                        'speed_ignore': bool(speed_ignores[0]),
+                    }
             for card in candidate_cards(projected):
                 if (
                     first_card_only and len(proposed_cards) == 1
                     and first_key(
                         proposed_cards, speeds, ignores, speed_ignores,
-                    ) in first_keys_with_pair
+                    ) in (first_keys_with_pair | lazy_first_keys)
                 ):
                     return
                 instance_id = card.get('instance_id')
@@ -3406,6 +3441,15 @@ class AutomaticGameEngine:
                         and not projected.get('special')
                         and found_owner == role
                     ):
+                        if first_card_only:
+                            # 첫 카드 처리로 존 허용이 바뀔 수 있을 때만 일단 제시한다.
+                            if self._combo_first_card_may_change_state(
+                                role, proposed_cards[0],
+                            ):
+                                lazy_first_keys.add(first_key(
+                                    proposed_cards, speeds, ignores, speed_ignores,
+                                ))
+                            continue
                         followup = followup_engine(
                             proposed_cards[0], speeds[0], ignores[0],
                             speed_ignores[0],
@@ -3435,10 +3479,19 @@ class AutomaticGameEngine:
                         or self._has_passive_use_triggers(role)
                     )
                 ):
-                    pair_check_engine = followup_engine(
-                        proposed_cards[0], speeds[0], ignores[0],
-                        speed_ignores[0],
-                    )
+                    if not first_card_only:
+                        pair_check_engine = followup_engine(
+                            proposed_cards[0], speeds[0], ignores[0],
+                            speed_ignores[0],
+                        )
+                    elif self._combo_first_card_may_change_state(
+                        role, proposed_cards[0],
+                    ):
+                        lazy_first_keys.add(first_key(
+                            proposed_cards, speeds, ignores, speed_ignores,
+                        ))
+                        continue
+                    # 첫 카드 처리로 바뀔 것이 없으면 지금 상태로 사용 조건을 본다.
                 for speed_ignore in self._combo_speed_ignore_options(
                     role, projected_card, projected,
                 ):
@@ -3624,47 +3677,31 @@ class AutomaticGameEngine:
             return followups
 
         first_actions = []
-        seen = set()
-        for action in pair_actions:
-            payload = action.get('payload') or {}
-            ids = payload.get('card_instance_ids') or []
-            speeds = payload.get('combo_speeds') or []
-            ignores = payload.get('ignore_damage_penalty') or [False, False]
-            speed_ignores = payload.get('ignore_speed') or [False, False]
-            key = (
-                ids[0], _number(speeds[0]), bool(ignores[0]),
-                bool(speed_ignores[0]),
-            )
-            if key in seen:
+        first_combo_number = self._next_combo_number(combo)
+        for key, entry in first_entries.items():
+            if key not in first_keys_with_pair and key not in lazy_first_keys:
                 continue
-            seen.add(key)
-            first = self._find_card(ids[0])
+            first = self._find_card(key[0])
             if not first:
                 continue
-            label = f'{first.get("name") or "카드"}({speeds[0]}속도)'
+            _owner, source_zone, _index, _card = self._find_location(key[0])
+            speed = entry['speed']
+            label = f'{first.get("name") or "카드"}({speed}속도)'
             first_actions.append(self._action(
                 'select_combo_first', label=label,
                 payload={
-                    'card_instance_id': ids[0],
-                    'combo_speed': speeds[0],
-                    'choice_speed': speeds[0],
-                    'combo_number': (
-                        (payload.get('combo_numbers') or [2])[0]
-                    ),
-                    'source_zone': (
-                        (payload.get('source_zones') or [None])[0]
-                    ),
-                    'ignore_damage_penalty': bool(ignores[0]),
-                    'ignore_speed': bool(speed_ignores[0]),
+                    'card_instance_id': key[0],
+                    'combo_speed': speed,
+                    'choice_speed': speed,
+                    'combo_number': first_combo_number,
+                    'source_zone': source_zone,
+                    'ignore_damage_penalty': entry['ignore'],
+                    'ignore_speed': entry['speed_ignore'],
                 },
                 card=self._private_action_card(first),
-                choice_speed=speeds[0],
-                source_zone=(
-                    (payload.get('source_zones') or [None])[0]
-                ),
-                combo_number=(
-                    (payload.get('combo_numbers') or [2])[0]
-                ),
+                choice_speed=speed,
+                source_zone=source_zone,
+                combo_number=first_combo_number,
             ))
         return first_actions
 
@@ -3675,6 +3712,22 @@ class AutomaticGameEngine:
         """
         maximum = self._combo_maximum(role, combo)
         return maximum is not None and self._next_combo_number(combo) <= maximum
+
+    def _combo_first_card_may_change_state(self, role, card):
+        """콤보 첫 카드의 사용·사용 후 처리가 뒤 카드의 사용 조건이나 존 허용을 바꿀 수 있는가.
+
+        첫 카드 목록을 시뮬레이션 없이 제시할 때 쓴다. 카드 자신이나 특성 존에 사용·사용 후
+        유발 효과가 없으면 첫 카드를 처리해도 뒤 카드 판정에 쓰는 상태가 바뀌지 않는다.
+        """
+        if self._has_passive_use_triggers(role):
+            return True
+        for ability in self._definition_for_card(card).get('abilities') or []:
+            ability = ability or {}
+            trigger = ability.get('trigger') or {}
+            events = set(trigger.get('events') or [trigger.get('event')])
+            if events & {'use', 'after_use'} or ability.get('timing') in {'use', 'after_use'}:
+                return True
+        return False
 
     def _has_passive_use_triggers(self, role):
         """특성 존에 기술의 사용·사용 후에 유발하는 효과(다운 스탠스 등)가 있는가."""

@@ -241,6 +241,11 @@ export function connectLive(target: LiveTarget): () => void {
         lastSeq = Math.max(lastSeq, message.event_count ?? 0, ...fresh.map((event) => event.seq));
         useLive.setState({ events: fresh.slice(-EVENT_KEEP) });
         pushEvents(message.events);
+        // 첫 카드 목록은 이어질 카드를 미리 확인하지 않기도 한다. 고른 카드가 반려되면 알린다.
+        const role = usePlay.getState().envelope?.role;
+        if (!message.reset && message.events.some((event) => event.type === "combo_first_unavailable" && event.actor === role)) {
+          usePlay.getState().flash(t("고른 첫 카드에 이어 낼 콤보 카드가 없습니다. 다른 카드를 골라 주세요."));
+        }
         return;
       }
       case "command_ack":

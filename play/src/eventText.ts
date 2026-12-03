@@ -61,6 +61,9 @@ export function eventText(event: GameEvent, me: Side): string | null {
       };
       return `${actor}: ${reasons[String(p.reason)] ?? t("콤보 생략")}`;
     }
+    case "combo_first_unavailable":
+      // 첫 카드 목록은 이어질 카드를 미리 시뮬레이션하지 않기도 한다. 고른 뒤 확인해 보니 없었다.
+      return t("{who}: 고른 첫 카드에 이어 낼 콤보 카드가 없어 다시 선택", { who: actor });
     case "catch_started":
       return t("{who}: 캐치", { who: actor });
     case "catch_skipped": {

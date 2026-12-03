@@ -327,6 +327,8 @@ export const EN: Record<string, string> = {
   "이동": "Move",
   "이어 낼 1·2콤보 조합이 없어 콤보 생략": "Combo skipped: no 1–2 combo pair to follow up",
   "이어 낼 2·3콤보 조합(속도 차 1)이 없어 콤보 생략": "Combo skipped: no 2–3 combo pair (speed difference 1) to follow up",
+  "{who}: 고른 첫 카드에 이어 낼 콤보 카드가 없어 다시 선택": "{who}: no combo card can follow the chosen first card; choose again",
+  "고른 첫 카드에 이어 낼 콤보 카드가 없습니다. 다른 카드를 골라 주세요.": "No combo card can follow the chosen first card. Choose another card.",
   "이어하기": "Resume",
   "일시정지": "Paused",
   "자동 판정": "Automatic",
