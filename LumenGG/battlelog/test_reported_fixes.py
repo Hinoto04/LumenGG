@@ -4214,3 +4214,107 @@ class DefenseOverConditionTests(SimpleTestCase):
         act('p1', 'ready_card'); act('p2', 'ready_card')
         self.assertTrue(any(e['type'] == 'battle_judged' for e in engine.events))
         self.assertEqual(engine.engine_state['defense_over_count'], 1)
+
+
+class MutualHitOpponentHitTests(SimpleTestCase):
+    """동시히트에서도 상대의 공격이 히트했으므로 "상대 히트 시"가 유발된다.
+
+    Q&A 697: 잼 데이 ③(상대 회피/방어/히트/카운터 시 세트된 카드를 리스트로 보내고
+    이번 배틀 페이즈 동안 패로 가져올 수 없다)은 동시 히트에도 적용된다. 이전에는
+    동시히트에서 ③이 유발되지 않아 세트된 CMYK 기술이 배틀 종료 시 패로 돌아왔다.
+    """
+
+    JAM_DAY_TEXT = (
+        '①루멘 페이즈 시, 패의 <[[character:cmyk]]> 기술을 3장까지 '
+        '배틀 존에 뒷면으로 배치할 수 있다. 레디한 기술의 사용 시, '
+        '배치한 카드를 공개하고 레디한 기술에 세트한다.\n'
+        '그 경우, 세트된 기술은 배틀 페이즈 종료 시 패로 가져온다.\n'
+        '②<8속도 이상 [[character:cmyk]]>기술의 판정 전, 3장이 '
+        '세트되어 있다면 히트 및 카운터 판정을 <콤보>로 변경한다.\n'
+        '그 경우, 세트된 기술만 콤보에 사용할 수 있다.\n'
+        '③상대 회피/방어/히트/카운터 시, 세트된 카드를 리스트로 '
+        '보내고 이번 배틀 페이즈 동안 패로 가져올 수 없다.'
+    )
+
+    def act(self, engine, role, action_type, card_id=None):
+        action = next(
+            item for item in engine.legal_actions(role)
+            if item['type'] == action_type
+            and (card_id is None or (item.get('payload') or {}).get('card_instance_id') == card_id)
+        )
+        engine.submit_action(role, action['action_id'], {}, command_id=f'cmd-{len(engine.events)}')
+
+    def decide(self, engine, role, selected):
+        decision = engine.engine_state['pending_decision']
+        action = next(
+            item for item in engine.legal_actions(role) if item['type'] == 'submit_decision'
+        )
+        engine.submit_action(role, action['action_id'], {
+            'selected': engine._decision_public_ids(decision, selected),
+        }, command_id=f'cmd-{len(engine.events)}')
+
+    def play(self, opponent_frame):
+        from .game.drafts import build_effect_draft
+
+        passive = attack('jam-day', 'p1', code='DFR-PS-001')
+        passive['type'] = '패시브'
+        host = attack('cmyk-host', 'p1', code='CMYK-HOST', frame=5, damage=300)
+        staged = attack('cmyk-staged', 'p1', code='CMYK-STAGED', frame=6, damage=300)
+        for card in (host, staged):
+            card['character_key'] = 'cmyk'
+        foe = attack('foe-attack', 'p2', code='FOE', frame=opponent_frame, damage=300)
+        state = base_state([host, staged], [foe])
+        state['players']['p1']['zones']['passive'] = [passive]
+        release = ruleset(passive, host, staged, foe)
+        release['cards']['DFR-PS-001']['effect_definition'] = build_effect_draft(
+            'DFR-PS-001', self.JAM_DAY_TEXT, qna_ids=[696, 697],
+        )
+        engine = AutomaticGameEngine.initialize(state, release, seed='jam-day-mutual-hit')
+        self.assertEqual(engine.engine_state['pending_decision']['kind'], 'optional_effect')
+        self.decide(engine, 'p1', ['accept'])
+        self.decide(engine, 'p1', [staged['instance_id']])
+        self.act(engine, 'p1', 'pass_phase')
+        self.act(engine, 'p2', 'pass_phase')
+        self.assertEqual(engine.state['phase'], 'ready')
+        self.act(engine, 'p1', 'ready_card', host['instance_id'])
+        self.act(engine, 'p2', 'ready_card', foe['instance_id'])
+        judged = next(event for event in engine.events if event['type'] == 'battle_judged')
+        return engine, judged['payload']['result'], staged
+
+    def test_mutual_hit_sends_jam_day_set_card_to_list(self):
+        engine, result, staged = self.play(opponent_frame=5)
+
+        self.assertEqual(result, {'p1': 'hit', 'p2': 'hit'})
+        self.assertIsNone(engine._find_card(staged['instance_id'], owner='p1', zone='hand'))
+        self.assertIsNotNone(engine._find_card(staged['instance_id'], owner='p1', zone='list'))
+
+    def test_hit_without_opponent_hit_still_returns_set_card_to_hand(self):
+        # 상대보다 빨라 카운터하면 ③이 유발되지 않으므로 ①대로 패로 가져온다.
+        engine, result, staged = self.play(opponent_frame=7)
+
+        self.assertEqual(result, {'p1': 'counter', 'p2': 'countered'})
+        self.assertIsNotNone(engine._find_card(staged['instance_id'], owner='p1', zone='hand'))
+
+    def test_result_sequence_adds_opponent_hit_for_both_sides_only_on_mutual_hit(self):
+        p1 = attack('seq-p1', 'p1')
+        p2 = attack('seq-p2', 'p2')
+        engine = AutomaticGameEngine.initialize(
+            base_state([p1], [p2]), ruleset(p1, p2), seed='mutual-seq', run_startup=False,
+        )
+        engine.engine_state['battle'] = {
+            side: {'card': card, 'instance_id': card['instance_id']}
+            for side, card in (('p1', p1), ('p2', p2))
+        }
+        mutual = engine._result_trigger_sequence({'p1': 'hit', 'p2': 'hit'})
+        self.assertEqual(
+            sorted(context['controller'] for event, context in mutual if event == 'opponent_hit'),
+            ['p1', 'p2'],
+        )
+        self.assertLess(
+            max(index for index, (event, _context) in enumerate(mutual) if event == 'hit'),
+            min(index for index, (event, _context) in enumerate(mutual) if event == 'opponent_hit'),
+        )
+        counter = engine._result_trigger_sequence({'p1': 'counter', 'p2': 'countered'})
+        self.assertFalse(any(event == 'opponent_hit' for event, _context in counter))
+        clash = engine._result_trigger_sequence({'p1': 'clash', 'p2': 'clash'})
+        self.assertFalse(any(event == 'opponent_hit' for event, _context in clash))

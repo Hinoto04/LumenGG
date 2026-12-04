@@ -2528,6 +2528,16 @@ class AutomaticGameEngine:
                         sequence.append((mapping[result], result_context(
                             side, result=result,
                         )))
+                    elif (
+                        'failed_defense' in result_group
+                        and result == 'hit'
+                        and results.get(opponent(side)) == 'hit'
+                    ):
+                        # 동시히트(7.5.2)에서는 상대 공격도 히트했으므로 "상대 히트 시"가
+                        # 유발된다(Q&A 697: 동시 히트 시 잼 데이 ③ 적용).
+                        sequence.append(('opponent_hit', result_context(
+                            side, result=result, mutual_hit=True,
+                        )))
         # A Clash applies each attacking Technique's Hit judgment before the
         # later Clash window (rulebook p36).  This ordering matters for live
         # judgment checks such as Zephyr changing Hit to Combo before Paki
