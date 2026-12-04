@@ -914,14 +914,13 @@ Catch is an automatic hit attack that occurs at the end of the battle due to the
 ## 9.4 Defense Over
 
 <a id="rule-12-1-1"></a>
-**9.4.1** If all of the following four items are missing in three consecutive Battle Phase, Defense Over occurs.
+**9.4.1** Defense Over occurs when three consecutive Battle Phases all meet the following three conditions.
 
-- Use Attack Technique
-- Damage occurs
-- FP Variation
-- Effect activated
+- Both players readied a Defense Technique.
+- No effect of the readied Defense Techniques was activated.
+- Neither FP nor HP changed by any means other than FP correction.
 
-If any of the four items occurs, the continuation count is initialized to 0. Even if the effect did not change the actual state, if there was an “effect activation”, it is reset.
+If any battle fails a condition, the continuation count is reset to 0. An effect of a readied Defense Technique resets the count once activated, even if it did not change the actual state. Other effects (Techniques in the Lumen Zone, Passives, and so on) do not reset the count unless they change FP or HP. FP returning to 0 after being used in the speed comparison is FP correction and does not reset the count.
 
 <a id="rule-12-1-2"></a>
 **9.4.2** If Defense Over occurs, both Battle Zone techniques are Break performed. The general Break supplementary rules also apply to this Break. If the same stagnation continues after the fourth time, it will be processed again for each battle.

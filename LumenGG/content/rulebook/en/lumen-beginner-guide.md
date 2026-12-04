@@ -567,14 +567,13 @@ This topic is not a rule, but rather strategy advice for beginners.
 
 ### 17.1 Defense Over
 
-If none of the following occurs in three successive Battle Phases, Defense Over occurs.
+If three successive Battle Phases all meet the following conditions, Defense Over occurs.
 
-- Use Attack Technique
-- Damage occurs
-- FP Variation
-- Effect activated
+- Both players readied a Defense Technique.
+- No effect of the readied Defense Techniques was activated.
+- Neither FP nor HP changed by any means other than FP correction.
 
-If even one occurs, the continuation count is initialized to 0. Even if the effect did not change the actual state, if the effect was triggered, it is reset.
+If even one is not met, the continuation count is reset to 0. An effect of a readied Defense Technique resets the count once activated, even if it did not change the actual state. Other effects do not reset the count unless they change FP or HP. FP returning to 0 after the speed comparison does not reset it either.
 
 When Defense Over occurs, both Battle Zone Techniques are used Break. The general Break supplementary rules also apply. If the same stagnation continues, the process will be repeated every time in the fourth and subsequent battles.
 
