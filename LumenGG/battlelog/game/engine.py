@@ -1630,8 +1630,8 @@ class AutomaticGameEngine:
         if skipped_players:
             phase_start_context['excluded_controllers'] = list(skipped_players)
         self._fire('phase_start', phase_start_context)
-        if next_phase == 'get' and not self.is_waiting:
-            self._open_forced_get_decision()
+        if next_phase == 'get' and engine.get('current_actor') in PLAYER_SIDES:
+            self._begin_get_turn(engine['current_actor'])
         if next_phase == 'get' and not engine.get('get_order') and not self.is_waiting:
             self._advance_phase('recovery')
         if (
@@ -6912,7 +6912,33 @@ class AutomaticGameEngine:
             self._advance_phase('recovery')
         else:
             self.engine_state['current_actor'] = order[len(done)]
-            self._open_forced_get_decision()
+            self._begin_get_turn(order[len(done)])
+
+    def _begin_get_turn(self, side):
+        """``side``의 Get 차례를 연다.
+
+        「자신의 Get 시」 효과(밤까치 ② 등)는 Get 페이즈 시작이 아니라 자기 차례가
+        왔을 때 유발된다. 우선권 플레이어가 아니면 상대의 Get이 완전히 끝난 뒤다.
+        상대가 지정하는 Get(forced_get)은 그 효과를 처리한 다음에 연다.
+        """
+        self._fire('get_turn_start', {
+            'phase': 'get', 'get_player': side,
+            'excluded_controllers': [opponent(side)],
+        })
+        if self.is_waiting:
+            self.engine_state['forced_get_pending'] = side
+            return
+        self._open_pending_forced_get(side)
+
+    def _open_pending_forced_get(self, side):
+        self.engine_state.pop('forced_get_pending', None)
+        if (
+            self.state.get('phase') != 'get'
+            or self.engine_state.get('current_actor') != side
+            or side in (self.engine_state.get('replaced_get') or {})
+        ):
+            return False
+        return self._open_forced_get_decision()
 
     def replace_get_action(self, side, *, source=None):
         """Consume the normal Get only after its replacement succeeded."""
@@ -6934,7 +6960,12 @@ class AutomaticGameEngine:
             if role in PLAYER_SIDES else None
         )
         if not replacement:
+            if self.engine_state.get('forced_get_pending') in PLAYER_SIDES:
+                pending = self.engine_state.get('forced_get_pending')
+                self._open_pending_forced_get(pending)
+                return True
             return False
+        self.engine_state.pop('forced_get_pending', None)
         self._finish_get_action(role, None)
         return True
 
