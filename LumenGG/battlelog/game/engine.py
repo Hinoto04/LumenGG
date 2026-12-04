@@ -1589,6 +1589,7 @@ class AutomaticGameEngine:
         engine['current_actor'] = None
         if next_phase == 'ready':
             engine['ready_cards'] = {}
+            engine.pop('judge_ready_limit', None)
             self._clear_clock()
             forced_first = engine.get('forced_ready_first')
             if forced_first in PLAYER_SIDES:
@@ -7092,7 +7093,9 @@ class AutomaticGameEngine:
         kind = clock.get('kind')
         owner = clock.get('owner')
         self._clear_clock()
-        if kind == 'ready':
+        if kind == 'ready' and owner == 'both':
+            self._judge_ready_timeout()
+        elif kind == 'ready':
             self._ready_timeout(owner)
         elif kind == 'decision':
             self._decision_timeout(owner)
@@ -11912,6 +11915,57 @@ class AutomaticGameEngine:
             'deferred_effects': [],
         })
         self.emit('game_finished', 'system', {'winner': winner, 'reason': reason})
+
+    # ------------------------------------------------------------------
+    # 대회 운영자(저지) 조치. battlelog/tournament_judge.py에서 부른다.
+
+    def judge_ready_limit(self, seconds=30):
+        """양쪽 모두 레디하지 않을 때 저지가 주는 제한시간(대회 플로어룰 5.2).
+
+        처음 시간이 지나면 양쪽에 주의 1회를 주고 다시 같은 시간을 준다. 두 번째도 아무도
+        레디하지 않으면 쌍방 패배로 게임을 끝낸다. 한쪽이 레디하면 평소 레디 제한시간으로 바뀐다.
+        """
+        engine = self.engine_state
+        if engine.get('status') != 'running':
+            raise EngineError('진행 중인 게임이 아닙니다.')
+        if self.state.get('phase') != 'ready' or engine.get('step') != 'ready_actions' or engine.get('ready_cards'):
+            raise EngineError('양쪽 모두 아직 레디하지 않은 레디 페이즈에서만 시작할 수 있습니다.')
+        seconds = max(5, min(600, _number(seconds, 30)))
+        engine['judge_ready_limit'] = {'seconds': seconds, 'warned': False}
+        self._start_clock('ready', owner='both', seconds=seconds)
+        self.emit('judge_ready_limit_started', 'system', {'seconds': seconds})
+
+    def _judge_ready_timeout(self):
+        engine = self.engine_state
+        limit = engine.get('judge_ready_limit') or {}
+        if engine.get('ready_cards') or not limit:
+            return
+        if limit.get('warned'):
+            engine.pop('judge_ready_limit', None)
+            self._finish(None, 'ready_delay_double_loss')
+            return
+        limit['warned'] = True
+        self.emit('judge_ready_warning', 'system', {'sides': list(PLAYER_SIDES), 'seconds': _number(limit.get('seconds'), 30)})
+        self._start_clock('ready', owner='both', seconds=_number(limit.get('seconds'), 30))
+
+    def judge_start_sudden_death(self):
+        if self.engine_state.get('status') != 'running':
+            raise EngineError('진행 중인 게임이 아닙니다.')
+        if self.engine_state.get('sudden_death'):
+            raise EngineError('이미 서든 데스 중입니다.')
+        self._start_sudden_death()
+        if not self.is_waiting:
+            self._continue()
+
+    def judge_finish(self, winner, reason):
+        """운영자가 정한 결과로 게임을 끝낸다. ``winner``가 None이면 무승부·쌍방 패배."""
+        if winner is not None and winner not in PLAYER_SIDES:
+            raise EngineError('승리 플레이어가 올바르지 않습니다.')
+        if self.engine_state.get('status') != 'running':
+            raise EngineError('진행 중인 게임이 아닙니다.')
+        self.engine_state['pending_decision'] = None
+        self._clear_clock()
+        self._finish(winner, str(reason))
 
     def finish_game(self, winner, *, reason='card_effect'):
         """Finish a running game from a deterministic domain command."""

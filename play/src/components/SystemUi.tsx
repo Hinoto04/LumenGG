@@ -42,7 +42,7 @@ function LegacyLink() {
   const token = query.get("token");
   if (!view) return null;
   const path =
-    seat && token
+    (seat === "p1" || seat === "p2") && token
       ? `/battlelog/simulator/${view}/${seat}/${token}/?legacy=1`
       : `/battlelog/simulator/${view}/?legacy=1`;
   return (

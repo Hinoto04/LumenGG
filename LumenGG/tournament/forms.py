@@ -33,6 +33,7 @@ class TournamentForm(forms.ModelForm):
         model = Tournament
         fields = [
             'name',
+            'play_mode',
             'regulation_version',
             'event_date',
             'venue',
@@ -55,6 +56,7 @@ class TournamentForm(forms.ModelForm):
         ]
         labels = {
             'name': '대회명',
+            'play_mode': '진행 방식',
             'venue': '장소',
             'format': '운영 방식',
             'elimination_mode': '토너먼트 방식',
@@ -95,6 +97,7 @@ class TournamentForm(forms.ModelForm):
         self.fields['regulation_version'].queryset = accessible_versions(user)
         self.fields['regulation_version'].label = ui_text('적용 규정', language)
         if self.instance.pk and self.instance.status != Tournament.STATUS_REGISTRATION:
+            self.fields['play_mode'].disabled = True
             self.fields['regulation_version'].disabled = True
             from deck.models import RegulationVersion
             self.fields['regulation_version'].queryset = RegulationVersion.objects.filter(pk=self.instance.regulation_version_id)
@@ -156,6 +159,8 @@ class TournamentForm(forms.ModelForm):
         cleaned_data = super().clean()
         tournament_format = cleaned_data.get('format')
         top_cut_count = cleaned_data.get('top_cut_count') or 0
+        if cleaned_data.get('play_mode') == Tournament.PLAY_ONLINE and not cleaned_data.get('decklist_required_count'):
+            self.add_error('decklist_required_count', forms.ValidationError(ui_text('온라인 대회는 덱 리스트를 1개 이상 받아야 합니다.', self.language)))
         if tournament_format == Tournament.FORMAT_HYBRID and top_cut_count < 2:
             self.add_error('top_cut_count', forms.ValidationError(ui_text('스위스 + 토너먼트 대회는 토너먼트 진출자 수를 2명 이상으로 지정해주세요.', self.language)))
         return cleaned_data
@@ -269,6 +274,17 @@ class TournamentJoinForm(forms.ModelForm):
                 report = validate(snapshot_deck(deck, self.tournament.regulation_version))
                 if not report['is_valid']:
                     self.add_error(f'deck_{index}', forms.ValidationError('; '.join(i['message'] for i in report['issues'] if i['severity'] == 'error')))
+        if self.tournament.is_online and decks:
+            # 온라인 대전은 첫 번째 제출 덱으로 자동 판정 시뮬레이터에서 겨룬다.
+            from battlelog.automatic_services import automatic_mode_release
+            from deck.game_validation import unreleased_card_message, unreleased_cards
+
+            release = automatic_mode_release()
+            if not release:
+                raise forms.ValidationError(ui_text('검증된 카드 규칙 릴리스가 없어 온라인 대회에 참가할 수 없습니다.', self.language))
+            missing = unreleased_cards(decks[0], release.snapshot)
+            if missing:
+                self.add_error('deck_1', forms.ValidationError(unreleased_card_message(missing)))
         return cleaned_data
 
     def submitted_decks(self):

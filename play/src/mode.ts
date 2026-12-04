@@ -5,6 +5,8 @@ export interface LiveTarget {
   view: string;
   seat: Side | "";
   token: string;
+  /** 온라인 대회 운영자 관전(seat=judge 카드 공개 · judge-hidden 비공개). 좌석은 비어 있다. */
+  judge?: { token: string; reveal: boolean };
 }
 
 /** 지난 게임 다시 보기. seat는 그 게임에서 사람이 앉았던 자리 중 볼 시점(없으면 서버가 고른다). */
@@ -22,6 +24,7 @@ export type AppMode =
 /**
  * URL로 화면을 고른다.
  *   ?game=<view_token>&seat=p1&token=<seat_token>  실제 대전(좌석 생략 시 관전)
+ *   ?game=<view_token>&seat=judge&token=<judge>     운영자 관전(judge-hidden: 카드 비공개)
  *   ?replay=<record_token>&seat=p1                   리플레이(지난 게임 다시 보기)
  *   ?fixtures#step=3&role=p1                         픽스처 보기(개발)
  *   (없음)                                           새 대전 만들기
@@ -38,6 +41,9 @@ export function readMode(search = location.search): AppMode {
   if (view) {
     const seat = query.get("seat");
     const token = query.get("token") ?? "";
+    if ((seat === "judge" || seat === "judge-hidden") && token) {
+      return { kind: "live", target: { view, seat: "", token: "", judge: { token, reveal: seat === "judge" } } };
+    }
     return {
       kind: "live",
       target: { view, seat: (seat === "p1" || seat === "p2") && token ? seat : "", token },
@@ -51,6 +57,9 @@ export function liveUrl(target: LiveTarget): string {
   if (target.seat && target.token) {
     query.set("seat", target.seat);
     query.set("token", target.token);
+  } else if (target.judge) {
+    query.set("seat", target.judge.reveal ? "judge" : "judge-hidden");
+    query.set("token", target.judge.token);
   }
   return `${location.pathname}?${query}`;
 }

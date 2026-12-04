@@ -15,6 +15,7 @@
         {% if tournament.venue %}<span class="v2-chip">{{ tournament.venue }}</span>{% endif %}
         <span class="v2-chip">{% tr "운영자" %} {{ tournament.organizer.username }}</span>
         <span class="v2-chip">{{ tournament.get_visibility_display|ui:current_language }}</span>
+        {% if tournament.is_online %}<span class="v2-chip">{% tr "온라인(시뮬레이터)" %}</span>{% endif %}
         {% for tag in tournament.tag_list %}
         <a class="v2-chip" href="{% url "tournament:tagStats" %}?tag={{ tag|urlencode }}">#{{ tag }}</a>
         {% endfor %}
@@ -316,7 +317,9 @@
                             <div class="v2-tournament-players">
                                 <span class="{% if match.winner_id == match.player1_id %}is-winner{% endif %}">
                                     <strong>{{ match.player1.name }}</strong>
-                                    {% if match.battle_summary %}
+                                    {% if tournament.is_online %}
+                                    {% if match.online %}<small>{{ match.online.wins.p1 }} {% tr "승" %}</small>{% endif %}
+                                    {% elif match.battle_summary %}
                                     {% if match.battle_summary.p1_ready %}
                                     <small data-battle-hp="p1">{{ match.battle_summary.p1_hp }} HP / FP {{ match.battle_summary.p1_fp }}</small>
                                     {% else %}
@@ -329,7 +332,9 @@
                                 <em>vs</em>
                                 <span class="{% if match.winner_id == match.player2_id %}is-winner{% endif %}">
                                     <strong>{% if match.player2 %}{{ match.player2.name }}{% else %}BYE{% endif %}</strong>
-                                    {% if match.player2 %}
+                                    {% if match.player2 and tournament.is_online %}
+                                    {% if match.online %}<small>{{ match.online.wins.p2 }} {% tr "승" %}</small>{% endif %}
+                                    {% elif match.player2 %}
                                     {% if match.battle_summary %}
                                     {% if match.battle_summary.p2_ready %}
                                     <small data-battle-hp="p2">{{ match.battle_summary.p2_hp }} HP / FP {{ match.battle_summary.p2_fp }}</small>
@@ -343,7 +348,17 @@
                                 </span>
                             </div>
                             <div class="v2-tournament-match-actions">
-                            {% if match.can_open_battle %}
+                            {% if match.can_open_battle and tournament.is_online %}
+                            <a class="v2-button{% if match.is_my_match and match.status == "pending" %} v2-button-primary{% endif %}" href="{% url "tournament:battleEntry" tournament.id match.id %}">{% if match.is_my_match %}{% tr "대전 입장" %}{% else %}{% tr "관전" %}{% endif %}</a>
+                            {% if match.online %}
+                            <span class="v2-chip">{% if match.online.over %}{% tr "대전 종료" %}{% elif match.online.expired %}{% tr "세션 만료" %}{% elif match.online.preparing %}{% tr "게임" %} {{ match.online.game_number }} {% tr "준비 중" %}{% else %}{% tr "게임" %} {{ match.online.game_number }} {% tr "진행 중" %}{% endif %}</span>
+                            {% else %}
+                            <span class="v2-chip">{% tr "입장 대기" %}</span>
+                            {% endif %}
+                            {% if is_operator and not match.is_bye %}
+                            <a class="v2-button" href="{% url "tournament:judge" tournament.id match.id %}">{% tr "저지" %}</a>
+                            {% endif %}
+                            {% elif match.can_open_battle %}
                             <a class="v2-button" href="{% url "tournament:battleEntry" tournament.id match.id %}">{% tr "계산기" %}</a>
                             {% if match.battle_summary %}
                             <span class="v2-chip" data-battle-set>

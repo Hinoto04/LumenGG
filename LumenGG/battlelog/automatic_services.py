@@ -922,6 +922,14 @@ def perform_automatic_command(session, body, *, allow_ai=False):
                 tutorial.after_command(document, role, action, events_after[len(events_before):])
             results.append({'command_id': command_id, 'fingerprint': fingerprint, 'version': locked.version + 1})
             document['command_results'] = results[-AUTOMATIC_COMMAND_RESULT_LIMIT:]
+            if document.get('tournament'):
+                # 대회 운영자가 턴 단위로 되돌릴 수 있게 턴 시작 상태를 남긴다(tournament_judge).
+                from .simulator_services import _archived_event_count
+                from .tournament_judge import record_turn_snapshot
+
+                archived = _archived_event_count(document)
+                record_turn_snapshot(document, document.get('state'), archived + len(events_before))
+                record_turn_snapshot(document, state_after, archived + len(events_after))
             document['state'] = state_after
             document['events'] = events_after
             command_log.append({
@@ -1038,6 +1046,12 @@ def reconcile_automatic_session(session, *, both_players_disconnected=False):
                 return locked
             document['state'] = engine.state
             document['events'] = engine.events
+            if document.get('tournament'):
+                # 시간 초과로 턴이 넘어가도 운영자가 되돌릴 수 있게 턴 시작 상태를 남긴다.
+                from .simulator_services import _archived_event_count
+                from .tournament_judge import record_turn_snapshot
+
+                record_turn_snapshot(document, engine.state, _archived_event_count(document) + len(engine.events))
             _compact_automatic_events(document)
             locked.document = document
             locked.version += 1

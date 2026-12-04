@@ -10,6 +10,9 @@
 - bo3: 3판 2선승. 먼저 2승한 쪽이 매치를 이긴다(무승부 판은 승수에 넣지 않는다).
 - endless: 무한. 원할 때까지 다음 게임을 이어 한다.
 
+- bestof: 대회 전용 N판 과반 선승(``games``: 라운드 세트 수). 과반을 먼저 이기거나 N판을 모두 치르면
+  끝난다. 승수가 같으면 무승부다. 퀵 매치에서는 고를 수 없다.
+
 ``match``가 없는 세션(방·AI 대전·예전 세션)은 예전처럼 다음 게임을 제한하지 않는다.
 """
 
@@ -20,6 +23,15 @@ MATCH_FORMATS = (MATCH_SINGLE, MATCH_BEST_OF_THREE, MATCH_ENDLESS)
 # 방식을 보내지 않는 예전 앱의 퀵 매치는 예전처럼 다음 게임을 제한하지 않는다.
 DEFAULT_QUICK_FORMAT = MATCH_ENDLESS
 WINS_TO_TAKE = {MATCH_BEST_OF_THREE: 2}
+MATCH_BEST_OF = 'bestof'
+
+
+def tournament_match_settings(set_count):
+    """대회 라운드 세트 수에 맞는 세션 문서 ``match`` 값."""
+    set_count = max(1, int(set_count or 1))
+    if set_count == 1:
+        return {'format': MATCH_SINGLE}
+    return {'format': MATCH_BEST_OF, 'games': set_count}
 
 
 def normalize_match_format(value, default=DEFAULT_QUICK_FORMAT):
@@ -87,6 +99,8 @@ def match_view(document):
     document = document or {}
     match = document.get('match') or {}
     fmt = match.get('format')
+    if fmt == MATCH_BEST_OF:
+        return _best_of_view(document, match)
     if fmt not in MATCH_FORMATS:
         return None
     preparation = document.get('preparation') or {}
@@ -121,6 +135,44 @@ def match_view(document):
         'wins_needed': target,
         'over': over,
         'winner': match_winner,
+    }
+
+
+def _played_games(document):
+    """끝난 게임 수와 승수. 진행 중인 게임이 끝났으면 넣는다."""
+    preparation = document.get('preparation') or {}
+    wins = {'p1': 0, 'p2': 0}
+    played = 0
+    states = [game.get('state') for game in document.get('games') or []]
+    if preparation.get('status') == 'playing' and game_finished(document.get('state')):
+        states.append(document.get('state'))
+    for state in states:
+        played += 1
+        winner = game_winner(state)
+        if winner:
+            wins[winner] += 1
+    return played, wins
+
+
+def _best_of_view(document, match):
+    try:
+        games = max(1, int(match.get('games') or 1))
+    except (TypeError, ValueError):
+        games = 1
+    target = games // 2 + 1
+    played, wins = _played_games(document)
+    leader = next((side for side, count in wins.items() if count >= target), None)
+    over = bool(leader) or played >= games
+    if over and not leader and wins['p1'] != wins['p2']:
+        leader = 'p1' if wins['p1'] > wins['p2'] else 'p2'
+    return {
+        'format': MATCH_BEST_OF,
+        'game_number': (document.get('preparation') or {}).get('game_number') or 1,
+        'wins': wins,
+        'wins_needed': target,
+        'games': games,
+        'over': over,
+        'winner': leader if over else None,
     }
 
 

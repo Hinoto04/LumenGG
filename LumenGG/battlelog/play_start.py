@@ -182,7 +182,8 @@ def opens_in_game_client(session, *, legacy=False):
 def play_url(view_token, seat='', seat_token=''):
     """Address of the game client (play/) for an automatic session."""
     query = {'game': view_token}
-    if seat in ('p1', 'p2') and seat_token:
+    # judge/judge-hidden: 온라인 대회 운영자 관전(tournament_online.judge_watch_url)
+    if seat in ('p1', 'p2', 'judge', 'judge-hidden') and seat_token:
         query.update(seat=seat, token=seat_token)
     return f'{reverse("battlelog:play")}?{urlencode(query)}'
 

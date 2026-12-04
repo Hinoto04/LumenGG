@@ -71,6 +71,11 @@ function uid(): string {
 function socketUrl(target: LiveTarget): string {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const query = new URLSearchParams({ seat: target.seat, seat_token: target.token, language: LANGUAGE });
+  if (target.judge) {
+    // 운영자 관전: 서버가 토큰을 확인해 카드 공개 여부를 정한다(조작 권한은 없다).
+    query.set("seat", target.judge.reveal ? "judge" : "judge-hidden");
+    query.set("seat_token", target.judge.token);
+  }
   return `${scheme}://${location.host}/ws/battlelog/simulator/${encodeURIComponent(target.view)}/?${query}`;
 }
 

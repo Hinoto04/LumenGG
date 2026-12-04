@@ -32,6 +32,7 @@ from deck.models import CardInDeck, Deck
 from .models import LumenSimulatorSession
 from .preparation import preparation_view
 from .play_match import match_view
+from .tournament_online import judge_watch_mode, tournament_view
 from .game.card_identity import is_passive_card, normalize_passive_card
 from .presence import simulator_presence_counts
 from .services import (
@@ -491,6 +492,18 @@ def create_simulator_session(
 
 def simulator_session_is_expired(session):
     return bool(session.expires_at and session.expires_at <= timezone.now())
+
+
+# 운영자 카드 공개 관전의 시점: 양쪽 플레이어가 볼 수 있는 것을 모두 본다(역할은 관전자 그대로).
+JUDGE_VIEW = 'judge'
+
+
+def view_side_for_token(session, seat='', token=''):
+    """카드·이벤트를 거르는 시점. 플레이어는 자기 자리, 카드 공개 운영자는 JUDGE_VIEW, 그 밖은 'viewer'."""
+    role = role_for_token(session, seat, token)
+    if role in PLAYER_SIDES:
+        return role
+    return JUDGE_VIEW if judge_watch_mode(session, seat, token) == 'reveal' else role
 
 
 def role_for_token(session, seat='', token=''):
@@ -1826,9 +1839,30 @@ def _apply_event(state, event):
         _apply_cmyk_new_single(state, payload, actor)
     elif event_type == 'blackout_random_get':
         _apply_blackout_random_get(state, payload, actor)
+    elif event_type == 'judge_action':
+        _apply_judge_action(state, payload)
+    elif event_type == 'judge_result':
+        _apply_judge_result(state, payload)
     else:
         raise ValueError('알 수 없는 요청입니다.')
     _normalize_passive_zone_cards(state)
+
+
+def _apply_judge_action(state, payload):
+    """대회 운영자 조치 기록(tournament_judge). 상태 값(passive)을 함께 실을 수 있다."""
+    payload['text'] = str(payload.get('text') or '')[:300]
+    passive = payload.get('passive')
+    if isinstance(passive, dict) and passive.get('target') in PLAYER_SIDES and passive.get('key'):
+        entries = state['players'][passive['target']].setdefault('passive_state', {})
+        entries[str(passive['key'])[:80]] = copy.deepcopy(passive.get('state') or {})
+
+
+def _apply_judge_result(state, payload):
+    """수동 모드 게임을 운영자가 정한 결과로 끝낸다. 자동 모드의 종료 상태와 같은 모양으로 남긴다."""
+    winner = payload.get('winner')
+    if winner not in (None, *PLAYER_SIDES):
+        raise ValueError('승리 플레이어가 올바르지 않습니다.')
+    state['engine'] = {'status': 'finished', 'winner': winner, 'reason': str(payload.get('reason') or 'judge')[:60]}
 
 
 def _replay(initial_state, events):
@@ -1976,7 +2010,8 @@ def perform_simulator_action(session, body):
 def _card_visible_to(card, viewer_side):
     # publicly_known: 예지 등으로 공개된 손패를 레디해 배틀 존에 뒷면으로 놓였지만 이미 알려진 카드
     return (
-        viewer_side == card.get('owner')
+        viewer_side == JUDGE_VIEW
+        or viewer_side == card.get('owner')
         or bool(card.get('face_up'))
         or bool(card.get('publicly_known'))
     )
@@ -2234,7 +2269,10 @@ def _filtered_state(
         passive_state = player.get('passive_state') or {}
         for key in list(passive_state):
             entry = passive_state.get(key) or {}
-            if isinstance(entry, dict) and entry.get('visibility') == 'private' and entry.get('owner') != viewer_side:
+            if (
+                isinstance(entry, dict) and entry.get('visibility') == 'private'
+                and entry.get('owner') != viewer_side and viewer_side != JUDGE_VIEW
+            ):
                 passive_state.pop(key, None)
         zones = player.get('zones') or {}
         for zone, cards in zones.items():
@@ -2330,7 +2368,7 @@ def _redacted_private_payload(event):
 
 def _filtered_event(event, state, viewer_side, language=DEFAULT_LANGUAGE):
     filtered = copy.deepcopy(event)
-    if filtered.get('visibility') == 'private' and filtered.get('actor') != viewer_side:
+    if filtered.get('visibility') == 'private' and filtered.get('actor') != viewer_side and viewer_side != JUDGE_VIEW:
         return {
             'id': filtered.get('id'),
             'type': 'private_event',
@@ -2378,7 +2416,7 @@ def _filtered_event(event, state, viewer_side, language=DEFAULT_LANGUAGE):
     if event_type in ('move_card', 'set_visibility', 'yohan_declare_reveal', 'yohan_foresight_reveal', 'blackout_random_get'):
         _, _, _, card = _find_card_location(state, payload.get('card_instance_id'))
         if not card and payload.get('deleted_token'):
-            if viewer_side == payload.get('owner') or payload.get('was_face_up'):
+            if viewer_side in (JUDGE_VIEW, payload.get('owner')) or payload.get('was_face_up'):
                 if payload.get('card_id') and normalize_language(language) != DEFAULT_LANGUAGE:
                     model_card = Card.objects.prefetch_related('translations').filter(id=payload.get('card_id')).first()
                     payload['card_label'] = translated_card_field(model_card, language, 'name') if model_card else payload.get('card_label') or ui_text('카드', language)
@@ -2442,6 +2480,7 @@ def _filtered_event_with_seq(event, state, viewer_side, language, seq):
 def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LANGUAGE, include_events=True, event_limit=SIMULATOR_DEFAULT_EVENT_LIMIT):
     language = normalize_language(language)
     role = role_for_token(session, seat, token)
+    view_side = view_side_for_token(session, seat, token)
     document = _document_for_read(session)
     state = document['state']
     raw_events = document.get('events') or []
@@ -2454,7 +2493,8 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
             'seat': 'p1',
             'seat_token': session.player1_token,
         })
-        if session.player2_controller != LumenSimulatorSession.CONTROLLER_AI:
+        # 대회 대전은 상대 좌석 링크를 주지 않는다(각자 대회 화면에서 자기 좌석으로 들어온다).
+        if session.player2_controller != LumenSimulatorSession.CONTROLLER_AI and not document.get('tournament'):
             player2_url = reverse('battlelog:simulatorSeat', kwargs={
                 'view_token': session.view_token,
                 'seat': 'p2',
@@ -2464,6 +2504,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
         'id': session.id,
         'preparation': preparation_view(document.get('preparation'), role),
         'match': match_view(document),
+        'tournament': tournament_view(document, session, judge_watch_mode(session, seat, token)),
         'version': session.version,
         'mode': session.mode,
         'controllers': {
@@ -2524,7 +2565,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
         'zone_labels': _localized_zone_labels(language),
         'state': _filtered_state(
             _automatic_display_state(state) if session.mode == LumenSimulatorSession.MODE_AUTOMATIC else state,
-            role, language,
+            view_side, language,
             include_database_hand_limits=(
                 session.mode != LumenSimulatorSession.MODE_AUTOMATIC
             ),
@@ -2535,7 +2576,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
         limited_events = _limited_events(raw_events, event_limit)
         first_index = len(raw_events) - len(limited_events)
         payload['events'] = [
-            _filtered_event_with_seq(event, state, role, language, _event_seq(archived_event_count, first_index + index))
+            _filtered_event_with_seq(event, state, view_side, language, _event_seq(archived_event_count, first_index + index))
             for index, event in enumerate(limited_events)
         ]
         payload['event_limit'] = _event_limit(event_limit)
@@ -2563,7 +2604,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
             # token is copied from storage or an old link.
             observation['legal_actions'] = []
         payload['state'] = sanitize_automatic_state(
-            payload['state'], observation, role=role,
+            payload['state'], observation, role=view_side,
             ruleset=ruleset,
             copy_state=False,
         )
@@ -2640,7 +2681,7 @@ def _render_payload_markup(payload, language=DEFAULT_LANGUAGE):
 
 def serialize_simulator_events(session, seat='', token='', language=DEFAULT_LANGUAGE, event_limit=SIMULATOR_DEFAULT_EVENT_LIMIT):
     language = normalize_language(language)
-    role = role_for_token(session, seat, token)
+    role = view_side_for_token(session, seat, token)
     document = _document_for_read(session)
     state = document['state']
     raw_events = document.get('events') or []
@@ -2662,7 +2703,7 @@ def serialize_simulator_events(session, seat='', token='', language=DEFAULT_LANG
 
 def serialize_simulator_events_since(session, seat='', token='', since_seq=0, language=DEFAULT_LANGUAGE, event_limit=SIMULATOR_DEFAULT_EVENT_LIMIT):
     language = normalize_language(language)
-    role = role_for_token(session, seat, token)
+    role = view_side_for_token(session, seat, token)
     document = _document_for_read(session)
     state = document['state']
     raw_events = document.get('events') or []

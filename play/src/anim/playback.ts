@@ -654,6 +654,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       showBanner({ kind: "text", title: String(payload.label ?? payload.signal ?? ""), tone: actor === me ? "good" : "bad" }, dur(900));
       return { envelope, ms: 600 };
 
+    case "judge_action":
+    case "judge_ready_warning":
+      showBanner({ kind: "text", title: t("운영자 조치"), tone: "bad" }, dur(1200));
+      return { envelope, ms: 600 };
+
     case "log_note":
       showRibbon({ side: actor === "p1" || actor === "p2" ? actor : "system", card: actor === me ? t("나") : t("상대"), text: String(payload.text ?? "") }, dur(1800));
       return { envelope, ms: 300 };

@@ -2,6 +2,7 @@
 from django.db import transaction
 from django.db.models import Q, F
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -24,6 +25,7 @@ def my_matches(user):
 def match_payload(match, user):
     tournament = match.round.tournament
     active = tournament.status == 'running' and match.round.status == 'running' and match.status == 'pending' and not match.is_bye
+    online = tournament.is_online
     return {
         'id': match.id, 'tournament_id': tournament.id, 'round_id': match.round_id,
         'round_number': match.round.number, 'stage': match.round.stage, 'table': match.table_label,
@@ -35,7 +37,13 @@ def match_payload(match, user):
         'score': {'p1': match.player1_score, 'p2': match.player2_score},
         'winner': 'draw' if match.is_draw else 'p1' if match.winner_id == match.player1_id else 'p2' if match.winner_id else '',
         'reported_at': match.reported_at.isoformat() if match.reported_at else None,
-        'can_report': active, 'can_open_calculator': not match.is_bye,
+        'can_report': active and not online, 'can_open_calculator': not match.is_bye and not online,
+        # 온라인 대회: 자동 판정 시뮬레이터로 겨루고 결과는 자동으로 들어간다. 대전은 웹 대회 화면에서 입장한다.
+        'play_mode': tournament.play_mode,
+        'game_entry_path': (
+            reverse('tournament:battleEntry', kwargs={'id': tournament.id, 'match_id': match.id})
+            if online and not match.is_bye else None
+        ),
     }
 
 
@@ -57,6 +65,7 @@ def detail(request, tournament_id):
     return Response({
         'id': tournament.id, 'name': tournament.name, 'description': tournament.description,
         'status': tournament.status, 'format': tournament.format, 'venue': tournament.venue,
+        'play_mode': tournament.play_mode,
         'event_date': tournament.event_date.isoformat(), 'participant_name': participant.name, 'dropped': participant.dropped,
         'decks': [{'id': s.deck_id, 'submission_id': s.pk, 'slot': s.slot, 'name': s.snapshot.get('name', s.deck.name), 'validation': s.validation} for s in submissions],
         'matches': [match_payload(m, request.user) for m in my_matches(request.user).filter(round__tournament=tournament).order_by('-round__number', 'table_no')],
@@ -68,6 +77,8 @@ def calculator(request, tournament_id, match_id):
     match = get_object_or_404(my_matches(request.user), pk=match_id, round__tournament_id=tournament_id)
     if match.is_bye:
         raise ValidationError('BYE 매치는 계산기를 사용할 수 없습니다.')
+    if match.round.tournament.is_online:
+        raise ValidationError('온라인 대회는 계산기 대신 웹 대회 화면에서 대전에 입장해주세요.')
     with transaction.atomic():
         # Round lock prevents concurrent session creation/result submission.
         TournamentRound.objects.select_for_update().get(pk=match.round_id)
@@ -95,6 +106,8 @@ def report(request, tournament_id, match_id):
         winner_value = str(match.player1_id) if winner == 'p1' else str(match.player2_id) if winner == 'p2' and not match.is_bye else 'draw' if winner == 'draw' else ''
         if match.is_bye:
             raise ValidationError('결과를 제출할 수 없는 경기입니다.')
+        if match.round.tournament.is_online:
+            raise ValidationError('온라인 대회는 대전 결과가 자동으로 들어갑니다.')
         if match.status == 'reported':
             if match.player1_score == scores[0] and match.player2_score == scores[1] and match_payload(match, request.user)['winner'] == winner:
                 return Response({'match': match_payload(match, request.user), 'already_reported': True})

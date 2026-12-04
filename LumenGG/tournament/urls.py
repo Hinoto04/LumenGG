@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, submission_views
+from . import judge_views, views, submission_views
 
 app_name = 'tournament'
 
@@ -26,6 +26,8 @@ urlpatterns = [
     path('<int:id>/round/<int:round_id>/report/', views.reportRoundV2, name='reportRound'),
     path('<int:id>/match/<int:match_id>/battle/', views.battleEntryV2, name='battleEntry'),
     path('<int:id>/match/<int:match_id>/report/', views.reportMatchV2, name='reportMatch'),
+    path('<int:id>/match/<int:match_id>/judge/', judge_views.judge, name='judge'),
+    path('<int:id>/match/<int:match_id>/judge/watch/', judge_views.watch, name='judgeWatch'),
     path('<int:id>/finish/', views.finishV2, name='finish'),
     path('v2/', views.indexV2, name='indexV2'),
     path('v2/create/', views.createV2, name='createV2'),

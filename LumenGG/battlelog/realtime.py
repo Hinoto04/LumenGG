@@ -54,6 +54,10 @@ def broadcast_simulator_session(session):
     from .play_records import capture
 
     capture(session)
+    # 온라인 대회 매치가 끝났으면 결과를 대회에 남긴다.
+    from .tournament_online import sync_tournament_result
+
+    sync_tournament_result(session)
 
 
 def _notify_simulator_session(session):

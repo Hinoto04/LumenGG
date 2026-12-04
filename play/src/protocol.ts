@@ -405,10 +405,35 @@ export interface PreparationView {
   players: Record<Side, PrepPlayer>;
 }
 
+export interface TournamentLink {
+  id: number;
+  name: string;
+  round: number | null;
+  table: string;
+  url: string;
+  /** 운영자 관전 접속에만: 카드 공개 전환, 저지 화면, 같은 라운드 이전·다음 테이블 */
+  judge?: JudgeNavigation | null;
+}
+
+export interface JudgeTableLink {
+  table: string;
+  url: string;
+}
+
+export interface JudgeNavigation {
+  reveal: boolean;
+  toggle_url: string;
+  judge_url: string;
+  previous: JudgeTableLink | null;
+  next: JudgeTableLink | null;
+}
+
 /** 같은 상대와 이어 하는 게임의 진행 방식과 전적(퀵 매치). 방식이 없는 대전은 null. */
 export interface MatchView {
-  /** single 단판 · bo3 3판 2선승 · endless 무한 */
-  format: "single" | "bo3" | "endless";
+  /** single 단판 · bo3 3판 2선승 · endless 무한 · bestof 대회 N판 과반 선승(games) */
+  format: "single" | "bo3" | "endless" | "bestof";
+  /** bestof: 최대 판 수(대회 라운드 세트 수) */
+  games?: number;
   game_number: number;
   /** 끝난 게임의 승수(무승부는 넣지 않는다) */
   wins: Record<Side, number>;
@@ -443,6 +468,8 @@ export interface PlayEnvelope {
   /** 새 형식 덱으로 만든 대전에만 있다 */
   preparation?: PreparationView | null;
   match?: MatchView | null;
+  /** 온라인 대회 매치: 끝나면 결과가 대회에 자동으로 들어간다 */
+  tournament?: TournamentLink | null;
   /** 수동 모드: 이 접속이 보드를 조작할 수 있는지 */
   can_control?: boolean;
   /** 똑같은 토큰 중 몇 장을 고르는 선택: 화면은 묻지 않고 이 id들을 바로 제출한다. */

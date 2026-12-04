@@ -54,7 +54,7 @@
                 <span data-battle-hp="p1">{% tr "캐릭터 선택 필요" %}</span>
                 {% endif %}
                 {% else %}
-                <span data-battle-hp="p1">{% tr "계산기 대기" %}</span>
+                <span data-battle-hp="p1">{% if tournament.is_online %}{% tr "온라인 대전" %}{% else %}{% tr "계산기 대기" %}{% endif %}</span>
                 {% endif %}
             </div>
             <em>vs</em>
@@ -68,7 +68,7 @@
                 <span data-battle-hp="p2">{% tr "캐릭터 선택 필요" %}</span>
                 {% endif %}
                 {% else %}
-                <span data-battle-hp="p2">{% tr "계산기 대기" %}</span>
+                <span data-battle-hp="p2">{% if tournament.is_online %}{% tr "온라인 대전" %}{% else %}{% tr "계산기 대기" %}{% endif %}</span>
                 {% endif %}
                 {% else %}
                 <span data-battle-hp="p2">BYE</span>
@@ -77,7 +77,10 @@
         </div>
         <div class="v2-table-board-bottom">
             {% if match.can_open_battle %}
-            <a class="v2-button" href="{% url "tournament:battleEntry" tournament.id match.id %}" target="_blank" rel="noopener">{% tr "계산기" %}</a>
+            <a class="v2-button" href="{% url "tournament:battleEntry" tournament.id match.id %}" target="_blank" rel="noopener">{% if tournament.is_online %}{% if match.is_my_match %}{% tr "대전 입장" %}{% else %}{% tr "관전" %}{% endif %}{% else %}{% tr "계산기" %}{% endif %}</a>
+            {% endif %}
+            {% if tournament.is_online and match.online and match.status != "reported" %}
+            <span class="v2-chip">{% tr "게임" %} {{ match.online.game_number }} / {{ match.online.wins.p1 }} : {{ match.online.wins.p2 }}</span>
             {% endif %}
             {% if match.is_bye %}
             <span class="v2-chip">BYE {% tr "승" %}</span>
@@ -94,7 +97,7 @@
             {% elif match.status == "reported" %}
             <span class="v2-chip">{{ match.player1_score }} : {{ match.player2_score }}{% if match.is_draw %} / {% tr "무승부" %}{% elif match.winner %} / {{ match.winner.name }} {% tr "승" %}{% endif %}</span>
             {% else %}
-            <span class="v2-chip" data-battle-set>{% tr "계산기 대기" %}</span>
+            {% if not tournament.is_online %}<span class="v2-chip" data-battle-set>{% tr "계산기 대기" %}</span>{% endif %}
             <span class="v2-chip v2-battle-match-sudden" data-battle-sudden hidden>{% tr "서든 데스" %}</span>
             {% endif %}
         </div>

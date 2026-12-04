@@ -90,7 +90,9 @@ def perform_simulator_preparation(session, body, user=None):
             raise ValueError('이전 형식의 대전은 새 대전을 만들어 준비해주세요.')
         ruleset = locked.ruleset_release.snapshot if locked.ruleset_release_id else None
         state = document['state']
-        finished = bool((state.get('engine') or {}).get('winner')) or any(p.get('hp', 1) <= 0 for p in state['players'].values())
+        from .play_match import game_finished
+        # 무승부·쌍방 패배로 끝난 게임(승자 없음)과 운영자가 결과를 정한 수동 게임도 끝난 게임이다.
+        finished = game_finished(state) or any(p.get('hp', 1) <= 0 for p in state['players'].values())
         ai_sides = [s for s in ('p1', 'p2') if getattr(locked, 'player1_controller' if s == 'p1' else 'player2_controller') == 'ai']
         action = body.get('preparation_action')
         registration = None
@@ -98,6 +100,8 @@ def perform_simulator_preparation(session, body, user=None):
             # 단판은 한 판, 3판 2선승은 누가 2승하면 끝난다.
             from .play_match import ensure_next_game_allowed
             ensure_next_game_allowed(document)
+        elif action == 'select_deck' and document.get('tournament'):
+            raise ValueError('대회 대전은 제출한 덱으로만 진행합니다.')
         elif action == 'select_deck' and preparation.get('status') == 'editing':
             registration = _next_game_registration(locked, preparation, side, body, user)
         updated, start = apply_preparation(preparation, side, body, ruleset=ruleset, finished=finished, ai_sides=ai_sides, registration=registration)
@@ -109,12 +113,15 @@ def perform_simulator_preparation(session, body, user=None):
             for p in document['state']['players'].values():
                 p.update(hp=0, initial_hp=0, passive_state={}, zones={z: [] for z in p['zones']})
             document['initial_state'] = copy.deepcopy(document['state'])
+        if start and document.pop('judge_manual', False) and locked.ruleset_release_id:
+            # 운영자가 수동 모드로 바꾼 것은 그 게임에만 적용한다. 다음 게임은 다시 자동 판정이다.
+            locked.mode = 'automatic'
         if start:
             state = state_from_preparation(updated, {'p1': locked.player1_name, 'p2': locked.player2_name})
             if locked.mode == 'automatic':
                 from .automatic_services import initialize_automatic_document
                 initialized = initialize_automatic_document(state, locked.ruleset_release, seed=f'{locked.view_token}:game:{updated["game_number"]}', settings=document.get('pending_settings'))
-                initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'pending_settings') if k in document})
+                initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'pending_settings', 'tournament') if k in document})
                 document = initialized
             else:
                 document.update(initial_state=copy.deepcopy(state), state=state, events=[])
@@ -122,5 +129,5 @@ def perform_simulator_preparation(session, body, user=None):
         locked.document = document
         locked.version += 1
         locked.expires_at = simulator_session_expires_at()
-        locked.save(update_fields=['document', 'version', 'expires_at', 'updated_at'])
+        locked.save(update_fields=['document', 'mode', 'version', 'expires_at', 'updated_at'])
         return locked

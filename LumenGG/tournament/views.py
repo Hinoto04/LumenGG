@@ -20,6 +20,7 @@ from battlelog.services import (
     set_sudden_death,
 )
 from battlelog.realtime import broadcast_battle_session
+from battlelog.tournament_online import entry_url as online_entry_url, online_summary
 from common.language import get_language, translated_character_field, ui_text
 from deck.models import Deck
 
@@ -116,6 +117,9 @@ def _can_report_match(user, tournament, match):
         return False
     if _is_operator(user, tournament):
         return True
+    if tournament.is_online:
+        # 온라인 대회는 대전 결과가 자동으로 들어간다. 바로잡는 것은 운영자만 한다.
+        return False
     if match.status == TournamentMatch.STATUS_REPORTED:
         return False
     return match.player1.user_id == user.id or (match.player2 and match.player2.user_id == user.id)
@@ -348,6 +352,7 @@ def detailV2(req, id):
     rounds = list(tournament.rounds.prefetch_related(
         'matches',
         'matches__battle_session',
+        'matches__simulator_session',
         'matches__battle_session__player1_character',
         'matches__battle_session__player2_character',
         'matches__player1',
@@ -364,7 +369,7 @@ def detailV2(req, id):
                 and _can_report_match(req.user, tournament, match)
             )
             match.can_open_battle = round_obj.status == TournamentRound.STATUS_RUNNING and not match.is_bye
-            match.battle_summary = battle_summary_for_match(match) if not match.is_bye else None
+            _attach_match_battle(tournament, match, req.user)
             round_obj.can_report = round_obj.can_report or match.can_report
     current_round = next((round_obj for round_obj in rounds if round_obj.status == TournamentRound.STATUS_RUNNING), None)
     elimination_winner = get_elimination_winner(tournament)
@@ -432,12 +437,31 @@ def detailV2(req, id):
     return render(req, 'tournament/detail_v2.html', context)
 
 
+def _attach_match_battle(tournament, match, user):
+    """매치 행에 계산기(오프라인) 또는 시뮬레이터(온라인) 진행 상황을 붙인다."""
+    match.battle_summary = None
+    match.online = None
+    match.is_my_match = bool(
+        user.is_authenticated and not match.is_bye
+        and user.id in (match.player1.user_id, match.player2.user_id)
+    )
+    if match.is_bye:
+        return
+    if tournament.is_online:
+        match.online = online_summary(match)
+        # 끝난 매치도 세션이 남아 있으면 관전(리플레이 대신 마지막 화면)으로 볼 수 있다.
+        match.can_open_battle = match.can_open_battle or bool(match.online and not match.online['expired'])
+        return
+    match.battle_summary = battle_summary_for_match(match)
+
+
 def tableBoardV2(req, id):
     tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
     rounds = (
         tournament.rounds.prefetch_related(
             'matches',
             'matches__battle_session',
+            'matches__simulator_session',
             'matches__battle_session__player1_character',
             'matches__battle_session__player2_character',
             'matches__player1',
@@ -455,7 +479,7 @@ def tableBoardV2(req, id):
     if round_obj:
         for match in round_obj.matches.all():
             match.can_open_battle = round_obj.status == TournamentRound.STATUS_RUNNING and not match.is_bye
-            match.battle_summary = battle_summary_for_match(match) if not match.is_bye else None
+            _attach_match_battle(tournament, match, req.user)
 
     return render(req, 'tournament/table_board_v2.html', {
         'tournament': tournament,
@@ -486,6 +510,16 @@ def battleEntryV2(req, id, match_id):
     if match.is_bye:
         messages.error(req, 'BYE 매치는 계산기를 사용할 수 없습니다.')
         return redirect('tournament:detail', id=tournament.id)
+    if tournament.is_online:
+        try:
+            url = online_entry_url(match, req.user)
+        except ValueError as exc:
+            messages.error(req, f'대전을 시작할 수 없습니다: {exc}')
+            return redirect('tournament:detail', id=tournament.id)
+        if not url:
+            messages.info(req, '아직 대전이 시작되지 않았습니다.')
+            return redirect('tournament:detail', id=tournament.id)
+        return redirect(url)
     session = get_or_create_tournament_session(match, req.user)
     return redirect('battlelog:sessionDetail', view_token=session.view_token)
 
@@ -755,7 +789,7 @@ def startRoundV2(req, id):
     form = RoundStartForm(req.POST, tournament=tournament, language=get_language(req))
     if form.is_valid():
         try:
-            create_round(
+            round_obj = create_round(
                 tournament=tournament,
                 stage=form.cleaned_data['stage'],
                 duration_minutes=form.cleaned_data['duration_minutes'],
@@ -765,6 +799,8 @@ def startRoundV2(req, id):
                 loss_points=form.cleaned_data['loss_points'],
             )
             messages.success(req, '라운드를 시작했습니다.')
+            for error in getattr(round_obj, 'online_errors', None) or []:
+                messages.warning(req, f'대전 세션을 만들지 못했습니다 {error}')
         except ValueError as exc:
             messages.error(req, str(exc))
     else:
@@ -786,6 +822,8 @@ def startRoundSuddenDeathV2(req, id, round_id):
     if round_obj.ends_at > timezone.now():
         messages.error(req, '라운드 시간이 종료된 뒤에 사용할 수 있습니다.')
         return redirect('tournament:detail', id=tournament.id)
+    if tournament.is_online:
+        return _online_sudden_death(req, tournament, round_obj)
 
     matches = (
         TournamentMatch.objects.select_related(
@@ -817,6 +855,36 @@ def startRoundSuddenDeathV2(req, id, round_id):
     elif already_count:
         messages.info(req, '모든 미종료 테이블이 이미 서든 데스 상태입니다.')
     else:
+        messages.info(req, '서든 데스로 전환할 미종료 테이블이 없습니다.')
+    return redirect('tournament:detail', id=tournament.id)
+
+
+def _online_sudden_death(req, tournament, round_obj):
+    """온라인 대회: 결과가 나지 않은 테이블의 진행 중인 게임을 모두 서든 데스로 바꾼다."""
+    from battlelog.game.engine import EngineError
+    from battlelog.realtime import broadcast_simulator_session
+    from battlelog.tournament_judge import JudgeError, perform_judge_action
+
+    matches = (
+        TournamentMatch.objects.select_related('simulator_session')
+        .filter(round=round_obj, status=TournamentMatch.STATUS_PENDING, player2__isnull=False, simulator_session__isnull=False)
+        .order_by('table_no')
+    )
+    converted = []
+    skipped = []
+    for match in matches:
+        try:
+            session = perform_judge_action(match.simulator_session, req.user, 'sudden_death', {})
+        except (JudgeError, EngineError) as exc:
+            skipped.append(f'{match.table_label}: {exc}')
+            continue
+        broadcast_simulator_session(session)
+        converted.append(match.table_label)
+    if converted:
+        messages.success(req, f'테이블 {", ".join(converted)}을(를) 서든 데스로 전환했습니다.')
+    for message in skipped:
+        messages.info(req, message)
+    if not converted and not skipped:
         messages.info(req, '서든 데스로 전환할 미종료 테이블이 없습니다.')
     return redirect('tournament:detail', id=tournament.id)
 

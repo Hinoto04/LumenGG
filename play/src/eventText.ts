@@ -122,6 +122,13 @@ export function eventText(event: GameEvent, me: Side): string | null {
       return `${actor}: ${String(p.label ?? p.signal ?? "")}`;
     case "log_note":
       return `${actor}: ${String(p.text ?? "")}`;
+    // 대회 운영자(저지) 조치. 서버: battlelog/tournament_judge.py
+    case "judge_action":
+      return t("운영자: {text}", { text: String(p.text ?? "") });
+    case "judge_ready_limit_started":
+      return t("운영자: 레디 제한시간 {seconds}초", { seconds: String(p.seconds ?? "") });
+    case "judge_ready_warning":
+      return t("레디 지연으로 양쪽에 주의 1회, 다시 {seconds}초", { seconds: String(p.seconds ?? "") });
     case "import_card":
       return t("{who}: {card} 생성 → 루멘", { who: actor, card: card(p.card_label ?? p.card_name) });
     // 캐릭터 전용(수동 모드)

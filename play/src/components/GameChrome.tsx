@@ -64,6 +64,7 @@ export function LiveBar({ envelope, onSubmit }: { envelope: PlayEnvelope | null;
         </span>
         {alert && <span className="live-menu-dot" aria-hidden="true" />}
       </button>
+      {envelope?.tournament?.judge && <JudgeBar envelope={envelope} />}
       {envelope && <LogPanel envelope={envelope} open={logOpen} onClose={() => setLogOpen(false)} />}
       <GameMenu
         envelope={envelope}
@@ -81,6 +82,47 @@ export function LiveBar({ envelope, onSubmit }: { envelope: PlayEnvelope | null;
         }
       />
     </>
+  );
+}
+
+/**
+ * 온라인 대회 운영자 관전 도구: 이전·다음 테이블로 바로 옮기고, 양쪽 카드 공개를 켜고 끈다.
+ * 주소는 서버가 만든다(운영자 관전 토큰은 서버 비밀키로만 만들 수 있다).
+ */
+function JudgeBar({ envelope }: { envelope: PlayEnvelope }) {
+  const tournament = envelope.tournament;
+  const judge = tournament?.judge;
+  if (!tournament || !judge) return null;
+  return (
+    <nav className="judge-bar" aria-label={t("운영자 관전")}>
+      {judge.previous ? (
+        <a className="judge-bar-btn" href={judge.previous.url} title={t("이전 테이블")}>
+          ‹ {judge.previous.table}
+        </a>
+      ) : (
+        <span className="judge-bar-btn is-disabled" aria-disabled="true">‹</span>
+      )}
+      <span className="judge-bar-table">{tournament.table}</span>
+      {judge.next ? (
+        <a className="judge-bar-btn" href={judge.next.url} title={t("다음 테이블")}>
+          {judge.next.table} ›
+        </a>
+      ) : (
+        <span className="judge-bar-btn is-disabled" aria-disabled="true">›</span>
+      )}
+      <a
+        className={`judge-bar-btn judge-bar-reveal ${judge.reveal ? "is-on" : ""}`}
+        href={judge.toggle_url}
+        role="switch"
+        aria-checked={judge.reveal}
+        title={judge.reveal ? t("양쪽 카드를 가립니다") : t("양쪽 카드를 모두 봅니다")}
+      >
+        {judge.reveal ? t("카드 공개") : t("카드 비공개")}
+      </a>
+      <a className="judge-bar-btn" href={judge.judge_url} target="_blank" rel="noopener">
+        {t("저지")}
+      </a>
+    </nav>
   );
 }
 
@@ -198,7 +240,7 @@ export function GameOver({ envelope }: { envelope: PlayEnvelope | null }) {
     if (match) {
       score = matchScoreText(match, envelope.role === "viewer" ? "p1" : me);
       // 3판 2선승이 끝났으면 이번 게임보다 매치 결과를 크게 보여 준다.
-      if (match.format === "bo3" && match.over && match.winner) {
+      if ((match.format === "bo3" || match.format === "bestof") && match.over && match.winner) {
         matchTitle =
           envelope.role === "viewer"
             ? t("{who} 매치 승리", { who: match.winner.toUpperCase() })
@@ -226,14 +268,21 @@ export function GameOver({ envelope }: { envelope: PlayEnvelope | null }) {
               className="btn-primary"
               onClick={() => sendPreparation(envelope, "next_game").catch((error: Error) => setNextError(error.message))}
             >
-              {match?.format === "bo3" ? t("게임 {n} 준비", { n: match.game_number + 1 }) : t("다음 게임")}
+              {match?.format === "bo3" || match?.format === "bestof" ? t("게임 {n} 준비", { n: match.game_number + 1 }) : t("다음 게임")}
             </button>
           )}
           {/* 엔진 오류로 수동 모드가 된 대전은 예전 화면에서 손으로 이어 갈 수 있다 */}
           {fatal && envelope?.mode === "manual" && <ManualLink />}
-          <a className={canContinue ? "btn-secondary" : "btn-primary"} href={location.pathname}>
-            {t("새 대전")}
-          </a>
+          {/* 대회 대전은 결과가 대회에 자동으로 들어간다. 새 대전 대신 대회 화면으로 돌아간다. */}
+          {envelope?.tournament ? (
+            <a className={canContinue ? "btn-secondary" : "btn-primary"} href={envelope.tournament.url}>
+              {t("대회로 돌아가기")}
+            </a>
+          ) : (
+            <a className={canContinue ? "btn-secondary" : "btn-primary"} href={location.pathname}>
+              {t("새 대전")}
+            </a>
+          )}
         </div>
       </div>
     </motion.div>

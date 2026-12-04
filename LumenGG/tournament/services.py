@@ -621,6 +621,12 @@ def _create_round_unlocked(
     issues = revalidate_submissions(tournament, require_all=True)
     if issues:
         raise ValueError('제출 덱을 확인해주세요: ' + '; '.join(issues))
+    if tournament.is_online:
+        from battlelog.tournament_online import online_deck_issues
+
+        issues = online_deck_issues(tournament)
+        if issues:
+            raise ValueError('온라인 대전을 시작할 수 없습니다: ' + '; '.join(issues))
     lock_submitted_decks(tournament)
 
     round_obj = TournamentRound.objects.create(
@@ -652,6 +658,12 @@ def _create_round_unlocked(
 
     tournament.status = Tournament.STATUS_RUNNING
     tournament.save(update_fields=['status', 'updated_at'])
+    if tournament.is_online:
+        from battlelog.tournament_online import ensure_online_sessions_for_round
+
+        # 만들지 못한 매치는 플레이어가 입장할 때 다시 만든다.
+        round_obj.online_errors = ensure_online_sessions_for_round(round_obj)
+        return round_obj
     from battlelog.services import ensure_tournament_sessions_for_round
 
     ensure_tournament_sessions_for_round(round_obj)

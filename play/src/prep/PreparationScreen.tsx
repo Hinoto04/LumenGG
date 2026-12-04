@@ -426,7 +426,8 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
       </header>
 
       {/* 게임이 끝난 뒤 다음 게임 준비에서만 덱을 바꿀 수 있다(첫 게임은 고른 덱으로 시작한다). */}
-      {preparation.game_number > 1 && !ready && <DeckChange key={registered.deck_id} envelope={envelope} disabled={sending} />}
+      {/* 대회 대전은 제출한 덱으로만 겨룬다(서버도 거절한다) */}
+      {preparation.game_number > 1 && !ready && !envelope.tournament && <DeckChange key={registered.deck_id} envelope={envelope} disabled={sending} />}
 
       <section className="prep-summary">
         <span className={over(derived.swaps.technique, rules?.technique_swap_limit) ? "is-over" : ""}>

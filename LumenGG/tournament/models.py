@@ -50,7 +50,15 @@ class Tournament(models.Model):
         (ELIMINATION_DOUBLE, '더블 엘리미네이션'),
     ]
 
+    PLAY_OFFLINE = 'offline'
+    PLAY_ONLINE = 'online'
+    PLAY_MODE_CHOICES = [
+        (PLAY_OFFLINE, '오프라인(계산기)'),
+        (PLAY_ONLINE, '온라인(시뮬레이터)'),
+    ]
+
     name = models.CharField(max_length=80)
+    play_mode = models.CharField(max_length=16, choices=PLAY_MODE_CHOICES, default=PLAY_OFFLINE)
     organizer = models.ForeignKey(User, on_delete=models.CASCADE, related_name='organized_tournaments')
     description = models.TextField(blank=True, default='')
     venue = models.CharField(max_length=120, blank=True, default='')
@@ -117,6 +125,10 @@ class Tournament(models.Model):
     @property
     def require_decklist(self):
         return self.decklist_required_count > 0
+
+    @property
+    def is_online(self):
+        return self.play_mode == self.PLAY_ONLINE
 
 
 class TournamentParticipant(models.Model):
@@ -250,6 +262,14 @@ class TournamentMatch(models.Model):
     player2_score = models.PositiveSmallIntegerField(default=0)
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
     reported_at = models.DateTimeField(null=True, blank=True)
+    # 온라인 대회: 두 플레이어가 자동 판정 시뮬레이터로 겨루는 세션(battlelog/tournament_online.py)
+    simulator_session = models.OneToOneField(
+        'battlelog.LumenSimulatorSession',
+        on_delete=models.SET_NULL,
+        related_name='tournament_match',
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         ordering = ['round__number', 'table_no']

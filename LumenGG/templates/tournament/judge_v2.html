@@ -1,0 +1,175 @@
+{% extends "base_v2.html" %}
+{% block title %}저지 · {{ match.table_label }} - {{ tournament.name }}{% endblock title %}
+{% block content %}
+<style>
+.v2-button.is-disabled { opacity: .45; pointer-events: none; }
+.judge-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.judge-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.judge-form .v2-tournament-input,.judge-form input,.judge-form select{width:auto;flex:0 1 170px;min-width:0;max-width:240px}
+.judge-form input[type=number]{flex-basis:90px}
+.judge-form label{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.judge-zone{margin:6px 0}
+.judge-zone strong{display:inline-block;min-width:96px}
+.judge-card{display:inline-block;margin:2px 4px 2px 0;padding:2px 6px;border:1px solid rgba(127,127,127,.4);border-radius:6px;font-size:.85em}
+.judge-card.is-down{opacity:.65;border-style:dashed}
+.judge-log li{margin:4px 0;font-size:.9em}
+.judge-meta{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+</style>
+{% if messages %}
+<div class="v2-message-list">
+    {% for message in messages %}
+    <div class="v2-message {{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+<section class="v2-panel">
+    <div class="v2-kicker">JUDGE · {{ tournament.name }}</div>
+    <h1 class="v2-title">{{ match.round.number }}라운드 {{ match.table_label }} · {{ match.player1.name }} vs {{ match.player2.name }}</h1>
+    <div class="judge-meta">
+        <span class="v2-chip">{% if view.mode == "automatic" %}자동 판정{% else %}수동 모드{% endif %}</span>
+        {% if view.preparing %}<span class="v2-chip">게임 준비 중</span>{% else %}<span class="v2-chip">턴 {{ view.turn }} · {{ view.phase }}</span>{% endif %}
+        {% if view.sudden_death %}<span class="v2-chip">서든 데스 · 남은 턴 {{ view.sudden_death_turns_remaining }}</span>{% endif %}
+        {% if view.match %}<span class="v2-chip">게임 {{ view.match.game_number }} · {{ view.match.wins.p1 }} : {{ view.match.wins.p2 }}{% if view.match.over %} · 매치 종료{% endif %}</span>{% endif %}
+        {% if view.finished %}<span class="v2-chip">이번 게임 종료 · {% if view.winner == "p1" %}{{ match.player1.name }} 승{% elif view.winner == "p2" %}{{ match.player2.name }} 승{% else %}승자 없음{% endif %}{% if view.reason %} ({{ view.reason }}){% endif %}</span>{% endif %}
+        {% if view.clock %}<span class="v2-chip">제한시간 {{ view.clock.kind }} · {{ view.clock.owner }}</span>{% endif %}
+        <span class="v2-chip">매치 결과: {% if match.status == "reported" %}{{ match.player1_score }} : {{ match.player2_score }}{% else %}미입력{% endif %}</span>
+    </div>
+    <div class="judge-form">
+        <a class="v2-button" href="{{ watch_url }}" target="_blank" rel="noopener">관전 (카드 공개)</a>
+        <a class="v2-button" href="{{ watch_hidden_url }}" target="_blank" rel="noopener">관전 (카드 비공개)</a>
+        <a class="v2-button" href="{% url "tournament:judge" tournament.id match.id %}">새로고침</a>
+        <a class="v2-button" href="{% url "tournament:detail" tournament.id %}">대회로 돌아가기</a>
+    </div>
+    <div class="judge-form">
+        {% if previous_match %}<a class="v2-button" href="{% url "tournament:judge" tournament.id previous_match.id %}">← 이전 테이블 ({{ previous_match.table_label }})</a>{% else %}<span class="v2-button is-disabled" aria-disabled="true">← 이전 테이블 없음</span>{% endif %}
+        {% if next_match %}<a class="v2-button" href="{% url "tournament:judge" tournament.id next_match.id %}">다음 테이블 ({{ next_match.table_label }}) →</a>{% else %}<span class="v2-button is-disabled" aria-disabled="true">다음 테이블 없음 →</span>{% endif %}
+    </div>
+    <p class="v2-tournament-note">운영자 화면에는 비공개 카드까지 모두 보입니다. 관전 화면은 카드 공개를 켜면 양쪽 플레이어의 손패와 뒷면 카드를 모두 보고, 끄면 일반 관전자와 같은 화면을 봅니다(관전 화면에서도 전환할 수 있습니다). 조치는 대전 기록에 남고 두 플레이어 화면에 바로 반영됩니다. 자동 모드에서 카드 이동·생성과 수치 변경은 카드 효과를 일으키지 않습니다.</p>
+</section>
+
+<div class="judge-grid">
+    <section class="v2-panel">
+        <h2>진행</h2>
+        {% if view.mode == "automatic" %}
+        <form method="post" class="judge-form" onsubmit="return confirm('되돌릴까요? 그 뒤의 진행은 사라집니다.');">
+            {% csrf_token %}<input type="hidden" name="action" value="rewind">
+            <label>되돌리기
+                <select name="turns" class="v2-tournament-input">
+                    {% for choice in view.rewind %}{% if choice.turns_back is not None %}<option value="{{ choice.turns_back }}">{% if choice.turns_back == 0 %}이번 턴 시작{% else %}{{ choice.turns_back }}턴 전{% endif %} (턴 {{ choice.turn }}{% if choice.sudden_death %}, 서든 데스{% endif %})</option>{% endif %}{% empty %}<option value="">기록 없음</option>{% endfor %}
+                </select>
+            </label>
+            <button class="v2-button" type="submit">되돌리기</button>
+        </form>
+        <form method="post" class="judge-form">
+            {% csrf_token %}<input type="hidden" name="action" value="ready_limit">
+            <label>레디 제한시간 <input type="number" name="seconds" value="30" min="5" max="600" class="v2-tournament-input">초</label>
+            <button class="v2-button" type="submit">시작</button>
+        </form>
+        <p class="v2-tournament-note">양쪽 모두 레디하지 않은 레디 페이즈에서만 시작합니다. 시간이 지나면 양쪽 주의 1회 후 다시 같은 시간, 두 번째도 넘기면 쌍방 패배입니다.</p>
+        {% endif %}
+        <form method="post" class="judge-form" onsubmit="return confirm('서든 데스를 시작할까요?');">
+            {% csrf_token %}<input type="hidden" name="action" value="sudden_death">
+            <button class="v2-button" type="submit">서든 데스 시작</button>
+        </form>
+        {% if view.mode == "automatic" %}
+        <form method="post" class="judge-form" onsubmit="return confirm('이 게임을 수동 모드로 바꿀까요? 자동 판정으로 되돌릴 수 없고, 다음 게임은 다시 자동 판정으로 시작합니다.');">
+            {% csrf_token %}<input type="hidden" name="action" value="manual_mode">
+            <button class="v2-button v2-danger-button" type="submit">수동 모드로 전환</button>
+        </form>
+        {% endif %}
+    </section>
+
+    <section class="v2-panel">
+        <h2>결과</h2>
+        <form method="post" class="judge-form" onsubmit="return confirm('이번 게임 결과를 지정할까요?');">
+            {% csrf_token %}<input type="hidden" name="action" value="game_result">
+            <label>이번 게임
+                <select name="result" class="v2-tournament-input">
+                    <option value="p1">{{ match.player1.name }} 승리</option>
+                    <option value="p2">{{ match.player2.name }} 승리</option>
+                    <option value="draw">무승부</option>
+                    <option value="double_loss">쌍방 패배</option>
+                </select>
+            </label>
+            <button class="v2-button" type="submit">게임 결과 지정</button>
+        </form>
+        <p class="v2-tournament-note">매치가 끝나면 대회 결과가 자동으로 들어갑니다(쌍방 패배와 토너먼트 동점 제외). 매치 점수를 직접 정하려면 아래에서 입력합니다.</p>
+        {% if match.round.status == "running" %}
+        <form method="post" action="{% url "tournament:reportMatch" tournament.id match.id %}" class="judge-form">
+            {% csrf_token %}
+            <input type="number" name="match_{{ match.id }}_player1_score" value="{{ match.player1_score }}" min="0" max="{{ match.round.set_count }}" class="v2-tournament-input" aria-label="{{ match.player1.name }}">
+            <span>:</span>
+            <input type="number" name="match_{{ match.id }}_player2_score" value="{{ match.player2_score }}" min="0" max="{{ match.round.set_count }}" class="v2-tournament-input" aria-label="{{ match.player2.name }}">
+            <select name="match_{{ match.id }}_winner" class="v2-tournament-input">
+                <option value="{{ match.player1.id }}">{{ match.player1.name }} 승</option>
+                <option value="{{ match.player2.id }}">{{ match.player2.name }} 승</option>
+                {% if match.round.stage != "elimination" %}<option value="draw">무승부</option>{% endif %}
+            </select>
+            <button class="v2-button" type="submit">매치 결과 저장</button>
+        </form>
+        {% endif %}
+    </section>
+
+    <section class="v2-panel">
+        <h2>보드 편집</h2>
+        <form method="post" class="judge-form">
+            {% csrf_token %}<input type="hidden" name="action" value="move_card">
+            <select name="card" class="v2-tournament-input" required>
+                {% for player in view.players %}{% for zone in player.zones %}{% for card in zone.cards %}{% if zone.zone != "character" %}<option value="{{ card.id }}">{{ player.name }} · {{ zone.label }} · {{ card.name }}</option>{% endif %}{% endfor %}{% endfor %}{% endfor %}
+            </select>
+            <select name="to_side" class="v2-tournament-input"><option value="">카드 주인</option><option value="p1">{{ match.player1.name }}</option><option value="p2">{{ match.player2.name }}</option></select>
+            <select name="zone" class="v2-tournament-input">{% for value, label in view.zone_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+            <select name="face" class="v2-tournament-input"><option value="">면 자동</option><option value="up">앞면</option><option value="down">뒷면</option></select>
+            <button class="v2-button" type="submit">카드 이동</button>
+        </form>
+        <form method="post" class="judge-form">
+            {% csrf_token %}<input type="hidden" name="action" value="set_player">
+            <select name="side" class="v2-tournament-input"><option value="p1">{{ match.player1.name }}</option><option value="p2">{{ match.player2.name }}</option></select>
+            <input type="number" name="hp" placeholder="체력" class="v2-tournament-input">
+            <input type="number" name="fp" placeholder="FP" class="v2-tournament-input">
+            <button class="v2-button" type="submit">체력·FP 설정</button>
+        </form>
+        <form method="post" class="judge-form">
+            {% csrf_token %}<input type="hidden" name="action" value="set_state">
+            <select name="side" class="v2-tournament-input"><option value="p1">{{ match.player1.name }}</option><option value="p2">{{ match.player2.name }}</option></select>
+            <input name="key" placeholder="상태 키" list="judge-state-keys" class="v2-tournament-input" required>
+            <input type="number" name="count" placeholder="개수" class="v2-tournament-input">
+            <input name="value" placeholder="값 (true/false/숫자)" class="v2-tournament-input">
+            <label><input type="checkbox" name="remove" value="1"> 지우기</label>
+            <button class="v2-button" type="submit">상태 설정</button>
+            <datalist id="judge-state-keys">{% for player in view.players %}{% for item in player.states %}<option value="{{ item.key }}">{{ item.label }}</option>{% endfor %}{% endfor %}</datalist>
+        </form>
+        <form method="post" class="judge-form">
+            {% csrf_token %}<input type="hidden" name="action" value="create_card">
+            <select name="side" class="v2-tournament-input"><option value="p1">{{ match.player1.name }}</option><option value="p2">{{ match.player2.name }}</option></select>
+            <input name="code" placeholder="카드 번호 (토큰 포함)" class="v2-tournament-input" required>
+            <select name="zone" class="v2-tournament-input">{% for value, label in view.zone_options %}{% if value != "passive" %}<option value="{{ value }}" {% if value == "lumen" %}selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select>
+            <select name="face" class="v2-tournament-input"><option value="up">앞면</option><option value="down">뒷면</option></select>
+            <button class="v2-button" type="submit">카드 생성</button>
+        </form>
+    </section>
+</div>
+
+<div class="judge-grid">
+    {% for player in view.players %}
+    <section class="v2-panel">
+        <h2>{{ player.side|upper }} · {{ player.name }}</h2>
+        <p><strong>체력</strong> {{ player.hp }} · <strong>FP</strong> {{ player.fp }}</p>
+        {% if player.states %}
+        <p>{% for item in player.states %}<span class="judge-card" title="{{ item.key }}">{{ item.label }}{% if item.count is not None %} ×{{ item.count }}{% endif %}{% if item.value is not None %} = {{ item.value }}{% endif %}</span>{% endfor %}</p>
+        {% endif %}
+        {% for zone in player.zones %}{% if zone.cards %}
+        <div class="judge-zone"><strong>{{ zone.label }} ({{ zone.cards|length }})</strong>
+            {% for card in zone.cards %}<span class="judge-card{% if not card.face_up %} is-down{% endif %}" title="{{ card.code }} · {{ card.id }}">{{ card.name }}{% if card.token %} (토큰){% endif %}</span>{% endfor %}
+        </div>
+        {% endif %}{% endfor %}
+    </section>
+    {% endfor %}
+    <section class="v2-panel">
+        <h2>조치 기록</h2>
+        <ul class="judge-log">
+            {% for item in view.log %}<li>{{ item.at|slice:":19" }} · {{ item.user }} · {{ item.summary }}</li>{% empty %}<li>아직 조치가 없습니다.</li>{% endfor %}
+        </ul>
+    </section>
+</div>
+{% endblock content %}

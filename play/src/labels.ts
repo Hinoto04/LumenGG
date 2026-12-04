@@ -47,6 +47,10 @@ export const FINISH_REASONS: Record<string, string> = {
   sudden_death_hp_tie_draw: t("서든 데스에서 HP가 같아 무승부입니다"),
   sudden_death_simultaneous_zero_draw: t("양쪽 HP가 동시에 0이 되어 무승부입니다"),
   card_effect: t("카드 효과로 승부가 났습니다"),
+  judge_win: t("운영자가 결과를 정했습니다"),
+  judge_draw: t("운영자가 무승부로 정했습니다"),
+  judge_double_loss: t("운영자가 쌍방 패배로 정했습니다"),
+  ready_delay_double_loss: t("양쪽 모두 제한시간 안에 레디하지 않아 쌍방 패배입니다"),
 };
 
 /**
