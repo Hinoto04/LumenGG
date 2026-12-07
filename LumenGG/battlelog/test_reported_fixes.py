@@ -4318,3 +4318,206 @@ class MutualHitOpponentHitTests(SimpleTestCase):
         self.assertFalse(any(event == 'opponent_hit' for event, _context in counter))
         clash = engine._result_trigger_sequence({'p1': 'clash', 'p2': 'clash'})
         self.assertFalse(any(event == 'opponent_hit' for event, _context in clash))
+
+
+class VocalDoublesBassTests(SimpleTestCase):
+    """라이징 텐션【보컬】은 사용 중 적용하는 세트 효과 전체의 수치를 2배로 한다.
+
+    제보: 베이스 1장을 세트한 라이징 텐션이 냉기 방출에 히트해 FP가 +7(+6 히트,
+    베이스 +1)이 되었다. 베이스는 히트 및 카운터 시 효과이므로 이전에는 "사용 시"
+    이벤트에만 걸리던 보컬 배수가 적용되지 않았다. 기대값은 +6 + 2 = +8.
+    """
+
+    RISING_TENSION = (
+        '①[[token:vocal]](사용 시, 이 기술에 세트된 <[[character:cmyk]]> 기술의 '
+        '효과를 적용할 때 그 수치를 2배로 한다.)\n'
+        '②판정 전, 이 기술에 세트된 <[[character:cmyk]]> 기술이 3장 이상이라면 '
+        '상대는 이 기술을 방어할 수 없고 이 기술은 <12속도>로 고정된다.'
+    )
+    WALKING_BASS = (
+        '①[[token:bass]](<[[character:cmyk]]> 기술에 세트된 경우, 히트 및 카운터 시 '
+        '1FP를 얻는다. 이 효과는 중첩되지 않는다.)\n②캐치 시, <5속도>로 사용할 수 있다.'
+    )
+
+    def make_engine(self, host_zone):
+        from .game.drafts import build_effect_draft
+
+        host = attack('rising', 'p1', code='DFR-AT-009', frame=12, hit='+6', counter='+6')
+        bass = attack('walking', 'p1', code='DFR-AT-003', frame=6)
+        for card in (host, bass):
+            card['character_key'] = 'cmyk'
+        bass['attached_to'] = host['instance_id']
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones'][host_zone] = [host]
+        state['players']['p1']['zones']['battle' if host_zone != 'battle' else 'list'] = [bass]
+        release = ruleset(host, bass)
+        release['cards']['DFR-AT-009']['effect_definition'] = build_effect_draft('DFR-AT-009', self.RISING_TENSION)
+        release['cards']['DFR-AT-003']['effect_definition'] = build_effect_draft('DFR-AT-003', self.WALKING_BASS)
+        return AutomaticGameEngine(state, release, seed='vocal-bass'), host
+
+    def test_bass_hit_fp_is_doubled_while_rising_tension_is_used(self):
+        engine, host = self.make_engine('battle')
+        engine._fire('hit', {
+            'controller': 'p1', 'source_card': host,
+            'source_card_instance_id': host['instance_id'], 'source_only_event': True,
+        })
+        self.assertEqual(engine.state['players']['p1']['fp'], 2)
+
+    def test_host_outside_battle_does_not_double(self):
+        engine, host = self.make_engine('list')
+        engine._fire('hit', {
+            'controller': 'p1', 'source_card': host,
+            'source_card_instance_id': host['instance_id'], 'source_only_event': True,
+        })
+        self.assertEqual(engine.state['players']['p1']['fp'], 1)
+
+
+class SelfBreakTriggerTests(SimpleTestCase):
+    """"이 카드의 브레이크 시"는 자기 자신이 브레이크될 때만 유발된다.
+
+    제보: 상대 키스의 시크릿 타임으로 루멘 존에 니어 커팅이 뒷면으로 있을 때
+    자신의 세츠메이 킥이 브레이크되자 서로의 겟 페이즈가 스킵되었다.
+    """
+
+    NEAR_CUTTING = (
+        '①히트 및 카운터 시, 상대는 패 1장을 무작위로 버린다.\n'
+        '②이 카드의 브레이크 시, 이번 턴 서로의 겟 페이즈를 스킵한다.'
+    )
+
+    def make_engine(self):
+        from .game.drafts import build_effect_draft
+
+        near = attack('near-cutting', 'p2', code='AWL-AT-030', frame=8)
+        near['face_up'] = False
+        kick = attack('setsumei', 'p1', code='ST1-018', frame=8)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p2']['zones']['lumen'] = [near]
+        state['players']['p1']['zones']['battle'] = [kick]
+        release = ruleset(near, kick)
+        release['cards']['AWL-AT-030']['effect_definition'] = build_effect_draft('AWL-AT-030', self.NEAR_CUTTING)
+        return AutomaticGameEngine(state, release, seed='near-cutting')
+
+    def test_other_card_break_does_not_trigger_lumen_near_cutting(self):
+        engine = self.make_engine()
+        engine.break_card('setsumei', reason='effect')
+        self.assertFalse(any((engine.engine_state.get('skip_get') or {}).values()))
+
+    def test_near_cutting_own_break_still_skips_both_get_phases(self):
+        engine = self.make_engine()
+        engine.break_card('near-cutting', reason='effect')
+        self.assertEqual(
+            {side for side, skipped in (engine.engine_state.get('skip_get') or {}).items() if skipped},
+            {'p1', 'p2'},
+        )
+
+
+class ZephyrCatchTests(SimpleTestCase):
+    """서풍의 제피르: 캐치한 8속도 키스 기술의 히트 시에도 발동해 그 기술의 히트를 콤보로 바꾼다.
+
+    제보: 시크릿 타임으로 루멘 존의 8속도 키스 기술을 캐치했을 때 제피르가 발동하지 않았다.
+    캐치 컨텍스트에 속도가 없어 "8속도" 조건이 항상 거짓이었고, 판정 변경도 캐치한 기술이
+    아니라 레디 기술을 대상으로 했다.
+    """
+
+    ZEPHYR = (
+        '①<8속도 [[character:kiss]]>기술의 히트 시, 패 1장을 버리고 히트 판정을 <콤보>로 변경한다.\n'
+        ' 그 후, 콤보 타임 종료 후 이 [[token:calling_card]]을 사이드 덱으로 보낸다.'
+    )
+
+    def make_engine(self, frame):
+        from .game.drafts import build_effect_draft
+
+        zephyr = attack('zephyr', 'p1', code='LMI-AT-024')
+        zephyr['type'] = '특수'
+        caught = attack('kiss-eight', 'p1', code='KISS-8', frame=frame, damage=300, hit='2')
+        caught['character_key'] = 'kiss'
+        fodder = attack('fodder', 'p1', code='FODDER', frame=3)
+        state = base_state([fodder], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['lumen'] = [zephyr, caught]
+        release = ruleset(zephyr, caught, fodder)
+        release['cards']['LMI-AT-024']['effect_definition'] = build_effect_draft('LMI-AT-024', self.ZEPHYR)
+        engine = AutomaticGameEngine(state, release, seed='zephyr-catch')
+        engine.engine_state.update({
+            'step': 'catch',
+            'catch': {'owner': 'p1', 'source': 'secret-time', 'allow_zones': ['lumen'], 'max_speed': 8},
+        })
+        return engine
+
+    def resolve(self, engine):
+        engine._play_catch('p1', 'kiss-eight')
+        engine._continue()
+        for _ in range(10):
+            decision = engine.engine_state.get('pending_decision') or {}
+            if decision.get('owner') != 'p1':
+                break
+            options = [option['id'] for option in decision.get('options') or []]
+            pick = 'fodder' if 'fodder' in options else ('accept' if 'accept' in options else options[0])
+            action = next(item for item in engine.legal_actions('p1') if item['type'] == 'submit_decision')
+            engine.submit_action('p1', action['action_id'], {
+                'selected': engine._decision_public_ids(decision, [pick]),
+            })
+
+    def test_caught_eight_speed_kiss_hit_becomes_combo(self):
+        engine = self.make_engine(frame=8)
+        self.resolve(engine)
+        self.assertTrue(any(
+            event['type'] == 'effect_resolved' and event['payload'].get('ability_id') == 'lmi-at-024-n1'
+            for event in engine.events
+        ))
+        self.assertIsNotNone(engine._find_card('fodder', owner='p1', zone='list'))
+        self.assertTrue(any(
+            event['type'] == 'judgment_modified'
+            and event['payload'].get('card_instance_id') == 'kiss-eight'
+            and event['payload'].get('after') == '콤보'
+            for event in engine.events
+        ))
+
+    def test_caught_seven_speed_kiss_does_not_trigger(self):
+        engine = self.make_engine(frame=7)
+        self.resolve(engine)
+        self.assertFalse(any(
+            event['type'] == 'effect_resolved' and event['payload'].get('ability_id') == 'lmi-at-024-n1'
+            for event in engine.events
+        ))
+
+
+class SkippedGetPhaseDurationTests(SimpleTestCase):
+    """위압 "겟 페이즈 종료 시까지"는 울프의 겟 페이즈가 스킵되어도 겟 페이즈가 끝나면 해제된다.
+
+    제보: 데미스 엔드로 다시 레디한 뒤 겟 페이즈가 스킵되자 위압 해제 예약이 함께
+    버려져 위압이 계속 유지되었다.
+    """
+
+    def make_engine(self, scheduled_effect):
+        p1 = attack('wolf', 'p1')
+        p2 = attack('foe', 'p2')
+        state = base_state([p1], [p2])
+        state['phase'] = 'get'
+        engine = AutomaticGameEngine(state, ruleset(p1, p2), seed='skipped-get-duration')
+        engine.state['players']['p1'].setdefault('passive_state', {})['intimidation'] = {
+            'value': True, 'label': '위압', 'owner': 'p1',
+        }
+        engine.engine_state['scheduled'] = [{
+            'when': {'event': 'phase_end', 'phase': 'get'}, 'duration': 'turn',
+            'effect': scheduled_effect,
+            'context': {'controller': 'p1', 'source_card_instance_id': 'p1-passive'},
+        }]
+        engine.engine_state['get_skipped_players'] = ['p1']
+        return engine
+
+    def test_state_duration_ends_even_when_owner_skipped_get(self):
+        engine = self.make_engine({
+            'op': 'lose_state', 'player': {'controller': True}, 'state': 'intimidation',
+        })
+        engine._advance_phase()
+        self.assertFalse(
+            (engine.state['players']['p1']['passive_state'].get('intimidation') or {}).get('value')
+        )
+
+    def test_other_get_end_effect_of_skipped_player_is_still_skipped(self):
+        engine = self.make_engine({'op': 'change_fp', 'player': {'controller': True}, 'amount': 3})
+        engine._advance_phase()
+        self.assertEqual(engine.state['players']['p1']['fp'], 0)

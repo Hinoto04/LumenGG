@@ -6355,6 +6355,13 @@ class AutomaticGameEngine:
             'source_card_instance_id': pipeline['card_instance_id'],
             'source_card': card, 'catch': True,
             'fixed_speed': pipeline.get('fixed_speed'),
+            # "<8속도 키스> 기술의 히트 시"(서풍의 제피르)처럼 속도를 보는 조건이
+            # 캐치한 기술의 속도(고정 속도가 있으면 그 값)를 쓰도록 넘긴다.
+            'controller_speed': (
+                _number(pipeline.get('fixed_speed'))
+                if pipeline.get('fixed_speed') is not None
+                else self.card_stat(card, 'frame', role, include_fp=False)
+            ),
             'catch_rule_index': pipeline.get('catch_rule_index'),
             'counter_spend_exemptions': copy.deepcopy(
                 pipeline.get('counter_spend_exemptions') or [],
@@ -6383,6 +6390,9 @@ class AutomaticGameEngine:
             pipeline['stage'] = 'damage'
             return not self.is_waiting
         if stage == 'damage':
+            if str(card.get('hit') or '') == '콤보':
+                # 히트 시 효과(서풍의 제피르)가 판정을 콤보로 바꾼 경우에도 콤보 타임에 진입한다.
+                self.engine_state['combo_time'] = True
             if (
                 not pipeline.get('continue_after_source_left')
                 and not self._find_card(
@@ -8021,7 +8031,14 @@ class AutomaticGameEngine:
                     candidate for candidate in self.engine_state.get('scheduled') or []
                     if candidate is not item
                 ]
-            if matches and scheduled_controller in set(context.get('excluded_controllers') or []):
+            if (
+                matches
+                and scheduled_controller in set(context.get('excluded_controllers') or [])
+                and not self._scheduled_duration_end(item.get('effect'))
+            ):
+                # 페이즈를 스킵한 플레이어의 "그 페이즈 종료 시" 효과는 처리하지 않는다.
+                # 단, "겟 페이즈 종료 시까지" 같은 지속 기간의 끝(상태 해제)은 스킵과
+                # 관계없이 온다(위압이 겟 페이즈 스킵 뒤에도 해제되지 않던 문제).
                 self.emit('scheduled_effect_skipped', scheduled_controller, {
                     'event': event_type, 'phase': self.state.get('phase'),
                 })
@@ -8033,6 +8050,18 @@ class AutomaticGameEngine:
                 continue
             if matches:
                 self.resolver.execute_effect(item.get('effect') or {}, scheduled_context)
+
+    @staticmethod
+    def _scheduled_duration_end(effect):
+        """예약 효과가 지속 기간의 끝(상태 해제)만 처리하는가."""
+        if not isinstance(effect, dict):
+            return False
+        if effect.get('op') == 'sequence':
+            effects = effect.get('effects') or []
+            return bool(effects) and all(
+                AutomaticGameEngine._scheduled_duration_end(item) for item in effects
+            )
+        return effect.get('op') == 'lose_state'
 
     @staticmethod
     def _scheduled_resolution_item(item, context):
@@ -9385,7 +9414,7 @@ class AutomaticGameEngine:
 
     def modify_judgment(
         self, side, field, value, *, source=None, mode='replace',
-        effect_controller=None, duration='battle',
+        effect_controller=None, duration='battle', event_card_instance_id=None,
     ):
         if side not in PLAYER_SIDES or field not in {
             'hit', 'counter', 'guard', 'pos', 'special',
@@ -9396,7 +9425,9 @@ class AutomaticGameEngine:
         pipeline_target = bool(
             pipeline.get('kind') in {'combo_resolution', 'catch_resolution'}
             and pipeline.get('owner') == side
-            and pipeline.get('card_instance_id') == source
+            # 캐치·콤보로 사용한 기술 자신의 효과, 또는 그 기술의 히트에 반응한 다른
+            # 카드의 효과(서풍의 제피르: "그 기술의 히트 판정을 콤보로")는 그 기술을 바꾼다.
+            and pipeline.get('card_instance_id') in {source, event_card_instance_id}
         )
         if pipeline_target:
             instance_id = pipeline.get('card_instance_id')

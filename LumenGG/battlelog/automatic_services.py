@@ -859,6 +859,16 @@ def perform_automatic_command(session, body, *, allow_ai=False):
             action = next((item for item in engine.legal_actions(role) if item.get('action_id') == action_id), None)
             legal_at = time.perf_counter()
             if expected_version != locked.version and not action:
+                if (
+                    state_before.get('phase') == 'ready'
+                    and _ready_timed_out_since_ready_phase(events_before, role)
+                ):
+                    # 동시에 낸 레디는 받아 준다. 거절되는 것은 레디 제한 시간이 지나
+                    # 무응답(상대가 대신 레디할 카드를 고름)이 먼저 처리된 경우뿐이다.
+                    raise StaleState(
+                        '레디 제한 시간이 지나 무응답으로 처리되었습니다. '
+                        '상대가 강제 레디할 카드를 고릅니다.',
+                    )
                 raise StaleState(
                     f'상태 버전이 오래되었습니다. 현재 버전: {locked.version}',
                 )
@@ -980,6 +990,20 @@ def acknowledge_automatic_clock(session, role, clock_id):
         locked.version += 1
         locked.save(update_fields=['document', 'version', 'updated_at'])
         return locked
+
+
+def _ready_timed_out_since_ready_phase(events, role):
+    """이번 레디 페이즈에서 ``role``이 레디 제한 시간 초과(무응답)로 처리되었는가."""
+    for event in reversed(events or []):
+        event_type = event.get('type')
+        if event_type == 'no_response' and event.get('actor') == role:
+            return not (event.get('payload') or {}).get('declared')
+        if (
+            event_type == 'phase_started'
+            and (event.get('payload') or {}).get('phase') == 'ready'
+        ):
+            return False
+    return False
 
 
 def reconcile_automatic_session(session, *, both_players_disconnected=False):

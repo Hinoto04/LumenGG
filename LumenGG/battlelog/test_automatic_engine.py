@@ -46081,6 +46081,56 @@ class AutomaticPersistenceTests(TestCase):
                 'seat_token': session.player1_token,
             })
 
+    def test_simultaneous_ready_is_accepted_and_late_ready_explains_timeout(self):
+        from .automatic_services import reconcile_automatic_session
+
+        def command(session, role, action_type, expected_version, command_id):
+            current = AutomaticGameEngine(
+                session.document['state'], self.snapshot,
+                version=session.version, events=session.document['events'],
+            )
+            action = next(item for item in current.legal_actions(role) if item['type'] == action_type)
+            return action, {
+                'command_id': command_id, 'expected_version': expected_version,
+                'action_id': action['action_id'], 'seat': role,
+                'seat_token': session.player1_token if role == 'p1' else session.player2_token,
+            }
+
+        session = self.make_session(p2_controller='human')
+        for role in ('p1', 'p2'):
+            _action, body = command(session, role, 'pass_phase', session.version, f'pass-{role}')
+            session = perform_automatic_command(session, body)
+        self.assertEqual(session.document['state']['phase'], 'ready')
+        ready_version = session.version
+        _p1_ready, p1_body = command(session, 'p1', 'ready_card', ready_version, 'ready-p1')
+        _p2_ready, p2_body = command(session, 'p2', 'ready_card', ready_version, 'ready-p2')
+        ready_document = copy.deepcopy(session.document)
+
+        # 같은 버전을 보고 낸 두 레디는 둘 다 받는다(동시 턴).
+        both = perform_automatic_command(perform_automatic_command(session, p1_body), p2_body)
+        self.assertEqual(
+            [item['command_id'] for item in both.document['command_log'][-2:]],
+            ['ready-p1', 'ready-p2'],
+        )
+        self.assertNotEqual(both.document['state']['phase'], 'ready')
+
+        # 상대 레디 뒤 제한 시간이 지나 무응답이 먼저 정산되면 이유를 알려 준다.
+        session.refresh_from_db()
+        session.document = ready_document
+        session.version = ready_version
+        session.save(update_fields=['document', 'version'])
+        readied = perform_automatic_command(session, {**p1_body, 'command_id': 'ready-p1-b'})
+        document = copy.deepcopy(readied.document)
+        document['state']['engine']['clock']['deadline'] = (
+            datetime.now(timezone.utc) - timedelta(seconds=CLOCK_GRACE_SECONDS + 5)
+        ).isoformat()
+        readied.document = document
+        readied.save(update_fields=['document'])
+        settled = reconcile_automatic_session(readied)
+        self.assertEqual(settled.document['state']['phase'], 'ready')
+        with self.assertRaisesMessage(StaleState, '레디 제한 시간이 지나 무응답으로 처리되었습니다.'):
+            perform_automatic_command(settled, {**p2_body, 'command_id': 'ready-p2-late'})
+
     def test_accepted_rewind_restores_previous_user_command_and_keeps_audit(self):
         session = self.make_session(p2_controller='human')
         document = copy.deepcopy(session.document)

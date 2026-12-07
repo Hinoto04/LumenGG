@@ -859,6 +859,18 @@ class EffectResolver:
                     # it as an impossible zone silently disables the ability.
                     active_zones = ability.get('active_zones') or None
                     is_source = card.get('instance_id') == event_context.get('source_card_instance_id')
+                    if (
+                        event_type == 'card_broken'
+                        and active_zones is None
+                        and zone != 'passive'
+                        and not is_source
+                        and not piggyback_pass
+                    ):
+                        # "이 기술(카드)이 브레이크 되었을 경우"는 자기 자신의 브레이크에만
+                        # 유발된다. 다른 카드의 브레이크에 반응하는 효과는 특성(패시브 존)이거나
+                        # 활성 존을 명시한다(홍련의 루비에트 등). 루멘 존에 있는 니어 커팅이 세츠메이 킥의
+                        # 브레이크로 서로의 겟 페이즈를 스킵하던 문제.
+                        continue
                     # Some domain events are emitted only after the source has
                     # completed their core movement.  Grab negation, for example,
                     # returns the Battle card to Hand before its printed
@@ -1570,8 +1582,20 @@ class EffectResolver:
         if source_card.get('attached_to') == event_card.get('instance_id'):
             host_definition = self._definition_for_card(event_card)
             multiplier = host_definition.get('attached_effect_multiplier') or {}
-            if (
+            # 【보컬】 "사용 시, 이 기술에 세트된 기술의 효과를 적용할 때 수치를 2배"는
+            # 이 기술을 사용하는 동안(배틀 존에 있는 동안) 적용하는 세트 효과 전체에
+            # 걸린다. 히트 및 카운터 시 발동하는 【베이스】의 FP도 2배다.
+            event_matches = (
                 multiplier.get('event') == context.get('event_type')
+                or (
+                    multiplier.get('event') == 'use'
+                    and self.engine._find_card(
+                        event_card.get('instance_id'), zone='battle',
+                    ) is not None
+                )
+            )
+            if (
+                event_matches
                 and not (
                     multiplier.get('numbered_effect')
                     and event_card.get('numbered_effects_negated')
@@ -2145,6 +2169,7 @@ class EffectResolver:
                 mode=effect.get('mode') or 'replace',
                 effect_controller=controller,
                 duration=effect.get('duration') or 'battle',
+                event_card_instance_id=context.get('event_card_instance_id'),
             )
         elif op == 'modify_defense_judgments':
             self.engine.modify_defense_judgments(
