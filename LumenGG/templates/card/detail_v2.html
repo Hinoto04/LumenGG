@@ -82,7 +82,7 @@
         </section>
         {% endif %}
 
-        <section class="v2-section">
+        <section class="v2-section" id="card-effect">
             <div class="v2-section-title-row">
                 <h2 class="v2-section-title">{% tr "효과" %}</h2>
                 {% if translated_detail_text %}
@@ -129,8 +129,8 @@
 {% endif %}
 
 {% if perms.card.tag_update %}
-<section class="v2-section">
-    <h2 class="v2-section-title">{% tr "태그 업데이트" %}</h2>
+<details class="v2-section v2-fold" id="card-tags" data-fold-key="tags" open>
+    <summary class="v2-fold-summary"><h2 class="v2-section-title">{% tr "태그 업데이트" %}</h2></summary>
     <form action="{% url "card:editCardTag" card.id %}" method="post" class="v2-panel v2-tag-form">
         {% csrf_token %}
         <div>
@@ -149,11 +149,14 @@
             <button class="v2-button v2-button-primary" type="submit">{% tr "수정" %}</button>
         </div>
     </form>
-</section>
+</details>
 {% endif %}
 
-<section class="v2-section">
-    <h2 class="v2-section-title">{% tr "수록 정보" %}</h2>
+<details class="v2-section v2-fold" id="card-printings" data-fold-key="printings" open>
+    <summary class="v2-fold-summary">
+        <h2 class="v2-section-title">{% tr "수록 정보" %}</h2>
+        <span class="v2-fold-count">{{ release_groups|length }}</span>
+    </summary>
     <div class="v2-release-list">
         {% for release in release_groups %}
         <button class="v2-release-row" type="button"
@@ -178,15 +181,21 @@
         <div class="v2-text-panel">{% tr "수록 정보가 없습니다." %}</div>
         {% endfor %}
     </div>
-</section>
+</details>
 
 {% if relation|length != 0 %}
-<section class="v2-section">
-    <h2 class="v2-section-title">{% tr "관련 카드" %}</h2>
+<details class="v2-section v2-fold" id="card-related" data-fold-key="related" open>
+    <summary class="v2-fold-summary">
+        <h2 class="v2-section-title">{% tr "관련 카드" %}</h2>
+        <span class="v2-fold-count">{{ relation|length }}</span>
+    </summary>
     {% for kw, vs in relation.items %}
-    <div class="v2-section">
-        <div class="v2-kicker">{{ kw|term:current_language }}</div>
-        <div class="v2-related-grid mt-2">
+    <details class="v2-fold v2-fold-sub" id="card-related-{{ forloop.counter }}" data-fold-key="related:{{ kw }}" open>
+        <summary class="v2-fold-summary">
+            <span class="v2-kicker">{{ kw|term:current_language }}</span>
+            <span class="v2-fold-count">{{ vs|length }}</span>
+        </summary>
+        <div class="v2-related-grid">
             {% for v in vs %}
             <a class="v2-related-card" href="{% url "card:detail" v.id %}">
                 <div class="v2-related-image">
@@ -199,26 +208,65 @@
             </a>
             {% endfor %}
         </div>
-    </div>
+    </details>
     {% endfor %}
-</section>
+</details>
 {% endif %}
 
-{% if card.qna.all %}
-<section class="v2-section">
-    <h2 class="v2-section-title">{% tr "관련 Q&A" %}</h2>
+{% with qnas=card.qna.all %}
+{% if qnas %}
+<details class="v2-section v2-fold" id="card-qna" data-fold-key="qna" open>
+    <summary class="v2-fold-summary">
+        <h2 class="v2-section-title">{% tr "관련 Q&A" %}</h2>
+        <span class="v2-fold-count">{{ qnas|length }}</span>
+    </summary>
     <div class="v2-qna-list">
-        {% for qna in card.qna.all %}
+        {% for qna in qnas %}
         <a class="v2-qna-item" href="{% url "qna:detail" qna.id %}">
             <h3>{{ qna.title }}</h3>
             <p>{{ qna.question|truncatechars:120 }}</p>
         </a>
         {% endfor %}
     </div>
-</section>
+</details>
 {% endif %}
 
+<nav class="v2-detail-toc" data-detail-toc aria-label="{% tr "목차" %}">
+    <div class="v2-detail-toc-panel" id="cardDetailToc" data-detail-toc-panel hidden>
+        <ol class="v2-detail-toc-list">
+            <li><a href="#card-effect" data-detail-toc-link>{% tr "효과" %}</a></li>
+            {% if perms.card.tag_update %}
+            <li><a href="#card-tags" data-detail-toc-link>{% tr "태그 업데이트" %}</a></li>
+            {% endif %}
+            <li><a href="#card-printings" data-detail-toc-link>{% tr "수록 정보" %}<span>{{ release_groups|length }}</span></a></li>
+            {% if relation|length != 0 %}
+            <li>
+                <a href="#card-related" data-detail-toc-link>{% tr "관련 카드" %}<span>{{ relation|length }}</span></a>
+                <ol>
+                    {% for kw, vs in relation.items %}
+                    <li><a href="#card-related-{{ forloop.counter }}" data-detail-toc-link>{{ kw|term:current_language }}<span>{{ vs|length }}</span></a></li>
+                    {% endfor %}
+                </ol>
+            </li>
+            {% endif %}
+            {% if qnas %}
+            <li><a href="#card-qna" data-detail-toc-link>{% tr "관련 Q&A" %}<span>{{ qnas|length }}</span></a></li>
+            {% endif %}
+        </ol>
+        <div class="v2-detail-toc-actions">
+            <button type="button" data-detail-fold-all="close">{% tr "모두 접기" %}</button>
+            <button type="button" data-detail-fold-all="open">{% tr "모두 펼치기" %}</button>
+            <button type="button" data-detail-toc-top>{% tr "맨 위로" %}</button>
+        </div>
+    </div>
+    <button class="v2-detail-toc-toggle" type="button" data-detail-toc-toggle aria-expanded="false" aria-controls="cardDetailToc">
+        <span aria-hidden="true">&#9776;</span>
+        <span>{% tr "목차" %}</span>
+    </button>
+</nav>
+{% endwith %}
+
 <script src="{% static "card/detail_tabs.js" %}?v=20260512-extra-note-toggle"></script>
-<script src="{% static "v2/card-detail.js" %}?v=20261208-merged-printings"></script>
+<script src="{% static "v2/card-detail.js" %}?v=20261208-detail-toc"></script>
 {% endwith %}
 {% endblock content %}
