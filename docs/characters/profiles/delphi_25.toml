@@ -1,0 +1,32 @@
+# 델피 (덱 1521 「뉴 델피 델드밀축」) — Claude 직접 대국(델피 대 레브 1판)에서 얻은 규칙
+style = "balanced"
+
+# ① 개러지 스타일: 기존 AI는 기술을 쓸 때마다 토큰을 써서 3턴 안에 다 없앤다.
+#    토큰 효과(캐치 추가 금지 / 스탠스 해제 / 카드 버리고 스탠스)는 대부분 손해라 아낀다.
+[[effect]]
+name = "개러지: 토큰 보존"
+ability = "dfr-at-017-n1"
+use = false
+
+# ② 브레이크 보충(세츠메이 킥 등): 사이드 카드를 리스트로
+[[effect]]
+name = "브레이크 보충"
+decision = "break_replenish"
+pick = ["ST3-018", "UNC-AT-022", "CRS-AT-053"]
+count = "max"
+
+# ③ 캐치: 큰 FP 우위 캐치는 데미지가 큰 카드로. 기존 AI는 록 암바(700) 대신 숏 클러치(400)를 골랐다.
+#    록 암바는 스탠스 중 못 쓰므로, 스탠스가 풀린 캐치 때가 쓸 기회다.
+[[situation]]
+name = "캐치: 록 암바·펑키정키 우선"
+when = { action = ["catch"] }
+prefer = { "ST3-004" = 5, "CRS-AT-026" = 3, "ST3-001" = -1 }
+
+# ④ 다운 스탠스 중: 스탠스 효과가 있는 카드(숏 클러치 4속·카운터 콤보, 펑키정키 6속·판정 +2)를 낸다.
+[[situation]]
+name = "스탠스: 강화 카드"
+when = { my_state = ["down_stance"], action = ["ready"] }
+prefer = { "ST3-001" = 2, "CRS-AT-026" = 3 }
+
+[effects]
+default_use = true
