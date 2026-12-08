@@ -36144,7 +36144,6 @@ def _run_st6_005_live_catch_scenario(
     engine._play_catch(owner, source['instance_id'])
     engine._continue()
     decision = copy.deepcopy(engine.engine_state.get('pending_decision'))
-    combo_at_choice = copy.deepcopy(engine.engine_state.get('combo') or {})
     option_ids = [
         str(option.get('id')) for option in (decision or {}).get('options') or []
     ]
@@ -36155,6 +36154,8 @@ def _run_st6_005_live_catch_scenario(
     if decision and selected:
         engine._submit_decision(owner, decision['id'], [selected])
         engine._continue()
+    # 캐치의 콤보 판정도 일반 배틀처럼 "콤보 시" 효과(1콤보 획득)를 해결한 뒤 콤보 타임을 연다.
+    combo_at_choice = copy.deepcopy(engine.engine_state.get('combo') or {})
     resolved_ids = [
         (event.get('payload') or {}).get('ability_id')
         for event in engine.events if event.get('type') == 'effect_resolved'

@@ -4509,6 +4509,87 @@ class ZephyrCatchTests(SimpleTestCase):
         ))
 
 
+class CatchComboTriggersBeforePairCheckTests(SimpleTestCase):
+    """캐치한 기술의 히트 판정이 콤보면 "콤보 시" 효과를 먼저 해결한 뒤 첫 2장 조합을 본다.
+
+    제보(세션 1671): 블레이드 오브 상투스를 캐치해 팔라딘 효과로 콤보로 바꿨는데, 손패만으로는
+    2·3콤보 조합이 없다며 콤보가 건너뛰어졌고 레기온 「팔라딘」의 리스트 획득(콤보 시)은 그 뒤에
+    해결되었다. 리스트에서 더스트 스윕을 가져오면 이을 수 있었다.
+    """
+
+    ACQUIRE = {
+        'schema_version': 1, 'reviewed': True,
+        'abilities': [{
+            'id': 'review-combo-acquire', 'kind': 'effect', 'mode': 'mandatory',
+            'timing': 'combo', 'visibility': 'public', 'active_zones': ['passive'],
+            'trigger': {'event': 'combo'},
+            'condition': {'op': 'equals', 'left': 'context.controller', 'right': {'controller': True}},
+            'effects': [{
+                'op': 'request_choice', 'player': {'controller': True},
+                'prompt': '리스트에서 획득할 기술 1장을 선택하세요.',
+                'selector': {
+                    'kind': 'card', 'player': {'controller': True}, 'zones': ['list'],
+                    'min': 1, 'max': 1, 'where': {'is_technique': True},
+                    'as_operation': 'move_card', 'to_zone': 'hand',
+                },
+                'selection_key': 'review_combo_acquire', 'default': [],
+                'then': [{'op': 'move_card', 'selection_key': 'review_combo_acquire', 'to_zone': 'hand'}],
+            }],
+        }],
+    }
+
+    def make_engine(self, *, with_acquire):
+        caught = attack('caught', 'p1', code='CAUGHT', frame=5, damage=300, hit='콤보')
+        single = attack('single', 'p1', code='SINGLE', frame=9, damage=300)
+        linker = attack('linker', 'p1', code='LINKER', frame=10, damage=300)
+        passive = attack('acquirer', 'p1', code='ACQUIRER')
+        passive['type'] = '특성'
+        state = base_state([single], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['lumen'] = [caught]
+        state['players']['p1']['zones']['list'] = [linker]
+        if with_acquire:
+            state['players']['p1']['zones']['passive'] = [passive]
+        release = ruleset(caught, single, linker, passive)
+        release['cards']['ACQUIRER']['effect_definition'] = copy.deepcopy(self.ACQUIRE)
+        engine = AutomaticGameEngine(state, release, seed='catch-combo-trigger-order')
+        engine.engine_state.update({
+            'step': 'catch',
+            'catch': {'owner': 'p1', 'source': 'secret-time', 'allow_zones': ['lumen']},
+        })
+        engine._play_catch('p1', 'caught')
+        engine._continue()
+        for _ in range(5):
+            decision = engine.engine_state.get('pending_decision') or {}
+            if decision.get('owner') != 'p1':
+                break
+            options = [option['id'] for option in decision.get('options') or []]
+            pick = 'linker' if 'linker' in options else options[0]
+            engine._submit_decision('p1', decision['id'], [pick])
+            engine._continue()
+        return engine
+
+    def test_combo_acquisition_resolves_before_pair_check(self):
+        engine = self.make_engine(with_acquire=True)
+        self.assertIsNotNone(engine._find_card('linker', owner='p1', zone='hand'))
+        types = [event['type'] for event in engine.events]
+        self.assertNotIn('combo_skipped', types)
+        self.assertEqual(engine.engine_state.get('step'), 'combo')
+        self.assertLess(
+            next(i for i, event in enumerate(engine.events) if event['payload'].get('ability_id') == 'review-combo-acquire'),
+            types.index('combo_started'),
+        )
+        self.assertTrue(any(
+            action['type'] == 'select_combo_first' and action['payload'].get('card_instance_id') == 'single'
+            for action in engine.legal_actions('p1')
+        ))
+
+    def test_without_pair_combo_still_skips_after_triggers(self):
+        engine = self.make_engine(with_acquire=False)
+        self.assertIn('combo_skipped', [event['type'] for event in engine.events])
+        self.assertNotEqual(engine.engine_state.get('step'), 'combo')
+
+
 class SkippedGetPhaseDurationTests(SimpleTestCase):
     """위압 "겟 페이즈 종료 시까지"는 울프의 겟 페이즈가 스킵되어도 겟 페이즈가 끝나면 해제된다.
 

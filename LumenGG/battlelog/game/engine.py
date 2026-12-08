@@ -6498,6 +6498,29 @@ class AutomaticGameEngine:
             )
             return True
         if str(card.get('hit') or '') == '콤보':
+            if not pipeline.get('combo_judgment_fired'):
+                # Catch has no separate judgment-trigger sequence. Its
+                # printed Combo judgment fires the "콤보 시" triggers here,
+                # exactly once, and they resolve before the initial-pair
+                # check — as in an ordinary battle, an effect such as
+                # 레기온 「팔라딘」's list acquisition can make the Combo
+                # possible (블레이드 오브 상투스 캐치).
+                pipeline['combo_judgment_fired'] = True
+                self.engine_state['pipeline'] = pipeline
+                source_id = pipeline['card_instance_id']
+                live_source = self._find_card(source_id)
+                combo_context = {
+                    'controller': role,
+                    'source_card_instance_id': source_id,
+                    'special_combo': False,
+                    'combo_judgment': True,
+                    'combo_number': 1,
+                    'use_context': 'catch',
+                }
+                if live_source:
+                    combo_context['source_card'] = copy.deepcopy(live_source)
+                self._fire('combo', combo_context)
+                return not self.is_waiting
             printed_combo = {
                 'owner': role, 'source': pipeline['card_instance_id'],
                 'special': False, 'combo_triggered': True,
@@ -6505,12 +6528,9 @@ class AutomaticGameEngine:
             if self._combo_grant_can_open(printed_combo):
                 self.engine_state['catch'] = None
                 self.engine_state['resume_catch_after_combo'] = True
-                # Catch has no separate judgment-trigger sequence. Its
-                # printed Combo judgment is announced when Combo Time opens,
-                # so opponent Combo reactions fire here exactly once.
                 self.grant_combo(
                     role, source=pipeline['card_instance_id'],
-                    use_context='catch',
+                    use_context='catch', trigger_event=False,
                 )
                 return True
             self._emit_unavailable_combo(printed_combo)
@@ -6523,6 +6543,7 @@ class AutomaticGameEngine:
             self.grant_combo(
                 role, source=pipeline['card_instance_id'],
                 use_context='catch', announce_start=False,
+                trigger_event=False,
             )
             self.end_combo()
             return True
