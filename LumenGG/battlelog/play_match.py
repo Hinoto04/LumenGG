@@ -90,6 +90,10 @@ def game_finished(state):
     engine = state.get('engine') or {}
     if engine.get('status') == 'finished' or engine.get('winner'):
         return True
+    if engine.get('status'):
+        # 자동 대전은 엔진이 끝냈을 때만 끝난 게임이다. 체력이 0이 된 직후에도 유발 효과의
+        # 선택 등이 남아 있으면 엔진이 아직 승자를 정하지 않았다(이때 닫으면 무승부로 기록된다).
+        return False
     players = (state.get('players') or {}).values()
     return any((p.get('initial_hp') or 0) > 0 and p.get('hp', 1) <= 0 for p in players)
 

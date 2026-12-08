@@ -95,6 +95,27 @@ class PlayRecordTests(TestCase):
         record.refresh_from_db()
         self.assertEqual(record.frame_count, 2)
 
+    def test_hp_zero_while_effects_are_pending_waits_for_the_engine_winner(self):
+        # 제보: 체력이 0이 된 직후 유발 효과의 선택이 남아 있을 때 기록이 닫혀 무승부로 남았다.
+        session = self.start()
+        capture(session)
+        document = session.document
+        document['state']['players']['p2']['hp'] = 0
+        document['state']['engine'].update({'status': 'running', 'winner': None, 'reason': ''})
+        session.document = document
+        session.save(update_fields=['document'])
+        capture(session)
+        record = SimulatorGameRecord.objects.get(session=session)
+        self.assertEqual(record.status, 'playing')
+
+        document['state']['engine'].update({'status': 'finished', 'winner': 'p1', 'reason': 'hp_zero'})
+        document.setdefault('events', []).append({'type': 'game_finished', 'payload': {}})
+        session.document = document
+        session.save(update_fields=['document'])
+        capture(session)
+        record.refresh_from_db()
+        self.assertEqual((record.status, record.winner, record.reason), ('finished', 'p1', 'hp_zero'))
+
     def test_games_without_a_signed_in_seat_or_tutorials_are_not_recorded(self):
         session = self.start(seat_users={})
         capture(session)
