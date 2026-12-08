@@ -609,11 +609,21 @@ def card_tag_edit_context(card, language):
     }
 
 
+CARD_RARE_ORDER = ('N', 'SR', 'EXR', 'AN', 'AEX', 'SAR', 'SAEX', 'SKR', 'SP')
+
+
+def _rare_rank(rare):
+    try:
+        return CARD_RARE_ORDER.index(rare or '')
+    except ValueError:
+        return len(CARD_RARE_ORDER)
+
+
 def _card_printing_context(card, collection_cards):
     release_groups = []
     releases_by_code = {}
     editions = []
-    seen_editions = set()
+    editions_by_image = {}
 
     def is_released(collection_card):
         released = getattr(collection_card.pack, 'released', None)
@@ -637,22 +647,27 @@ def _card_printing_context(card, collection_cards):
 
         if not collection_card.image:
             continue
-        edition_key = (
-            collection_card.image,
-            collection_card.code,
-            collection_card.rare,
-        )
-        if edition_key in seen_editions:
+        # 같은 이미지를 쓰는 판본은 하나로 합치고, 가장 낮은 레어도의 판본 정보로 표시한다.
+        edition = editions_by_image.get(collection_card.image)
+        if edition is not None:
+            if _rare_rank(collection_card.rare) < _rare_rank(edition['rare']):
+                edition.update({
+                    'pack': collection_card.pack,
+                    'code': collection_card.code,
+                    'rare': collection_card.rare,
+                    'is_released': is_released(collection_card),
+                })
             continue
-        seen_editions.add(edition_key)
-        editions.append({
+        edition = {
             'image': collection_card.image,
             'pack': collection_card.pack,
             'code': collection_card.code,
             'rare': collection_card.rare,
             'is_released': is_released(collection_card),
             'is_initial': collection_card.image == card.img,
-        })
+        }
+        editions_by_image[collection_card.image] = edition
+        editions.append(edition)
 
     matching_edition = next(
         (edition for edition in editions if edition['image'] == card.img),

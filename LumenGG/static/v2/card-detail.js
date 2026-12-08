@@ -25,6 +25,9 @@
             : editionOptions.find((candidate) => (
                 candidate.dataset.code === selectedCode
                 && imageKey(candidate.dataset.image) === selectedImage
+            )) || editionOptions.find((candidate) => (
+                // 같은 이미지의 판본은 하나로 합쳐져 다른 코드로 표시될 수 있다.
+                imageKey(candidate.dataset.image) === selectedImage
             ));
 
         editionOptions.forEach((option) => {

@@ -238,6 +238,32 @@ class CardPrintingDetailTests(TestCase):
         self.assertContains(response, '프로모 팩')
         self.assertContains(response, 'v2/card-detail.js')
 
+    def test_editions_sharing_image_are_merged_with_lowest_rarity(self):
+        promo = Pack.objects.get(code='PRM')
+        # SP 판본과 같은 이미지를 쓰는 재록(낮은 레어도)과 같은 이미지의 높은 레어도 판본
+        CollectionCard.objects.create(
+            card=self.card, pack=promo, code='PRM-002', rare='AN',
+            image='https://example.com/printing-sp.webp',
+        )
+        CollectionCard.objects.create(
+            card=self.card, pack=promo, code='PRM-003', rare='SAR',
+            image='https://example.com/printing-n.webp',
+        )
+
+        response = self.client.get(reverse('card:detail', args=[self.card.pk]))
+
+        editions = response.context['card_editions']
+        self.assertEqual(
+            [(edition['image'], edition['code'], edition['rare']) for edition in editions],
+            [
+                ('https://example.com/printing-n.webp', 'TST-001', 'N'),
+                ('https://example.com/printing-sr.webp', 'TST-001', 'SR'),
+                ('https://example.com/printing-sp.webp', 'PRM-002', 'AN'),
+            ],
+        )
+        self.assertTrue(editions[0]['is_initial'])
+        self.assertContains(response, 'data-card-edition-option', count=3)
+
 
 class CardEffectReviewTests(TestCase):
     def setUp(self):
