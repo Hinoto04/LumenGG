@@ -1546,6 +1546,31 @@ class MujinActivationAndBreakTests(SimpleTestCase):
         engine._continue()
         self.assertIsNotNone(engine._find_card('p1-mujin', owner='p1', zone='break'))
 
+    def test_activating_with_a_zero_counter_breaks_after_triggers(self):
+        # 적용할 때 이미 음 카운터가 0개면 카운터 변화가 없어도 모든 유발 해결 후 브레이크한다.
+        engine = self.build(yin=0, yang=2)
+        engine._fire('phase_start', {'phase': 'battle'})
+        engine._continue()
+        self.decide(engine, lambda option: option['id'] == 'accept')
+        self.assertIsNotNone(engine._find_card('p1-mujin', owner='p1', zone='break'))
+
+    def test_migration_replaces_legacy_counter_changed_break(self):
+        import importlib
+
+        from .game.drafts import build_effect_draft
+
+        migration = importlib.import_module('card.migrations.0061_tao_yin_any_hit_and_mujin_state_break')
+        draft = build_effect_draft('CB01-AT-025', '검토용 원문')
+        expected = [
+            {key: value for key, value in ability.items() if key not in {'draft', 'source_refs'}}
+            for ability in draft['abilities']
+        ]
+        actual = [
+            {key: value for key, value in ability.items() if key != 'draft'}
+            for ability in migration.MUJIN_ABILITIES
+        ]
+        self.assertEqual(actual, expected)
+
 
 class NegatedNumberedRootComboRuleTests(SimpleTestCase):
     """번호 효과만 쓰는 루트 combo_rules(라이! 레피! 로켓! ②)는 키메라가 가져와 번호 효과가 무효면 적용하지 않는다."""

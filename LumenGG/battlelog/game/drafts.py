@@ -23202,6 +23202,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'handler': 'tao_bagua_reconcile',
             },
             {
+                # 음 상태: 타오 기술에 한정하지 않고 자신의 기술 히트 시 1FP(중립 기술 포함).
                 'id': 'unc-ps-001-yin-hit',
                 'label': '음 상태에서 히트 시 1FP 획득',
                 'kind': 'effect', 'mode': 'mandatory', 'timing': 'hit_counter',
@@ -23219,11 +23220,6 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                         {
                             'op': 'equals', 'left': 'context.event_controller',
                             'right': {'controller': True},
-                        },
-                        {
-                            'op': 'card_matches',
-                            'card': {'path': 'context.event_card'},
-                            'where': {'character_key': 'tao'},
                         },
                     ],
                 },

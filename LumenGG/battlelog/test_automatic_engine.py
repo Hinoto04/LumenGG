@@ -26500,6 +26500,8 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(
             yin['qna-210-entering-yin-after-hit-is-too-late']['fp'], 0,
         )
+        # 음 상태의 1FP는 타오 기술에 한정하지 않는다(중립 기술 히트에도 적용).
+        self.assertEqual(yin['non-tao-hit-gains-fp']['fp'], 1)
         yang = {
             item['name']: item
             for item in by_id['unc-ps-001-yang-counter'].scenarios

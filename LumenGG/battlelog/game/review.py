@@ -85301,7 +85301,11 @@ def _review_unc_ps_001_definition(definition, card_snapshot, extra_root):
         }
         and reconcile.get('handler') == 'tao_bagua_reconcile'
         and yin_hit and yin_hit.get('trigger') == {'event': 'hit'}
-        and yin_hit.get('condition') == tao_event_condition('yin')
+        # 음 상태 1FP는 타오 기술에 한정하지 않는다(중립 기술 히트에도 적용).
+        and yin_hit.get('condition') == {
+            'op': 'all',
+            'conditions': tao_event_condition('yin')['conditions'][:2],
+        }
         and yin_hit.get('effects') == [{
             'op': 'change_fp', 'player': {'controller': True}, 'amount': 1,
         }]
@@ -85482,7 +85486,7 @@ def _review_unc_ps_001_definition(definition, card_snapshot, extra_root):
         ('owner-p1-yin-hit-gains-fp', 'p1', True, True, None, False, 1, 400, True),
         ('owner-p2-yin-hit-gains-fp', 'p2', True, True, None, False, 1, 400, True),
         ('inactive-yin-gains-none', 'p1', False, True, None, False, 0, 400, False),
-        ('non-tao-hit-gains-none', 'p1', True, False, None, False, 0, 400, False),
+        ('non-tao-hit-gains-fp', 'p1', True, False, None, False, 1, 400, True),
         ('opponent-hit-gains-none', 'p1', True, True, 'p2', False, 0, 400, False),
         ('qna-210-entering-yin-after-hit-is-too-late', 'p1', False, True, None, True, 0, 400, False),
     )))
