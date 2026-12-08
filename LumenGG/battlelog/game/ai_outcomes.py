@@ -53,6 +53,12 @@ def _code(card):
     return str((card or {}).get('code') or '')
 
 
+def _judgment_combo(card, result):
+    """The judgment starts a Combo: hit/counter field ``콤보``; a clash uses the hit field (engine)."""
+    field = 'hit' if result == 'clash' else result
+    return result in {'hit', 'counter', 'clash'} and str(card.get(field) or '').strip() == '콤보'
+
+
 def _empty_gain():
     return {key: 0.0 for key in RESOURCES}
 
@@ -231,7 +237,10 @@ class TableReadyEvaluator:
         hand decides with what; without a card the FP lead simply remains.
         """
         my_fp, their_fp = _fp_gain(mine, mine_result), _fp_gain(rival_card, theirs_result)
-        catch = catch_after(my_fp, their_fp)
+        # 판정으로 콤보가 시작되면(상쇄는 히트 판정을 쓴다) 콤보 타임 뒤 FP가 정리되어 FP 캐치는 없다.
+        # 예: 숏 클러치(히트 1)와 제트 라이징(상쇄, 히트 콤보) → 델피가 FP 1로 캐치한다고 보면 안 된다.
+        combo = _judgment_combo(mine, mine_result) or _judgment_combo(rival_card, theirs_result)
+        catch = None if combo else catch_after(my_fp, their_fp)
         # 효과 캐치: 수비 카드가 막거나 피한 뒤 효과로 캐치하는 경우(리타 「나의 영혼은 성녀를 위해」 등).
         # FP와 상관없이 캐치가 생긴다. 효과의 다른 조건(루멘 존 카드 등)은 보지 않고 늘 캐치한다고 본다.
         effect_catch = None
@@ -246,6 +255,10 @@ class TableReadyEvaluator:
             {**gain, 'damage': default['damage'], 'fp': default['fp']}
             for gain, default in zip((mine_gain, theirs_gain), defaults)
         )
+        if mine_result == theirs_result == 'clash':
+            # 서로 상쇄: 데미지가 큰 쪽이 그 차이만큼 준다(엔진 _prepare_battle_damage_outcomes).
+            difference = _number(mine.get('damage')) - _number(rival_card.get('damage'))
+            mine_gain['damage'], theirs_gain['damage'] = max(0.0, difference), max(0.0, -difference)
         if effect_catch is not None:
             owner, max_speed = effect_catch
             if owner == 'mine':

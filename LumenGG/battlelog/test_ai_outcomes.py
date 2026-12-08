@@ -180,6 +180,39 @@ class CatchCellTests(SimpleTestCase):
         self.assertAlmostEqual(caught, -2.0)  # 9속도 800 캐치(속도 상한 10)
 
 
+class ClashCellTests(SimpleTestCase):
+    """서로 상쇄한 칸. 사용자 제보(2026-12): 델피 AI가 10턴 가까이 숏 클러치만 냈다.
+
+    숏 클러치(5속, 400, 히트 1)는 제트 라이징(11속, 700, 중단 상쇄, 히트 콤보)에 상쇄당해 매번 300을
+    맞았는데, AI는 숏 클러치의 히트 FP 1로 캐치가 열린다고 보고 측정 데미지를 지워 +0.6으로 셌다.
+    """
+
+    def cell(self, rival_hit, table):
+        jab = attack('jab', 'p1', frame=5, damage=400, position='중단', hit='1')
+        rising = attack('rising', 'p2', frame=11, damage=700, position='중단', special='중단 상쇄', hit=rival_hit)
+        rising['g_mid'] = '상쇄'
+        engine = ready_engine([jab, attack('other', 'p1', frame=9)], [rising])
+        observation = engine.observe('p1', include_memory=True)
+        evaluator = TableReadyEvaluator(observation, 'p1', table=OutcomeTable(table))
+        action = next(a for a in ready_actions(engine) if a['card']['instance_id'] == 'jab')
+        rival = observation['memory']['rival_hand'][0]
+        return evaluator.outcome(action, rival)
+
+    def test_combo_from_a_clash_keeps_the_measured_damage(self):
+        measured = {'RISING': {'results': {'clash': {'n': 20, 'damage': 880, 'fp': 0, 'counter': 0, 'card': 0}}}}
+        value, _mine, mine_gain, theirs_gain = self.cell('콤보', measured)
+
+        self.assertEqual(theirs_gain['damage'], 880)  # 콤보 타임 뒤에는 FP 캐치가 없다
+        self.assertAlmostEqual(value, 1 / 6 - 880 * 0.0025)
+
+    def test_mutual_clash_deals_the_damage_difference(self):
+        value, _mine, mine_gain, theirs_gain = self.cell('0', {})
+
+        # 숏 클러치 FP 1로 캐치가 열리지만 1속 카드가 없어 FP만 남고, 상쇄 데미지 700-400은 상대가 준다.
+        self.assertEqual((mine_gain['damage'], theirs_gain['damage']), (0, 300))
+        self.assertAlmostEqual(value, 1 / 6 - 300 * 0.0025)
+
+
 class RefineTests(SimpleTestCase):
     def test_only_drifting_cards_in_kept_columns_are_simulated(self):
         engine = ready_engine(
