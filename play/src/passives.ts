@@ -75,6 +75,14 @@ export function labelFor(player: PlayerState, key: string, fallback?: string): s
 }
 
 /**
+ * 엔진이 판정에만 쓰는 값. 리타의 레기온별 재축복 제한(legion_guardian_cooldown 등)은
+ * 축복 상태와 함께 늘 여러 개가 쌓여 초상 상태 목록을 가리므로 보여 주지 않는다.
+ */
+export function isInternalState(key: string): boolean {
+  return /^legion_[a-z]+_cooldown$/.test(key);
+}
+
+/**
  * manual=true(수동 모드)일 때만 설정·전용 패널의 기본값으로 빈 칸을 채운다.
  * 자동 판정은 엔진이 쓰는 키(예: 타오 yin/yang)가 설정의 키와 달라서, 엔진 값만 보여 준다.
  */
@@ -106,9 +114,9 @@ export function passiveItems(player: PlayerState, manual: boolean): PassiveItem[
     seen.add(control.key);
   }
 
-  // 설정에 없는 값(자동 엔진의 상태·토큰, 예전 대전의 값 등)도 빠짐없이 보여 준다.
+  // 설정에 없는 값(자동 엔진의 상태·토큰, 예전 대전의 값 등)도 보여 준다. 판정용 내부 값은 뺀다.
   for (const [key, entry] of Object.entries(player.passive_state ?? {})) {
-    if (seen.has(key) || !entry || typeof entry !== "object") continue;
+    if (seen.has(key) || !entry || typeof entry !== "object" || isInternalState(key)) continue;
     const raw = stored(player, key);
     const label = labelFor(player, key);
     // 타오의 음/양처럼 카운터와 같은 이름의 상태가 걸리면 엔진이 value=true를 덧씌운다.
