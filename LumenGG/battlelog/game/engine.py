@@ -4210,33 +4210,19 @@ class AutomaticGameEngine:
             role, card, legality_combo,
             found_owner=found_owner, found_zone=found_zone,
         )
-        consumed_usage_keys = set()
-        for rule in combo_rules:
-            usage_key = self._limited_grant_key(rule)
-            if (
-                usage_key and usage_key not in consumed_usage_keys
-                and (
-                    not rule.get('allow_zones')
-                    or found_zone in (rule.get('allow_zones') or [])
-                )
-                and (
-                    not rule.get('optional_ignore_damage_penalty')
-                    or use_optional_penalty_rule
-                )
-                and (
-                    not rule.get('optional_ignore_speed')
-                    or use_optional_speed_rule
-                )
-            ):
-                self._consume_limited_grant(rule, role)
-                consumed_usage_keys.add(usage_key)
-                if rule.get('skip_get_on_use'):
-                    self.engine_state.setdefault('skip_get', {})[role] = True
-                    self.emit('combo_rule_get_skip_scheduled', role, {
-                        'card_instance_id': instance_id,
-                        'source': rule.get('source'),
-                        'usage_key': usage_key,
-                    })
+        for rule in self._combo_rules_to_consume(
+            combo_rules, found_zone,
+            use_optional_ignore=use_optional_penalty_rule,
+            use_optional_speed_ignore=use_optional_speed_rule,
+        ):
+            self._consume_limited_grant(rule, role)
+            if rule.get('skip_get_on_use'):
+                self.engine_state.setdefault('skip_get', {})[role] = True
+                self.emit('combo_rule_get_skip_scheduled', role, {
+                    'card_instance_id': instance_id,
+                    'source': rule.get('source'),
+                    'usage_key': self._limited_grant_key(rule),
+                })
         applied_penalty = self._combo_applied_penalty(
             role, projected_card, legality_combo, penalty, rules=combo_rules,
             use_optional_ignore=use_optional_penalty_rule,
@@ -5781,23 +5767,61 @@ class AutomaticGameEngine:
     ):
         """Return limited grants consumed by one proposed Combo card."""
         return {
-            usage_key
-            for rule in rules or []
-            for usage_key in [self._limited_grant_key(rule)]
-            if usage_key
-            and (
-                not rule.get('allow_zones')
-                or found_zone in (rule.get('allow_zones') or [])
-            )
-            and (
-                not rule.get('optional_ignore_damage_penalty')
-                or use_optional_ignore
-            )
-            and (
-                not rule.get('optional_ignore_speed')
-                or use_optional_speed_ignore
+            self._limited_grant_key(rule)
+            for rule in self._combo_rules_to_consume(
+                rules, found_zone,
+                use_optional_ignore=use_optional_ignore,
+                use_optional_speed_ignore=use_optional_speed_ignore,
             )
         }
+
+    # 다른 존에서 콤보에 쓰게 해 주는 것 말고는 아무 이득도 없는 허가의 키.
+    _ZONE_PERMISSION_ONLY_KEYS = frozenset({
+        'op', 'player', 'controller', 'source', 'source_code', 'duration',
+        'where', 'allow_zones', 'own_speed_bounds', 'usable_speed',
+        'after_source', 'after_source_sequence', 'after_where', 'source_zones',
+        'exclude_source', 'condition', 'numbered_effect',
+        'usage_key', 'usage_scope', 'max_uses', 'id', 'label', 'ability_id',
+    })
+
+    def _combo_rules_to_consume(
+        self, rules, found_zone, *, use_optional_ignore=False,
+        use_optional_speed_ignore=False,
+    ):
+        """콤보 기술 1장을 쓸 때 사용 횟수를 소모하는 제한 허가.
+
+        리스트 등 손패 밖의 카드를 쓰게 해 주는 허가가 여럿 겹치면 그중 하나만 쓴다. 횟수 제한이
+        없는 허가(더스트 스윕: 리스트의 <13속도> 기술로 이을 수 있다)가 있으면 그것을 쓰고, 횟수가
+        제한된 허가(어질리티 핸즈 ①: 턴당 1번 리스트의 핀프 기술)는 소모하지 않는다.
+        """
+        consumed = []
+        seen = set()
+        zone_only = []
+        unlimited_zone_permission = False
+        for rule in rules or []:
+            allow_zones = rule.get('allow_zones') or []
+            usage_key = self._limited_grant_key(rule)
+            if found_zone != 'hand' and found_zone in allow_zones and not usage_key:
+                unlimited_zone_permission = True
+            if not usage_key or usage_key in seen:
+                continue
+            if allow_zones and found_zone not in allow_zones:
+                continue
+            if rule.get('optional_ignore_damage_penalty') and not use_optional_ignore:
+                continue
+            if rule.get('optional_ignore_speed') and not use_optional_speed_ignore:
+                continue
+            seen.add(usage_key)
+            if (
+                found_zone != 'hand' and allow_zones
+                and set(rule) <= self._ZONE_PERMISSION_ONLY_KEYS
+            ):
+                zone_only.append(rule)
+            else:
+                consumed.append(rule)
+        if zone_only and not unlimited_zone_permission:
+            consumed.append(zone_only[0])
+        return consumed
 
     def _limited_grant_available(self, grant, role):
         key = self._limited_grant_key(grant)

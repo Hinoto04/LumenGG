@@ -4684,3 +4684,112 @@ class SkippedGetPhaseDurationTests(SimpleTestCase):
         engine = self.make_engine({'op': 'change_fp', 'player': {'controller': True}, 'amount': 3})
         engine._advance_phase()
         self.assertEqual(engine.state['players']['p1']['fp'], 0)
+
+
+class DustSweepKeepsAgilityHandsTests(SimpleTestCase):
+    """더스트 스윕 허가로 리스트의 13속도 기술을 이으면 어질리티 핸즈 ①(턴당 1번)은 쓰지 않은 것이다.
+
+    제보: 핀프가 더스트 스윕을 2콤보로 쓰고 리스트의 13속도 기술을 3콤보로 쓰면, 어질리티 핸즈를
+    쓴 것으로 보아 4콤보에 리스트의 핀프 기술을 쓸 수 없었다. 두 허가가 겹치면 횟수 제한이 없는
+    더스트 스윕 허가를 쓴다.
+    """
+
+    TEXTS = {
+        'RFS-AT-015': ArmLumenOwnComboOnlyTests.TEXTS['RFS-AT-015'],
+        'CB04-AT-041': (
+            '①콤보 시, 데미지 보정을 적용하지 않고 이 기술 데미지-500\n'
+            '그 후,  이 기술 뒤에 리스트의 <13속도> 기술로 이을 수 있다.'
+        ),
+    }
+
+    def make_engine(self):
+        from .game.drafts import build_effect_draft
+
+        opener = attack('opener', 'p1', code='OPENER', frame=5, hit='콤보', counter='콤보')
+        dust = attack('dust', 'p1', code='CB04-AT-041', frame=12, damage=800)
+        thirteen = attack('thirteen', 'p1', code='THIRTEEN', frame=13, damage=400)
+        fourteen = attack('fourteen', 'p1', code='FOURTEEN', frame=14, damage=400)
+        hands = attack('hands', 'p1', code='RFS-AT-015')
+        hands.update({'name': 'L ARM: 어질리티 핸즈', 'type': '특수', 'face_up': True})
+        cards = [opener, dust, thirteen, fourteen, hands]
+        for card in cards:
+            card['character_key'] = 'pinp'
+        foe = attack('foe', 'p2', code='FOE', frame=14)
+        engine = _combo_engine(
+            {'hand': [opener, dust], 'list': [thirteen, fourteen], 'lumen': [hands]},
+            [foe], cards,
+            definitions={
+                code: build_effect_draft(code, text) for code, text in self.TEXTS.items()
+            },
+        )
+        for code in ('RFS-AT-015', 'CB04-AT-041', 'THIRTEEN', 'FOURTEEN'):
+            engine.ruleset['cards'][code]['character_key'] = 'pinp'
+        engine.ruleset['cards']['RFS-AT-015']['name'] = 'L ARM: 어질리티 핸즈'
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener')
+        _act(engine, 'p2', 'ready_card')
+        # 4콤보까지 이을 수 있는 상황을 만든다.
+        engine.engine_state.setdefault('modifiers', []).append({
+            'op': 'modify_combo', 'player': 'p1', 'controller': 'p1', 'max_combo': 4,
+            'duration': 'battle', 'source': 'review-four-combo',
+        })
+        # 콤보가 열릴 때 어질리티 핸즈 ①을 적용한다(이번 턴 리스트의 핀프 기술 1장).
+        self.resolve(engine)
+        _act(engine, 'p1', 'select_combo_first', 'dust')
+        self.resolve(engine)
+        return engine
+
+    def resolve(self, engine):
+        for _ in range(6):
+            decision = engine.engine_state.get('pending_decision') or {}
+            if decision.get('owner') != 'p1':
+                return
+            options = [option['id'] for option in decision.get('options') or []]
+            pick = 'accept' if 'accept' in options else options[0]
+            engine._submit_decision('p1', decision['id'], [pick])
+            engine._continue()
+
+    def playable(self, engine):
+        return {
+            a['payload'].get('card_instance_id') for a in engine.legal_actions('p1')
+            if a['type'] == 'play_combo_card'
+        }
+
+    def test_list_fourteen_still_usable_after_dust_sweep_link(self):
+        engine = self.make_engine()
+        # 2콤보 더스트 스윕 → 3콤보 리스트의 13속도 기술(더스트 스윕 허가).
+        _act(engine, 'p1', 'select_combo_followup', 'thirteen')
+        self.resolve(engine)
+        self.assertEqual(engine.engine_state['combo']['used'], ['dust', 'thirteen'])
+        self.assertFalse(any(
+            e['type'] == 'limited_use_consumed' and e['payload']['usage_key'] == 'rfs-at-015-list-combo'
+            for e in engine.events
+        ))
+        # 4콤보: 어질리티 핸즈로 리스트의 핀프 기술.
+        self.assertIn('fourteen', self.playable(engine))
+        _act(engine, 'p1', 'play_combo_card', 'fourteen')
+        self.assertEqual([
+            e['payload'].get('card_instance_id') for e in engine.events if e['type'] == 'combo_card_used'
+        ], ['dust', 'thirteen', 'fourteen'])
+        self.assertTrue(any(
+            e['type'] == 'limited_use_consumed' and e['payload']['usage_key'] == 'rfs-at-015-list-combo'
+            for e in engine.events
+        ))
+
+    def test_agility_hands_alone_is_consumed_once(self):
+        engine = AutomaticGameEngine.__new__(AutomaticGameEngine)
+        hands = {
+            'op': 'modify_combo', 'player': 'p1', 'controller': 'p1', 'source': 'hands',
+            'where': {'character_key': 'pinp'}, 'allow_zones': ['list'],
+            'usage_key': 'rfs-at-015-list-combo', 'usage_scope': 'turn', 'max_uses': 1,
+            'duration': 'battle',
+        }
+        dust = {
+            'op': 'modify_combo', 'player': 'p1', 'controller': 'p1', 'source': 'dust',
+            'where': {'is_technique': True}, 'allow_zones': ['list'], 'usable_speed': 13,
+            'after_where': {'instance_id': 'dust'}, 'duration': 'battle',
+        }
+        self.assertEqual(engine._combo_rules_to_consume([hands], 'list'), [hands])
+        self.assertEqual(engine._combo_rules_to_consume([hands, dust], 'list'), [])
+        self.assertEqual(engine._combo_rules_to_consume([dust, hands], 'list'), [])
