@@ -4590,6 +4590,63 @@ class CatchComboTriggersBeforePairCheckTests(SimpleTestCase):
         self.assertNotEqual(engine.engine_state.get('step'), 'combo')
 
 
+class BlizzardBitterColdArrivesBeforeDamageTests(SimpleTestCase):
+    """블리자드 히트 → 서리 → 프로스트 베일 ②로 혹한을 루멘 존에 배치하면 그 블리자드 데미지에도
+    혹한 ①(콤보에 쓰인 부쿠키 기술 +100)이 적용된다.
+
+    제보: 이 순서에서 블리자드가 400+서리 200=600만 주었다(세션 1568·1695). 히트 시 효과로 들어온
+    지속 효과 카드가 데미지 계산 전에 반영되지 않았다.
+    """
+
+    def make_engine(self, *, cold_zone):
+        from .game.drafts import build_effect_draft
+
+        blizzard = attack('blizzard', 'p1', code='CB04-AT-007', frame=9, damage=400, hit='콤보', counter='콤보')
+        cold = attack('cold', 'p1', code='CB04-AT-012', frame=14, damage=600, hit='5', counter='5')
+        veil = attack('veil', 'p1', code='CB04-PS-001')
+        veil['type'] = '특성'
+        veil['face_up'] = True
+        for card in (blizzard, cold):
+            card['character_key'] = '부쿠키'
+        guard = defense('guard', 'p2', top=None, mid=None, bottom=None)
+        state = base_state([blizzard], [guard])
+        state['players']['p1']['zones']['passive'] = [veil]
+        state['players']['p1']['zones'][cold_zone] = [cold]
+        release = ruleset(blizzard, cold, veil, guard)
+        for code in ('CB04-AT-007', 'CB04-AT-012', 'CB04-PS-001'):
+            release['cards'][code]['effect_definition'] = build_effect_draft(code, '검토용 원문')
+            release['cards'][code]['character_key'] = '부쿠키'
+        engine = AutomaticGameEngine.initialize(state, release, seed='blizzard-bitter-cold', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'blizzard')
+        _act(engine, 'p2', 'ready_card', 'guard')
+        for _ in range(10):
+            decision = engine.engine_state.get('pending_decision') or {}
+            if not decision:
+                break
+            options = [option['id'] for option in decision.get('options') or []]
+            pick = 'cold' if 'cold' in options else ('accept' if 'accept' in options else options[0])
+            engine._submit_decision(decision['owner'], decision['id'], [pick])
+            engine._continue()
+        return engine
+
+    def battle_damage(self, engine):
+        return [
+            event['payload'].get('amount') for event in engine.events
+            if event['type'] == 'damage_dealt' and event['payload'].get('source') == 'battle'
+        ]
+
+    def test_bitter_cold_placed_by_frost_veil_applies_to_blizzard(self):
+        engine = self.make_engine(cold_zone='list')
+        self.assertIsNotNone(engine._find_card('cold', owner='p1', zone='lumen'))
+        self.assertEqual(self.battle_damage(engine), [700])
+
+    def test_bitter_cold_already_in_lumen_applies_to_blizzard(self):
+        engine = self.make_engine(cold_zone='lumen')
+        self.assertEqual(self.battle_damage(engine), [700])
+
+
 class SkippedGetPhaseDurationTests(SimpleTestCase):
     """위압 "겟 페이즈 종료 시까지"는 울프의 겟 페이즈가 스킵되어도 겟 페이즈가 끝나면 해제된다.
 

@@ -2598,6 +2598,9 @@ class AutomaticGameEngine:
         battle['damage'] = {side: 0 for side in PLAYER_SIDES}
 
     def _prepare_battle_damage_outcomes(self):
+        # 히트·카운터 시 효과로 지속 효과 카드가 막 들어왔을 수 있다(블리자드의 서리 →
+        # 프로스트 베일로 혹한을 루멘 존에 배치). 데미지를 정하기 전에 지속 효과를 다시 본다.
+        self._refresh_continuous_rules()
         battle = self.engine_state['battle']
         results = battle['result']
         damages = {
@@ -6406,6 +6409,8 @@ class AutomaticGameEngine:
                 self.engine_state['pipeline'] = None
                 self.end_catch()
                 return True
+            # 히트 시 효과로 들어온 지속 효과 카드도 캐치 데미지에 반영한다.
+            self._refresh_continuous_rules()
             self.deal_damage(
                 opponent(role), max(
                     0,
