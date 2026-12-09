@@ -4793,3 +4793,77 @@ class DustSweepKeepsAgilityHandsTests(SimpleTestCase):
         self.assertEqual(engine._combo_rules_to_consume([hands], 'list'), [hands])
         self.assertEqual(engine._combo_rules_to_consume([hands, dust], 'list'), [])
         self.assertEqual(engine._combo_rules_to_consume([dust, hands], 'list'), [])
+
+
+class HeresyComboOptionLabelTests(SimpleTestCase):
+    """이단처형을 콤보에 쓸 때 선택지가 일반 사용·보정 없음·속도 무시로 구별되어 보인다.
+
+    제보: 이단처형 ②(어쌔신: 패 3장을 버리면 원하는 속도)와 ③(보정 없음)의 조합이 모두 같은 이름
+    「이단처형(N속도)」으로 수십 개 떠서 일반 사용을 고를 수 없었다. 원래 속도로 이을 수 있는 속도에서는
+    비용만 더 내는 속도 무시 선택지를 빼고, 나머지는 라벨에 표시를 붙인다.
+    """
+
+    TEXT = (
+        '상대는 이 기술을 회피할 수 없다.\n'
+        ' 이 기술은 [[state:assassin]]을 축복하지 않으면 사용할 수 없다.\n'
+        ' ①[[state:assassin]]: 상대 체력이 1500 이하일 경우 이 기술의 데미지+300\n'
+        ' ②[[state:assassin]]: 콤보 시, 패 3장을 버린다면 원하는 속도로 사용할 수 있다.\n'
+        ' ③콤보 시, 이 기술은 데미지 보정을 적용하지 않을 수 있다.\n'
+        ' 그 경우, 처리한 이 기술을 브레이크한다.'
+    )
+
+    def make_engine(self):
+        from .game.drafts import build_effect_draft
+
+        opener = attack('opener', 'p1', code='OPENER', frame=5, hit='콤보', counter='콤보')
+        heresy = attack('heresy', 'p1', code='LMI-AT-005', frame=9, damage=700)
+        heresy['name'] = '이단처형'
+        others = [attack(f'h{frame}', 'p1', code=f'H{frame}', frame=frame, damage=300) for frame in (8, 10, 11, 12)]
+        foe = attack('foe', 'p2', code='FOE', frame=14)
+        engine = _combo_engine(
+            {'hand': [opener, heresy, *others]}, [foe], [opener, heresy, *others],
+            definitions={'LMI-AT-005': build_effect_draft('LMI-AT-005', self.TEXT)},
+        )
+        engine.state['players']['p1'].setdefault('passive_state', {})['assassin'] = {'value': True}
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener')
+        _act(engine, 'p2', 'ready_card')
+        return engine
+
+    def heresy_actions(self, engine, kind):
+        return [
+            action for action in engine.legal_actions('p1')
+            if action['type'] == kind and action['payload'].get('card_instance_id') == 'heresy'
+        ]
+
+    def assert_distinct_labels(self, actions):
+        labels = [action['label'] for action in actions]
+        self.assertEqual(len(labels), len(set(labels)), labels)
+
+    def test_first_card_options_are_labelled(self):
+        engine = self.make_engine()
+        actions = self.heresy_actions(engine, 'select_combo_first')
+        self.assert_distinct_labels(actions)
+        labels = [action['label'] for action in actions]
+        self.assertIn('이단처형(9속도)', labels)
+        self.assertIn('이단처형(9속도)·보정 없음', labels)
+        # 원래 속도(9)로 쓸 수 있으면 같은 속도의 속도 무시(패 3장 버림)는 보이지 않는다.
+        self.assertNotIn('이단처형(9속도)·속도 무시', labels)
+        self.assertTrue(all(
+            action['payload']['ignore_speed'] == ('속도 무시' in action['label'])
+            for action in actions
+        ))
+
+    def test_followup_options_are_labelled(self):
+        engine = self.make_engine()
+        _act(engine, 'p1', 'select_combo_first', 'h8')
+        actions = self.heresy_actions(engine, 'select_combo_followup')
+        self.assert_distinct_labels(actions)
+        self.assertEqual(actions[0]['label'], '이단처형(9속도)')
+        self.assertFalse((actions[0]['payload']['proposal'].get('ignore_speed') or [False, False])[1])
+        for action in actions:
+            proposal = action['payload']['proposal']
+            speed_ignore = bool((proposal.get('ignore_speed') or [False, False])[1])
+            self.assertEqual(speed_ignore, '속도 무시' in action['label'], action['label'])
+            self.assertEqual(bool(proposal['ignore_damage_penalty'][1]), '보정 없음' in action['label'])

@@ -809,13 +809,13 @@ class AutomaticGameEngine:
         elif phase == 'battle' and step == 'combo':
             combo = engine.get('combo') or {}
             if combo.get('owner') == role and not combo.get('proposal_submitted'):
-                combo_actions = self._combo_actions(
+                combo_actions = self._without_redundant_speed_ignore(self._combo_actions(
                     role, combo, staged=True,
                     # 첫 카드를 고른 뒤에는 그 카드와 맞는 조합만 행동이 된다.
                     first_pair_only=(
                         exists_only and not combo.get('initial_selection')
                     ),
-                )
+                ))
                 actions.extend(combo_actions)
                 # 8.3.1: 1콤보 뒤에는 2·3콤보 쌍을 제시하지 않고 콤보 타임을
                 # 끝낼 수 있다. 쌍은 함께 제시하므로 2콤보 한 장만 쓰고 끝내는
@@ -3157,6 +3157,40 @@ class AutomaticGameEngine:
         self._cleanup_battle()
         return not self.is_waiting
 
+    @staticmethod
+    def _without_redundant_speed_ignore(actions):
+        """같은 카드·속도·보정 선택을 그냥 쓸 수 있으면 속도 무시(비용 지불) 선택지는 빼고 보인다.
+
+        이단처형 ②(패 3장을 버리면 원하는 속도)처럼 속도 무시는 비용을 내는 선택이다. 원래 속도로
+        이을 수 있는데도 같은 속도의 속도 무시 선택지를 함께 보이면, 고르는 창에 같은 이름의
+        선택지가 겹쳐 일반 사용을 찾기 어렵다.
+        """
+        def key(action):
+            payload = action.get('payload') or {}
+            proposal = payload.get('proposal') or payload
+            ids = proposal.get('card_instance_ids') or [proposal.get('card_instance_id')]
+            speeds = proposal.get('combo_speeds') or [proposal.get('combo_speed')]
+            ignores = proposal.get('ignore_damage_penalty')
+            if not isinstance(ignores, list):
+                ignores = [ignores]
+            speed_ignores = proposal.get('ignore_speed')
+            if not isinstance(speed_ignores, list):
+                speed_ignores = [speed_ignores]
+            return (
+                action.get('type'), tuple(ids), tuple(_number(v) for v in speeds),
+                tuple(bool(v) for v in ignores),
+            ), any(bool(v) for v in speed_ignores)
+
+        plain = {
+            base for action in actions
+            for base, speed_ignore in [key(action)]
+            if not speed_ignore
+        }
+        return [
+            action for action in actions
+            if not (key(action)[1] and key(action)[0] in plain)
+        ]
+
     def _combo_actions(self, role, combo, *, staged=False, first_pair_only=False):
         """콤보 제시 행동 목록.
 
@@ -3812,6 +3846,11 @@ class AutomaticGameEngine:
                 if not second:
                     continue
                 second_label = f'{second.get("name") or "카드"}({speeds[1]}속도)'
+                # 같은 카드·속도라도 보정 없음·속도 무시 선택이 다른 행동이 있다. 이름만으로는
+                # 일반 사용과 구별되지 않으므로 함께 낸 조합 라벨의 표시를 붙인다.
+                pair_labels = str(action.get('label') or '').split(' → ')
+                if len(pair_labels) == 2 and '·' in pair_labels[1]:
+                    second_label += pair_labels[1][pair_labels[1].index('·'):]
                 followups.append(self._action(
                     'select_combo_followup', label=second_label,
                     payload={
@@ -3851,6 +3890,10 @@ class AutomaticGameEngine:
             _owner, source_zone, _index, _card = self._find_location(key[0])
             speed = entry['speed']
             label = f'{first.get("name") or "카드"}({speed}속도)'
+            if entry['ignore']:
+                label += '·보정 없음'
+            if entry['speed_ignore']:
+                label += '·속도 무시'
             first_actions.append(self._action(
                 'select_combo_first', label=label,
                 payload={
