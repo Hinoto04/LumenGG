@@ -169,3 +169,7 @@ class PlayRoomTests(TestCase):
         game = self.client.get(reverse('battlelog:play') + '?game=abc&seat=p1&token=x')
         self.assertContains(game, 'play/play.js')
         self.assertNotContains(game, 'data-v2-header')
+        # 리플레이도 대전판을 화면 전체에 그린다(머리글이 있으면 체력 등이 잘린다).
+        replay = self.client.get(reverse('battlelog:play') + '?replay=abc&seat=p1')
+        self.assertContains(replay, 'play/play.js')
+        self.assertNotContains(replay, 'data-v2-header')

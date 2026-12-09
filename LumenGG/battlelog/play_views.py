@@ -62,8 +62,9 @@ def play(req):
     if language in SUPPORTED_LANGUAGE_CODES:
         req.session[LANGUAGE_SESSION_KEY] = language
     context = {'bundle_version': _bundle_version()}
-    if not req.GET.get('game') and 'fixtures' not in req.GET:
+    if not req.GET.get('game') and not req.GET.get('replay') and 'fixtures' not in req.GET:
         # 대전 전 화면(로비)은 다른 DB 화면처럼 사이트 머리글(navbar) 아래에 둔다.
+        # 대전과 리플레이는 대전판이 화면 전체를 써야 하므로 머리글 없는 페이지로 연다.
         return render(req, 'battlelog/play_lobby.html', context)
     return render(req, 'battlelog/play.html', context)
 
