@@ -606,6 +606,9 @@ class SimulatorRoom(models.Model):
     )
     host_ready = models.BooleanField(default=False)
     host_seen_at = models.DateTimeField(default=timezone.now)
+    # 공개 방(kind=room만): 로비의 공개 방 목록에 보이고 퀵 매치가 빈자리로 배정한다.
+    # 비공개 방은 초대 링크·코드로만 들어온다.
+    is_public = models.BooleanField(default=False)
 
     guest_token = models.CharField(max_length=64, null=True, blank=True, unique=True)
     guest_user = models.ForeignKey(
@@ -631,6 +634,7 @@ class SimulatorRoom(models.Model):
     class Meta:
         indexes = [
             models.Index(fields=['kind', 'status', 'created_at'], name='battlelog_room_queue_idx'),
+            models.Index(fields=['is_public', 'status', 'created_at'], name='battlelog_room_public_idx'),
         ]
 
     def __str__(self):

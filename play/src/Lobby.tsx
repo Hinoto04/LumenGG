@@ -508,8 +508,8 @@ function initialTab(): LobbyTab {
 /**
  * 대전 로비. 사이트의 시뮬레이터 시작 화면(/battlelog/simulator/)과 이 클라이언트(/battlelog/play/)가 같은 화면이다.
  * - AI와 대전: 내 덱과 등록된 AI 상대(관리자 화면의 AI 덱)를 고른다.
- * - 방: 방을 만들거나 코드로 들어가 각자 자기 덱을 고른다(RoomLobby.tsx).
- * - 퀵 매치: 내 덱만 정하면 기다리는 다른 플레이어와 짝을 짓는다.
+ * - 방: 방을 만들거나(비공개·공개) 코드·공개 방 목록으로 들어가 각자 자기 덱을 고른다(RoomLobby.tsx).
+ * - 퀵 매치: 내 덱만 정하면 기다리는 다른 플레이어와 짝을 짓거나, 공개 방의 빈자리에 들어간다.
  */
 export function Lobby() {
   const [tab, setTab] = useState<LobbyTab>(initialTab);
@@ -601,7 +601,7 @@ export function Lobby() {
             ))}
           </div>
           {tab === "room" && <RoomPanel mine={mine} loginRequired={loginRequired} />}
-          {tab === "quick" && <QuickPanel mine={mine} loginRequired={loginRequired} />}
+          {tab === "quick" && <QuickPanel mine={mine} loginRequired={loginRequired} onRoom={() => setTab("room")} />}
           {tab === "ai" && (
             <section className="lobby-card lobby-split">
               <div className="lobby-pane">

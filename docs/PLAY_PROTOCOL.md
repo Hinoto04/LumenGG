@@ -648,6 +648,14 @@ DB 없이 만들려면 `-Synthetic`을 붙인다(이미지 없는 합성 카드)
   초대 링크(`/battlelog/simulator/?room=CODE`)가 생긴다. 참가자가 코드나 링크로 들어오면 각자 자기 덱만 고르고, 둘 다 "준비 완료"하면
   대전을 만든다(방장 p1, 참가자 p2). 방장은 자동 판정·수동(샌드박스)과 제한 시간을 정한다. 상대에게는 내 덱의 캐릭터만 보인다.
   덱을 바꾸면 준비가 풀린다. 덱 권한은 그 덱을 고른 플레이어 계정으로 확인한다(`start_session(..., player2_user=)`).
+- **공개 방 · 비공개 방** (`SimulatorRoom.is_public`, 기본 비공개): 방 만들기에서 공개 범위를 고른다. 비공개 방은 지금처럼
+  초대 링크·코드로만 들어온다. 공개 방은 방 탭 아래 **공개 방 목록**(`GET rooms/public/`)에 보이고 누구나 "들어가기"로 참가한다.
+  목록에는 대기 중이고(`status = waiting`), 참가자 자리가 비었고, 만료되지 않았고, 방장 화면이 20초 안에 소식이 있었던
+  (`host_seen_at`, `PUBLIC_STALE`) `kind = "room"` 방만 오래 기다린 순으로 나온다(최대 50개). 시작·종료·만료된 방, 퀵 매치 대기실,
+  튜토리얼·시나리오·AI 대전(방을 거치지 않는다)은 나오지 않는다. 줄마다 방장 이름 · 캐릭터 · 대전 방식과 제한 시간 · 진행 방식(정해졌으면) ·
+  만든 시각("방금", "3분 전", 마우스를 올리면 시각)을 보여 주고, 10초마다(화면이 보일 때) 또는 "새로고침"으로 다시 읽는다.
+  토큰·덱 구성은 싣지 않는다. 내 계정이 만든 방은 `mine`으로 표시해 들어가기를 막는다. 방장은 대기실에서 공개·비공개를 바꿀 수 있고
+  (`rooms/<code>/visibility/`), 공개 방에 상대가 들어오면 소리로 알린다.
 - **퀵 매치**: 덱과 받아들일 진행 방식(단판 · 매치(3판 2선승) · 무한 중 하나 이상)을 정하고 기다리면, 고른 방식이 하나라도 겹치는
   다른 플레이어(다른 계정) 중 가장 오래 기다린 사람과 짝을 지어 바로 자동 판정 대전을 만든다(레디 10초 · 효과 선택 30초).
   어느 쪽이든 상관없는 사람은 여러 방식을 고르면 된다. 겹치는 방식이 여럿이면 단판 → 매치 → 무한 순서로 앞선 것을 쓴다
@@ -658,6 +666,14 @@ DB 없이 만들려면 `-Synthetic`을 붙인다(이미지 없는 합성 카드)
   (여러 방식을 고른 사람은 방식마다 한 번씩 센다), 대기 화면은 내가 고른 방식 중 하나로 기다리는 인원을 보여 준다.
   짝이 지어지면 소리·탭 제목·진동과, 다른 탭을 보고 있으면 브라우저 알림(시작 버튼을 누를 때 권한을 묻는다)으로 알리고,
   "매칭 완료! 상대: 이름 · 캐릭터"를 1.6초 보여 준 뒤 대전으로 옮긴다.
+  **공개 방 배정**: 웹 로비의 퀵 매치(본문 `rooms`가 `false`가 아니면)는 짝을 지을 퀵 매치 대기자가 없을 때 기다리는 공개 방의
+  빈 참가자 자리에 들어간다(`play_rooms._claim_public_room`). 대상은 목록과 같은 기준에 자동 판정 방만이고, 내 계정의 방은 빼며,
+  진행 방식이 정해진 방은 고른 방식과 겹쳐야 한다(정해지지 않은 방은 내가 고른 첫 방식을 `room.options.format`에 남긴다).
+  참가자는 고른 덱으로 이미 준비 상태이고, 방장이 이미 준비했으면 바로 대전을 만든다. 아니면 응답 `room.kind = "room"`을 받은
+  로비가 방 토큰을 저장하고 방 탭(대기실)으로 옮긴다. 두 요청이 같은 방을 잡지 않도록 후보를 `select_for_update`로 잠그고, 자리도
+  `guest_token IS NULL` 조건부 UPDATE로 채운다(갱신된 줄이 없으면 다음 후보로 넘어간다). 공개 방도 없으면 예전처럼 새 퀵 매치
+  대기실을 만들어 기다린다(대기 화면 · "매칭 취소"). 비공개 방은 퀵 매치에 잡히지 않는다. 앱 API(`simulator/quick`)는 예전 앱과의
+  호환을 위해 공개 방 배정을 쓰지 않는다.
 - **덱 준비**: `preparation.players[side].character`(`name`, `img`, `icon_img`, `color`)는 상대에게도 온다. 준비 화면 머리에
   상대 캐릭터를 보여 준다. 덱 구성·손패 배치는 여전히 내 좌석에만 온다.
 - **상대 시작 패**: `setup_completed`의 `revealed_hand_cards`(`card_id`, `code`, `name`)로 기록 창에 "상대 시작 패"를 남긴다
@@ -667,13 +683,15 @@ API(모두 POST, JSON). 자리 토큰은 주소에 싣지 않고 본문 `token`�
 
 | 주소 | 본문 | 설명 |
 |---|---|---|
-| `/battlelog/play/api/rooms/` | `deck_id?`, `mode`, `ready_timeout_seconds`, `effect_timeout_seconds` | 방 만들기(방장 토큰) |
+| `/battlelog/play/api/rooms/` | `deck_id?`, `mode`, `ready_timeout_seconds`, `effect_timeout_seconds`, `public?`(기본 비공개) | 방 만들기(방장 토큰). 응답 `room.public` |
+| `/battlelog/play/api/rooms/public/` (GET) | 없음 | 공개 방 목록 `{ok, rooms: [{code, host_name, character, host_ready, mode, ready_timeout_seconds, effect_timeout_seconds, format, created_at, mine}]}` |
+| `/battlelog/play/api/rooms/<code>/visibility/` | `token`(방장), `public` | 대기 중인 방의 공개 여부 바꾸기 |
 | `/battlelog/play/api/rooms/<code>/join/` | `deck_id?` | 참가(참가자 토큰) |
 | `/battlelog/play/api/rooms/<code>/state/` | `token` | 방 상태(1.5초마다 갱신, 대기 표시) |
 | `/battlelog/play/api/rooms/<code>/deck/` | `token`, `deck_id` | 내 덱 고르기(준비 해제) |
 | `/battlelog/play/api/rooms/<code>/ready/` | `token`, `ready` | 준비. 둘 다 준비하면 대전 생성 |
 | `/battlelog/play/api/rooms/<code>/leave/` | `token` | 나가기(방장이 나가면 방이 닫힌다) |
-| `/battlelog/play/api/quick/` | `deck_id`, `formats?`(`single`·`bo3`·`endless` 목록 또는 쉼표 문자열), 예전 `format?` 하나, 둘 다 없으면 `endless` | 퀵 매치 대기 또는 방식이 겹치는 상대와 바로 짝짓기. 대기 중 `room.quick_waiting`(고른 방식 중 하나로 기다리는 플레이어 수) |
+| `/battlelog/play/api/quick/` | `deck_id`, `formats?`(`single`·`bo3`·`endless` 목록 또는 쉼표 문자열), 예전 `format?` 하나, 둘 다 없으면 `endless`, `rooms?`(기본 `true`, `false`면 공개 방 배정 안 함) | 퀵 매치 대기 또는 방식이 겹치는 상대와 바로 짝짓기, 없으면 공개 방 빈자리(응답 `room.kind = "room"`). 대기 중 `room.quick_waiting`(고른 방식 중 하나로 기다리는 플레이어 수) |
 | `/battlelog/play/api/quick/status/` (GET) | 없음 | 퀵 매치 메뉴: `{ok, waiting, formats}` 지금 매칭을 기다리는 플레이어 수(전체·방식별) |
 
 대전이 만들어지면 `room.status = "started"`이고, 요청한 자리에게만 `play_url`(자기 좌석 주소)을 준다. 로비는 그 주소로 옮겨 간다.

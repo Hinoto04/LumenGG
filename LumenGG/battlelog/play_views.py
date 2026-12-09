@@ -392,6 +392,23 @@ def play_room_leave(req, body, code):
     return _room_json(leave_room(code, token), token)
 
 
+@_room_endpoint
+def play_room_visibility(req, body, code):
+    """방장이 대기 중인 방을 공개·비공개로 바꾼다(본문 ``public``)."""
+    from .play_rooms import set_public
+
+    token = str(body.get('token') or '')
+    return _room_json(set_public(code, token, body.get('public')), token)
+
+
+@require_GET
+def play_public_rooms(req):
+    """로비의 공개 방 목록: 들어갈 수 있는(대기 중 · 빈자리 · 방장 접속 중) 공개 방만 준다."""
+    from .play_rooms import public_rooms
+
+    return JsonResponse({'ok': True, 'rooms': public_rooms(req.user)})
+
+
 def play_quick_status(req):
     """퀵 매치 메뉴: 지금 매칭을 기다리는 플레이어 수(전체·진행 방식별). 개인 정보 없이 숫자만 준다."""
     from .play_rooms import quick_waiting_count, quick_waiting_counts
@@ -404,7 +421,8 @@ def play_quick_status(req):
 def play_quick(req, body):
     from .play_rooms import quick_match
 
-    room, token = quick_match(req.user, body)
+    # 웹 로비는 기다리는 상대가 없으면 공개 방의 빈자리에도 들어간다. ``rooms: false``로 끌 수 있다.
+    room, token = quick_match(req.user, body, rooms=body.get('rooms', True) is not False)
     return _room_json(room, token, status=201)
 
 

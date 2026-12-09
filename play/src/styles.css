@@ -5656,3 +5656,78 @@ a.record-row:focus-visible {
   flex: none;
   padding: 0.35em 0.9em;
 }
+
+/* 공개 방: 방 만들기의 공개 범위, 대기실 표시, 로비의 공개 방 목록 */
+.room-visibility-hint {
+  margin: -0.3em 0 0;
+  font-size: 0.85em;
+}
+
+.room-visibility {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 0.7em;
+}
+
+.room-visibility-badge {
+  padding: 0.1em 0.6em;
+  border-radius: 999px;
+  font-size: 0.8em;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.room-visibility-badge.is-public {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+  background: rgba(91, 190, 176, 0.12);
+}
+
+.public-rooms h2 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.public-room-list {
+  display: grid;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.public-room-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "who time join" "rules rules join";
+  align-items: center;
+  gap: 0.2em 0.8em;
+  padding: 0.7em 0.9em;
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  border: 1px solid var(--line-solid);
+}
+
+.public-room-who {
+  grid-area: who;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 0.6em;
+  min-width: 0;
+}
+
+.public-room-rules {
+  grid-area: rules;
+  font-size: 0.85em;
+}
+
+.public-room-time {
+  grid-area: time;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.public-room-list .btn-primary {
+  grid-area: join;
+}

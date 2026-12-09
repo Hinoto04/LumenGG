@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeckPicker, TimerSelect, type DeckRow } from "./Lobby";
-import { postJson } from "./net/http";
-import { seconds as formatSeconds, t } from "./i18n";
+import { getJson, postJson } from "./net/http";
+import { LANGUAGE, plural, seconds as formatSeconds, t } from "./i18n";
 import { playSound } from "./sound/sfx";
 import { MATCH_FORMATS, matchFormatLabel, matchFormatsLabel, type MatchFormat } from "./matchFormat";
 
 /**
  * 사람끼리 대전: 방(코드로 참가)과 퀵 매치. 각 플레이어는 자기 덱만 고른다.
+ * 방은 비공개(초대 링크·코드로만)와 공개(공개 방 목록·퀵 매치로 누구나)로 만들 수 있다.
  * 서버: battlelog/play_rooms.py. 자리 토큰은 이 브라우저에만 보관하고 POST 본문으로만 보낸다.
  */
 
@@ -23,6 +24,8 @@ export interface RoomView {
   kind: "room" | "quick";
   status: "waiting" | "started" | "closed";
   options: { mode?: string; ready_timeout_seconds?: number; effect_timeout_seconds?: number; format?: MatchFormat; formats?: MatchFormat[] };
+  /** 공개 방인가(예전 서버는 보내지 않는다) */
+  public?: boolean;
   seat: "host" | "guest" | null;
   seats: { host: SeatView; guest: SeatView };
   error: string;
@@ -62,6 +65,11 @@ function storeRoom(value: StoredRoom | null) {
   } catch {
     /* 저장하지 못하면 새로고침 때 방을 다시 찾지 못할 뿐이다 */
   }
+}
+
+/** 퀵 매치가 공개 방의 빈자리에 넣어 준 방을 이 브라우저의 방으로 기억한다(방 탭이 이어받는다). */
+export function adoptRoom(code: string, token: string) {
+  storeRoom({ code, token, kind: "room" });
 }
 
 /** 이 브라우저가 참가 중인 방(새로고침해도 이어진다) */
@@ -223,6 +231,116 @@ function SeatCard({ seat, label }: { seat: SeatView; label: string }) {
   );
 }
 
+/** 공개 방 목록의 한 줄(서버 play_rooms.public_rooms) */
+interface PublicRoomRow {
+  code: string;
+  host_name: string;
+  character: string;
+  host_ready: boolean;
+  mode: "automatic" | "manual";
+  ready_timeout_seconds?: number | null;
+  effect_timeout_seconds?: number | null;
+  format?: MatchFormat | null;
+  created_at: string;
+  mine: boolean;
+}
+
+const PUBLIC_LIST_MS = 10000;
+
+/** 방을 만든 지 얼마나 됐는지("방금", "3분 전"). 마우스를 올리면 만든 시각을 보여 준다. */
+function createdAgo(value: string, now: number): { text: string; title: string } {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return { text: "", title: "" };
+  const locale = LANGUAGE === "ko" ? "ko-KR" : LANGUAGE === "ja" ? "ja-JP" : "en-US";
+  const title = date.toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const minutes = Math.floor((now - date.getTime()) / 60000);
+  if (minutes < 1) return { text: t("방금"), title };
+  if (minutes < 60) return { text: plural(minutes, "{n}분 전", ["{n} min ago", "{n} min ago"], "{n}分前"), title };
+  const hours = Math.floor(minutes / 60);
+  return { text: plural(hours, "{n}시간 전", ["{n} hour ago", "{n} hours ago"], "{n}時間前"), title };
+}
+
+function roomRules(mode: string | undefined, ready?: number | null, effect?: number | null): string {
+  if (mode === "manual") return t("수동(샌드박스)");
+  return `${t("자동 판정")} · ${t("레디 {ready} · 효과 선택 {effect}", {
+    ready: ready ? formatSeconds(ready) : t("제한 없음"),
+    effect: effect ? formatSeconds(effect) : t("제한 없음"),
+  })}`;
+}
+
+/** 로비의 공개 방 목록: 들어갈 수 있는(대기 중 · 빈자리 · 방장 접속 중) 공개 방. 10초마다, 또는 눌러서 새로 고친다. */
+function PublicRoomList({ busy, onJoin }: { busy: boolean; onJoin: (code: string) => void }) {
+  const [rows, setRows] = useState<PublicRoomRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await getJson<{ rooms: PublicRoomRow[] }>("/battlelog/play/api/rooms/public/");
+      setRows(data.rooms);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setNow(Date.now());
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, PUBLIC_LIST_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  return (
+    <section className="lobby-card public-rooms" aria-label={t("공개 방 목록")}>
+      <div className="lobby-card-head">
+        <h2>{t("공개 방 목록")}</h2>
+        <button type="button" className="btn-ghost" disabled={loading} onClick={() => void load()}>
+          {loading ? t("불러오는 중…") : t("새로고침")}
+        </button>
+      </div>
+      {failed && !rows ? (
+        <p className="muted">{t("공개 방 목록을 불러오지 못했습니다.")}</p>
+      ) : rows === null ? (
+        <p className="muted">{t("불러오는 중…")}</p>
+      ) : rows.length === 0 ? (
+        <p className="muted">{t("기다리는 공개 방이 없습니다. 공개 방을 만들거나 퀵 매치를 해 보세요.")}</p>
+      ) : (
+        <ul className="public-room-list">
+          {rows.map((row) => {
+            const ago = createdAgo(row.created_at, now);
+            return (
+              <li key={row.code}>
+                <span className="public-room-who">
+                  <b>{row.character || t("덱 미정")}</b>
+                  <span>{row.host_name || t("플레이어")}</span>
+                </span>
+                <span className="public-room-rules muted">
+                  {roomRules(row.mode, row.ready_timeout_seconds, row.effect_timeout_seconds)}
+                  {row.format && <> · {matchFormatLabel(row.format)}</>}
+                  {row.host_ready && <> · {t("방장 준비 완료")}</>}
+                </span>
+                <time className="public-room-time muted" dateTime={row.created_at} title={ago.title}>
+                  {ago.text}
+                </time>
+                <button type="button" className="btn-primary" disabled={busy || row.mine} onClick={() => onJoin(row.code)}>
+                  {row.mine ? t("내 방") : t("들어가기")}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** 방 만들기 · 코드로 참가 · 대기실 */
 export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired: boolean }) {
   const invited = new URLSearchParams(location.search).get("room")?.toUpperCase() ?? "";
@@ -235,8 +353,16 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
   const [readyTimer, setReadyTimer] = useState(10);
   const [effectTimer, setEffectTimer] = useState(30);
   const [code, setCode] = useState(invited);
+  const [isPublic, setIsPublic] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  // 방장: 공개 방에 상대가 들어오면 소리로 알린다(목록·퀵 매치로 모르는 사람이 들어온다).
+  const guestPresent = !!room?.seats.guest.present;
+  const hadGuest = useRef(guestPresent);
+  useEffect(() => {
+    if (guestPresent && !hadGuest.current && room?.seat === "host" && room.status === "waiting") playSound("prompt");
+    hadGuest.current = guestPresent;
+  }, [guestPresent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async () => {
     setBusy(true);
@@ -248,6 +374,7 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
           mode,
           ready_timeout_seconds: readyTimer,
           effect_timeout_seconds: effectTimer,
+          public: isPublic,
         }),
         "room",
       );
@@ -258,8 +385,8 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
     }
   };
 
-  const join = async () => {
-    const target = code.trim().toUpperCase();
+  const join = async (chosen?: string) => {
+    const target = (chosen ?? code).trim().toUpperCase();
     if (!target) return;
     setBusy(true);
     setError(null);
@@ -295,13 +422,24 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
             </button>
           </div>
           <p className="muted">
-            {room.options.mode === "manual" ? t("수동(샌드박스)") : t("자동 판정")}
-            {room.options.mode !== "manual" &&
-              ` · ${t("레디 {ready} · 효과 선택 {effect}", {
-                ready: room.options.ready_timeout_seconds ? formatSeconds(room.options.ready_timeout_seconds) : t("제한 없음"),
-                effect: room.options.effect_timeout_seconds ? formatSeconds(room.options.effect_timeout_seconds) : t("제한 없음"),
-              })}`}
+            {roomRules(room.options.mode, room.options.ready_timeout_seconds, room.options.effect_timeout_seconds)}
+            {room.options.format && <> · {matchFormatLabel(room.options.format)}</>}
           </p>
+          {room.public != null && (
+            <div className="room-visibility">
+              <span className={`room-visibility-badge ${room.public ? "is-public" : ""}`}>
+                {room.public ? t("공개 방") : t("비공개 방")}
+              </span>
+              {room.seat === "host" && room.status === "waiting" && (
+                <button type="button" className="btn-ghost" onClick={() => call("visibility", { public: !room.public })}>
+                  {room.public ? t("비공개로 바꾸기") : t("공개로 바꾸기")}
+                </button>
+              )}
+              {room.seat === "host" && room.public && !room.seats.guest.present && (
+                <span className="muted">{t("공개 방 목록과 퀵 매치로 상대가 들어올 수 있습니다.")}</span>
+              )}
+            </div>
+          )}
           <div className="room-seats">
             <SeatCard seat={room.seats.host} label={t("방장 (P1)")} />
             <SeatCard seat={room.seats.guest} label={t("참가자 (P2)")} />
@@ -313,6 +451,8 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
           ) : (
             <>
               <DeckPicker
+                // 퀵 매치로 들어온 방처럼 덱이 이미 정해진 채 들어오면 고르기 목록을 접은 채로 다시 그린다.
+                key={me.deck?.id ?? "none"}
                 label={t("내 덱")}
                 value={
                   deck ?? (me.deck?.id ? ({ id: me.deck.id, name: me.deck.name ?? "", character: me.deck.character } as DeckRow) : null)
@@ -347,6 +487,7 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
   }
 
   return (
+    <>
     <section className="lobby-card lobby-split">
       {joined && room?.status === "closed" && <p className="lobby-error">{t("방이 닫혔습니다.")}</p>}
       <div className="lobby-pane">
@@ -381,6 +522,30 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
                 <TimerSelect label={t("효과 선택 제한")} value={effectTimer} onChange={setEffectTimer} />
               </div>
             )}
+            <div className="lobby-row segmented" role="radiogroup" aria-label={t("공개 범위")}>
+              {(
+                [
+                  [false, t("비공개 방")],
+                  [true, t("공개 방")],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={String(value)}
+                  type="button"
+                  role="radio"
+                  aria-checked={isPublic === value}
+                  className={isPublic === value ? "is-active" : ""}
+                  onClick={() => setIsPublic(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="muted room-visibility-hint">
+              {isPublic
+                ? t("공개 방은 로비의 공개 방 목록과 퀵 매치로 누구나 들어올 수 있습니다.")
+                : t("비공개 방은 초대 링크나 코드로만 들어올 수 있습니다.")}
+            </p>
             <button type="button" className="btn-primary" disabled={busy} onClick={create}>
               {t("방 만들기")}
             </button>
@@ -396,7 +561,7 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
                 onChange={(event) => setCode(event.target.value.toUpperCase())}
                 aria-label={t("방 코드")}
               />
-              <button type="button" className="btn-primary" disabled={busy || code.trim().length < 4} onClick={join}>
+              <button type="button" className="btn-primary" disabled={busy || code.trim().length < 4} onClick={() => void join()}>
                 {t("참가")}
               </button>
             </div>
@@ -406,6 +571,8 @@ export function RoomPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequi
       </div>
       {error && <p className="lobby-error">{error}</p>}
     </section>
+    <PublicRoomList busy={busy} onJoin={(target) => void join(target)} />
+    </>
   );
 }
 
@@ -481,7 +648,16 @@ export function toggleFormat(formats: MatchFormat[], format: MatchFormat): Match
 }
 
 /** 퀵 매치: 덱만 정하면 같은 때 기다리는 다른 플레이어와 짝을 짓는다. */
-export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired: boolean }) {
+export function QuickPanel({
+  mine,
+  loginRequired,
+  onRoom,
+}: {
+  mine: DeckRow[];
+  loginRequired: boolean;
+  /** 퀵 매치가 공개 방의 빈자리에 넣어 주면 방 탭으로 옮긴다. */
+  onRoom?: () => void;
+}) {
   const { joined, room, error, setError, apply, leave } = useRoom(rememberedRoom("quick"));
   const [deck, setDeck] = useState<DeckRow | null>(null);
   const [formats, setFormats] = useState<MatchFormat[]>(savedFormats);
@@ -505,7 +681,15 @@ export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequ
     setError(null);
     setSince(Date.now());
     try {
-      apply(await postJson<RoomResponse>("/battlelog/play/api/quick/", { deck_id: deck.id, formats }), "quick");
+      const data = await postJson<RoomResponse>("/battlelog/play/api/quick/", { deck_id: deck.id, formats, rooms: true });
+      if (data.room.kind === "room" && data.room.status === "waiting" && onRoom) {
+        // 기다리는 공개 방에 들어갔다: 방장이 준비하면 시작한다. 대기실은 방 탭이 보여 준다.
+        adoptRoom(data.room.code, data.token);
+        playSound("prompt");
+        onRoom();
+        return;
+      }
+      apply(data, "quick");
     } catch (exception) {
       setError((exception as Error).message);
     } finally {
@@ -589,6 +773,7 @@ export function QuickPanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequ
             );
           })}
         </div>
+        <p className="muted">{t("기다리는 상대가 없으면 공개 방의 빈자리에 들어가고, 공개 방도 없으면 새로 기다립니다.")}</p>
         <p className="muted quick-formats-hint">
           {formats.length === MATCH_FORMATS.length
             ? t("어느 방식이든 매칭됩니다.")
