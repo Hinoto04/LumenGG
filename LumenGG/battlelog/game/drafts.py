@@ -14847,21 +14847,15 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             'selection_key': token_key,
                         }],
                     },
+                    # 적용 후의 캐치부터 잠근다. 캐치한 기술(록 암바 등)의 사용 후에
+                    # 발동해도 그 캐치는 이미 끝났으므로, 다음 캐치는 할 수 있다.
                     {
-                        'op': 'conditional',
-                        'condition': {
-                            'op': 'equals',
-                            'left': 'context.catch', 'right': True,
+                        'op': 'schedule',
+                        'when': {
+                            'event': 'catch', 'controller': 'self',
                         },
-                        'then': [copy.deepcopy(catch_lock)],
-                        'else': [{
-                            'op': 'schedule',
-                            'when': {
-                                'event': 'catch', 'controller': 'self',
-                            },
-                            'effect': copy.deepcopy(catch_lock),
-                            'duration': 'turn', 'preserve_source': True,
-                        }],
+                        'effect': copy.deepcopy(catch_lock),
+                        'duration': 'turn', 'preserve_source': True,
                     },
                     {
                         'op': 'conditional',

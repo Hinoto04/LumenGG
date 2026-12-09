@@ -4867,3 +4867,40 @@ class HeresyComboOptionLabelTests(SimpleTestCase):
             speed_ignore = bool((proposal.get('ignore_speed') or [False, False])[1])
             self.assertEqual(speed_ignore, '속도 무시' in action['label'], action['label'])
             self.assertEqual(bool(proposal['ignore_damage_penalty'][1]), '보정 없음' in action['label'])
+
+
+class GarageStyleCatchLockAfterCatchTests(SimpleTestCase):
+    """록 암바로 캐치한 뒤 개러지 스타일로 다운 스탠스가 되어도 다음 캐치(스트레이트 킥)는 할 수 있다."""
+
+    def test_activation_after_catch_locks_only_from_next_catch(self):
+        from .game.drafts import build_effect_draft
+        from .game.review import _run_dfr_at_017_effect_scenario
+
+        text = (
+            '게임 시작 시, 【개러지】토큰 3장을 루멘 존에 배치한다.\r\n'
+            '①이 기술이 얼티밋 존에 있는 동안 기술의 사용 후, 루멘 존의 '
+            '【개러지】토큰 1장을 제거할 수 있다.\r\n'
+            '그 경우, 이하의 효과를 적용한다.\r\n'
+            '-이번 턴 동안 캐치 시, 턴 종료 시까지 더 이상 캐치할 수 없다.\r\n'
+            '-[[state:down_stance]] 상태를 해제할 수 있다.\r\n'
+            '-<상단 회피>판정 기술 혹은 <하단>판정 공격 기술을 버릴 수 있다.\r\n'
+            '그 경우, 자신에게 [[state:down_stance]] 상태를 부여한다.'
+        )
+        snapshot = {
+            'code': 'DFR-AT-017', 'name': '개러지 스타일', 'type': '특수',
+            'text': text, 'detail_text': '', 'frame': None, 'damage': None,
+            'pos': None, 'body': None, 'special': None,
+            'hit': '0', 'guard': '0', 'counter': '0',
+            'g_top': None, 'g_mid': None, 'g_bot': None,
+            'character_id': 4, 'ultimate': True,
+        }
+        result = _run_dfr_at_017_effect_scenario(
+            build_effect_draft('DFR-AT-017', text), snapshot, 'p1',
+            catch_context=True,
+        )
+
+        self.assertTrue(result['down'])
+        self.assertEqual(result['selected_zone'], 'list')
+        self.assertFalse(result['catch_blocked_before'])
+        self.assertTrue(result['catch_blocked_after'])
+        self.assertFalse(result['catch_blocked_after_expiry'])

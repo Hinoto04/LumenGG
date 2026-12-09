@@ -42098,13 +42098,14 @@ class AutomaticEngineTests(SimpleTestCase):
             'player-can-release-down-and-decline-discard'
         ]
         self.assertFalse(released['down'])
+        after_catch = effects['activation-after-catch-waits-for-next-catch']
+        self.assertFalse(after_catch['catch_blocked_before'])
+        self.assertTrue(after_catch['catch_blocked_after'])
         failed = effects['failed-discard-does-not-grant-down']
         self.assertEqual(failed['selected_zone'], 'hand')
         self.assertFalse(failed['down'])
         mutated = copy.deepcopy(definition)
-        mutated['abilities'][1]['effects'][1]['else'][0][
-            'duration'
-        ] = 'game'
+        mutated['abilities'][1]['effects'][1]['duration'] = 'game'
         self.assertFalse(review_automatic_definition(
             mutated, card_has_text=True, card_snapshot=snapshot,
         ).passed)

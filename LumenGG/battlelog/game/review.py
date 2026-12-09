@@ -139100,17 +139100,10 @@ def _dfr_at_017_expected_parts():
             }],
         },
         {
-            'op': 'conditional',
-            'condition': {
-                'op': 'equals', 'left': 'context.catch', 'right': True,
-            },
-            'then': [copy.deepcopy(catch_lock)],
-            'else': [{
-                'op': 'schedule',
-                'when': {'event': 'catch', 'controller': 'self'},
-                'effect': copy.deepcopy(catch_lock),
-                'duration': 'turn', 'preserve_source': True,
-            }],
+            'op': 'schedule',
+            'when': {'event': 'catch', 'controller': 'self'},
+            'effect': copy.deepcopy(catch_lock),
+            'duration': 'turn', 'preserve_source': True,
         },
         {
             'op': 'conditional',
@@ -139582,10 +139575,10 @@ def _review_dfr_at_017_definition(definition, card_snapshot, extra_root):
                 'protect_discard': True,
             }, {'garage_count': 2, 'down': False,
                 'selected_zone': 'hand', 'resolved': 1}),
-            ('activation-after-catch-locks-immediately', 'p1', {
+            ('activation-after-catch-waits-for-next-catch', 'p1', {
                 'catch_context': True, 'discard_kind': None,
-            }, {'scheduled_before_catch': 0,
-                'catch_blocked_before': True,
+            }, {'scheduled_before_catch': 1,
+                'catch_blocked_before': False,
                 'catch_blocked_after': True,
                 'opponent_catch_blocked': False,
                 'catch_blocked_after_expiry': False, 'resolved': 1}),
