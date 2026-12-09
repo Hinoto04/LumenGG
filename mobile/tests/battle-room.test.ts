@@ -2,16 +2,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MATCH_FORMATS,
+  createdAgo,
   isMatchFormat,
   matchFormatLabel,
   matchFormatsLabel,
   mySeat,
   normalizeRoomCode,
+  publicRoomRules,
   roomOptionsText,
   roomOutcome,
   savedFormats,
   seatDeckText,
   toggleFormat,
+  type PublicRoom,
   type RoomSeat,
   type RoomView,
 } from "../src/battle-room";
@@ -85,4 +88,24 @@ test("several quick match formats can be chosen and at least one stays on", () =
   assert.deepEqual(savedFormats(["endless", "bo5", "single"]), ["single", "endless"]);
   assert.equal(savedFormats([]), null);
   assert.equal(savedFormats(null), null);
+});
+
+test("공개 방 줄: 규칙 요약에 정해진 진행 방식을 붙인다", () => {
+  const row: PublicRoom = {
+    code: "ABC234", host_name: "호스트", character: "루트", host_ready: false, mode: "automatic",
+    ready_timeout_seconds: 10, effect_timeout_seconds: 0, format: null, created_at: "2026-12-09T00:00:00Z", mine: false,
+  };
+  assert.equal(publicRoomRules(row), "자동 판정 · 레디 10초 · 효과 선택 제한 없음");
+  assert.equal(publicRoomRules({ ...row, format: "bo3" }), "자동 판정 · 레디 10초 · 효과 선택 제한 없음 · 매치(3판 2선승)");
+  assert.equal(publicRoomRules({ ...row, mode: "manual" }), "수동(샌드박스)");
+});
+
+test("공개 방을 만든 지 얼마나 됐는지 보여 준다", () => {
+  const made = Date.parse("2026-12-09T00:00:00Z");
+  assert.deepEqual(createdAgo("2026-12-09T00:00:00Z", made + 30_000), { key: "방금", n: 0 });
+  assert.deepEqual(createdAgo("2026-12-09T00:00:00Z", made + 5 * 60_000), { key: "{n}분 전", n: 5 });
+  assert.deepEqual(createdAgo("2026-12-09T00:00:00Z", made + 125 * 60_000), { key: "{n}시간 전", n: 2 });
+  // 기기 시계가 조금 느려도 음수로 보이지 않는다.
+  assert.deepEqual(createdAgo("2026-12-09T00:00:00Z", made - 10_000), { key: "방금", n: 0 });
+  assert.equal(createdAgo("nope", made), null);
 });

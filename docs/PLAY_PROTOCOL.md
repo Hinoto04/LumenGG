@@ -672,8 +672,8 @@ DB 없이 만들려면 `-Synthetic`을 붙인다(이미지 없는 합성 카드)
   참가자는 고른 덱으로 이미 준비 상태이고, 방장이 이미 준비했으면 바로 대전을 만든다. 아니면 응답 `room.kind = "room"`을 받은
   로비가 방 토큰을 저장하고 방 탭(대기실)으로 옮긴다. 두 요청이 같은 방을 잡지 않도록 후보를 `select_for_update`로 잠그고, 자리도
   `guest_token IS NULL` 조건부 UPDATE로 채운다(갱신된 줄이 없으면 다음 후보로 넘어간다). 공개 방도 없으면 예전처럼 새 퀵 매치
-  대기실을 만들어 기다린다(대기 화면 · "매칭 취소"). 비공개 방은 퀵 매치에 잡히지 않는다. 앱 API(`simulator/quick`)는 예전 앱과의
-  호환을 위해 공개 방 배정을 쓰지 않는다.
+  대기실을 만들어 기다린다(대기 화면 · "매칭 취소"). 비공개 방은 퀵 매치에 잡히지 않는다. 앱 API(`simulator/quick`)는 본문 `rooms: true`를
+  보내는 앱(공개 방을 아는 버전)만 공개 방에 배정한다. 예전 앱은 응답 `kind`가 늘 `quick`이라고 여기므로 예전 동작 그대로다.
 - **덱 준비**: `preparation.players[side].character`(`name`, `img`, `icon_img`, `color`)는 상대에게도 온다. 준비 화면 머리에
   상대 캐릭터를 보여 준다. 덱 구성·손패 배치는 여전히 내 좌석에만 온다.
 - **상대 시작 패**: `setup_completed`의 `revealed_hand_cards`(`card_id`, `code`, `name`)로 기록 창에 "상대 시작 패"를 남긴다
@@ -701,10 +701,14 @@ API(모두 POST, JSON). 자리 토큰은 주소에 싣지 않고 본문 `token`�
 (`LumenGG/mobile_api/simulator.py`, 내부는 `play_rooms` 재사용). 본문·응답 모양은 위와 같고, 앱 응답에는 `play_url`이 절대 주소로 오며
 방(`kind = "room"`)에는 사이트 초대 링크 `invite_url`이 붙는다. 앱은 참가 중인 방(코드·토큰)을 기기에 저장해 화면을 떠났다 와도 이어 가고,
 대전이 시작되면 `play_url`을 WebView로 연다.
+방 탭은 웹과 같이 공개 범위(비공개 · 공개) 선택, 대기실의 공개 표시와 방장 전환, 공개 방 목록(방장 · 캐릭터 · 규칙 · 만든 시각 ·
+들어가기, 10초마다와 "새로고침")을 보여 준다. 퀵 매치가 공개 방에 넣어 주면(응답 `kind = "room"`) 방 탭 대기실로 옮기고,
+방장은 공개 방에 상대가 들어오면 진동으로 알림을 받는다.
 
 | 앱 주소 (`/api/mobile/v1/`) | 웹 주소 |
 |---|---|
 | `simulator/rooms` | `rooms/` |
-| `simulator/rooms/<code>/state·join·deck·ready·leave` | `rooms/<code>/…/` |
-| `simulator/quick` | `quick/` (본문 `formats` 목록, 예전 `format` 하나, 생략하면 endless) |
+| `simulator/rooms/<code>/state·join·deck·ready·leave·visibility` | `rooms/<code>/…/` |
+| `simulator/rooms/public` (GET) | `rooms/public/` (JWT가 있으면 내 방에 `mine`) |
+| `simulator/quick` | `quick/` (본문 `formats` 목록, 예전 `format` 하나, 생략하면 endless. `rooms: true`면 공개 방 빈자리 배정, 생략하면 안 함) |
 | `simulator/quick/status` (GET) | `quick/status/` |

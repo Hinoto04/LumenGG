@@ -104,8 +104,23 @@ def room_leave(request, body, code):
 
 
 @_room_endpoint
+def room_visibility(request, body, code):
+    """방장이 대기 중인 방을 공개·비공개로 바꾼다(본문 ``public``)."""
+    room = play_rooms.set_public(code, _token(body), body.get('public'))
+    return _room_response(request, room, _token(body))
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_rooms(request):
+    """공개 방 목록(웹 로비와 같다). 들어가기는 rooms/<code>/join."""
+    return Response({'ok': True, 'rooms': play_rooms.public_rooms(request.user)})
+
+
+@_room_endpoint
 def quick(request, body):
-    room, token = play_rooms.quick_match(request.user, body)
+    # 공개 방 배정은 그것을 아는 앱(본문 rooms: true)만 쓴다. 예전 앱은 응답 kind가 늘 quick이라고 여긴다.
+    room, token = play_rooms.quick_match(request.user, body, rooms=body.get('rooms') is True)
     return _room_response(request, room, token, status=201)
 
 

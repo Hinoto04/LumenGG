@@ -74,6 +74,8 @@ export interface RoomOptions {
 export interface RoomView {
   code: string;
   kind: RoomKind;
+  /** 공개 방인가(공개 방 목록·퀵 매치로 누구나 들어온다). 예전 서버는 보내지 않는다. */
+  public?: boolean;
   status: "waiting" | "started" | "closed";
   options: RoomOptions;
   seat: "host" | "guest" | null;
@@ -124,6 +126,44 @@ export function seatDeckText(seat: RoomSeat): string {
   if (!seat.present) return "상대를 기다리는 중…";
   if (!seat.deck) return "덱을 고르는 중";
   return seat.me && seat.deck.name ? `${seat.deck.character} · ${seat.deck.name}` : `${seat.deck.character} 덱`;
+}
+
+/** 공개 방 목록의 한 줄(서버 play_rooms.public_rooms). 토큰·덱 구성은 오지 않는다. */
+export interface PublicRoom {
+  code: string;
+  host_name: string;
+  character: string;
+  host_ready: boolean;
+  mode: string;
+  ready_timeout_seconds?: number | null;
+  effect_timeout_seconds?: number | null;
+  format?: MatchFormat | null;
+  created_at: string;
+  /** 내 계정이 만든 방(들어가기를 막는다) */
+  mine: boolean;
+}
+
+/** 공개 방 한 줄의 규칙 요약: "자동 판정 · 레디 10초 · 효과 선택 30초 · 단판" */
+export function publicRoomRules(row: PublicRoom): string {
+  const text = roomOptionsText({
+    mode: row.mode,
+    ready_timeout_seconds: row.ready_timeout_seconds ?? undefined,
+    effect_timeout_seconds: row.effect_timeout_seconds ?? undefined,
+  });
+  return row.format ? `${text} · ${matchFormatLabel(row.format)}` : text;
+}
+
+/**
+ * 방을 만든 지 얼마나 됐는지. 번역 키와 숫자를 돌려준다(화면에서 t(key).replace("{n}", n)).
+ * 시각을 읽지 못하면 null.
+ */
+export function createdAgo(value: string, now: number): { key: string; n: number } | null {
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return null;
+  const minutes = Math.max(0, Math.floor((now - time) / 60000));
+  if (minutes < 1) return { key: "방금", n: 0 };
+  if (minutes < 60) return { key: "{n}분 전", n: minutes };
+  return { key: "{n}시간 전", n: Math.floor(minutes / 60) };
 }
 
 /** 응답을 받은 뒤 할 일: 계속 기다림 / 대전 열기 / 방이 닫힘 */

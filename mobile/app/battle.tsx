@@ -10,6 +10,7 @@ import {
   fetchAiDecks,
   fetchPublicDecks,
   fetchActiveGames,
+  fetchPublicRooms,
   fetchRecords,
   joinRoom,
   joinedRoom,
@@ -25,6 +26,7 @@ import {
   savedDeckListView,
   rememberDeckListView,
   setRoomReady,
+  setRoomPublic,
   type ActiveGame,
   type AiDeck,
   type BattleMode,
@@ -33,6 +35,8 @@ import {
 } from "../src/battle";
 import {
   MATCH_FORMATS,
+  createdAgo,
+  publicRoomRules,
   matchFormatLabel,
   matchFormatsLabel,
   savedFormats,
@@ -44,6 +48,7 @@ import {
   seatDeckText,
   type JoinedRoom,
   type MatchFormat,
+  type PublicRoom,
   type QuickStatus,
   type RoomKind,
   type RoomResponse,
@@ -91,6 +96,7 @@ const TIMERS = [0, 10, 15, 30, 45, 60, 90, 120];
 const POLL_MS = 1500;
 /** 퀵 매치 메뉴의 대기 인원 갱신 주기 */
 const QUICK_COUNT_MS = 5000;
+const PUBLIC_ROOMS_MS = 10000;
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -280,7 +286,9 @@ function useRoom(onStart: (url: string, room: RoomView) => void) {
     setClosed(false);
     const from = generation.current;
     try {
-      apply(await call(), kind, from);
+      const data = await call();
+      // 퀵 매치가 공개 방의 빈자리에 넣어 주면 응답 kind가 "room"이다. 그 방은 방 탭의 대기실로 이어 간다.
+      apply(data, data.room.kind === "room" ? "room" : kind, from);
     } catch (exception) {
       setError(errorText(exception));
     }
@@ -469,6 +477,12 @@ export default function Battle() {
   // 여러 개를 고르면 그중 어느 방식이든 매칭된다.
   const [quickFormats, setQuickFormats] = useState<MatchFormat[]>(["single"]);
   const [quickCounts, setQuickCounts] = useState<QuickStatus | null>(null);
+  // 방 만들기의 공개 범위(기본 비공개)와 공개 방 목록(null은 불러오는 중).
+  const [isPublic, setIsPublic] = useState(false);
+  const [publicRooms, setPublicRooms] = useState<PublicRoom[] | null>(null);
+  const [publicRoomsFailed, setPublicRoomsFailed] = useState(false);
+  const [publicRoomsLoading, setPublicRoomsLoading] = useState(false);
+  const [publicRoomsAt, setPublicRoomsAt] = useState(() => Date.now());
 
   // 덱 고르기 목록의 필터·정렬. 앱 설정에 남겨 다음에도 쓴다.
   const [deckView, setDeckViewState] = useState<DeckListView>(DEFAULT_DECK_LIST_VIEW);
@@ -627,6 +641,38 @@ export default function Battle() {
       clearInterval(timer);
     };
   }, [quickIdle]);
+
+  // 공개 방 목록: 방 탭에서 방에 들어가 있지 않을 때 10초마다, 또는 "새로고침"으로 읽는다.
+  const roomIdle = tab === "room" && !joined;
+  const loadPublicRooms = useCallback(() => {
+    setPublicRoomsLoading(true);
+    return fetchPublicRooms()
+      .then((rows) => {
+        setPublicRooms(rows);
+        setPublicRoomsFailed(false);
+      })
+      .catch(() => setPublicRoomsFailed(true))
+      .finally(() => {
+        setPublicRoomsAt(Date.now());
+        setPublicRoomsLoading(false);
+      });
+  }, []);
+  useEffect(() => {
+    if (!roomIdle) return;
+    void loadPublicRooms();
+    const timer = setInterval(() => void loadPublicRooms(), PUBLIC_ROOMS_MS);
+    return () => clearInterval(timer);
+  }, [roomIdle, loadPublicRooms]);
+
+  // 방장: 공개 방에 상대가 들어오면 진동으로 알린다(목록·퀵 매치로 모르는 사람이 들어온다).
+  const guestPresent = !!room?.seats.guest.present;
+  const hadGuest = useRef(guestPresent);
+  useEffect(() => {
+    if (guestPresent && !hadGuest.current && room?.seat === "host" && room.status === "waiting") {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    }
+    hadGuest.current = guestPresent;
+  }, [guestPresent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadAiDecks = useCallback(() => {
     setAiFailed(false);
@@ -824,7 +870,25 @@ export default function Battle() {
           <Text selectable style={[styles.title, { fontSize: 30, letterSpacing: 4 }]}>
             {current.code}
           </Text>
-          <Text style={[styles.muted, { marginBottom: 10 }]}>{t(roomOptionsText(current.options))}</Text>
+          <Text style={[styles.muted, { marginBottom: 10 }]}>
+            {t(roomOptionsText(current.options))}
+            {current.options.format ? ` · ${t(matchFormatLabel(current.options.format))}` : ""}
+          </Text>
+          {current.public != null && (
+            <View style={[styles.row, { alignItems: "center", marginBottom: 10 }]}>
+              <Badge label={current.public ? "공개 방" : "비공개 방"} tone={current.public ? "success" : "neutral"} />
+              {current.seat === "host" && current.status === "waiting" && (
+                <Button
+                  label={current.public ? "비공개로 바꾸기" : "공개로 바꾸기"}
+                  size="sm"
+                  onPress={() => void lobby.act((target) => setRoomPublic(target, !current.public))}
+                />
+              )}
+            </View>
+          )}
+          {current.seat === "host" && current.public && !current.seats.guest.present && (
+            <Text style={[styles.muted, { marginBottom: 10 }]}>{t("공개 방 목록과 퀵 매치로 상대가 들어올 수 있습니다.")}</Text>
+          )}
           {current.invite_url ? (
             <Button
               label="초대 보내기"
@@ -900,6 +964,20 @@ export default function Battle() {
               {t("수동 대전은 규칙을 판정하지 않습니다. 카드 이동과 HP·FP를 직접 조작합니다.")}
             </Text>
           )}
+          <Text style={[styles.text, { fontWeight: "700", marginBottom: 6 }]}>{t("공개 범위")}</Text>
+          <Choices
+            values={[
+              { key: "private", label: t("비공개 방") },
+              { key: "public", label: t("공개 방") },
+            ]}
+            value={isPublic ? "public" : "private"}
+            onChange={(v) => setIsPublic(v === "public")}
+          />
+          <Text style={[styles.muted, { marginBottom: 10 }]}>
+            {isPublic
+              ? t("공개 방은 공개 방 목록과 퀵 매치로 누구나 들어올 수 있습니다.")
+              : t("비공개 방은 초대 링크나 코드로만 들어올 수 있습니다.")}
+          </Text>
           <Button
             label="방 만들기"
             icon="add-circle-outline"
@@ -914,6 +992,7 @@ export default function Battle() {
                     mode,
                     ready_timeout_seconds: readyTimer,
                     effect_timeout_seconds: effectTimer,
+                    public: isPublic,
                   }),
                 ),
               )
@@ -937,6 +1016,51 @@ export default function Battle() {
           />
         </View>
         {lobby.error ? <Notice text={lobby.error} /> : null}
+        <View style={styles.panel}>
+          <View style={[styles.row, { alignItems: "center", justifyContent: "space-between", marginBottom: 8 }]}>
+            <Text style={styles.title}>{t("공개 방 목록")}</Text>
+            <Button
+              label="새로고침"
+              icon="refresh"
+              size="sm"
+              disabled={publicRoomsLoading}
+              onPress={() => void loadPublicRooms()}
+            />
+          </View>
+          {publicRoomsFailed && !publicRooms ? (
+            <Text style={styles.muted}>{t("공개 방 목록을 불러오지 못했습니다.")}</Text>
+          ) : publicRooms == null ? (
+            <ActivityIndicator color={colors.accent} style={{ marginVertical: space.sm }} />
+          ) : publicRooms.length === 0 ? (
+            <Text style={styles.muted}>{t("기다리는 공개 방이 없습니다. 공개 방을 만들거나 퀵 매치를 해 보세요.")}</Text>
+          ) : (
+            publicRooms.map((row) => {
+              const ago = createdAgo(row.created_at, publicRoomsAt);
+              return (
+                <View key={row.code} style={battleStyles.publicRoom}>
+                  <CharacterAvatar character={characterNamed(row.character)} size={36} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.text, { fontWeight: "700" }]} numberOfLines={1}>
+                      {row.character || t("덱 미정")} · {row.host_name || t("플레이어")}
+                    </Text>
+                    <Text style={styles.muted} numberOfLines={2}>
+                      {t(publicRoomRules(row))}
+                      {row.host_ready ? ` · ${t("방장 준비 완료")}` : ""}
+                      {ago ? ` · ${t(ago.key).replace("{n}", String(ago.n))}` : ""}
+                    </Text>
+                  </View>
+                  <Button
+                    label={row.mine ? "내 방" : "들어가기"}
+                    variant="primary"
+                    size="sm"
+                    disabled={busy || row.mine}
+                    onPress={() => void run(() => lobby.enter("room", () => joinRoom(row.code, mine ?? undefined)))}
+                  />
+                </View>
+              );
+            })
+          )}
+        </View>
       </>
     );
 
@@ -1013,6 +1137,9 @@ export default function Battle() {
         </Text>
         <Text style={[styles.muted, { marginTop: 4 }]}>
           {t("덱과 진행 방식을 정하면 고른 방식 중 하나로 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}
+        </Text>
+        <Text style={[styles.muted, { marginTop: 4 }]}>
+          {t("기다리는 상대가 없으면 공개 방의 빈자리에 들어가고, 공개 방도 없으면 새로 기다립니다.")}
         </Text>
         {quickCounts != null && (
           <Text style={[styles.muted, { marginTop: 4 }]}>
@@ -1121,6 +1248,14 @@ export default function Battle() {
 }
 
 const battleStyles = StyleSheet.create({
+  publicRoom: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingVertical: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
   deckScope: {
     marginBottom: space.sm,
   },

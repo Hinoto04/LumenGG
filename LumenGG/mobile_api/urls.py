@@ -19,6 +19,8 @@ urlpatterns = [
     path('simulator/records', simulator.records),
     path('simulator/active', simulator.active),
     path('simulator/rooms', simulator.room_create),
+    path('simulator/rooms/public', simulator.public_rooms),
+    path('simulator/rooms/<str:code>/visibility', simulator.room_visibility),
     path('simulator/rooms/<str:code>/state', simulator.room_state),
     path('simulator/rooms/<str:code>/join', simulator.room_join),
     path('simulator/rooms/<str:code>/deck', simulator.room_deck),

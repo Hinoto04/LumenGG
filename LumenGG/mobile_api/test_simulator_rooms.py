@@ -118,3 +118,41 @@ class MobileSimulatorRoomTests(TestCase):
         polled = self.post(first, f'rooms/{code}/state', {'token': waiting.data['token']})
         self.assertIn('seat=p1', polled.data['room']['play_url'])
         self.assertTrue(polled.data['room']['play_url'].startswith('http'))
+
+    def test_app_public_room_is_listed_and_joined_by_quick_match(self):
+        host_user = User.objects.create_user(username='app-public-host', password='pw')
+        host = jwt_client(host_user)
+        created = self.post(host, 'rooms', {'deck_id': self.decks[0].id, 'mode': 'automatic', 'public': True})
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertTrue(created.data['room']['public'])
+        code, host_token = created.data['room']['code'], created.data['token']
+
+        listed = jwt_client().get(f'{BASE}/rooms/public')
+        self.assertEqual([row['code'] for row in listed.data['rooms']], [code])
+        self.assertTrue(host.get(f'{BASE}/rooms/public').data['rooms'][0]['mine'])
+
+        # 예전 앱(rooms를 보내지 않음)의 퀵 매치는 공개 방에 들어가지 않는다.
+        old_app = self.post(jwt_client(), 'quick', {'deck_id': self.decks[1].id})
+        self.assertEqual(old_app.data['room']['kind'], 'quick')
+        self.post(jwt_client(), f"rooms/{old_app.data['room']['code']}/leave", {'token': old_app.data['token']})
+
+        matched = self.post(jwt_client(), 'quick', {'deck_id': self.decks[1].id, 'formats': ['single'], 'rooms': True})
+        self.assertEqual(matched.data['room']['code'], code)
+        self.assertEqual(matched.data['room']['kind'], 'room')
+        self.assertTrue(matched.data['room']['seats']['guest']['ready'])
+        self.assertIn('invite_url', matched.data['room'])
+        self.assertEqual(jwt_client().get(f'{BASE}/rooms/public').data['rooms'], [])
+
+        started = self.post(host, f'rooms/{code}/ready', {'token': host_token, 'ready': True})
+        self.assertEqual(started.data['room']['status'], 'started')
+
+    def test_app_host_switches_room_visibility(self):
+        host = jwt_client()
+        created = self.post(host, 'rooms', {'mode': 'automatic'})
+        code, token = created.data['room']['code'], created.data['token']
+        self.assertFalse(created.data['room']['public'])
+        changed = self.post(host, f'rooms/{code}/visibility', {'token': token, 'public': True})
+        self.assertTrue(changed.data['room']['public'])
+        self.assertTrue(SimulatorRoom.objects.get(code=code).is_public)
+        refused = self.post(jwt_client(), f'rooms/{code}/visibility', {'token': 'nope', 'public': False})
+        self.assertEqual(refused.status_code, 400)

@@ -1,5 +1,5 @@
 import { BASE_URL, request } from "./api";
-import type { JoinedRoom, MatchFormat, QuickStatus, RoomResponse } from "./battle-room";
+import type { JoinedRoom, MatchFormat, PublicRoom, QuickStatus, RoomResponse } from "./battle-room";
 import { preference, setPreference } from "./storage";
 import { deckListView, type DeckListView } from "./deck-list-view";
 
@@ -113,6 +113,8 @@ export interface RoomCreateRequest {
   mode: BattleMode;
   ready_timeout_seconds: number;
   effect_timeout_seconds: number;
+  /** 공개 방: 공개 방 목록과 퀵 매치로 누구나 들어온다. 생략하면 비공개(초대 링크·코드로만). */
+  public?: boolean;
 }
 
 export const createRoom = (body: RoomCreateRequest) => post("/simulator/rooms", { ...body });
@@ -123,12 +125,22 @@ export const chooseRoomDeck = (room: JoinedRoom, deckId: number) =>
 export const setRoomReady = (room: JoinedRoom, ready: boolean) =>
   post(roomPath(room.code, "ready"), { token: room.token, ready });
 export const leaveRoom = (room: JoinedRoom) => post(roomPath(room.code, "leave"), { token: room.token });
+/** 방장: 대기 중인 방을 공개·비공개로 바꾼다. */
+export const setRoomPublic = (room: JoinedRoom, value: boolean) =>
+  post(roomPath(room.code, "visibility"), { token: room.token, public: value });
+
+/** 들어갈 수 있는 공개 방(대기 중 · 빈자리 · 방장 접속 중). 로그인하면 내 방에 mine이 붙는다. */
+export async function fetchPublicRooms(): Promise<PublicRoom[]> {
+  const data = await request("/simulator/rooms/public");
+  return data.rooms ?? [];
+}
 /**
  * formats: 받아들일 방식(하나 이상). 고른 방식이 하나라도 겹치는 상대와 짝을 짓는다.
  * 방식을 보내지 않는 예전 앱은 서버가 무한(endless)으로 짝을 짓는다.
  */
 export const quickMatch = (deckId: number, formats: MatchFormat[]) =>
-  post("/simulator/quick", { deck_id: deckId, formats });
+  // rooms: 기다리는 상대가 없으면 공개 방의 빈자리에 들어간다(응답 room.kind가 "room"이 된다).
+  post("/simulator/quick", { deck_id: deckId, formats, rooms: true });
 
 export async function quickStatus(): Promise<QuickStatus> {
   return request("/simulator/quick/status", {}, false);
