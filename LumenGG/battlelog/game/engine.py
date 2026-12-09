@@ -6,7 +6,6 @@ transaction.  Browser clients and future AI players use the same legal-action
 contract.
 """
 
-import copy
 import hashlib
 import json
 import random
@@ -16,6 +15,7 @@ from datetime import datetime, timedelta, timezone as datetime_timezone
 
 from .effects import EffectResolver, EffectResolutionError, card_matches, condition_matches, resolve_value
 from .card_identity import PASSIVE_CARD_TYPE, is_passive_card, normalize_passive_card
+from .fastcopy import deepcopy as fast_deepcopy
 from .spec import (
     ALL_ZONES,
     DEFAULT_EFFECT_CHOICE_SECONDS,
@@ -366,17 +366,17 @@ class AutomaticGameEngine:
     """Ruleset-pinned automatic simulator engine."""
 
     def __init__(self, state, ruleset, *, version=1, now=None, events=None, seed=''):
-        self.state = copy.deepcopy(state or {})
+        self.state = fast_deepcopy(state or {})
         # Published cached rulesets are immutable snapshots. Ad-hoc rulesets
         # remain defensively copied because tests/editors may mutate them.
         self.ruleset = (
             ruleset
             if getattr(ruleset, '_automatic_immutable_ruleset', False)
-            else copy.deepcopy(ruleset or {})
+            else fast_deepcopy(ruleset or {})
         )
         self.version = int(version or 1)
         self.now = _as_datetime(now) or _utc_now()
-        self.events = copy.deepcopy(events or [])
+        self.events = fast_deepcopy(events or [])
         self.seed = str(self.state.get('random_seed') or seed or 'lumen-automatic')
         self._ensure_state()
         self.resolver = EffectResolver(self)
@@ -387,7 +387,7 @@ class AutomaticGameEngine:
         run_startup=True,
     ):
         """Turn the existing simulator zones/HP/FP payload into automatic state."""
-        state = copy.deepcopy(base_state or {})
+        state = fast_deepcopy(base_state or {})
         state['turn'] = max(1, _number(state.get('turn'), 1))
         state['phase'] = 'lumen'
         first = state.get('priority_player')
@@ -431,9 +431,9 @@ class AutomaticGameEngine:
             'catch': None,
             'winner': None,
             'reason': '',
-            'settings': copy.deepcopy(settings or {}),
+            'settings': fast_deepcopy(settings or {}),
             'initial_passive_states': {
-                side: copy.deepcopy(((state.get('players') or {}).get(side) or {}).get('passive_state') or {})
+                side: fast_deepcopy(((state.get('players') or {}).get(side) or {}).get('passive_state') or {})
                 for side in PLAYER_SIDES
             },
             'command_count': 0,
@@ -507,7 +507,7 @@ class AutomaticGameEngine:
                     if definition.get('token_key'):
                         card['token_key'] = definition['token_key']
                     if definition.get('token_usage'):
-                        card['token_usage'] = copy.deepcopy(
+                        card['token_usage'] = fast_deepcopy(
                             definition['token_usage']
                         )
                     self._apply_card_form(card, zone, definition=definition)
@@ -562,7 +562,7 @@ class AutomaticGameEngine:
             # Older automatic documents did not persist the initial passive
             # snapshot. Their current state is the safest recovery baseline.
             'initial_passive_states': {
-                side: copy.deepcopy((self.state['players'].get(side) or {}).get('passive_state') or {})
+                side: fast_deepcopy((self.state['players'].get(side) or {}).get('passive_state') or {})
                 for side in PLAYER_SIDES
             },
             'command_count': 0,
@@ -570,7 +570,7 @@ class AutomaticGameEngine:
             'id_counter': 0,
         }
         for key, value in defaults.items():
-            engine.setdefault(key, copy.deepcopy(value))
+            engine.setdefault(key, fast_deepcopy(value))
         for passive_state in (engine.get('initial_passive_states') or {}).values():
             self._normalize_passive_state_keys(passive_state)
         for side in PLAYER_SIDES:
@@ -596,7 +596,7 @@ class AutomaticGameEngine:
             # writes the legacy key. In that case the legacy entry is the
             # latest user-arranged value, so merge all of its runtime fields
             # (count/value/note as well as label) into the canonical state.
-            current.update(copy.deepcopy(legacy))
+            current.update(fast_deepcopy(legacy))
 
     @property
     def engine_state(self):
@@ -655,7 +655,7 @@ class AutomaticGameEngine:
             'id': self._next_id('event'),
             'type': str(event_type),
             'actor': actor,
-            'payload': copy.deepcopy(payload or {}),
+            'payload': fast_deepcopy(payload or {}),
             'visibility': visibility,
             'created_at': self.now.isoformat(),
         }
@@ -678,7 +678,7 @@ class AutomaticGameEngine:
     # Legal actions and command dispatch
 
     def _action(self, action_type, *, label='', payload=None, **extra):
-        core = {'type': action_type, 'payload': copy.deepcopy(payload or {})}
+        core = {'type': action_type, 'payload': fast_deepcopy(payload or {})}
         encoded = json.dumps(
             {'state': self._action_revision(), **core},
             ensure_ascii=False,
@@ -931,7 +931,7 @@ class AutomaticGameEngine:
         action = legal.get(str(action_id or ''))
         if not action:
             raise IllegalAction('현재 합법 행동이 아니거나 만료된 action_id입니다.')
-        selections = copy.deepcopy(selections or {})
+        selections = fast_deepcopy(selections or {})
         self.engine_state['command_count'] = _number(self.engine_state.get('command_count')) + 1
         self.engine_state['resolution_steps'] = 0
         self.emit('command', role, {
@@ -989,9 +989,9 @@ class AutomaticGameEngine:
                     selection['ignore_damage_penalty'],
                     selection['ignore_speed'],
                 ])
-                self.emit('combo_first_unavailable', role, copy.deepcopy(selection))
+                self.emit('combo_first_unavailable', role, fast_deepcopy(selection))
             else:
-                self.emit('combo_first_selected', role, copy.deepcopy(combo['initial_selection']))
+                self.emit('combo_first_selected', role, fast_deepcopy(combo['initial_selection']))
         elif action_type == 'cancel_combo_first':
             combo = self.engine_state.get('combo') or {}
             if combo.get('owner') != role or not combo.get('initial_selection'):
@@ -1792,7 +1792,7 @@ class AutomaticGameEngine:
                 for set_card in self._zone(side, 'battle'):
                     if set_card.get('attached_to') == instance_id:
                         set_card['face_up'] = True
-                battle[side] = {'card': copy.deepcopy(card), 'instance_id': instance_id}
+                battle[side] = {'card': fast_deepcopy(card), 'instance_id': instance_id}
             self.engine_state['battle'] = battle
             battle['starting_fp'] = {
                 side: _number(self.state['players'][side].get('fp')) for side in PLAYER_SIDES
@@ -2136,8 +2136,8 @@ class AutomaticGameEngine:
                 'turn': int(self.state.get('turn') or 1),
                 'player': side,
                 'result': result.get(side),
-                'card': copy.deepcopy(battle[side]['card']),
-                'opponent_card': copy.deepcopy(battle[opponent(side)]['card']),
+                'card': fast_deepcopy(battle[side]['card']),
+                'opponent_card': fast_deepcopy(battle[opponent(side)]['card']),
             }
             if side in special_dodges and result.get(side) != 'dodge':
                 entry['dodged'] = True
@@ -2371,7 +2371,7 @@ class AutomaticGameEngine:
             cost = rule.get('cost') or {}
             operation = cost.get('operation')
             selector = {
-                **copy.deepcopy(cost.get('selector') or {}),
+                **fast_deepcopy(cost.get('selector') or {}),
                 'as_operation': operation,
             }
             options = self.selector_options(selector, context)
@@ -2406,8 +2406,8 @@ class AutomaticGameEngine:
                 continuation={
                     'type': 'defense_cost', 'side': side,
                     'card_instance_id': defense.get('instance_id'),
-                    'rule_index': rule_index, 'cost': copy.deepcopy(cost),
-                    'context': copy.deepcopy(context),
+                    'rule_index': rule_index, 'cost': fast_deepcopy(cost),
+                    'context': fast_deepcopy(context),
                 },
             )
             return True
@@ -2845,7 +2845,7 @@ class AutomaticGameEngine:
                 'special_combo': bool(special),
             }
             if source_card:
-                combo_context['source_card'] = copy.deepcopy(source_card)
+                combo_context['source_card'] = fast_deepcopy(source_card)
             if not special:
                 # A printed Hit/Counter Combo begins with its ready Technique
                 # already used as the first Combo card.  Lumen/passive effects
@@ -2870,7 +2870,7 @@ class AutomaticGameEngine:
                 'special_combo': False,
             }
             if source_card:
-                entry_context['source_card'] = copy.deepcopy(source_card)
+                entry_context['source_card'] = fast_deepcopy(source_card)
             self._fire('combo_time_start', entry_context)
 
     def _combo_grant_can_open(self, item):
@@ -2968,7 +2968,7 @@ class AutomaticGameEngine:
     def _combo_grant_previews(spec, role, source_id):
         previews = []
         for modifier in (spec or {}).get('modifiers') or []:
-            resolved = copy.deepcopy(modifier)
+            resolved = fast_deepcopy(modifier)
             resolved.update({
                 'op': 'modify_combo', 'controller': role, 'player': role,
                 'source': source_id, 'proposal_preview': True,
@@ -3050,13 +3050,13 @@ class AutomaticGameEngine:
         self.engine_state['step'] = 'combo_end'
         self.engine_state['pipeline'] = {
             'kind': 'combo_end', 'stage': 'owner_effects',
-            'combo': copy.deepcopy(combo),
+            'combo': fast_deepcopy(combo),
         }
 
     def _advance_combo_end_pipeline(self, pipeline):
         combo = pipeline.get('combo') or {}
         owner = combo.get('owner')
-        combo_used = copy.deepcopy(combo.get('used') or [])
+        combo_used = fast_deepcopy(combo.get('used') or [])
         combo_card_instance_ids = [
             *([combo.get('source')] if combo.get('source') else []),
             *combo_used,
@@ -3214,7 +3214,7 @@ class AutomaticGameEngine:
         if grant is None:
             return actions
         card, ability = grant
-        granted_combo = copy.deepcopy(combo)
+        granted_combo = fast_deepcopy(combo)
         granted_combo['proposal_modifiers'] = [
             *(combo.get('proposal_modifiers') or []),
             *self._combo_grant_previews(
@@ -3272,7 +3272,7 @@ class AutomaticGameEngine:
         added = False
         for action in granted:
             if action.get('type') == 'select_combo_followup':
-                payload = copy.deepcopy(action.get('payload') or {})
+                payload = fast_deepcopy(action.get('payload') or {})
                 if payload.get('card_instance_id') in normal_followups:
                     continue
                 payload['proposal']['link_grant'] = {
@@ -3731,7 +3731,7 @@ class AutomaticGameEngine:
                             if not legal:
                                 continue
                             next_projected = {
-                                **copy.deepcopy(projected),
+                                **fast_deepcopy(projected),
                                 'next_penalty': _number(
                                     projected.get('next_penalty'), 100,
                                 ) + 100,
@@ -3750,7 +3750,7 @@ class AutomaticGameEngine:
                                     use_optional_speed_ignore=speed_ignore,
                                 )
                             )
-                            projected_usage_counts = copy.deepcopy(
+                            projected_usage_counts = fast_deepcopy(
                                 projected.get(
                                     'projected_limited_usage_counts',
                                 ) or {}
@@ -3798,7 +3798,7 @@ class AutomaticGameEngine:
                                 [*proposed_rule_sets, combo_rules],
                             )
 
-        proposal_seed = copy.deepcopy(combo)
+        proposal_seed = fast_deepcopy(combo)
         # The Technique which opened Combo Time does not constrain the
         # 2-Combo speed.  The speed chain starts with the selected 2-Combo
         # Technique and is enforced for its follow-up from there.
@@ -3862,7 +3862,7 @@ class AutomaticGameEngine:
                         'source_zone': (
                             (payload.get('source_zones') or [None, None])[1]
                         ),
-                        'proposal': copy.deepcopy(payload),
+                        'proposal': fast_deepcopy(payload),
                     },
                     card=self._private_action_card(second),
                     choice_speed=speeds[1],
@@ -4076,8 +4076,8 @@ class AutomaticGameEngine:
             options=options, minimum=minimum, maximum=maximum, default=[],
             continuation={
                 'type': 'combo_speed_cost',
-                'cost': copy.deepcopy(cost),
-                'context': copy.deepcopy(context),
+                'cost': fast_deepcopy(cost),
+                'context': fast_deepcopy(context),
                 'card_instance_id': card.get('instance_id'),
                 'cost_paid_for': cost_paid_for,
                 'play': {
@@ -4162,7 +4162,7 @@ class AutomaticGameEngine:
         # and declared-Speed calculation use a source-less projection.
         legality_combo = combo
         if not combo.get('special') and not (combo.get('used') or []):
-            legality_combo = copy.deepcopy(combo)
+            legality_combo = fast_deepcopy(combo)
             legality_combo.pop('last_speed', None)
         instance_id = card_ids[0]
         self._refresh_continuous_rules()
@@ -4247,7 +4247,7 @@ class AutomaticGameEngine:
                     ),
                 })
         penalty = _number(combo.get('next_penalty'), 100)
-        previous_combo_card = copy.deepcopy(self._combo_last_card(combo))
+        previous_combo_card = fast_deepcopy(self._combo_last_card(combo))
         previous_combo_speed = combo.get('last_speed')
         projected_card, combo_rules, borrow_rule = self._combo_candidate_projection(
             role, card, legality_combo,
@@ -4321,7 +4321,7 @@ class AutomaticGameEngine:
         self.engine_state['pipeline'] = {
             'kind': 'combo_resolution', 'stage': 'use', 'owner': role,
             'timing_order': 'use_before_combo',
-            'card_instance_id': instance_id, 'card': copy.deepcopy(card),
+            'card_instance_id': instance_id, 'card': fast_deepcopy(card),
             'source_from_zone': found_zone,
             'penalty': penalty, 'damage': 0, 'remaining_ids': card_ids[1:],
             'remaining_speeds': combo_speeds[1:], 'combo_speed': selected_speed,
@@ -4329,7 +4329,7 @@ class AutomaticGameEngine:
             'remaining_ignore_speed': ignore_speed[1:],
             'used_optional_ignore_damage_penalty': use_optional_penalty_rule,
             'used_optional_ignore_speed': use_optional_speed_rule,
-            'combo_rules': copy.deepcopy(combo_rules),
+            'combo_rules': fast_deepcopy(combo_rules),
             'previous_combo_card': previous_combo_card,
             'previous_combo_speed': previous_combo_speed,
         }
@@ -4416,7 +4416,7 @@ class AutomaticGameEngine:
             'source_from_zone': pipeline.get('source_from_zone'),
             'combo_number': self._current_combo_number(combo),
             'combo_speed': pipeline.get('combo_speed'),
-            'combo_previous_card': copy.deepcopy(
+            'combo_previous_card': fast_deepcopy(
                 pipeline.get('previous_combo_card'),
             ),
             'combo_previous_speed': pipeline.get('previous_combo_speed'),
@@ -4471,7 +4471,7 @@ class AutomaticGameEngine:
             ):
                 return self._interrupt_combo_resolution(pipeline, 'source_card_left_battle')
             pipeline['stage'] = 'after_use'
-            rules_combo = copy.deepcopy(combo)
+            rules_combo = fast_deepcopy(combo)
             used = list(rules_combo.get('used') or [])
             if used and used[-1] == pipeline.get('card_instance_id'):
                 rules_combo['used'] = used[:-1]
@@ -4974,14 +4974,14 @@ class AutomaticGameEngine:
         if getattr(self, '_combo_simulation', False) or not card_id:
             return None
         sim = type(self)(
-            copy.deepcopy(self.state), self.ruleset, version=self.version,
+            fast_deepcopy(self.state), self.ruleset, version=self.version,
             now=self.now, events=[], seed=self.seed,
         )
         sim._combo_simulation = True
         # 2번째 카드를 이어 낼 자리이므로 콤보 타임을 끝내지 않는다.
         sim._reopen_required_combo_followup = lambda *_args, **_kwargs: True
         # 콤보 타임을 열 수 있는지 미리 보는 경우에는 아직 콤보가 없다.
-        projected = copy.deepcopy(combo or {})
+        projected = fast_deepcopy(combo or {})
         projected.pop('proposal_modifiers', None)
         projected['proposal_submitted'] = False
         if projected.get('owner') == role:
@@ -5045,7 +5045,7 @@ class AutomaticGameEngine:
         # 사용 조건을 본다(_combo_actions가 시뮬레이션 엔진을 넘겨준다).
         check_engine = getattr(self, '_combo_followup_check_engine', None) or self
         projected_counters = (
-            copy.deepcopy(
+            fast_deepcopy(
                 ((combo.get('counter_overrides') or {}).get(role) or {})
             )
             if check_engine is self else {}
@@ -5057,7 +5057,7 @@ class AutomaticGameEngine:
         for counter_key, projected_count in projected_counters.items():
             originals[counter_key] = (
                 counter_key in passive_state,
-                copy.deepcopy(passive_state.get(counter_key)),
+                fast_deepcopy(passive_state.get(counter_key)),
             )
             passive_state.setdefault(counter_key, {})['count'] = _number(
                 projected_count,
@@ -5076,7 +5076,7 @@ class AutomaticGameEngine:
             if counter_key not in originals:
                 originals[counter_key] = (
                     counter_key in passive_state,
-                    copy.deepcopy(passive_state.get(counter_key)),
+                    fast_deepcopy(passive_state.get(counter_key)),
                 )
             state_entry = passive_state.setdefault(counter_key, {})
             before_count = _number(state_entry.get('count'))
@@ -5207,7 +5207,7 @@ class AutomaticGameEngine:
             projection = rule.get('project_damage_from_selector')
             if not isinstance(projection, dict):
                 continue
-            selector = copy.deepcopy(projection.get('selector') or {})
+            selector = fast_deepcopy(projection.get('selector') or {})
             if not selector:
                 continue
             # During the real Use timing the candidate has already left Hand.
@@ -5231,7 +5231,7 @@ class AutomaticGameEngine:
             # A choice may display operation-protected cards so the player can
             # satisfy its required count, but only cards the operation can
             # actually move contribute to the established damage (Q&A 197).
-            contributing_selector = copy.deepcopy(selector)
+            contributing_selector = fast_deepcopy(selector)
             contributing_selector['include_operation_blocked'] = False
             contributing_ids = {
                 option.get('id')
@@ -5313,7 +5313,7 @@ class AutomaticGameEngine:
             if not condition_matches(rule.get('condition'), condition_state, static_context):
                 continue
             rules.append({
-                **copy.deepcopy(rule), 'controller': role, 'player': role,
+                **fast_deepcopy(rule), 'controller': role, 'player': role,
                 'source': card.get('instance_id'),
             })
         modifiers = [
@@ -5497,10 +5497,10 @@ class AutomaticGameEngine:
                     )
                 ):
                     continue
-                resolved = copy.deepcopy(effect)
+                resolved = fast_deepcopy(effect)
                 if resolved.pop('after_source', False):
                     resolved['after_where'] = {
-                        **copy.deepcopy(resolved.get('after_where') or {}),
+                        **fast_deepcopy(resolved.get('after_where') or {}),
                         'instance_id': card.get('instance_id'),
                     }
                 target = resolved.get('player')
@@ -5528,7 +5528,7 @@ class AutomaticGameEngine:
         After-use counter gain (Q&A 625), while execution still rechecks the
         real state before each card.
         """
-        overrides = copy.deepcopy(combo.get('counter_overrides') or {})
+        overrides = fast_deepcopy(combo.get('counter_overrides') or {})
         player_overrides = overrides.setdefault(role, {})
 
         def current(counter_key):
@@ -5618,7 +5618,7 @@ class AutomaticGameEngine:
         if found_owner != opponent(role):
             return projected, rules, initial_borrow
 
-        negated_seed = copy.deepcopy(card)
+        negated_seed = fast_deepcopy(card)
         negated_seed['numbered_effects_negated'] = True
         negated_projected = self._project_card_for_use(
             negated_seed, role, 'combo',
@@ -6078,7 +6078,7 @@ class AutomaticGameEngine:
                         'card': card, 'catch_rule_index': rule_index,
                         'optional_fixed_speed': optional_speed,
                         'fixed_speed': optional_speed,
-                        'counter_cost': copy.deepcopy(
+                        'counter_cost': fast_deepcopy(
                             rule.get('counter_cost') or {},
                         ),
                     })
@@ -6334,9 +6334,9 @@ class AutomaticGameEngine:
             })
         self.engine_state['pipeline'] = {
             'kind': 'catch_resolution', 'stage': 'use', 'owner': role,
-            'card_instance_id': instance_id, 'card': copy.deepcopy(card),
-            'grant': copy.deepcopy(catch),
-            'catch_rules': copy.deepcopy(applied_catch_rules),
+            'card_instance_id': instance_id, 'card': fast_deepcopy(card),
+            'grant': fast_deepcopy(catch),
+            'catch_rules': fast_deepcopy(applied_catch_rules),
             'catch_rule_index': catch_rule_index,
             'fixed_speed': (
                 _number(fixed_speed) if fixed_speed is not None else None
@@ -6412,7 +6412,7 @@ class AutomaticGameEngine:
                 'timing': item.get('timing') or event,
                 'visibility': 'public', 'active_zones': ['battle'],
                 'trigger': {'event': event},
-                'effects': copy.deepcopy(effects),
+                'effects': fast_deepcopy(effects),
             })
         if not abilities:
             return None
@@ -6433,7 +6433,7 @@ class AutomaticGameEngine:
                 else self.card_stat(card, 'frame', role, include_fp=False)
             ),
             'catch_rule_index': pipeline.get('catch_rule_index'),
-            'counter_spend_exemptions': copy.deepcopy(
+            'counter_spend_exemptions': fast_deepcopy(
                 pipeline.get('counter_spend_exemptions') or [],
             ),
         }
@@ -6590,7 +6590,7 @@ class AutomaticGameEngine:
                     'use_context': 'catch',
                 }
                 if live_source:
-                    combo_context['source_card'] = copy.deepcopy(live_source)
+                    combo_context['source_card'] = fast_deepcopy(live_source)
                 self._fire('combo', combo_context)
                 return not self.is_waiting
             printed_combo = {
@@ -6632,7 +6632,7 @@ class AutomaticGameEngine:
             if self.is_waiting:
                 self.engine_state['pipeline'] = {
                     'kind': 'catch_end', 'stage': 'done',
-                    'catch': copy.deepcopy(catch),
+                    'catch': fast_deepcopy(catch),
                 }
                 self.engine_state['step'] = 'catch_resolution'
                 return
@@ -6658,8 +6658,8 @@ class AutomaticGameEngine:
         context = {
             'controller': catch.get('owner'),
             'source_card_instance_id': source_id,
-            'source_card': copy.deepcopy(source_card),
-            'catch_card': copy.deepcopy(catch_card),
+            'source_card': fast_deepcopy(source_card),
+            'catch_card': fast_deepcopy(catch_card),
             'catch_card_instance_id': (catch_card or {}).get('instance_id'),
             'catch_declined': bool(declined),
             'source_only_event': True,
@@ -6735,14 +6735,14 @@ class AutomaticGameEngine:
                     self.engine_state['catch'] = next_catch
                     self.engine_state['pipeline'] = {
                         'kind': 'catch_end', 'stage': 'done',
-                        'catch': copy.deepcopy(next_catch),
+                        'catch': fast_deepcopy(next_catch),
                     }
                     self.engine_state['step'] = 'catch_resolution'
                     return
                 continue
             self.engine_state['catch'] = next_catch
             self.engine_state['step'] = 'catch'
-            self.emit('catch_started', next_catch.get('owner'), copy.deepcopy(next_catch))
+            self.emit('catch_started', next_catch.get('owner'), fast_deepcopy(next_catch))
             return
 
         history = self.engine_state.setdefault('catch_fp_history', [])
@@ -6769,7 +6769,7 @@ class AutomaticGameEngine:
                 continue
             self.engine_state['catch'] = next_catch
             self.engine_state['step'] = 'catch'
-            self.emit('catch_started', side, copy.deepcopy(next_catch))
+            self.emit('catch_started', side, fast_deepcopy(next_catch))
             return
 
         self.engine_state['catch'] = None
@@ -6871,7 +6871,7 @@ class AutomaticGameEngine:
                 self.emit('card_broken', card_owner, {'card_instance_id': instance_id, 'reason': 'defense_over'})
                 self._fire('card_broken', {
                     'controller': card_owner, 'source_card_instance_id': instance_id,
-                    'source_card': copy.deepcopy(card), 'reason': 'defense_over',
+                    'source_card': fast_deepcopy(card), 'reason': 'defense_over',
                 })
             else:
                 self.move_card(instance_id, destination, to_player=card_owner, reason='battle_cleanup')
@@ -7187,7 +7187,7 @@ class AutomaticGameEngine:
 
     def _observed_clock(self):
         """화면용 제한 시간. 기기 시계가 서버와 달라도 맞도록 남은 밀리초를 함께 보낸다."""
-        clock = copy.deepcopy(self.engine_state.get('clock'))
+        clock = fast_deepcopy(self.engine_state.get('clock'))
         if clock and not clock.get('paused'):
             deadline = _as_datetime(clock.get('deadline'))
             if deadline is not None:
@@ -7249,7 +7249,7 @@ class AutomaticGameEngine:
         for index, option in enumerate(options or []):
             if isinstance(option, dict):
                 option_id = str(option.get('id') if option.get('id') is not None else index)
-                normalized.append({**copy.deepcopy(option), 'id': option_id})
+                normalized.append({**fast_deepcopy(option), 'id': option_id})
             else:
                 normalized.append({'id': str(option), 'label': str(option)})
         if minimum > len(normalized) or maximum < minimum:
@@ -7259,7 +7259,7 @@ class AutomaticGameEngine:
             'options': normalized, 'minimum': int(minimum), 'maximum': int(maximum),
             'default': [str(item) for item in (default or [])], 'optional': bool(optional),
             'distinct_by': distinct_by,
-            'continuation': copy.deepcopy(continuation or {}), 'created_at': self.now.isoformat(),
+            'continuation': fast_deepcopy(continuation or {}), 'created_at': self.now.isoformat(),
         }
         identical_tokens = (
             self._interchangeable_token_ids(normalized, int(minimum))
@@ -7274,7 +7274,7 @@ class AutomaticGameEngine:
             decision['hidden_options'] = hidden_options
         if unavailable:
             # 고를 수 없는 선택지는 이유와 함께 따로 보여 준다(제출 검증·AI는 options만 본다).
-            decision['unavailable_options'] = copy.deepcopy(unavailable)
+            decision['unavailable_options'] = fast_deepcopy(unavailable)
         source = _decision_source(continuation)
         if source:
             # 어느 카드의 어떤 능력에 대한 선택인지. 선택자 본인에게만 보이며
@@ -7359,7 +7359,7 @@ class AutomaticGameEngine:
         if decision.get('owner') != role:
             return []
         return self._public_decision_options(
-            decision, copy.deepcopy(decision.get('options') or []),
+            decision, fast_deepcopy(decision.get('options') or []),
         )
 
     def _submit_decision(self, role, decision_id, selected):
@@ -7436,7 +7436,7 @@ class AutomaticGameEngine:
                 continue
             selected_card = self._find_card(str(selected_id))
             selected_options.append({
-                key: copy.deepcopy(value)
+                key: fast_deepcopy(value)
                 for key, value in {
                     'id': str(selected_id),
                     'label': option.get('label') or str(selected_id),
@@ -7552,7 +7552,7 @@ class AutomaticGameEngine:
                 })
                 self.engine_state.setdefault('domain_queue', []).append({
                     'kind': 'play_resume', 'role': decision.get('owner'),
-                    'play': copy.deepcopy(continuation.get('play') or {}),
+                    'play': fast_deepcopy(continuation.get('play') or {}),
                 })
             else:
                 self.emit('play_cost_failed', decision.get('owner'), {
@@ -7635,7 +7635,7 @@ class AutomaticGameEngine:
                     'operation': cost.get('operation'),
                     'selected': successful,
                 })
-                play = copy.deepcopy(continuation.get('play') or {})
+                play = fast_deepcopy(continuation.get('play') or {})
                 play['cost_paid_for'] = continuation.get('cost_paid_for')
                 play['speed_cost_paid_for'] = source_id
                 self.engine_state.setdefault('domain_queue', []).append({
@@ -7656,7 +7656,7 @@ class AutomaticGameEngine:
             operation = cost.get('operation')
             cost_context = continuation.get('context') or {}
             selector = {
-                **copy.deepcopy(cost.get('selector') or {}),
+                **fast_deepcopy(cost.get('selector') or {}),
                 'as_operation': operation,
             }
             current_options = {
@@ -7935,7 +7935,7 @@ class AutomaticGameEngine:
             return False
         attacker = opponent(defender)
         catch_id = pipeline.get('card_instance_id')
-        catch_card = copy.deepcopy(pipeline.get('card') or {})
+        catch_card = fast_deepcopy(pipeline.get('card') or {})
         if catch_id and self._find_card(catch_id, owner=attacker, zone='battle'):
             self.move_card(catch_id, 'hand', reason='grab_negated')
         self.engine_state['catch'] = None
@@ -7967,10 +7967,10 @@ class AutomaticGameEngine:
         if moved is None:
             return False
         attacker = opponent(defender)
-        attacker_entry = copy.deepcopy(
+        attacker_entry = fast_deepcopy(
             (self.engine_state.get('battle') or {}).get(attacker) or {}
         )
-        defender_entry = copy.deepcopy(
+        defender_entry = fast_deepcopy(
             (self.engine_state.get('battle') or {}).get(defender) or {}
         )
         for side in PLAYER_SIDES:
@@ -8025,7 +8025,7 @@ class AutomaticGameEngine:
     # Effect-resolver domain commands
 
     def _fire(self, event_type, context=None):
-        context = copy.deepcopy(context or {})
+        context = fast_deepcopy(context or {})
         parent_depth = context.get('depth')
         context['depth'] = 0 if parent_depth is None else _number(parent_depth) + 1
         self._refresh_continuous_state_grants()
@@ -8072,12 +8072,12 @@ class AutomaticGameEngine:
             ):
                 matches = False
             scheduled_context = {
-                **copy.deepcopy(item.get('context') or {}),
-                **copy.deepcopy(context),
+                **fast_deepcopy(item.get('context') or {}),
+                **fast_deepcopy(context),
             }
             if item.get('preserve_source'):
-                origin = copy.deepcopy(item.get('context') or {})
-                event_card = copy.deepcopy(
+                origin = fast_deepcopy(item.get('context') or {})
+                event_card = fast_deepcopy(
                     context.get('event_card') or context.get('source_card')
                 )
                 event_card_instance_id = (
@@ -8087,7 +8087,7 @@ class AutomaticGameEngine:
                 scheduled_context.update({
                     'event_card': event_card,
                     'event_card_instance_id': event_card_instance_id,
-                    'source_card': copy.deepcopy(origin.get('source_card')),
+                    'source_card': fast_deepcopy(origin.get('source_card')),
                     'source_card_instance_id': origin.get(
                         'source_card_instance_id'
                     ),
@@ -8171,7 +8171,7 @@ class AutomaticGameEngine:
                 'label': item.get('label') or ability_id,
                 'kind': 'effect', 'mode': 'mandatory', 'timing': 'function',
                 'visibility': origin.get('ability_visibility') or 'public',
-                'effects': [copy.deepcopy(item.get('effect') or {})],
+                'effects': [fast_deepcopy(item.get('effect') or {})],
             },
             'context': context,
             'scheduled': True,
@@ -8195,7 +8195,7 @@ class AutomaticGameEngine:
         self.state['players'][side]['hp'] = after
         self.emit('hp_changed', side, {'before': before, 'after': after, 'amount': after - before, 'source': source})
         if context is not None:
-            self._fire('hp_changed', {**copy.deepcopy(context), 'player': side, 'amount': after - before})
+            self._fire('hp_changed', {**fast_deepcopy(context), 'player': side, 'amount': after - before})
         if self.is_waiting:
             self.engine_state.setdefault('domain_queue', []).append({'kind': 'victory_check'})
         else:
@@ -8208,7 +8208,7 @@ class AutomaticGameEngine:
             return 0
         item = {
             'kind': 'damage', 'stage': 'before', 'side': side, 'amount': amount,
-            'source': source, 'context': copy.deepcopy(context or {}),
+            'source': source, 'context': fast_deepcopy(context or {}),
         }
         if self.is_waiting:
             self.engine_state.setdefault('domain_queue', []).append(item)
@@ -8218,7 +8218,7 @@ class AutomaticGameEngine:
     def _advance_damage(self, item):
         side = item['side']
         context = {
-            **copy.deepcopy(item.get('context') or {}), 'player': side,
+            **fast_deepcopy(item.get('context') or {}), 'player': side,
             'amount': item['amount'], 'source': item.get('source'),
         }
         if item['stage'] == 'before':
@@ -8291,7 +8291,7 @@ class AutomaticGameEngine:
         if before != after:
             self.emit('fp_changed', side, {'before': before, 'after': after, 'amount': after - before, 'source': source})
             if context is not None:
-                self._fire('fp_changed', {**copy.deepcopy(context), 'player': side, 'amount': after - before})
+                self._fire('fp_changed', {**fast_deepcopy(context), 'player': side, 'amount': after - before})
         return after
 
     def _find_location(self, instance_id):
@@ -8424,7 +8424,7 @@ class AutomaticGameEngine:
             if flag_value is None:
                 card.pop(str(flag_name), None)
             else:
-                card[str(flag_name)] = copy.deepcopy(flag_value)
+                card[str(flag_name)] = fast_deepcopy(flag_value)
         if (
             from_zone == 'lumen' and to_zone != 'lumen'
             and card.get('non_technique_while_face_down')
@@ -8509,7 +8509,7 @@ class AutomaticGameEngine:
         self._reconcile_trait_states()
         moved_context = {
             'controller': owner, 'source_card_instance_id': instance_id,
-            'source_card': copy.deepcopy(card), 'from_zone': from_zone, 'to_zone': to_zone,
+            'source_card': fast_deepcopy(card), 'from_zone': from_zone, 'to_zone': to_zone,
         }
         if defer_triggers:
             if trigger_queue is not None:
@@ -8524,7 +8524,7 @@ class AutomaticGameEngine:
             })
             broken_context = {
                 'controller': owner, 'source_card_instance_id': instance_id,
-                'source_card': copy.deepcopy(card), 'reason': 'invalid_special_destination',
+                'source_card': fast_deepcopy(card), 'reason': 'invalid_special_destination',
             }
             if defer_triggers:
                 if trigger_queue is not None:
@@ -8633,7 +8633,7 @@ class AutomaticGameEngine:
             self._fire('card_moved', {
                 'controller': first_side,
                 'source_card_instance_id': card.get('instance_id'),
-                'source_card': copy.deepcopy(card),
+                'source_card': fast_deepcopy(card),
                 'from_zone': from_zone, 'to_zone': to_zone,
             })
         return True
@@ -8652,11 +8652,12 @@ class AutomaticGameEngine:
         # 지속 효과를 다시 모으면 리스트 후보가 많은 덱(리타)의 콤보 판정이 수십 초 걸렸다.
         cache = getattr(self, '_zone_limit_cache', None)
         if cache is not None and target in cache:
-            return copy.deepcopy(cache[target])
+            return fast_deepcopy(cache[target])
         limits = []
+        # 여기서는 효과 정의와 출처 id만 보고 문맥은 읽지 않으므로 카드 사본을 만들지 않는다.
         for item in self.resolver.continuous_effects({
             'phase': self.state.get('phase'),
-        }):
+        }, snapshot_cards=False):
             for effect in (item.get('ability') or {}).get('effects') or []:
                 if (
                     effect.get('op') != 'static_rule'
@@ -8678,9 +8679,9 @@ class AutomaticGameEngine:
                 })
                 for limit in definition.get('zone_limits') or []:
                     if isinstance(limit, dict):
-                        limits.append(copy.deepcopy(limit))
+                        limits.append(fast_deepcopy(limit))
         if cache is not None:
-            cache[target] = copy.deepcopy(limits)
+            cache[target] = fast_deepcopy(limits)
         return limits
 
     def _zone_limit_allows(
@@ -8707,9 +8708,9 @@ class AutomaticGameEngine:
                 current is None
                 or _number(limit.get('max')) > _number(current.get('max'))
             ):
-                active_limits[scope] = copy.deepcopy(limit)
+                active_limits[scope] = fast_deepcopy(limit)
         limits = [
-            *copy.deepcopy(definition.get('zone_limits') or []),
+            *fast_deepcopy(definition.get('zone_limits') or []),
             *active_limits.values(),
         ]
         excluded = {
@@ -8806,7 +8807,7 @@ class AutomaticGameEngine:
         broken_context = {
             'controller': owner,
             'source_card_instance_id': instance_id,
-            'source_card': copy.deepcopy(moved),
+            'source_card': fast_deepcopy(moved),
         }
         if _defer_followups:
             if _trigger_queue is not None:
@@ -8990,9 +8991,9 @@ class AutomaticGameEngine:
         }, visibility='public' if moved.get('face_up') else 'private')
         discarded_context = {
             'controller': owner, 'source_card_instance_id': instance_id,
-            'source_card': copy.deepcopy(event_card), 'from_zone': from_zone,
+            'source_card': fast_deepcopy(event_card), 'from_zone': from_zone,
             'effect_controller': effect_controller, 'effect_source': effect_source,
-            'effect_source_card': copy.deepcopy(effect_source_card),
+            'effect_source_card': fast_deepcopy(effect_source_card),
         }
         if defer_triggers:
             if trigger_queue is not None:
@@ -9059,7 +9060,7 @@ class AutomaticGameEngine:
                 })
             if face_up:
                 payload['card'] = {
-                    key: copy.deepcopy(card.get(key))
+                    key: fast_deepcopy(card.get(key))
                     for key in (
                         'instance_id', 'card_id', 'code', 'name', 'type', 'frame',
                         'damage', 'pos', 'body', 'special', 'hit', 'guard', 'counter',
@@ -9074,7 +9075,7 @@ class AutomaticGameEngine:
     def _schedule_state_expiration(
         self, side, key, expires, *, source_card=None,
     ):
-        expires = copy.deepcopy(expires or {})
+        expires = fast_deepcopy(expires or {})
         event = str(expires.get('event') or 'phase_end')
         phase = str(expires.get('phase') or '')
         occurrences = max(1, _number(expires.get('occurrences'), 1))
@@ -9103,7 +9104,7 @@ class AutomaticGameEngine:
         }
         entries.append(entry)
         self.engine_state['state_expirations'] = entries
-        self.emit('state_expiration_scheduled', side, copy.deepcopy(entry))
+        self.emit('state_expiration_scheduled', side, fast_deepcopy(entry))
 
     def _drop_scheduled_state_loss(self, side, key):
         """이미 있는 상태를 기한을 정해 다시 부여하면 그 기한으로 갱신한다.
@@ -9180,7 +9181,7 @@ class AutomaticGameEngine:
         source_card=None, expires=None, refire_when_active=False,
     ):
         states = self.state['players'][side].setdefault('passive_state', {})
-        before = copy.deepcopy(states.get(key))
+        before = fast_deepcopy(states.get(key))
         origin = {}
         if value and isinstance(source_card, dict):
             source_is_trait = str(source_card.get('type') or '') == '특성'
@@ -9325,7 +9326,7 @@ class AutomaticGameEngine:
             'source': source,
         }
         self.engine_state.setdefault('shields', {}).setdefault(side, []).append(shield)
-        self.emit('shield_gained', side, copy.deepcopy(shield))
+        self.emit('shield_gained', side, fast_deepcopy(shield))
         return shield
 
     def _consume_shields(self, side, amount, *, source=None):
@@ -9334,7 +9335,7 @@ class AutomaticGameEngine:
         shields = self.engine_state.setdefault('shields', {}).setdefault(side, [])
         active = []
         for shield in shields:
-            shield = copy.deepcopy(shield)
+            shield = fast_deepcopy(shield)
             available = max(0, _number(shield.get('amount')))
             used = min(available, remaining_damage)
             if used:
@@ -9377,7 +9378,7 @@ class AutomaticGameEngine:
         ]
 
     def add_modifier(self, modifier):
-        value = copy.deepcopy(modifier or {})
+        value = fast_deepcopy(modifier or {})
         value.setdefault('id', self._next_id('modifier'))
         value.setdefault('duration', 'event')
         if self._speed_modifier_conflicts_with_earlier(value):
@@ -9408,7 +9409,7 @@ class AutomaticGameEngine:
                 fixed_context = {
                     'controller': player,
                     'source_card_instance_id': instance_id,
-                    'source_card': copy.deepcopy(fixed_card),
+                    'source_card': fast_deepcopy(fixed_card),
                     'fixed_speed': value.get('value'),
                     'modifier_source': value.get('source'),
                 }
@@ -9497,7 +9498,7 @@ class AutomaticGameEngine:
                     if current_speed == fixed_speed:
                         continue
             self.emit('modifier_conflict_ignored', modifier.get('controller'), {
-                'modifier': copy.deepcopy(modifier),
+                'modifier': fast_deepcopy(modifier),
                 'kept_modifier_id': existing.get('id'),
                 'kept_source': existing.get('source'),
                 'reason': 'existing_effect_precedes',
@@ -9585,9 +9586,9 @@ class AutomaticGameEngine:
         records.append({
             'card_instance_id': instance_id,
             'field': field,
-            'baseline': copy.deepcopy(baseline),
-            'before': copy.deepcopy(before),
-            'after': copy.deepcopy(after),
+            'baseline': fast_deepcopy(baseline),
+            'before': fast_deepcopy(before),
+            'after': fast_deepcopy(after),
             'duration': duration,
         })
 
@@ -9646,13 +9647,13 @@ class AutomaticGameEngine:
                 seen.add(marker)
                 if card.get(field) != expected:
                     continue
-                card[field] = copy.deepcopy(restored)
+                card[field] = fast_deepcopy(restored)
                 changed = True
             if changed:
                 self.emit('judgment_restored', 'system', {
                     'card_instance_id': instance_id,
                     'field': field,
-                    'value': copy.deepcopy(restored),
+                    'value': fast_deepcopy(restored),
                     'duration': duration,
                 })
 
@@ -9702,7 +9703,7 @@ class AutomaticGameEngine:
             'face_up': True, 'hidden': False,
         })
         for key in ('code', 'name', 'type', 'frame', 'g_top', 'g_mid', 'g_bot'):
-            inspected.setdefault(key, copy.deepcopy(selected.get(key)))
+            inspected.setdefault(key, fast_deepcopy(selected.get(key)))
         self.emit('card_inspected', side, {
             'card_instance_id': selected.get('instance_id'),
             'card': inspected,
@@ -9715,8 +9716,8 @@ class AutomaticGameEngine:
         copied = {}
         for field in ('g_top', 'g_mid', 'g_bot'):
             if selected.get(field):
-                battle_card[field] = copy.deepcopy(selected[field])
-                copied[field] = copy.deepcopy(selected[field])
+                battle_card[field] = fast_deepcopy(selected[field])
+                copied[field] = fast_deepcopy(selected[field])
         self.emit('defense_judgments_copied', side, {
             'card_instance_id': entry.get('instance_id'),
             'from_card_instance_id': selected.get('instance_id'),
@@ -9933,7 +9934,7 @@ class AutomaticGameEngine:
                     player = effect.get('player')
                     if isinstance(player, dict):
                         player = opponent(item['controller']) if 'opponent' in player else item['controller']
-                    resolved_effect = copy.deepcopy(effect)
+                    resolved_effect = fast_deepcopy(effect)
                     context = item.get('context') or {}
                     if 'amount' in resolved_effect:
                         resolved_effect['amount'] = resolve_value(resolved_effect['amount'], self.state, context)
@@ -9960,7 +9961,7 @@ class AutomaticGameEngine:
                     player = effect.get('player')
                     if isinstance(player, dict):
                         player = opponent(item['controller']) if 'opponent' in player else item['controller']
-                    resolved_effect = copy.deepcopy(effect)
+                    resolved_effect = fast_deepcopy(effect)
                     if (
                         op in {'prevent', 'negate', 'replace'}
                         and resolved_effect.get('scope') is None
@@ -10020,7 +10021,7 @@ class AutomaticGameEngine:
                     source_id = item.get('card_instance_id')
                     if effect.get('scope') == 'all_zones':
                         self.engine_state['replacements'].append({
-                            **copy.deepcopy(effect),
+                            **fast_deepcopy(effect),
                             'controller': item['controller'],
                             'player': target,
                             'source': item.get('card_instance_id'),
@@ -10395,7 +10396,7 @@ class AutomaticGameEngine:
         return sorted(options, key=lambda item: (str(item.get('owner')), str(item.get('zone')), str(item.get('id'))))
 
     def _effective_card_for_operation(self, card, operation, context=None):
-        effective = copy.deepcopy(card or {})
+        effective = fast_deepcopy(card or {})
         if not effective:
             return effective
         owner, zone, _index, _live = self._find_location(
@@ -10503,14 +10504,14 @@ class AutomaticGameEngine:
         self._fire('card_attached', {
             'controller': actor,
             'source_card_instance_id': instance_id,
-            'source_card': copy.deepcopy(card),
+            'source_card': fast_deepcopy(card),
             'host_card_instance_id': host_instance_id,
-            'host_card': copy.deepcopy(host),
+            'host_card': fast_deepcopy(host),
         })
         return card
 
     def random_choice(self, options, count, *, visibility='public', actor='system'):
-        options = copy.deepcopy(options or [])
+        options = fast_deepcopy(options or [])
         count = max(0, min(_number(count), len(options)))
         counter = _number(self.engine_state.get('random_counter'))
         self.engine_state['random_counter'] = counter + 1
@@ -10648,7 +10649,7 @@ class AutomaticGameEngine:
                         'face_up': True, 'token_key': token_key,
                         'token_supply': True,
                         **{
-                            key: copy.deepcopy(released.get(key))
+                            key: fast_deepcopy(released.get(key))
                             for key in ('character_id', 'img', 'img_mid', 'img_sm', 'text')
                             if released.get(key) is not None
                         },
@@ -10659,7 +10660,7 @@ class AutomaticGameEngine:
             'instance_id': f'token-{self._next_id("token")}', 'kind': 'token', 'owner': side,
             'name': definition.get('name') or '토큰', 'code': definition.get('code') or '',
             'type': definition.get('type') or '토큰', 'face_up': bool(definition.get('face_up', True)),
-            **copy.deepcopy(definition.get('card') or {}),
+            **fast_deepcopy(definition.get('card') or {}),
         }
         released_cards = self.ruleset.get('cards') or {}
         released_card = released_cards.get(token['code'])
@@ -10681,7 +10682,7 @@ class AutomaticGameEngine:
         if released_definition.get('token_key'):
             token['token_key'] = released_definition['token_key']
         if released_definition.get('token_usage'):
-            token['token_usage'] = copy.deepcopy(
+            token['token_usage'] = fast_deepcopy(
                 released_definition['token_usage']
             )
         zone = definition.get('zone') or 'passive'
@@ -10708,7 +10709,7 @@ class AutomaticGameEngine:
         """Overlay immutable released characteristics without mutating live state."""
         if not isinstance(card, dict):
             return {}
-        snapshot = copy.deepcopy(card)
+        snapshot = fast_deepcopy(card)
         released_card = (
             (self.ruleset.get('cards') or {}).get(str(card.get('code') or '')) or {}
         )
@@ -10717,7 +10718,7 @@ class AutomaticGameEngine:
             'hit', 'guard', 'counter', 'g_top', 'g_mid', 'g_bot',
         ):
             if field_name in released_card:
-                snapshot[field_name] = copy.deepcopy(released_card[field_name])
+                snapshot[field_name] = fast_deepcopy(released_card[field_name])
         if is_passive_card(card):
             snapshot['type'] = PASSIVE_CARD_TYPE
         return snapshot
@@ -10749,7 +10750,7 @@ class AutomaticGameEngine:
         # and newly created sessions apply effect ② exactly when this instance
         # was the starter or a later Technique of the Combo that just ended.
         if str(card.get('code') or '').upper() == 'DFR-AT-020':
-            definition = copy.deepcopy(definition)
+            definition = fast_deepcopy(definition)
             for ability in definition.get('abilities') or []:
                 if ability.get('id') != 'dfr-at-020-n2':
                     continue
@@ -10790,7 +10791,7 @@ class AutomaticGameEngine:
             if kinds == {'effect'} and isinstance(definition.get(name), list)
         ]
         if numbered:
-            definition = copy.deepcopy(definition)
+            definition = fast_deepcopy(definition)
             for name in numbered:
                 for rule in definition.get(name) or []:
                     if isinstance(rule, dict):
@@ -10843,7 +10844,7 @@ class AutomaticGameEngine:
                             'controller_fp': self.state['players'][controller].get('fp'),
                             'opponent_hp': self.state['players'][opponent(controller)].get('hp'),
                             'opponent_fp': self.state['players'][opponent(controller)].get('fp'),
-                            'source_card': copy.deepcopy(live_card),
+                            'source_card': fast_deepcopy(live_card),
                             'source_card_instance_id': live_card.get('instance_id'),
                             'source_zone': zone,
                         }
@@ -10914,7 +10915,7 @@ class AutomaticGameEngine:
             # so perform it at the point where the originating Trait ends.
             if effect.get('op') == 'hide':
                 self.resolver.execute_effect(
-                    effect, copy.deepcopy(item.get('context') or {}),
+                    effect, fast_deepcopy(item.get('context') or {}),
                 )
 
         first_source = self.engine_state.get('forced_ready_first_source')
@@ -11026,7 +11027,7 @@ class AutomaticGameEngine:
             return
         for key in ('type', 'frame', 'damage', 'pos', 'special', 'character_key', 'token_key'):
             if key in form:
-                card[key] = copy.deepcopy(form[key])
+                card[key] = fast_deepcopy(form[key])
 
     def _apply_owner_deck_rules(self, card):
         if not isinstance(card, dict) or card.get('kind') == 'character':
@@ -11148,7 +11149,7 @@ class AutomaticGameEngine:
     def _play_cost_selector(cost):
         cost = cost or {}
         selector = {
-            **copy.deepcopy(cost.get('selector') or {}),
+            **fast_deepcopy(cost.get('selector') or {}),
             'as_operation': cost.get('operation'),
         }
         if cost.get('operation') == 'move_card':
@@ -11245,9 +11246,9 @@ class AutomaticGameEngine:
             owner=owner, kind='play_cost', prompt='카드 사용 비용을 지불할 대상을 선택하세요.',
             options=options, minimum=minimum, maximum=maximum, default=[],
             continuation={
-                'type': 'play_cost', 'cost': copy.deepcopy(cost),
-                'play': copy.deepcopy(play),
-                'context': copy.deepcopy(context),
+                'type': 'play_cost', 'cost': fast_deepcopy(cost),
+                'play': fast_deepcopy(play),
+                'context': fast_deepcopy(context),
             },
         )
         return True
@@ -11262,7 +11263,7 @@ class AutomaticGameEngine:
                 for cost in self._applicable_play_costs(card, 'ready'):
                     if cost.get('payment_timing') == 'battle_reveal':
                         entries.append({
-                            'side': side, 'cost': copy.deepcopy(cost),
+                            'side': side, 'cost': fast_deepcopy(cost),
                         })
             pipeline['battle_reveal_play_cost_entries'] = entries
             pipeline['battle_reveal_play_cost_index'] = 0
@@ -11305,8 +11306,8 @@ class AutomaticGameEngine:
                 default=[],
                 continuation={
                     'type': 'battle_reveal_play_cost',
-                    'side': side, 'cost': copy.deepcopy(cost),
-                    'context': copy.deepcopy(context),
+                    'side': side, 'cost': fast_deepcopy(cost),
+                    'context': fast_deepcopy(context),
                 },
             )
             return True
@@ -11356,7 +11357,7 @@ class AutomaticGameEngine:
         stat/judgment changes here; global modifiers remain layered by
         ``card_stat`` in their normal order.
         """
-        projected = copy.deepcopy(card or {})
+        projected = fast_deepcopy(card or {})
         if (
             not projected or owner not in PLAYER_SIDES
             or use_context not in {'ready', 'combo', 'catch'}
@@ -11375,7 +11376,7 @@ class AutomaticGameEngine:
             'source_card': projected,
             'source_card_instance_id': projected.get('instance_id'),
             'source_zone': 'battle', 'use_context': use_context,
-            'opponent_card': copy.deepcopy(
+            'opponent_card': fast_deepcopy(
                 ((self.engine_state.get('battle') or {}).get(
                     opponent(owner),
                 ) or {}).get('card')
@@ -11539,7 +11540,7 @@ class AutomaticGameEngine:
             'turn': _number(self.state.get('turn'), 1),
             'player': owner, 'use_context': use_context,
             'instance_id': card.get('instance_id'),
-            'card': copy.deepcopy(card),
+            'card': fast_deepcopy(card),
         })
         definition = self._definition_for_card(card)
         limit = definition.get('play_limit') or {}
@@ -11737,7 +11738,7 @@ class AutomaticGameEngine:
             })
             self._fire('card_broken', {
                 'controller': side, 'source_card_instance_id': instance_id,
-                'source_card': copy.deepcopy(overflow), 'reason': 'list_limit',
+                'source_card': fast_deepcopy(overflow), 'reason': 'list_limit',
             })
             # Q&A #232: a card broken because the list was already full does
             # not create the normal side-deck replenishment opportunity.
@@ -11973,7 +11974,7 @@ class AutomaticGameEngine:
             player = self.state['players'][side]
             player['hp'] = 1000
             player['fp'] = 0
-            player['passive_state'] = copy.deepcopy(
+            player['passive_state'] = fast_deepcopy(
                 (engine.get('initial_passive_states') or {}).get(side) or {}
             )
             pool = []
@@ -12131,7 +12132,7 @@ class AutomaticGameEngine:
                 'owner': decision.get('owner'), 'prompt': '상대가 선택 중입니다.',
             }
         else:
-            decision_payload = copy.deepcopy(decision)
+            decision_payload = fast_deepcopy(decision)
             if decision_payload:
                 decision_payload.pop('continuation', None)
                 if decision_payload.pop('hidden_options', None):
@@ -12264,7 +12265,7 @@ class AutomaticGameEngine:
                 kind = ACTION_UI_DEFAULT_KIND
             action['ui'] = {'kind': kind, 'cards': cards}
             if action.get('options'):
-                action['options'] = copy.deepcopy(action['options'])
+                action['options'] = fast_deepcopy(action['options'])
                 self._attach_option_ui(
                     role, action['options'],
                     self._decision_destination(self.engine_state.get('pending_decision'))
@@ -12329,10 +12330,16 @@ class AutomaticGameEngine:
                 option['ui']['to_zone'] = destination
 
     def _observation_state(self, role):
-        state = copy.deepcopy(self.state)
+        # ``engine``(엔진 내부 상태, 가장 크다)는 아래에서 공개 요약으로 바꾸므로 복사하지 않는다.
+        # 키 순서를 지키려고 자리만 남기고, 나머지는 메모 하나로 복사해 공유 관계도 그대로 둔다.
+        memo = {}
+        state = {
+            key: None if key == 'engine' else fast_deepcopy(value, memo)
+            for key, value in self.state.items()
+        }
         state.pop('random_seed', None)
         project_player_state_tokens(state)
-        continuous_states = copy.deepcopy(
+        continuous_states = fast_deepcopy(
             self.engine_state.get('continuous_states') or {}
         )
         for side in PLAYER_SIDES:
@@ -12397,7 +12404,7 @@ class AutomaticGameEngine:
                 projected = []
                 for card in cards:
                     if role == card.get('owner') or card.get('face_up') or card.get('publicly_known') or (opening_review and zone == 'hand'):
-                        visible = copy.deepcopy(card)
+                        visible = fast_deepcopy(card)
                         visible['hidden'] = False
                         projected.append(visible)
                     else:

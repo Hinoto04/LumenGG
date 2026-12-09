@@ -12,9 +12,8 @@ holds the opponent's real hidden cards, so effects that look at them can
 leak a little information; the AI never reads them directly.
 """
 
-import copy
-
 from .engine import AutomaticGameEngine, EngineError
+from .fastcopy import deepcopy as fast_deepcopy
 
 DAMAGE_UNIT = 400.0
 FP_UNIT = 6.0
@@ -40,7 +39,7 @@ class EngineReadyEvaluator:
     """``evaluator(my_ready_action, rival_card) -> value or None``."""
 
     def __init__(self, engine, role, *, weights=None, max_steps=MAX_STEPS, max_simulations=MAX_SIMULATIONS):
-        self.state = copy.deepcopy(engine.state)
+        self.state = fast_deepcopy(engine.state)
         self.ruleset = engine.ruleset
         self.version = engine.version
         self.now = engine.now
@@ -98,7 +97,7 @@ class EngineReadyEvaluator:
         self.simulations += 1
         role, rival = self.role, _opponent(self.role)
         engine = AutomaticGameEngine(
-            copy.deepcopy(self.state), self.ruleset, version=self.version,
+            fast_deepcopy(self.state), self.ruleset, version=self.version,
             now=self.now, events=[], seed='ready-eval',
         )
         before = _snapshot(engine, role)

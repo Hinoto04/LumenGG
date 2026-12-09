@@ -1,9 +1,9 @@
 """Deterministic execution of validated effect definitions."""
 
-import copy
 import re
 
 from .handlers import get_handler
+from .fastcopy import deepcopy as fast_deepcopy
 from .spec import MAX_EVENT_DEPTH, MAX_RESOLUTION_STEPS, PLAYER_SIDES, TIMING_ORDER
 
 
@@ -343,7 +343,7 @@ def resolve_value(value, state, context):
             if card.get('attached_to') == host
             and card_matches(card, where, state, context)
         )
-    return copy.deepcopy(value)
+    return fast_deepcopy(value)
 
 
 def _numeric(value, default=0):
@@ -812,8 +812,8 @@ class EffectResolver:
     def collect(self, event_type, event_context=None, *, depth=0, extra=None):
         if depth > MAX_EVENT_DEPTH:
             raise EffectResolutionError('효과 이벤트 깊이 제한을 초과했습니다.')
-        event_context = copy.deepcopy(event_context or {})
-        event_card = copy.deepcopy(event_context.get('source_card'))
+        event_context = fast_deepcopy(event_context or {})
+        event_card = fast_deepcopy(event_context.get('source_card'))
         event_printed_card = self.engine._printed_card_snapshot(event_card)
         event_card_instance_id = event_context.get('source_card_instance_id')
         excluded_controllers = set(event_context.get('excluded_controllers') or [])
@@ -1027,17 +1027,17 @@ class EffectResolver:
                         'opponent_turn_damage_received': state_path(
                             self.state, f'engine.turn_damage_received.{_opponent(controller)}', 0,
                         ),
-                        'source_card': copy.deepcopy(card),
+                        'source_card': fast_deepcopy(card),
                         'source_card_instance_id': card.get('instance_id'),
-                        'event_card': copy.deepcopy(event_card),
-                        'event_printed_card': copy.deepcopy(event_printed_card),
+                        'event_card': fast_deepcopy(event_card),
+                        'event_printed_card': fast_deepcopy(event_printed_card),
                         'event_card_instance_id': event_card_instance_id,
                         # ``event_context.opponent_card`` is relative to the
                         # player whose timing slot is being dispatched. Passive
                         # and other global reactions may have the other
                         # controller, so derive their current opponent from the
                         # live battle first.
-                        'opponent_card': copy.deepcopy(
+                        'opponent_card': fast_deepcopy(
                             ((((self.state.get('engine') or {}).get('battle') or {})
                               .get(_opponent(controller)) or {}).get('card'))
                             or event_context.get('opponent_card')
@@ -1098,7 +1098,7 @@ class EffectResolver:
                                 str(name): condition_matches(rule, self.state, context)
                                 for name, rule in snapshot_rules.items()
                             }
-                        resolved_ability = copy.deepcopy(ability)
+                        resolved_ability = fast_deepcopy(ability)
                         if piggyback_pass:
                             # 함께 유발된 효과와 같은 타이밍 칸에 넣어 해결 순서를 고를 수 있게 한다.
                             resolved_ability['timing'] = piggyback_timing(controller)
@@ -1174,26 +1174,30 @@ class EffectResolver:
                 }
             order_id = self.engine._next_id('effect-order-option')
             groups[group_id]['items'].append({
-                **copy.deepcopy(item), 'resolution_order_id': order_id,
+                **fast_deepcopy(item), 'resolution_order_id': order_id,
             })
             queue.append({
                 'kind': 'effect_order_slot', 'group_id': group_id,
                 'controller': item.get('controller'),
             })
 
-    def continuous_effects(self, event_context=None):
-        """Return currently applicable numberless/function effects in rule order."""
-        event_context = copy.deepcopy(event_context or {})
+    def continuous_effects(self, event_context=None, *, snapshot_cards=True):
+        """Return currently applicable numberless/function effects in rule order.
+
+        ``snapshot_cards=False``: 문맥의 ``source_card``·``opponent_card``를 복사하지 않고 원본을 둔다.
+        효과 정의만 보고 문맥을 읽지 않는 호출(구역 제한 모으기)에서만 쓴다.
+        """
+        event_context = fast_deepcopy(event_context or {})
         collected = []
         # 같은 호출 안에서는 카드 스냅샷을 한 번만 만든다(능력 여러 개가 같은 카드를 본다).
         snapshots = {}
 
         def snapshot(value):
-            if value is None:
+            if value is None or not snapshot_cards:
                 return None
             key = id(value)
             if key not in snapshots:
-                snapshots[key] = (value, copy.deepcopy(value))
+                snapshots[key] = (value, fast_deepcopy(value))
             return snapshots[key][1]
 
         for controller, zone, card, definition in self._active_cards(event_context):
@@ -1316,7 +1320,7 @@ class EffectResolver:
                             candidate.get('zone')
                             or (candidate.get('context') or {}).get('source_zone')
                         ),
-                        'active_zones': copy.deepcopy(
+                        'active_zones': fast_deepcopy(
                             (candidate.get('ability') or {}).get('active_zones')
                             or ([
                                 candidate.get('zone')
@@ -1373,7 +1377,7 @@ class EffectResolver:
                                 item.get('zone')
                                 or (item.get('context') or {}).get('source_zone')
                             ),
-                            'active_zones': copy.deepcopy(
+                            'active_zones': fast_deepcopy(
                                 ability.get('active_zones')
                                 or ([
                                     item.get('zone')
@@ -1467,7 +1471,7 @@ class EffectResolver:
                 maximum=maximum,
                 default=default,
                 optional=minimum == 0,
-                continuation={'type': 'ability_target', 'item': copy.deepcopy(item)},
+                continuation={'type': 'ability_target', 'item': fast_deepcopy(item)},
             )
             return
         self._execute_resolved_ability(item)
@@ -1531,7 +1535,7 @@ class EffectResolver:
             handler = get_handler(handler_name)
             if not handler:
                 raise EffectResolutionError(f'등록되지 않은 효과 핸들러입니다: {handler_name}')
-            effects = handler(copy.deepcopy(self.state), copy.deepcopy(context), copy.deepcopy(ability))
+            effects = handler(fast_deepcopy(self.state), fast_deepcopy(context), fast_deepcopy(ability))
             if effects is None:
                 effects = []
             if not isinstance(effects, list) or any(not isinstance(effect, dict) for effect in effects):
@@ -1547,7 +1551,7 @@ class EffectResolver:
             effects = ability.get('effects') or []
         definition = self._definition_for_card(context.get('source_card') or {})
         if definition.get('effect_damage_limit'):
-            context['effect_damage_limit'] = copy.deepcopy(definition['effect_damage_limit'])
+            context['effect_damage_limit'] = fast_deepcopy(definition['effect_damage_limit'])
         self.engine.emit('effect_resolved', item['controller'], {
             'card_instance_id': item.get('card_instance_id'),
             'card_id': (context.get('source_card') or {}).get('card_id'),
@@ -1567,13 +1571,13 @@ class EffectResolver:
             'card_instance_id': item.get('card_instance_id'),
             'card_code': item.get('card_code'),
         })
-        cost_context = copy.deepcopy(context)
+        cost_context = fast_deepcopy(context)
         # Reactions to an HP payment must distinguish a real ability cost
         # from battle/effect damage or an unrelated HP change.  Preserve that
         # provenance through the nested ``hp_changed`` event.
         cost_context['effect_cost'] = True
         self.execute_effects(ability.get('cost') or [], cost_context)
-        effect_context = copy.deepcopy(context)
+        effect_context = fast_deepcopy(context)
         effect_context['effect_resolution_id'] = self.engine._next_id(
             'effect-resolution',
         )
@@ -1670,8 +1674,8 @@ class EffectResolver:
                 return
             if self.state['engine'].get('pending_decision'):
                 self.state['engine'].setdefault('deferred_effects', []).append({
-                    'effects': copy.deepcopy(effects[index:]),
-                    'context': copy.deepcopy(context),
+                    'effects': fast_deepcopy(effects[index:]),
+                    'context': fast_deepcopy(context),
                 })
                 return
             resolved_effect = effect
@@ -1733,9 +1737,9 @@ class EffectResolver:
             )
             self.execute_effects(branch or [], context)
         elif op == 'emit_event':
-            payload = copy.deepcopy(effect.get('payload') or {})
+            payload = fast_deepcopy(effect.get('payload') or {})
             self.engine._fire(str(effect.get('event') or ''), {
-                **copy.deepcopy(context), **payload,
+                **fast_deepcopy(context), **payload,
                 'source_only_event': bool(effect.get('source_only', True)),
             })
         elif op in {'deal_damage', 'change_hp'}:
@@ -1762,7 +1766,7 @@ class EffectResolver:
                             })
                             break
                         counts[source_key] = int(counts.get(source_key) or 0) + 1
-                    damage_context = copy.deepcopy(context)
+                    damage_context = fast_deepcopy(context)
                     if effect.get('suppress_counter_gain') is True:
                         damage_context['suppress_counter_gain'] = True
                     self.engine.deal_damage(
@@ -1792,7 +1796,7 @@ class EffectResolver:
         elif op == 'reset_fp':
             self.engine.set_fp(target, 0, source='effect')
         elif op == 'modify_damage':
-            resolved_effect = copy.deepcopy(effect)
+            resolved_effect = fast_deepcopy(effect)
             resolved_effect['amount'] = int(
                 resolve_value(effect.get('amount', 0), self.state, context) or 0
             ) * multiplier
@@ -2044,7 +2048,7 @@ class EffectResolver:
                 target, str(effect.get('state') or ''), value=True, label=effect.get('label'),
                 visibility=effect.get('visibility') or context.get('ability_visibility', 'public'),
                 source_card=context.get('source_card'),
-                expires=copy.deepcopy(effect.get('expires')),
+                expires=fast_deepcopy(effect.get('expires')),
                 refire_when_active=bool(effect.get('refire_when_active')),
             )
         elif op == 'lose_state':
@@ -2101,7 +2105,7 @@ class EffectResolver:
                 source=context.get('source_card_instance_id'),
             )
         elif op == 'grant_effect_immunity':
-            immunity = copy.deepcopy(effect)
+            immunity = fast_deepcopy(effect)
             immunity.update({
                 'controller': controller,
                 'player': target if target in PLAYER_SIDES else controller,
@@ -2112,7 +2116,7 @@ class EffectResolver:
                 immunity['expires_turn'] = int(self.state.get('turn') or 1) + 1
             self.state['engine'].setdefault('replacements', []).append(immunity)
         elif op in {'modify_stat', 'fix_speed'}:
-            resolved_effect = copy.deepcopy(effect)
+            resolved_effect = fast_deepcopy(effect)
             if (
                 not resolved_effect.get('where')
                 and resolved_effect.get('scope') != 'player_cards'
@@ -2237,7 +2241,7 @@ class EffectResolver:
                     'controller': controller,
                     'player': target if target in PLAYER_SIDES else controller,
                     'where': {'instance_id': instance_id},
-                    'categories': copy.deepcopy(effect.get('categories') or []),
+                    'categories': fast_deepcopy(effect.get('categories') or []),
                     'source': context.get('source_card_instance_id'),
                     'source_code': (context.get('source_card') or {}).get('code'),
                     'timing_window': context.get('event_type'),
@@ -2292,9 +2296,9 @@ class EffectResolver:
                 self.engine.restart_phase_without_ending_battle(phase)
         elif op == 'schedule':
             self.state['engine'].setdefault('scheduled', []).append({
-                'when': copy.deepcopy(effect.get('when') or {}),
-                'effect': copy.deepcopy(effect.get('effect') or {}),
-                'context': copy.deepcopy(context),
+                'when': fast_deepcopy(effect.get('when') or {}),
+                'effect': fast_deepcopy(effect.get('effect') or {}),
+                'context': fast_deepcopy(context),
                 'duration': effect.get('duration') or 'turn',
                 'effect_controller': effect.get('effect_controller') or 'scheduled',
                 'preserve_source': bool(effect.get('preserve_source')),
@@ -2335,13 +2339,13 @@ class EffectResolver:
                 options=options,
                 minimum=minimum,
                 maximum=maximum,
-                default=copy.deepcopy(effect.get('default', [])),
+                default=fast_deepcopy(effect.get('default', [])),
                 optional=bool(effect.get('optional')),
                 distinct_by=selector.get('distinct_by'),
                 continuation={
                     'type': 'effect_choice',
-                    'effects': copy.deepcopy(effect.get('then') or []),
-                    'context': copy.deepcopy(context),
+                    'effects': fast_deepcopy(effect.get('then') or []),
+                    'context': fast_deepcopy(context),
                     'selection_key': selection_key,
                 },
             )
@@ -2371,8 +2375,8 @@ class EffectResolver:
                 default=[str(default)] if isinstance(default, int) and minimum <= default <= maximum else [],
                 continuation={
                     'type': 'effect_choice',
-                    'effects': copy.deepcopy(effect.get('then') or []),
-                    'context': copy.deepcopy(context),
+                    'effects': fast_deepcopy(effect.get('then') or []),
+                    'context': fast_deepcopy(context),
                     'selection_key': selection_key,
                 },
             )
@@ -2383,7 +2387,7 @@ class EffectResolver:
                 if not condition_matches(option.get('condition'), self.state, context):
                     continue
                 if self.engine.selector_has_minimum(option.get('selector_available'), context):
-                    options.append(copy.deepcopy(option))
+                    options.append(fast_deepcopy(option))
                     continue
                 # 대상이 없어 고를 수 없는 선택지도 이유와 함께 보여 준다.
                 unavailable.append({
@@ -2421,7 +2425,7 @@ class EffectResolver:
                 continuation={
                     'type': 'effect_branch', 'options': options,
                     'multiple': multiple,
-                    'context': copy.deepcopy(context),
+                    'context': fast_deepcopy(context),
                 },
                 unavailable=unavailable,
             )
@@ -2465,7 +2469,7 @@ class EffectResolver:
                 reason=str(effect.get('reason') or 'card_effect'),
             )
         elif op == 'grant_catch':
-            where = copy.deepcopy(effect.get('where') or {})
+            where = fast_deepcopy(effect.get('where') or {})
             if effect.get('selection_key'):
                 # Restrict the granted Catch to the card chosen earlier in
                 # this effect (for example a randomly selected face-down
@@ -2485,7 +2489,7 @@ class EffectResolver:
             self.state['engine'].setdefault('granted_catches', []).append({
                 'owner': target if target in PLAYER_SIDES else controller,
                 'where': where,
-                'allow_zones': copy.deepcopy(effect.get('allow_zones') or ['hand']),
+                'allow_zones': fast_deepcopy(effect.get('allow_zones') or ['hand']),
                 'min_speed': effect.get('min_speed'),
                 'max_speed': effect.get('max_speed'),
                 'source': context.get('source_card_instance_id'),
@@ -2497,11 +2501,11 @@ class EffectResolver:
                 } if effect.get('return_catch_to_hand_after_use') else {}),
                 'break_after_use': bool(effect.get('break_after_use')),
                 'break_source_after_use': bool(effect.get('break_source_after_use')),
-                'counter_exemption_on_source_break': copy.deepcopy(
+                'counter_exemption_on_source_break': fast_deepcopy(
                     effect.get('counter_exemption_on_source_break'),
                 ),
                 **({
-                    'effect_replacement': copy.deepcopy(
+                    'effect_replacement': fast_deepcopy(
                         effect.get('effect_replacement'),
                     ),
                 } if effect.get('effect_replacement') is not None else {}),
@@ -2517,8 +2521,8 @@ class EffectResolver:
                 'usage_scope': effect.get('usage_scope') or 'turn',
                 'max_uses': int(effect.get('max_uses') or 1),
             }
-            allow_zones = copy.deepcopy(effect.get('allow_zones') or ['list'])
-            where = copy.deepcopy(effect.get('where') or {})
+            allow_zones = fast_deepcopy(effect.get('allow_zones') or ['list'])
+            where = fast_deepcopy(effect.get('where') or {})
             contexts = set(effect.get('contexts') or ['combo', 'catch'])
             if 'combo' in contexts:
                 self.engine.add_modifier({
@@ -2539,25 +2543,25 @@ class EffectResolver:
         elif op == 'end_catch':
             self.engine.end_catch()
         elif op == 'modify_combo':
-            resolved_effect = copy.deepcopy(effect)
+            resolved_effect = fast_deepcopy(effect)
             if resolved_effect.pop('source_only', False) and context.get('source_card_instance_id'):
                 resolved_effect['where'] = {
-                    **copy.deepcopy(resolved_effect.get('where') or {}),
+                    **fast_deepcopy(resolved_effect.get('where') or {}),
                     'instance_id': context.get('source_card_instance_id'),
                 }
             if resolved_effect.pop('after_source', False) and context.get('source_card_instance_id'):
                 resolved_effect['after_where'] = {
-                    **copy.deepcopy(resolved_effect.get('after_where') or {}),
+                    **fast_deepcopy(resolved_effect.get('after_where') or {}),
                     'instance_id': context.get('source_card_instance_id'),
                 }
             if resolved_effect.pop('where_source_attached', False) and context.get('source_card_instance_id'):
                 resolved_effect['where'] = {
-                    **copy.deepcopy(resolved_effect.get('where') or {}),
+                    **fast_deepcopy(resolved_effect.get('where') or {}),
                     'attached_to': context.get('source_card_instance_id'),
                 }
             if resolved_effect.pop('where_event_attached', False) and context.get('event_card_instance_id'):
                 resolved_effect['where'] = {
-                    **copy.deepcopy(resolved_effect.get('where') or {}),
+                    **fast_deepcopy(resolved_effect.get('where') or {}),
                     'attached_to': context.get('event_card_instance_id'),
                 }
             self.engine.add_modifier({
@@ -2567,7 +2571,7 @@ class EffectResolver:
                 'duration': effect.get('duration') or 'battle',
             })
         elif op in {'prevent', 'negate', 'replace'}:
-            resolved_effect = copy.deepcopy(effect)
+            resolved_effect = fast_deepcopy(effect)
             selection_key = str(resolved_effect.get('selection_key') or '')
             if selection_key and not resolved_effect.get('where'):
                 selected_ids = [
@@ -2595,7 +2599,7 @@ class EffectResolver:
                         attached_condition = {
                             'op': 'all',
                             'conditions': [
-                                copy.deepcopy(resolved_effect['condition']),
+                                fast_deepcopy(resolved_effect['condition']),
                                 attached_condition,
                             ],
                         }
@@ -2649,11 +2653,11 @@ class EffectResolver:
             resolved = resolve_value(effect.get('value'), self.state, context)
             self.state['engine'].setdefault('effect_memory', {}).setdefault(
                 side, {},
-            )[key] = copy.deepcopy(resolved)
+            )[key] = fast_deepcopy(resolved)
             self.engine.emit(
                 'effect_memory_set', side,
                 {
-                    'key': key, 'value': copy.deepcopy(resolved),
+                    'key': key, 'value': fast_deepcopy(resolved),
                     'source': context.get('source_card_instance_id'),
                 },
                 visibility=(
@@ -2710,7 +2714,7 @@ class EffectResolver:
             raise EffectResolutionError(f'지원하지 않는 효과 명령입니다: {op}')
 
     def continue_choice(self, continuation, selected):
-        context = copy.deepcopy(continuation.get('context') or {})
+        context = fast_deepcopy(continuation.get('context') or {})
         context[continuation.get('selection_key') or 'selected'] = list(selected or [])
         self.execute_effects(continuation.get('effects') or [], context)
         deferred = self.state['engine'].pop('deferred_effects', [])
@@ -2734,8 +2738,8 @@ class EffectResolver:
             prompt='종류를 추측할 상대 패 1장을 선택하세요.',
             options=options, minimum=1, maximum=1, default=[],
             continuation={
-                'type': 'hand_guess_card', 'effect': copy.deepcopy(effect),
-                'context': copy.deepcopy(context),
+                'type': 'hand_guess_card', 'effect': fast_deepcopy(effect),
+                'context': fast_deepcopy(context),
             },
         )
 
@@ -2754,8 +2758,8 @@ class EffectResolver:
             options=[{'id': item, 'label': labels[item]} for item in categories],
             minimum=1, maximum=1, default=[categories[0]],
             continuation={
-                'type': 'hand_guess_parity', 'effect': copy.deepcopy(effect),
-                'context': copy.deepcopy(context), 'card_instance_id': card_instance_id,
+                'type': 'hand_guess_parity', 'effect': fast_deepcopy(effect),
+                'context': fast_deepcopy(context), 'card_instance_id': card_instance_id,
             },
         )
 
@@ -2802,13 +2806,13 @@ class EffectResolver:
             'card_instance_id': card_instance_id, 'card': inspected,
             'guess_source_character': (context.get('source_card') or {}).get('character_key'),
             'source_card_instance_id': context.get('source_card_instance_id'),
-            'source_card': copy.deepcopy(context.get('source_card')),
+            'source_card': fast_deepcopy(context.get('source_card')),
         }
         self.engine.emit('card_guess_resolved', controller, payload)
         self.engine._fire('card_guess_resolved', payload)
         branch_context = {
-            **copy.deepcopy(context), 'guess_correct': correct,
-            'guessed_card': copy.deepcopy(selected),
+            **fast_deepcopy(context), 'guess_correct': correct,
+            'guessed_card': fast_deepcopy(selected),
             'guessed_card_instance_id': card_instance_id,
         }
         self.execute_effects(
@@ -2829,11 +2833,11 @@ class EffectResolver:
                 self.state['engine'].setdefault('deferred_effects', []).append({
                     'effects': [{
                         'op': 'offer_hand_guess_repeat',
-                        'guess_effect': copy.deepcopy(effect),
-                        'guess_context': copy.deepcopy(context),
+                        'guess_effect': fast_deepcopy(effect),
+                        'guess_context': fast_deepcopy(context),
                         'attempt': attempt,
                     }],
-                    'context': copy.deepcopy(context),
+                    'context': fast_deepcopy(context),
                 })
                 return
             self._offer_hand_guess_repeat(effect, context, attempt)
@@ -2849,8 +2853,8 @@ class EffectResolver:
             minimum=1, maximum=1, default=['decline'],
             continuation={
                 'type': 'hand_guess_repeat',
-                'effect': copy.deepcopy(effect),
-                'context': copy.deepcopy(context),
+                'effect': fast_deepcopy(effect),
+                'context': fast_deepcopy(context),
                 'attempt': attempt,
             },
         )
@@ -2858,7 +2862,7 @@ class EffectResolver:
     def continue_hand_guess_repeat(self, effect, context, attempt, accepted):
         if not accepted:
             return
-        repeated_context = copy.deepcopy(context)
+        repeated_context = fast_deepcopy(context)
         repeated_context['hand_guess_attempt'] = max(1, int(attempt or 1)) + 1
         self.begin_hand_parity_guess(effect, repeated_context)
 
