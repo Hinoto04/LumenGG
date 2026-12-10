@@ -4904,3 +4904,157 @@ class GarageStyleCatchLockAfterCatchTests(SimpleTestCase):
         self.assertFalse(result['catch_blocked_before'])
         self.assertTrue(result['catch_blocked_after'])
         self.assertFalse(result['catch_blocked_after_expiry'])
+
+
+class ComboTriggerDamageBonusLegalityTests(SimpleTestCase):
+    """콤보 사용 가능 여부는 "콤보 시 데미지±N" 효과와 콤보 보정을 합한 데미지로 본다.
+
+    리플레이: 세츠메이 킥 카운터 → 5콤보 더스트 스윕 뒤 6콤보(보정 -600)로 리스트의
+    에어 슬래시 킥(600, 콤보 시 +300)을 이을 수 없었다.
+    """
+
+    TEXT = (
+        '이 기술은 7~9속도 기술만 회피할 수 있다.\n'
+        '①콤보 시, 4콤보 후 사용 할 수 있다.\n'
+        '②콤보 시, 이 기술의 데미지+300'
+    )
+
+    def _engine(self, *, negated=False):
+        from .game.drafts import build_effect_draft
+
+        kick = attack('air', 'p1', code='UNC-AT-052', frame=13, damage=600)
+        kick.update({'name': '에어 슬래시 킥', 'pos': '중단', 'special': '하단 회피'})
+        if negated:
+            kick['numbered_effects_negated'] = True
+        engine = _combo_engine(
+            {'hand': [kick]}, [], [kick],
+            definitions={'UNC-AT-052': build_effect_draft('UNC-AT-052', self.TEXT)},
+        )
+        combo = {
+            'owner': 'p1', 'used': ['a', 'b', 'c', 'd', 'e'],
+            'last_speed': 12, 'next_penalty': 600, 'special': False,
+        }
+        return engine, engine._find_card('air'), combo
+
+    def test_combo_damage_bonus_keeps_sixth_combo_legal(self):
+        engine, kick, combo = self._engine()
+        self.assertEqual(engine._combo_projected_use_damage(
+            'p1', kick, combo, engine._combo_rules('p1', kick, combo),
+        ), 900)
+        self.assertTrue(engine._combo_card_legal('p1', kick, combo))
+
+    def test_without_bonus_zero_damage_is_not_legal(self):
+        engine, kick, combo = self._engine(negated=True)
+        self.assertFalse(engine._combo_card_legal('p1', kick, combo))
+
+
+class BattleNegationEndsWhenCardLeavesBattleTests(SimpleTestCase):
+    """「설국」① "배틀 존의 상대 기술 효과를 무효"는 배틀 존을 떠나면 풀린다.
+
+    제보(세션 1826): 설국으로 무효가 된 블레이드 오브 상투스가 정리되어 패로 돌아간 뒤, 같은 턴에
+    그 카드로 캐치하자 ② 「팔라딘」 히트 효과가 제시되지 않아 콤보로 바꿀 수 없었다.
+    """
+
+    SANCTUS = (
+        '①콤보 시, 이 기술이 1콤보일 경우 3콤보에 사용한 기술은 데미지 보정을 적용하지 않는다.\n '
+        '②[[state:paladin]]: 히트 시, 자신의 패에서 [[state:saintess]]효과가 있는 기술을 버린다면 '
+        '히트 판정을 <콤보>로 변경한다.\n 그 경우, 이 효과로 버린 기술은 이번 턴 겟 페이즈에서 가져올 수 없다.'
+    )
+
+    def make_engine(self):
+        from .game.drafts import build_effect_draft
+
+        sanctus = attack('sanc', 'p1', code='LMI-AT-004', frame=8, damage=500, hit='4')
+        sanctus.update({'name': '블레이드 오브 상투스', 'counter': '콤보', 'text': self.SANCTUS})
+        saint = attack('saint', 'p1', code='SAINT', frame=10, damage=300)
+        saint['text'] = '①[[state:saintess]]: 히트 시 1FP'
+        state = base_state([saint], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [sanctus]
+        state['players']['p1']['passive_state']['paladin'] = {'value': True}
+        release = ruleset(sanctus, saint)
+        release['cards']['LMI-AT-004']['effect_definition'] = build_effect_draft(
+            'LMI-AT-004', self.SANCTUS, qna_ids=[237, 242],
+        )
+        return AutomaticGameEngine(state, release, seed='battle-negation-leaves')
+
+    def test_negation_is_cleared_after_cleanup_and_catch_offers_paladin_effect(self):
+        engine = self.make_engine()
+        self.assertTrue(engine.negate_battle_card_effects('sanc', effect_controller='p2'))
+        self.assertTrue(engine._find_card('sanc')['numbered_effects_negated'])
+        engine.move_card('sanc', 'hand', reason='battle_cleanup')
+        self.assertFalse(engine._find_card('sanc').get('numbered_effects_negated'))
+
+        engine.engine_state.update({
+            'step': 'catch', 'catch': {'owner': 'p1', 'source': 'fp', 'max_speed': 8},
+        })
+        engine._play_catch('p1', 'sanc')
+        engine._continue()
+        decision = engine.engine_state.get('pending_decision') or {}
+        self.assertEqual(decision.get('kind'), 'optional_effect')
+        self.assertEqual(
+            decision['continuation']['item']['ability']['id'], 'lmi-at-004-n2',
+        )
+
+    def test_negation_from_other_sources_is_kept(self):
+        engine = self.make_engine()
+        card = engine._find_card('sanc')
+        card['numbered_effects_negated'] = True
+        engine.negate_battle_card_effects('sanc', effect_controller='p2')
+        engine.move_card('sanc', 'hand', reason='battle_cleanup')
+        self.assertTrue(engine._find_card('sanc')['numbered_effects_negated'])
+
+
+class DoppelschwerterZweiComboContinuesTests(SimpleTestCase):
+    """도펠슈베르터 츠바이 ②: 콤보 시 자기 브레이크 뒤에도 데미지와 함께 제시한 다음 기술을 처리한다.
+
+    제보(게임 542): 세츠 슬래시로 시동 → 리스트의 도펠슈베르터 츠바이 + 패의 복서 건을 제시했는데,
+    츠바이가 브레이크되자 콤보가 중단되어 데미지(리볼버 런처 추가 데미지 포함)가 없고 복서 건이 패로 돌아갔다.
+    """
+
+    TEXT = (
+        '①히트 및 카운터 시, 루멘 존에 "ARM"명을 포함하는 기술 2장이 있을 경우 상대에게 300데미지를 준다.\n'
+        '②콤보 시, 리스트에서 <[[character:pinp]]> 기술 1장을 획득하고 이 기술을 브레이크한다.'
+    )
+
+    def test_damage_and_presented_follow_up_resolve_after_self_break(self):
+        from .game.drafts import build_effect_draft
+
+        opener = attack('opener', 'p1', code='OPENER', frame=5, hit='콤보', counter='콤보')
+        zwei = attack('zwei', 'p1', code='CB03-AT-029', frame=7, damage=300, hit='3')
+        boxer = attack('boxer', 'p1', code='BOXER', frame=8, damage=400, hit='4')
+        listed = attack('listed', 'p1', code='LISTED', frame=9, damage=300)
+        for card in (zwei, boxer, listed):
+            card['character_key'] = 'pinp'
+        zwei['text'] = self.TEXT
+        listed['face_up'] = True
+        foe = attack('foe', 'p2', code='FOE', frame=14)
+        engine = _combo_engine(
+            {'hand': [opener, zwei, boxer], 'list': [listed]}, [foe],
+            [opener, zwei, boxer, listed],
+            definitions={'CB03-AT-029': build_effect_draft('CB03-AT-029', self.TEXT)},
+        )
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener')
+        _act(engine, 'p2', 'ready_card')
+        hp_before = engine.state['players']['p2']['hp']
+        _act(engine, 'p1', 'select_combo_first', 'zwei')
+        _act(engine, 'p1', 'select_combo_followup', 'boxer')
+        action = next(a for a in engine.legal_actions('p1') if a['type'] == 'submit_decision')
+        engine.submit_action('p1', action['action_id'], {'selected': ['listed']})
+
+        self.assertEqual(engine._find_location('zwei')[1], 'break')
+        self.assertEqual(engine._find_location('listed')[1], 'hand')
+        self.assertFalse([e for e in engine.events if e['type'] == 'combo_interrupted'])
+        combo_damage = [
+            e['payload']['amount'] for e in engine.events
+            if e['type'] == 'damage_dealt' and e['payload'].get('source') == 'combo'
+        ]
+        # 츠바이 300-100(2콤보 보정), 복서 건 400-200(3콤보 보정)
+        self.assertEqual(combo_damage, [200, 200])
+        self.assertEqual(engine.state['players']['p2']['hp'], hp_before - 400)
+        self.assertEqual([
+            e['payload']['card_instance_id'] for e in engine.events
+            if e['type'] == 'combo_card_used'
+        ], ['zwei', 'boxer'])

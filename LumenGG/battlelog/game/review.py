@@ -124221,6 +124221,7 @@ def _review_cb03_at_029_definition(definition, card_snapshot, extra_root):
                     'card_instance_id': {
                         'path': 'context.source_card_instance_id',
                     },
+                    'continue_resolution': True,
                 }],
             },
         ],

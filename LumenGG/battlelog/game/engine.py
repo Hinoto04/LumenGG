@@ -5250,7 +5250,60 @@ class AutomaticGameEngine:
                     values.append(max(0, _number(selected_card.get(field))))
             values.sort(reverse=True)
             projections.append(sum(values[:maximum]))
-        return max([printed_damage, *projections])
+        return (
+            max([printed_damage, *projections])
+            + self._combo_trigger_self_damage_bonus(card, context)
+        )
+
+    def _combo_trigger_self_damage_bonus(self, card, context):
+        """후보 카드 자신의 "콤보 시, 이 기술의 데미지±N"을 미리 더한다.
+
+        콤보 사용 가능 여부는 효과와 콤보 보정을 합한 데미지로 판단한다. 이 효과는 콤보 타이밍에
+        해결되므로 후보를 고르는 시점에는 아직 적용되지 않았다. 예: 에어 슬래시 킥(600, 콤보 시
+        +300)은 6콤보 보정 -600이어도 300이 남아 이을 수 있다. 조건을 판단할 수 없거나 선택
+        효과인 경우는 더하지 않는다.
+        """
+        definition = self._definition_for_card(card)
+        bonus = 0
+        for ability in definition.get('abilities') or []:
+            trigger = ability.get('trigger') or {}
+            if (
+                trigger.get('event') != 'combo'
+                or ability.get('mode') != 'mandatory'
+                or ability.get('kind') not in {'effect', 'function'}
+                or (
+                    card.get('numbered_effects_negated')
+                    and ability.get('kind') == 'effect'
+                )
+            ):
+                continue
+            try:
+                if not condition_matches(
+                    ability.get('condition'), self.state, context,
+                ):
+                    continue
+            except Exception:
+                continue
+            for effect in ability.get('effects') or []:
+                if (
+                    not isinstance(effect, dict)
+                    or effect.get('op') != 'modify_stat'
+                    or effect.get('stat') != 'damage'
+                    or effect.get('player') not in (None, {'controller': True})
+                ):
+                    continue
+                where = effect.get('where')
+                if where and where != {'instance_id': card.get('instance_id')}:
+                    continue
+                try:
+                    amount = resolve_value(
+                        effect.get('amount'), self.state, context,
+                    )
+                except Exception:
+                    continue
+                if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+                    bonus += amount
+        return bonus
 
     def _combo_last_card(self, combo):
         used = combo.get('used') or []
@@ -8426,6 +8479,13 @@ class AutomaticGameEngine:
             else:
                 card[str(flag_name)] = fast_deepcopy(flag_value)
         if (
+            from_zone == 'battle' and to_zone != 'battle'
+            and card.pop('battle_effects_negated', None)
+        ):
+            # "배틀 존의 상대 기술 효과를 무효로 한다"는 그 배틀 존에 있는 동안만이다. 정리되어
+            # 패로 돌아간 기술을 같은 턴에 다시 캐치하면 효과가 적용된다(설국 뒤 블레이드 오브 상투스 캐치).
+            card.pop('numbered_effects_negated', None)
+        if (
             from_zone == 'lumen' and to_zone != 'lumen'
             and card.get('non_technique_while_face_down')
         ):
@@ -9884,6 +9944,9 @@ class AutomaticGameEngine:
                 'effect_source': effect_source,
             })
             return False
+        if not card.get('numbered_effects_negated'):
+            # 배틀 존에서만 무효다(설국 ① 등). 배틀 존을 떠나면 move_card가 푼다.
+            card['battle_effects_negated'] = True
         card['numbered_effects_negated'] = True
         battle_entry = (self.engine_state.get('battle') or {}).get(owner) or {}
         if (

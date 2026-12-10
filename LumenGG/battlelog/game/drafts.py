@@ -14424,11 +14424,14 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                                 },
                                 'right': 1,
                             },
+                            # 콤보 시 스스로 브레이크해도 이 기술의 데미지와
+                            # 다음에 제시한 콤보 기술은 계속 처리한다.
                             'then': [{
                                 'op': 'break_card',
                                 'card_instance_id': {
                                     'path': 'context.source_card_instance_id',
                                 },
+                                'continue_resolution': True,
                             }],
                         },
                     ],
