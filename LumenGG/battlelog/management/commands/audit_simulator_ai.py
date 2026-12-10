@@ -14,6 +14,9 @@ DB에는 쓰지 않는다. 시작 상태는 등록 덱 그대로(AI 기본 배�
 import gzip
 import json
 import os
+import platform
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -21,6 +24,28 @@ from django.core.management.base import BaseCommand, CommandError
 
 from battlelog.ai_bundle import build_bundle, read_bundle
 from battlelog.game.ai_audit import AuditSummary, run_jobs
+
+
+REPO = Path(__file__).resolve().parents[4]
+PYPY = REPO / '.temp' / 'pypy' / 'venv' / 'Scripts' / 'python.exe'
+AB_WORK = Path(os.environ.get('AI_RESEARCH_AB_DIR') or REPO / '.temp' / 'ai-research' / 'ab')  # 시험용으로 바꿀 수 있다
+
+
+def _pypy_wanted(bundle):
+    """AI 연구 대전 비교(``scripts/ai_research/profile_ab.py``)의 묶음이면 PyPy로 다시 돌린다.
+
+    PyPy는 같은 판을 약 1.9배 빨리 두고 결과가 같다. ``AI_RESEARCH_PYTHON=cpython``이면 끄고, ``pypy``면 어느 묶음이든 쓴다.
+    이미 대기열에 있던 예전 ``profile_ab.py`` 프로세스도 이 명령을 새로 띄우므로 함께 빨라진다.
+    """
+    choice = os.environ.get('AI_RESEARCH_PYTHON', '').lower()
+    if choice == 'cpython' or platform.python_implementation() == 'PyPy' or not PYPY.exists() or not bundle:
+        return False
+    if choice == 'pypy':
+        return True
+    try:
+        return Path(bundle).resolve().parent == AB_WORK.resolve()
+    except OSError:
+        return False
 
 
 class Command(BaseCommand):
@@ -41,7 +66,59 @@ class Command(BaseCommand):
             '--positions', help='가치망 학습용 국면을 이어 붙일 파일(.jsonl.gz, ai_positions). 엔진 오류 판은 뺀다',
         )
 
+    def _rerun_with_pypy(self, options):
+        # manage.py 명령줄로 불렸을 때만(call_command·테스트에서는 sys.argv가 이 명령이 아니다).
+        if sys.argv[1:2] != ['audit_simulator_ai'] or not _pypy_wanted(options['bundle']):
+            return False
+        argv = [arg for arg in sys.argv[1:] if not arg.startswith('--settings')]
+        settings = 'LumenGG.ai_research_settings'
+        self.stdout.write(f'대전 Python: PyPy ({PYPY})')
+        self.stdout.flush()
+        sys.stderr.flush()
+        env = {**os.environ, 'DJANGO_SETTINGS_MODULE': settings}
+        result = subprocess.run([str(PYPY), os.path.abspath(sys.argv[0]), *argv, f'--settings={settings}'], env=env)
+        if result.returncode:
+            raise CommandError(f'PyPy 대전이 실패했습니다(종료 코드 {result.returncode}).')
+        return True
+
+    def _split_with_remote(self, options):
+        """AI 연구 대전 비교면 공유 폴더의 원격 작업자(iMac 등)와 판을 나눠 둔다(``scripts/ai_research/remote_share.py``).
+
+        이미 대기열에 있던 예전 ``profile_ab.py`` 프로세스도 이 명령을 새로 띄우므로 함께 나눠 둔다.
+        나눈 쪽에서 띄운 명령(``AI_RESEARCH_NO_SPLIT``)과 원격 작업자의 명령은 다시 나누지 않는다.
+        """
+        bundle = options['bundle']
+        if (sys.argv[1:2] != ['audit_simulator_ai'] or os.environ.get('AI_RESEARCH_NO_SPLIT') or not bundle
+                or Path(bundle).resolve().parent != AB_WORK.resolve()):
+            return False
+        try:
+            sys.path.insert(0, str(REPO / 'scripts' / 'ai_research'))
+            import remote_share
+        except ImportError:
+            return False
+        use_pypy = os.environ.get('AI_RESEARCH_PYTHON', '').lower() != 'cpython' and PYPY.exists()
+        python = str(PYPY) if use_pypy else sys.executable
+        settings = 'LumenGG.ai_research_settings' if use_pypy else (os.environ.get('DJANGO_SETTINGS_MODULE')
+                                                                    or 'LumenGG.test_settings')
+
+        def make_command(first, count):
+            return [python, os.path.abspath(sys.argv[0]), 'audit_simulator_ai', '--bundle', str(bundle),
+                    '--first-game', str(first), '--games', str(count), '--workers', str(options['workers']),
+                    '--examples', str(options['examples']), f'--settings={settings}']
+
+        sys.stdout.flush()
+        try:
+            return remote_share.run_split(
+                make_command, Path(bundle).with_suffix('.log'), bundle, options['first_game'], options['games'],
+                f'대전 Python: {"PyPy" if use_pypy else "CPython"} ({python})\n', Path(sys.argv[0]).resolve().parent,
+                {**os.environ, 'DJANGO_SETTINGS_MODULE': settings, 'PYTHONIOENCODING': 'utf-8'}, stream=sys.stdout,
+            )
+        except subprocess.CalledProcessError as error:
+            raise CommandError(f'나눠 둔 대전이 실패했습니다(종료 코드 {error.returncode}).') from None
+
     def handle(self, *args, **options):
+        if self._split_with_remote(options) or self._rerun_with_pypy(options):
+            return
         try:
             if options['bundle']:
                 bundle = read_bundle(options['bundle'])

@@ -816,6 +816,7 @@ class AutomaticGameEngine:
                         exists_only and not combo.get('initial_selection')
                     ),
                 ))
+                self._annotate_combo_hand_cost(role, combo_actions)
                 actions.extend(combo_actions)
                 # 8.3.1: 1콤보 뒤에는 2·3콤보 쌍을 제시하지 않고 콤보 타임을
                 # 끝낼 수 있다. 쌍은 함께 제시하므로 2콤보 한 장만 쓰고 끝내는
@@ -1004,15 +1005,23 @@ class AutomaticGameEngine:
             combo_speeds = proposal.get('combo_speeds') or []
             ignore_damage_penalty = proposal.get('ignore_damage_penalty') or [False] * len(card_ids)
             ignore_speed = proposal.get('ignore_speed') or [False] * len(card_ids)
-            if proposal.get('link_grant') and not self._apply_combo_link_grant(
-                role, proposal['link_grant'],
-            ):
-                # 효과가 실패하면(브레이크가 막힘) 그 3콤보는 이을 수 없다. 첫 카드 선택은
-                # 그대로 두고 다시 고르게 한다.
-                return
+            play = {
+                'card_ids': list(card_ids), 'combo_speeds': list(combo_speeds),
+                'ignore_damage_penalty': list(ignore_damage_penalty), 'ignore_speed': list(ignore_speed),
+            }
+            if proposal.get('link_grant'):
+                applied = self._apply_combo_link_grant(role, proposal['link_grant'], play=play)
+                if applied == 'pending':
+                    # 효과 처리 중 선택(예: 홍련의 루비에트 「브레이크될 때마다」)을 기다린다.
+                    # 선택이 끝나면 _resume_combo_link가 콤보를 잇는다.
+                    return
+                if not applied:
+                    # 효과가 실패하면(브레이크가 막힘) 그 3콤보는 이을 수 없다. 첫 카드 선택은
+                    # 그대로 두고 다시 고르게 한다.
+                    return
             self._play_combo(
-                role, list(card_ids), list(combo_speeds),
-                list(ignore_damage_penalty), list(ignore_speed),
+                role, play['card_ids'], play['combo_speeds'],
+                play['ignore_damage_penalty'], play['ignore_speed'],
             )
         elif action_type in {'play_combo_sequence', 'play_combo_pair', 'play_combo_card'}:
             card_ids = payload.get('card_instance_ids') or [payload.get('card_instance_id')]
@@ -1219,6 +1228,8 @@ class AutomaticGameEngine:
             if self.engine_state.get('resolution_queue'):
                 if not self.resolver.drain():
                     return
+                continue
+            if self.engine_state.get('combo_link_pending') and self._resume_combo_link():
                 continue
             # 유발 효과가 모두 끝났다: 상태 조건을 확인한다. 조건을 풀지 못하는 효과가
             # 같은 자리에서 되풀이되지 않게 한 번의 진행에서 횟수를 제한한다.
@@ -2117,13 +2128,17 @@ class AutomaticGameEngine:
         battle['result'] = result
         # 8.1.1: 콤보 판정 공격이 히트·카운터하면 그 공격이 1콤보가 되어 콤보 타임이 시작된다.
         # 1콤보 기술의 남은 처리(판정 후·사용 후)도 콤보 타임 중이므로 여기서 표시한다.
-        if any(
-            result.get(side) in {'hit', 'counter', 'clash'}
+        combo_judged = [
+            side for side in PLAYER_SIDES
+            if result.get(side) in {'hit', 'counter', 'clash'}
             and str((battle[side].get('card') or {}).get(
                 'hit' if result.get(side) == 'clash' else result.get(side),
             ) or '') == '콤보'
-            for side in PLAYER_SIDES
-        ):
+        ]
+        # 상태·지속 효과로 얻은 콤보 판정은 사용 후 결정 중 상태가 풀리면 카드에서 사라진다.
+        # 콤보 타임은 판정 때 이미 생겼으므로(8.1.1) 판정 때의 쪽을 남겨 콤보를 연다.
+        battle['combo_judged'] = combo_judged
+        if combo_judged:
             self.engine_state['combo_time'] = True
         # 공격끼리의 특수 판정 회피는 결과가 카운터지만 "회피 시"가 유발되는
         # 회피다. "이번 턴 상대 공격을 회피했다면"(푸른 연꽃)도 이를 회피로 본다.
@@ -2660,7 +2675,10 @@ class AutomaticGameEngine:
             judgment_field = 'hit' if result == 'clash' else result
             if (
                 result in {'hit', 'counter', 'clash'}
-                and str(card.get(judgment_field) or '') == '콤보'
+                and (
+                    str(card.get(judgment_field) or '') == '콤보'
+                    or side in (battle.get('combo_judged') or [])
+                )
             ):
                 candidates.append({
                     'owner': side, 'source': entry.get('instance_id'),
@@ -3295,7 +3313,7 @@ class AutomaticGameEngine:
             merged.append(self._action('cancel_combo_first', label='첫 카드 다시 선택'))
         return merged
 
-    def _apply_combo_link_grant(self, role, grant):
+    def _apply_combo_link_grant(self, role, grant, *, play=None):
         """3콤보를 잇기 직전에 드리프트 컨버전처럼 콤보를 잇는 방법을 바꾸는 효과를 쓴다."""
         sources = {
             (card.get('instance_id'), ability.get('id'))
@@ -3315,14 +3333,44 @@ class AutomaticGameEngine:
         }
         self._fire('combo_time_start', context)
         self.resolver.drain()
-        if self.engine_state.get('pending_decision'):
-            raise IllegalAction('콤보를 잇는 효과를 처리하는 중 선택이 필요합니다.')
+        if self.engine_state.get('pending_decision') or self.engine_state.get('resolution_queue'):
+            if play is None:
+                raise IllegalAction('콤보를 잇는 효과를 처리하는 중 선택이 필요합니다.')
+            # 브레이크로 유발된 다른 효과가 선택을 요구했다. 선택과 남은 효과가 끝난 뒤 잇는다.
+            self.engine_state['combo_link_pending'] = {
+                'role': role, 'grant': fast_deepcopy(grant),
+                'modifiers_before': modifiers_before, 'play': fast_deepcopy(play),
+            }
+            return 'pending'
+        return self._finish_combo_link_grant(role, grant, modifiers_before)
+
+    def _finish_combo_link_grant(self, role, grant, modifiers_before):
         applied = len(self.engine_state.get('modifiers') or []) > modifiers_before
         if not applied:
             self.emit('combo_link_grant_failed', role, {
                 'card_instance_id': grant.get('card_instance_id'),
             })
         return applied
+
+    def _resume_combo_link(self):
+        """Play the 3-Combo whose link effect waited for a decision (``combo_link_pending``)."""
+        pending = self.engine_state.pop('combo_link_pending', None)
+        if not pending:
+            return False
+        role = pending.get('role')
+        combo = self.engine_state.get('combo') or {}
+        if (
+            self.engine_state.get('status') != 'running'
+            or combo.get('owner') != role
+            or not self._finish_combo_link_grant(role, pending.get('grant') or {}, pending.get('modifiers_before') or 0)
+        ):
+            return True
+        play = pending.get('play') or {}
+        self._play_combo(
+            role, list(play.get('card_ids') or []), list(play.get('combo_speeds') or []),
+            list(play.get('ignore_damage_penalty') or []), list(play.get('ignore_speed') or []),
+        )
+        return True
 
     def _combo_actions_impl(self, role, combo, *, staged=False, first_pair_only=False):
         # A normal Combo begins by presenting its 2- and 3-Combo Techniques
@@ -3910,6 +3958,20 @@ class AutomaticGameEngine:
                 source_zone=source_zone,
                 combo_number=first_combo_number,
             ))
+        # AI용: 이 첫 카드로 시작하는 조합이 모두 「패 0장 + 겟 건너뜀」이면 첫 카드에도 표시한다.
+        # 표시가 없으면 AI가 첫 카드를 고른 뒤 이을 카드를 모두 피해 취소와 재선택을 반복한다.
+        if role in PLAYER_SIDES and pair_actions:
+            self._annotate_combo_hand_cost(role, pair_actions)
+            for action in first_actions:
+                payload = action['payload']
+                pairs = [
+                    pair for pair in pair_actions
+                    if (pair['payload'].get('card_instance_ids') or [None])[0] == payload['card_instance_id']
+                    and _number((pair['payload'].get('combo_speeds') or [None])[0]) == _number(payload['combo_speed'])
+                ]
+                if pairs and all(pair.get('skips_get') and pair.get('hand_after') == 0 for pair in pairs):
+                    action['skips_get'] = True
+                    action['hand_after'] = 0
         return first_actions
 
     def _special_combo_continues(self, role, combo):
@@ -9011,7 +9073,9 @@ class AutomaticGameEngine:
             scope = prevention.get('scope')
             if scope == 'all':
                 return True
-            if scope == 'owner_direct' and direct_controller == owner:
+            # 「자신이 직접 브레이크할 수 없다」: 자기 카드 효과로 고르는 브레이크도 포함한다(Q-AUTO-032).
+            # 상대 효과·디펜스 오버(Q&A 569)로는 브레이크된다.
+            if scope == 'owner_direct' and owner in (direct_controller, effect_controller):
                 return True
             if (
                 scope == 'opponent_effect'
@@ -11178,6 +11242,55 @@ class AutomaticGameEngine:
         presented = ((combo or self.engine_state.get('combo') or {}).get('presented_from') or {})
         return presented.get((card or {}).get('instance_id')) or zone
 
+    def _annotate_combo_hand_cost(self, role, actions):
+        """콤보 행동에 ``hand_after``(쓰고 나서 남는 패 장수)와 ``skips_get``(이번 턴 겟을 건너뜀)을 붙인다.
+
+        키스 슈타이너는 리스트에서 콤보로 쓰면 패 2장을 버리고 이번 겟을 건너뛴다. 패가 0장이 된 채
+        겟도 없으면 다음 턴부터 레디할 카드가 없어 무응답이 쌓이고(무응답도 겟을 건너뜀) 실격한다.
+        AI(``ai._avoid_empty_hand``)가 이 정보를 본다. 화면은 쓰지 않는다.
+        """
+        hand_ids = {card.get('instance_id') for card in self._zone(role, 'hand')}
+        already = bool((self.engine_state.get('skip_get') or {}).get(role))
+        for action in actions:
+            kind = action.get('type')
+            payload = action.get('payload') or {}
+            if kind == 'select_combo_followup':
+                payload = payload.get('proposal') or {}
+            elif kind not in {'play_combo_card', 'play_combo_pair', 'play_combo_sequence'}:
+                continue
+            ids = list(payload.get('card_instance_ids') or ([payload['card_instance_id']] if payload.get('card_instance_id') else []))
+            zones = list(payload.get('source_zones') or [payload.get('source_zone')] * len(ids))
+            remaining = len(hand_ids - set(ids))
+            skips = already
+            for instance_id, zone in zip(ids, zones):
+                card = self._find_card(instance_id)
+                if not card:
+                    continue
+                definition = self._definition_for_card(card) or {}
+                for cost in definition.get('play_costs') or []:
+                    if cost.get('use_contexts') and 'combo' not in cost['use_contexts']:
+                        continue
+                    if cost.get('source_zones') and zone not in cost['source_zones']:
+                        continue
+                    selector = cost.get('selector') or {}
+                    if cost.get('operation') in {'discard', 'move_card'} and 'hand' in (selector.get('zones') or []):
+                        remaining -= int(_number(selector.get('min'), 1))
+                for rule in definition.get('combo_rules') or []:
+                    if rule.get('skip_get_on_use') and (not rule.get('allow_zones') or zone in rule['allow_zones']):
+                        skips = True
+                for ability in definition.get('abilities') or []:
+                    if not any(effect.get('op') == 'skip_get' for effect in ability.get('effects') or []):
+                        continue
+                    if (ability.get('trigger') or {}).get('event') not in {'combo', 'use'}:
+                        continue
+                    condition = ability.get('condition') or {}
+                    if condition.get('left') == 'context.source_from_zone' and condition.get('right') != zone:
+                        continue
+                    skips = True
+            action['hand_after'] = max(0, remaining)
+            action['skips_get'] = skips
+        return actions
+
     def _applicable_play_costs(self, card, use_context, *, original_speed=False):
         definition = self._definition_for_card(card)
         _owner, source_zone, _index, _live_card = self._find_location(
@@ -11380,6 +11493,10 @@ class AutomaticGameEngine:
         self, card, owner, use_context, *, ignore_cost=False, original_speed=False,
     ):
         if is_passive_card(card):
+            return False
+        if isinstance(card, dict) and (card.get('kind') == 'token' or card.get('token_key') in HAND_TECHNIQUE_TOKEN_KEYS):
+            # Q-AUTO-033: 패의 뉴 싱글 토큰은 기술로 취급되지만 적법한 카드가 아니라 레디하면 대응 없음이
+            # 된다. 대응 없음은 비매너이므로 레디·캐치·콤보로 내지 못하게 한다.
             return False
         definition = self._definition_for_card(card)
         context = {

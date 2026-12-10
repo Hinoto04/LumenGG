@@ -5,13 +5,14 @@ import math
 import random
 from dataclasses import dataclass
 
-from .ai_decisions import decide
+from .ai_decisions import common_defaults_enabled, decide
 from .ai_hand import HandValue, hand_cards, is_defense_card
 from .ai_matrix import SCORE_PER_VALUE, choose_ready
-from .ai_preview import battle_outlook, certain_loss, fp_values, minimum_answer_cards, own_card
+from .ai_preview import _number, battle_outlook, certain_loss, fp_values, minimum_answer_cards, own_card
 from .ai_profile import (
     counter_settings, hand_settings, profile_bonus, profile_weights, ready_settings, safety_settings,
 )
+from .engine import _is_attack, _is_defense
 
 
 DEFAULT_POLICY_VERSION = 'linear-selfplay-v1.4.0'
@@ -245,9 +246,218 @@ def _decision_selections(observation, action, *, role=None, profile=None):
     fallback = (
         _hand_limit_discard(observation, role, action, profile)
         or _defense_cost_payment(observation, role, action, profile)
+        or (
+            _hand_guess_selections(observation, role, action)
+            if common_defaults_enabled(profile, 'guess') else None
+        )
+        or (
+            _common_default_selections(observation, role, action, profile)
+            if common_defaults_enabled(profile) else None
+        )
         or fallback
     )
     return decide(observation, role, action, profile, fallback=fallback)
+
+
+def _guess_matches(card, category):
+    """Whether a card fits a hand-guess category (``effects.resolve_hand_parity_guess``)."""
+    card_type = str(card.get('type') or '')
+    is_attack, is_defense = '공격' in card_type, '수비' in card_type
+    try:
+        speed = int(card.get('frame'))
+    except (TypeError, ValueError):
+        speed = None
+    if category == 'attack':
+        return is_attack
+    if category == 'defense':
+        return is_defense
+    if speed is None:
+        return False
+    odd = speed % 2 == 1
+    return {
+        'odd': odd, 'even': not odd,
+        'odd_attack': is_attack and odd, 'even_attack': is_attack and not odd,
+    }.get(category, False)
+
+
+def _hand_guess_selections(observation, role, action):
+    """Hand guesses (요한 서드아이, 프로페테스, 판도라 박스 등): pick the likeliest answer.
+
+    AI는 상대 패의 구성(공격·수비, 홀수·짝수 비율)을 안다고 본다(``memory.rival_hand``의
+    장수만 쓰고, 어느 뒷면 카드가 어느 카드인지는 쓰지 않는다). 공개된 카드는 그대로 맞히고,
+    뒷면 카드는 남은 패 구성에서 가장 많은 종류를 선언한다.
+    """
+    if role is None:
+        return None
+    decision = observation.get('pending_decision') or {}
+    kind = decision.get('kind')
+    if kind not in ('hand_guess_card', 'hand_guess_parity'):
+        return None
+    ids = [str(option.get('id')) for option in action.get('options') or [] if isinstance(option, dict)]
+    if not ids:
+        return None
+    players = ((observation.get('state') or {}).get('players') or {})
+    rival = next((side for side in players if side != role), None)
+    shown = {
+        str(card.get('instance_id')): card
+        for card in ((players.get(rival) or {}).get('zones') or {}).get('hand') or []
+        if isinstance(card, dict) and card.get('instance_id') is not None
+        and not card.get('hidden') and card.get('type')
+    }
+    memory = observation.get('memory') or {}
+    pool = [card for card in (memory.get('rival_hand') or memory.get('rival_ready_pool') or []) if isinstance(card, dict)]
+
+    def hidden_chance(category):
+        return sum(_guess_matches(card, category) for card in pool) / len(pool) if pool else 0.5
+
+    def best(card, categories):
+        if card is not None:
+            return max(((1.0 if _guess_matches(card, item) else 0.0, item) for item in categories),
+                       key=lambda pair: pair[0])
+        return max(((hidden_chance(item), item) for item in categories), key=lambda pair: pair[0])
+
+    if kind == 'hand_guess_card':
+        categories = list(decision.get('guess_categories') or ['odd', 'even'])
+        scored = [(best(shown.get(option_id), categories)[0], option_id in shown, option_id) for option_id in ids]
+        top = max(scored, key=lambda item: (item[0], item[1]))
+        return {'selected': [top[2]]}
+    card = shown.get(str(decision.get('guess_card_instance_id')))
+    return {'selected': [best(card, ids)[1]]}
+
+
+# 구역에 있는 카드를 얼마나 쓸 수 있나(패 > 리스트 > 루멘 존 > 사이드 > 브레이크). 니아 연구(.temp/nia-wip).
+ZONE_USE = {'hand': 3.0, 'list': 2.0, 'lumen': 1.0, 'side': 0.5, 'break': 0.0}
+
+
+def _printed_card_value(card):
+    """Rough worth of one card from its printed numbers (about 0.5~3), opponent-independent."""
+    card = card or {}
+    if _is_attack(card):
+        value = 0.8 + _number(card.get('damage')) / 1000.0
+        if any('콤보' in str(card.get(key) or '') for key in ('hit', 'counter')):
+            value += 0.6
+        return value + max(0.0, 9.0 - _number(card.get('frame'), 9.0)) * 0.08
+    if _is_defense(card):
+        covered = sum(
+            1 for key in ('g_top', 'g_mid', 'g_bot')
+            if any(word in str(card.get(key) or '') for word in ('방어', '회피', '상쇄'))
+        )
+        return 1.2 + 0.25 * covered
+    return 0.5
+
+
+def _send_away_selections(observation, action, decision, ids, own, minimum, maximum):
+    """「루멘 존으로 보낼」·「브레이크할」 카드: 잃는 쓰임새가 가장 작은 카드부터 고른다.
+
+    엔진 기본은 첫 선택지(대개 패의 카드)라, 니아가 오버 리밋 유지 비용·사용 후 보내기로 패의 가드·핵심
+    공격을 보냈다(니아.md, 기본 0.26 → 보낼 카드 지정 프로필 0.50). 같은 카드면 리스트 쪽, 싼 카드부터 보낸다.
+    몇 장을 고를지는 엔진 기본(``fallback``)과 같게 둔다.
+    """
+    destinations = []
+    for option in action.get('options') or []:
+        if not isinstance(option, dict) or str(option.get('id')) == 'decline':
+            continue
+        destinations.append((option.get('ui') or {}).get('to_zone'))
+    if not destinations or any(target not in ('lumen', 'break') for target in destinations):
+        return None
+    if not all(option_id in own for option_id in ids):
+        return None
+    default = [str(item) for item in decision.get('default') or [] if str(item) in ids]
+    count = max(minimum, min(maximum, len(default)))
+    if count <= 0:
+        return None
+    targets = {
+        str(option.get('id')): (option.get('ui') or {}).get('to_zone')
+        for option in action.get('options') or [] if isinstance(option, dict)
+    }
+
+    def loss(option_id):
+        zone, card = own[option_id]
+        drop = ZONE_USE.get(zone, 0.0) - ZONE_USE.get(targets.get(option_id), 0.0)
+        return _printed_card_value(card) * max(drop, 0.0)
+
+    ordered = sorted(ids, key=lambda option_id: (loss(option_id), ids.index(option_id)))
+    return {'selected': ordered[:count]}
+
+
+def _own_cards_by_id(observation, role):
+    players = ((observation.get('state') or {}).get('players') or {})
+    own = players.get(role) or {}
+    cards = {}
+    for zone, zone_cards in (own.get('zones') or {}).items():
+        for card in zone_cards or []:
+            if isinstance(card, dict) and card.get('instance_id') is not None:
+                cards[str(card['instance_id'])] = (zone, card)
+    return cards
+
+
+def _common_default_selections(observation, role, action, profile):
+    """Engine defaults that experts found wrong for every deck (docs/characters/*.md 9절).
+
+    * 브레이크 보충: 엔진 기본은 거절이다. 사이드 기술을 리스트에 더하는 것은 손해가 없으므로
+      지금 상대에게 가장 잘 맞서는 카드(``HandValue.matchup``)를 받는다.
+    * 「버릴 패」 선택: 엔진 기본은 첫 선택지다. 패 가치를 가장 덜 잃는 카드를 버린다.
+    * 「획득」·「패로 가져올」 선택: 엔진 기본은 첫 선택지(최소 0이면 0장)다. 상대에게 가장
+      잘 맞서는 카드부터 최대 장수까지 가져온다.
+
+    Deck profile ``[[effect]]`` rules still decide first (``ai_decisions.decide``).
+    """
+    if role is None:
+        return None
+    decision = observation.get('pending_decision') or {}
+    kind = decision.get('kind')
+    if kind not in ('break_replenish', 'effect_choice'):
+        return None
+    ids = [
+        str(option.get('id')) for option in action.get('options') or []
+        if isinstance(option, dict) and option.get('id') not in (None, 'decline')
+    ]
+    if not ids:
+        return None
+    minimum = max(0, int(action.get('minimum') or 0))
+    maximum = max(minimum, int(action.get('maximum') or minimum))
+    own = _own_cards_by_id(observation, role)
+    settings = hand_settings(profile)
+    hand = HandValue(observation, role, keep=settings.get('keep') or 1, min_defense=settings.get('min_defense') or 0)
+
+    def by_matchup(option_ids):
+        return sorted(
+            option_ids,
+            key=lambda option_id: (
+                -hand.matchup(own[option_id][1]) if option_id in own else 0.0,
+                ids.index(option_id),
+            ),
+        )
+
+    if kind == 'break_replenish':
+        if not common_defaults_enabled(profile, 'replenish'):
+            return None
+        # 사이드 덱에서 쓰는 카드(드리프트 컨버전 등)는 리스트로 옮기면 그 효과를 잃는다.
+        side_active = set((observation.get('effect_combo_codes') or {}).get('side_active') or ())
+        candidates = [
+            option_id for option_id in ids
+            if option_id in own and own[option_id][1].get('code') not in side_active
+        ]
+        if not candidates:
+            return None
+        return {'selected': by_matchup(candidates)[:1]}
+
+    prompt = str(decision.get('prompt') or '')
+    if common_defaults_enabled(profile, 'send'):
+        sent = _send_away_selections(observation, action, decision, ids, own, minimum, maximum)
+        if sent is not None:
+            return sent
+    if '버릴' in prompt and minimum >= 1 and common_defaults_enabled(profile, 'discard'):
+        cards = [own[option_id][1] for option_id in ids if own.get(option_id, (None,))[0] == 'hand']
+        if len(cards) != len(ids) or len(cards) < minimum or not hand.known:
+            return None
+        return {'selected': [str(card.get('instance_id')) for card in hand.best_discard(cards, minimum)]}
+    if ('획득' in prompt or '패로 가져올' in prompt) and maximum >= 1 and common_defaults_enabled(profile, 'gain'):
+        if not all(option_id in own for option_id in ids):
+            return None
+        ordered = by_matchup(ids) if hand.known else ids
+        return {'selected': ordered[:maximum]}
+    return None
 
 
 def _defense_cost_payment(observation, role, action, profile):
@@ -357,6 +567,63 @@ def _value_get_bonus(observation, role, candidates, value_net):
     return bonuses
 
 
+def _value_catch_plan(observation, role, candidates, value_net):
+    """가치망으로 "캐치한 뒤"와 "거절한 뒤(지금 그대로)" 국면을 비교한다.
+
+    캐치는 확정 데미지를 주는 대신 양쪽 FP를 0으로 만든다(쓴 카드의 히트 FP만 다시 얻는다). 그래서 FP 우위가
+    큰데 캐치 데미지가 작으면, 우위를 다음 배틀로 들고 가는 편(거절)이 나을 수 있다. 사람 대전 기록에서 사람은
+    캐치 기회의 약 4분의 1을 거절했고 운영 AI는 한 번도 거절하지 않았다.
+
+    ``value_net['catch_scale']``이 0이거나 없으면 아무것도 하지 않는다(기본 꺼짐). 돌려주는 것:
+    ``bonus``(캐치 행동별 점수 가산 = scale × 승률 변화), ``decline``(거절이 낫다고 볼 때 거절 행동, 아니면 None),
+    ``deltas``(기록용 승률 변화).
+
+    - 캐치 뒤 국면: 상대 체력 − 카드 데미지, 내 FP = 카드 히트 FP(숫자일 때), 상대 FP 0, 카드는 리스트로.
+    - 상대 체력을 0 이하로 만드는 캐치, 콤보로 이어지는 캐치(히트 「콤보」+ 패에 이을 공격)는 거절하지 않는다.
+      콤보 데미지는 이 비교에 들어 있지 않기 때문이다.
+    """
+    plan = {'bonus': {}, 'decline': None, 'deltas': {}}
+    if not value_net or not _number(value_net.get('catch_scale')):
+        return plan
+    catches = [action for action in candidates if action.get('type') == 'play_catch_card']
+    decline = next((action for action in candidates if action.get('type') == 'decline_catch'), None)
+    if not catches:
+        return plan
+    from .ai_positions import position_record
+
+    net, scale = value_net['net'], _number(value_net['catch_scale'])
+    position = position_record(observation, role)
+    if not net.knows(position):
+        return plan
+    now = net.probability(position)
+    rival_hp = _number(position['rival'].get('hp'))
+    keep_catch = False
+    for action in catches:
+        card = _full_card(observation, role, action) or action.get('card') or {}
+        damage = _number(card.get('damage'))
+        if damage >= rival_hp > 0 or _catch_combo(observation, role, action):
+            keep_catch = True
+        me = dict(position['me'])
+        rival = dict(position['rival'])
+        code = str(card.get('code') or '')
+        hand = list(me.get('hand') or [])
+        if code in hand:
+            hand.remove(code)
+        me['hand'] = hand
+        me['list'] = list(me.get('list') or []) + ([code] if code else [])
+        hit = str(card.get('hit') or '')
+        me['fp'] = _number(hit) if hit.lstrip('+-').isdigit() else 0.0
+        rival['fp'] = 0.0
+        rival['hp'] = max(0.0, rival_hp - damage)
+        delta = net.probability({**position, 'me': me, 'rival': rival}) - now
+        plan['deltas'][action.get('action_id')] = round(delta, 4)
+        plan['bonus'][action.get('action_id')] = scale * delta
+    margin = _number(value_net.get('catch_margin'))
+    if decline is not None and not keep_catch and max(plan['deltas'].values()) < -margin:
+        plan['decline'] = decline
+    return plan
+
+
 def choose_action(
     observation,
     role,
@@ -407,6 +674,7 @@ def choose_action(
     ]
     if rewind_decline:
         candidates = rewind_decline
+    candidates = _avoid_empty_hand(observation, role, candidates)
     candidates = _drop_certain_losses(observation, role, candidates, profile)
     answered = _require_answer(observation, role, candidates, profile)
     candidates = answered if answered is not candidates else _require_defense(observation, role, candidates, profile)
@@ -414,13 +682,23 @@ def choose_action(
     get_plan = _get_plan(observation, role, candidates, profile)
     # 가치망 겟 가산: 운영은 ai_compute가 설정(LUMEN_AI_VALUE_GET_SCALE)대로 넘긴다.
     value_bonus = _value_get_bonus(observation, role, candidates, value_net)
+    # 가치망 캐치 비교(LUMEN_AI_VALUE_CATCH_SCALE, 기본 꺼짐): 캐치 카드 고르기 가산과 거절 판단.
+    catch_plan = _value_catch_plan(observation, role, candidates, value_net)
+    if catch_plan['decline'] is not None:
+        decline = catch_plan['decline']
+        return AIDecision(
+            action=decline, selections={},
+            score=score_action(observation, role, decline, weights, profile),
+            details={'catch_deltas': catch_plan['deltas']},
+        )
     ranked = sorted(
         (
             (
                 score_action(observation, role, action, weights, profile)
                 + counter_bonus.get(action.get('action_id'), 0.0)
                 + get_plan['bonus'].get(action.get('action_id'), 0.0)
-                + value_bonus.get(action.get('action_id'), 0.0),
+                + value_bonus.get(action.get('action_id'), 0.0)
+                + catch_plan['bonus'].get(action.get('action_id'), 0.0),
                 action,
             )
             for action in candidates
@@ -470,6 +748,29 @@ def choose_action(
         score=score,
         details=details,
     )
+
+
+def _avoid_empty_hand(observation, role, candidates):
+    """패가 0장이 되고 이번 턴 겟도 건너뛰는 콤보는 상대를 끝내지 않는 한 쓰지 않는다.
+
+    키스 슈타이너(리스트 사용: 패 2장 버림 + 겟 스킵)로 패를 비우면 다음 턴부터 레디할 카드가 없어
+    무응답이 쌓이고(무응답도 겟을 건너뜀) 3번째에 실격한다(키스 26 무응답 실격 8판, 2026-12-10).
+    엔진이 콤보 행동에 붙인 ``hand_after``·``skips_get``을 본다.
+    """
+    def fatal(action):
+        return action.get('skips_get') and action.get('hand_after') == 0
+
+    if not any(fatal(action) for action in candidates):
+        return candidates
+    rival = ((observation.get('state') or {}).get('players') or {}).get('p2' if role == 'p1' else 'p1') or {}
+    rival_hp = _number(rival.get('hp'), 0)
+
+    def lethal(action):
+        cards = _cards(action)
+        return rival_hp > 0 and sum(_number(card.get('damage')) for card in cards) >= rival_hp
+
+    kept = [action for action in candidates if not fatal(action) or lethal(action)]
+    return kept or candidates
 
 
 def _full_card(observation, role, action):

@@ -2352,8 +2352,20 @@ class EffectResolver:
         elif op == 'request_amount':
             minimum = int(resolve_value(effect.get('min', 0), self.state, context) or 0)
             maximum = int(resolve_value(effect.get('max'), self.state, context) or 0)
-            if minimum < 0 or maximum < minimum or maximum > 100:
+            if minimum < 0 or maximum > 100:
                 raise EffectResolutionError('수치 선택 범위가 올바르지 않습니다.')
+            if maximum < minimum:
+                # 제거할 카운터가 모자라는 등 고를 수 있는 수가 없다(예: 위압으로 Howling을 모두 쓴 뒤의
+                # 사냥 개시). 효과를 처리할 수 없으므로 뒤 처리 없이 끝낸다.
+                self.engine.emit('effect_amount_unavailable', controller, {
+                    'ability_id': context.get('ability_id'), 'minimum': minimum, 'maximum': maximum,
+                })
+                unavailable_effects = effect.get('else')
+                if isinstance(unavailable_effects, list):
+                    self.execute_effects(unavailable_effects, context)
+                    return
+                context['_abort_effect_sequence'] = True
+                return
             selection_key = effect.get('selection_key') or 'selected'
             default = effect.get('default')
             if minimum == maximum:
@@ -2742,6 +2754,10 @@ class EffectResolver:
                 'context': fast_deepcopy(context),
             },
         )
+        # 이어서 선언할 수 있는 종류(카드 텍스트로 공개된 정보). AI가 카드를 고를 때 쓴다.
+        self.state['engine']['pending_decision']['guess_categories'] = (
+            self._effective_hand_guess_categories(effect, context)
+        )
 
     def continue_hand_guess_card(self, effect, context, card_instance_id):
         labels = {
@@ -2762,6 +2778,8 @@ class EffectResolver:
                 'context': fast_deepcopy(context), 'card_instance_id': card_instance_id,
             },
         )
+        # 방금 고른 카드(고른 본인이 아는 정보). AI가 선언을 고를 때 쓴다.
+        self.state['engine']['pending_decision']['guess_card_instance_id'] = card_instance_id
 
     def resolve_hand_parity_guess(self, effect, context, card_instance_id, guess):
         controller = context.get('controller')

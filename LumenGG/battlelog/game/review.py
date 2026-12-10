@@ -10087,6 +10087,12 @@ def _run_owner_direct_break_scenario(definition, card_snapshot, owner, mode):
             source['instance_id'], reason='opponent_effect_test',
             effect_controller=other, effect_source=opposing['instance_id'],
         )
+    elif mode == 'own_effect':
+        # Q-AUTO-032: 자기 카드 효과로 고르는 브레이크도 「직접」에 포함된다.
+        engine.break_card(
+            source['instance_id'], reason='own_effect_test',
+            effect_controller=owner, effect_source=source['instance_id'],
+        )
     else:
         engine._advance_cleanup_pipeline({
             'kind': 'battle_cleanup', 'stage': 'cards',
@@ -10167,6 +10173,7 @@ def _review_owner_direct_break_definition(
     specs = (
         ('owner-p1-direct-prevented', 'p1', 'owner_direct', 'list', True, False),
         ('owner-p2-direct-prevented', 'p2', 'owner_direct', 'list', True, False),
+        ('q-auto-032-own-effect-prevented', 'p1', 'own_effect', 'list', True, False),
         ('opponent-effect-allowed', 'p1', 'opponent_effect', 'break', False, True),
         ('qna-569-defense-over-allowed', 'p1', 'defense_over', 'break', False, True),
     )
@@ -57043,19 +57050,20 @@ def _review_dfr_tk_001_definition(definition, card_snapshot, extra_root):
         )
 
     form_scenarios = []
+    # Q-AUTO-033: 패의 뉴 싱글은 기술로 취급되지만 적법한 카드가 아니라 레디할 수 없다(대응 없음 방지).
     for name, owner, kwargs, expected in (
         ('owner-p1-hand-is-speed-one-cmyk-attack', 'p1', {
             'zone': 'hand',
-        }, ('공격', 1, True, 'hand')),
+        }, ('공격', 1, False, 'hand')),
         ('owner-p2-created-hand-token-inherits-form', 'p2', {
             'zone': 'hand', 'create': True,
-        }, ('공격', 1, True, 'hand')),
+        }, ('공격', 1, False, 'hand')),
         ('list-token-keeps-printed-token-form', 'p1', {
             'zone': 'list',
         }, ('토큰', None, False, 'list')),
         ('played-hand-form-persists-in-battle', 'p2', {
             'zone': 'hand', 'move_to_battle': True,
-        }, ('공격', 1, True, 'battle')),
+        }, ('공격', 1, False, 'battle')),
     ):
         first = _run_new_single_form_scenario(
             definition, card_snapshot, owner, **kwargs,

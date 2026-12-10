@@ -71,7 +71,7 @@ from .automatic_services import (
     sanitize_automatic_state,
     validate_automatic_deck,
 )
-from .game.ai import DEFAULT_POLICY_WEIGHTS, choose_action
+from .game.ai import DEFAULT_POLICY_WEIGHTS, _avoid_empty_hand, choose_action
 from .game.catalog import (
     CatalogValidationReport,
     EXPECTED_CARD_COUNT,
@@ -957,6 +957,23 @@ class AutomaticEngineTests(SimpleTestCase):
         engine._advance_phase('recovery')
         after_get = engine.observe('p1')['state']['players']['p2']['zones']['hand']
         self.assertTrue(all(card.get('hidden') for card in after_get))
+
+    def test_request_amount_without_any_choosable_value_ends_quietly(self):
+        # 위압으로 Howling을 모두 쓴 뒤의 사냥 개시(CB01-AT-016): 1개 이상 제거해야 하는데 0개뿐이면
+        # 판을 끝내지 않고 뒤 처리 없이 넘어간다.
+        engine = self.make_engine([], [])
+        fp_before = engine.state['players']['p2']['fp']
+        engine.resolver.execute_effects([
+            {
+                'op': 'request_amount', 'min': 1, 'max': 0, 'selection_key': 'amount',
+                'then': [{'op': 'change_fp', 'player': {'opponent': True}, 'amount': -1}],
+            },
+            {'op': 'change_fp', 'player': {'opponent': True}, 'amount': -1},
+        ], {'controller': 'p1', 'ability_id': 'hunt'})
+
+        self.assertIsNone(engine.engine_state.get('pending_decision'))
+        self.assertEqual(engine.state['players']['p2']['fp'], fp_before)
+        self.assertTrue(any(event['type'] == 'effect_amount_unavailable' for event in engine.events))
 
     def test_lumen_move_is_face_up_unless_effect_explicitly_hides_it(self):
         public_card = attack('public-lumen', 'p1')
@@ -5214,6 +5231,35 @@ class AutomaticEngineTests(SimpleTestCase):
             viola['instance_id'], owner='p1', zone='hand',
         ))
 
+    def test_combo_judged_at_judgment_opens_even_if_the_state_wore_off(self):
+        # 스탠스 숏 클러치처럼 상태로 얻은 「콤보」 판정이 사용 후 결정 중 풀려도
+        # 판정 때 생긴 콤보 타임은 그대로 열린다(델피.md 9절, 8.1.1).
+        def open_combo(judged):
+            starter = attack('stance-starter', 'p1', frame=5, hit='1')
+            second = attack('stance-second', 'p1', frame=6, damage=500)
+            third = attack('stance-third', 'p1', frame=7, damage=500)
+            opposing = attack('stance-opposing', 'p2', frame=8)
+            state = base_state([], [])
+            state['phase'] = 'battle'
+            state['players']['p1']['zones']['battle'] = [starter]
+            state['players']['p1']['zones']['hand'] = [second, third]
+            state['players']['p2']['zones']['battle'] = [opposing]
+            engine = AutomaticGameEngine.initialize(
+                state, ruleset(starter, second, third, opposing), seed='combo-judged',
+            )
+            engine.state['phase'] = 'battle'
+            engine.engine_state['battle'] = {
+                'p1': {'instance_id': starter['instance_id'], 'card': starter},
+                'p2': {'instance_id': opposing['instance_id'], 'card': opposing},
+                'result': {'p1': 'hit', 'p2': 'countered'},
+                'combo_judged': judged,
+            }
+            engine._open_combo_from_battle()
+            return (engine.engine_state.get('combo') or {}).get('owner')
+
+        self.assertEqual(open_combo(['p1']), 'p1')
+        self.assertIsNone(open_combo([]))
+
     def test_normal_combo_without_initial_pair_still_reaches_combo_end(self):
         starter = attack(
             'single-combo-starter', 'p1', frame=5, hit='콤보',
@@ -6411,6 +6457,21 @@ class AutomaticEngineTests(SimpleTestCase):
             'direct', reason='direct', direct_controller='p1',
         ))
         self.assertIsNotNone(engine._find_card('direct', owner='p1', zone='hand'))
+        # Q-AUTO-032: 자기 카드 효과로 고르는 브레이크도 「직접」에 포함된다.
+        self.assertIsNone(engine.break_card(
+            'direct', reason='own_effect', effect_controller='p1',
+            effect_source='enemy-protected',
+        ))
+        self.assertIsNotNone(engine._find_card('direct', owner='p1', zone='hand'))
+        self.assertFalse(engine.break_cards(
+            ['direct'], effect_controller='p1', effect_source='enemy-protected',
+        ))
+        self.assertIsNotNone(engine._find_card('direct', owner='p1', zone='hand'))
+        self.assertIsNotNone(engine.break_card(
+            'direct', reason='enemy_effect', effect_controller='p2',
+            effect_source='enemy',
+        ))
+        engine.move_card('direct', 'hand', to_player='p1', reason='test')
         self.assertIsNotNone(engine.break_card('direct', reason='core'))
         self.assertIsNone(engine.break_card(
             'enemy-protected', reason='effect', effect_controller='p2',
@@ -18553,7 +18614,8 @@ class AutomaticEngineTests(SimpleTestCase):
             (created['type'], created['frame'], created['character_key']),
             ('공격', 1, 'cmyk'),
         )
-        self.assertTrue(created['legal_ready'])
+        # Q-AUTO-033: 기술로 취급해도 적법한 카드가 아니므로 레디할 수 없다.
+        self.assertFalse(created['legal_ready'])
         attached = {
             item['name']: item
             for item in by_id['dfr-tk-001-n1'].scenarios
@@ -29988,7 +30050,8 @@ class AutomaticEngineTests(SimpleTestCase):
             (live_hand['type'], live_hand['frame'], live_hand['character_key'], live_hand['token_key']),
             ('공격', 1, 'cmyk', 'new_single'),
         )
-        self.assertTrue(engine._legal_ready_card(live_hand))
+        # Q-AUTO-033: 기술로 취급해도 레디할 수는 없다(대응 없음 방지).
+        self.assertFalse(engine._legal_ready_card(live_hand))
         engine.move_card('new-single-side', 'hand', reason='test-form')
         moved = engine._find_card('new-single-side', owner='p1', zone='hand')
         self.assertEqual((moved['type'], moved['frame']), ('공격', 1))
@@ -32116,11 +32179,22 @@ class AutomaticEngineTests(SimpleTestCase):
             'next_penalty': 300, 'max_combo': 4,
         })
 
-        self.assertTrue(any(
-            action['type'] == 'play_combo_card'
+        list_action = next(
+            action for action in engine.legal_actions('p1')
+            if action['type'] == 'play_combo_card'
             and action['payload']['card_instance_id'] == 'st4-list'
-            for action in engine.legal_actions('p1')
+        )
+        # AI용 표시: 패 2장을 모두 버리고 겟도 건너뛴다(패 0장 + 겟 없음 → 무응답 실격 위험).
+        self.assertEqual((list_action['hand_after'], list_action['skips_get']), (0, True))
+        chosen = lambda: choose_action(engine.observe('p1'), 'p1', temperature=0).action  # noqa: E731
+        self.assertNotEqual(chosen()['payload'].get('card_instance_id'), 'st4-list')
+        # 상대를 끝낼 수 있으면 쓴다.
+        engine.state['players']['p2']['hp'] = 500
+        self.assertTrue(any(
+            action['payload'].get('card_instance_id') == 'st4-list'
+            for action in _avoid_empty_hand(engine.observe('p1'), 'p1', engine.legal_actions('p1'))
         ))
+        engine.state['players']['p2']['hp'] = 5000
         engine._play_combo('p1', ['st4-list'])
         decision = engine.engine_state['pending_decision']
         self.assertEqual(decision['kind'], 'play_cost')

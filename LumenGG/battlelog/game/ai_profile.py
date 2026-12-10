@@ -22,6 +22,9 @@ from pathlib import Path
 
 TEMPLATE_PATH = Path(__file__).with_name('ai_profile_template.toml')
 
+# effects.common_off에 쓸 수 있는 공통 기본 처리 이름.
+COMMON_PARTS = ('replenish', 'discard', 'gain', 'effect_order', 'rules', 'guess', 'send')
+
 
 def default_ai_profile_text():
     """Blank, fully commented profile form for a new AI deck."""
@@ -449,6 +452,17 @@ def normalize_profile(raw, *, allowed_codes=None):
     if not isinstance(default_use, bool):
         errors.append('effects.default_use는 true 또는 false여야 합니다.')
         default_use = True
+    # 공통 기본 처리(ai.py ``_common_default_selections``, ai_effect_defaults.toml [[common_effect]]).
+    # 대전 비교에서 예전 동작과 견줄 때만 끈다.
+    common_defaults = effects_raw.get('common_defaults', True)
+    if not isinstance(common_defaults, bool):
+        errors.append('effects.common_defaults는 true 또는 false여야 합니다.')
+        common_defaults = True
+    # 공통 기본 처리 중 일부만 끈다(어느 처리가 덱에 손해인지 대전 비교로 가를 때).
+    common_off = effects_raw.get('common_off', [])
+    if not isinstance(common_off, list) or any(part not in COMMON_PARTS for part in common_off):
+        errors.append(f'effects.common_off는 {", ".join(COMMON_PARTS)} 중에서 고른 목록이어야 합니다.')
+        common_off = []
 
     counter_raw = raw.get('counter') or {}
     if not isinstance(counter_raw, dict):
@@ -567,7 +581,9 @@ def normalize_profile(raw, *, allowed_codes=None):
             'min_defense': int(min_defense) if min_defense is not None else DEFAULT_MIN_DEFENSE,
         },
         'effects': effects,
-        'effect_settings': {'default_use': default_use},
+        'effect_settings': {
+            'default_use': default_use, 'common_defaults': common_defaults, 'common_off': list(common_off),
+        },
         'outcome': outcome,
         'resources': resources,
     }

@@ -20,6 +20,10 @@ MODEL_FORMAT = 1
 # 배율은 AI 대 AI 2,892판 비교에서 60이 가장 좋았다(선공 승률 0.496 → 0.524, z=2.4; 120은 효과 없음).
 DEFAULT_MODEL_PATH = Path(__file__).with_name('ai_value_net.json')
 DEFAULT_GET_SCALE = 60.0
+# 캐치 비교(캐치 뒤 국면 대 거절)는 기본으로 끈다. AI 대 AI 1,916판(scripts/ai_research/catch_ab.py)에서
+# 거절 문턱 0.02는 손해(z −2.37), 0.05는 차이 없음(z −0.15)이었다. 사람 캐치 기회 726건과의 일치율도
+# 늘 캐치하는 것(72.5%)보다 낫지 않았다. 사람이 캐치를 거르는 주된 이유는 FP 우위보다 콤보 부품 보존으로 보인다.
+DEFAULT_CATCH_SCALE = 0.0
 
 logger = logging.getLogger(__name__)
 
@@ -135,14 +139,20 @@ def get_bonus_setting():
 
     - ``LUMEN_AI_VALUE_NET``: 모델 파일 경로(기본: 함께 배포하는 ``ai_value_net.json``). 빈 값이면 끈다.
     - ``LUMEN_AI_VALUE_GET_SCALE``: 가산 배율(기본 60). 0이면 끈다.
+    - ``LUMEN_AI_VALUE_CATCH_SCALE``: 캐치 비교 배율(기본 0 = 끔, ``ai._value_catch_plan``). 켜면 캐치 뒤 국면이
+      거절(FP 우위 유지)보다 나쁘다고 볼 때 캐치를 거절한다.
     """
     from django.conf import settings
 
     path = getattr(settings, 'LUMEN_AI_VALUE_NET', DEFAULT_MODEL_PATH)
     scale = float(getattr(settings, 'LUMEN_AI_VALUE_GET_SCALE', DEFAULT_GET_SCALE) or 0)
-    if not path or not scale:
+    catch_scale = float(getattr(settings, 'LUMEN_AI_VALUE_CATCH_SCALE', DEFAULT_CATCH_SCALE) or 0)
+    if not path or not (scale or catch_scale):
         return None
-    return {'path': str(path), 'scale': scale}
+    setting = {'path': str(path), 'scale': scale}
+    if catch_scale:
+        setting['catch_scale'] = catch_scale
+    return setting
 
 
 def load_get_bonus(setting):
@@ -154,4 +164,4 @@ def load_get_bonus(setting):
     except Exception:  # noqa: BLE001 - 모델 문제로 대전이 멈추면 안 된다
         logger.exception('가치망 모델을 읽지 못해 겟 판단 가산을 끕니다: %s', setting.get('path'))
         return None
-    return {'net': net, 'scale': setting['scale']}
+    return {'net': net, 'scale': setting['scale'], 'catch_scale': setting.get('catch_scale', 0.0)}

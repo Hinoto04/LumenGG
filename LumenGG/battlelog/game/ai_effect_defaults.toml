@@ -19,6 +19,14 @@ name = "루트 차지: 그 밖에는 아낀다"
 ability = "st2-ps1-charge-enter"
 use = false
 
+# 오버 라이트닝 차지(CB01-AT-009) ①: 얼티밋에서 루멘 존으로 옮기면 차지 감속이 없어지지만, 위 차지 규칙은
+# 감속을 전제로 하므로 AI가 그 이점을 못 쓴다. 예전처럼 옮기지 않는다(2026-12-10 루트 28 대전 비교에서
+# 차지와 함께 유발될 때 옮기게 하자 진→이김 18 / 이김→짐 33). 루트 전문가가 차지 규칙과 함께 다시 본다.
+[[effect]]
+name = "루트 오버 라이트닝 차지: 루멘 존으로 옮기지 않는다"
+ability = "cb01-at-009-n1"
+use = false
+
 # ── 요한 「서드아이」 ──────────────────────────────────
 # 예지 카운터 1개로 상대 패 1장 공개 + 상대 선레디. 추가 공개용 카운터는 아낀다.
 [[effect]]
@@ -113,4 +121,48 @@ use = true
 [[effect]]
 name = "세이프티 디스턴스: 그 밖에는 아낀다"
 ability = "cb03-at-034-n1"
+use = false
+
+# ══ 공통 기본 규칙(전문가 연구, 2026-12-09) ═══════════════════════════════
+# [[common_effect]]는 프로필의 effects.common_defaults = false로 끌 수 있다(예전 동작과 대전 비교용).
+# 근거는 docs/characters/<캐릭터>.md 9절과 각 프로필의 측정.
+
+# ── 무영 「밤까치」·극검 -무영참-: 귀섬 「N장까지 배치」 ──────────────
+# 기본 AI는 0장을 골랐다. 최대 배치가 무영 프로필에서 통과했다(무영.md, z +3.69).
+[[common_effect]]
+name = "무영 밤까치: 게임 시작 시 귀섬 최대 배치"
+ability = "rfs-ps-001-function-2"
+count = "max"
+
+[[common_effect]]
+name = "무영 밤까치 ③: 리커버리에 귀섬 최대 배치"
+ability = "rfs-ps-001-n3"
+count = "max"
+
+[[common_effect]]
+name = "무영 극검 -무영참- ①: 귀섬 최대 배치"
+ability = "rfs-at-001-n1"
+count = "max"
+
+[[common_effect]]
+name = "무영 극검 -무영참- ②: 귀섬 최대 배치"
+ability = "rfs-at-001-n2"
+count = "max"
+
+# ── 핀프 파츠 ───────────────────────────────────────────────
+# 게임 시작 파츠 배치·라이드 온! ②는 기본 AI가 0장을 골라 제로 슈트로 싸웠다(핀프.md, 프로필 z +7.43).
+[[common_effect]]
+name = "핀프: 게임 시작 시 파츠 최대 배치"
+ability = "rfs-ps-002-function-2"
+count = "max"
+
+[[common_effect]]
+name = "핀프 라이드 온! ②: 파츠 최대 배치"
+ability = "rfs-at-028-n2"
+count = "max"
+
+# 어셈블리 애드: 보내기·배치를 한 결정으로 묻고 기본 AI는 둘 다 0장을 골라 3FP만 잃었다(132/132).
+[[common_effect]]
+name = "핀프 어셈블리 애드: 쓰지 않음"
+ability = "dfr-at-043-n1"
 use = false

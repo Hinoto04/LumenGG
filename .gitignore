@@ -183,6 +183,7 @@ LumenGG/staticfiles/
 /mobile/ios/
 /LumenGG/mobile_catalog/
 /.temp
+/.data
 /mobile/credentials.json
 *.keystore
 *.jks

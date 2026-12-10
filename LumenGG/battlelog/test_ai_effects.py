@@ -2,7 +2,7 @@
 
 from django.test import SimpleTestCase
 
-from .game.ai import choose_action
+from .game.ai import _decision_selections, choose_action
 from .game.ai_decisions import DEFAULT_EFFECT_RULES, decide
 from .game.ai_profile import ProfileError, normalize_profile, parse_profile_text
 from .game.drafts import build_effect_draft
@@ -103,6 +103,8 @@ ability = "b"
             'st2-ps1-charge-enter', 'crs-ps-002-n1', 'dfr-ps-001-n1', 'lmi-ps-001-bless',
             'pmp-ps-001-n2', 'st1-ps1-over-limit-recovery', 'st5-ps1-intimidation-enter',
             'cb01-ps-001-n3', 'cb04-ps-001-n2',
+            # 루트 오버 라이트닝 차지 ①(차지 규칙이 감속을 전제로 해서 옮기지 않는다)
+            'cb01-at-009-n1',
             # 패시브는 아니지만 사용 타이밍이 중요한 공용 특수 카드(세이프티 디스턴스)
             'cb03-at-034-n1',
         })
@@ -187,6 +189,183 @@ class EffectDecisionTests(SimpleTestCase):
         fallback = {'selected': ['h2']}
 
         self.assertIs(decide(obs, 'p1', decision_action(['h1', 'h2']), fallback=fallback), fallback)
+
+
+def common_observation(kind, prompt, *, hand=(), side=(), lists=(), rival=()):
+    return {
+        'pending_decision': {
+            'kind': kind, 'prompt': prompt, 'default': ['decline'] if kind == 'break_replenish' else [],
+            'source': {'ability_id': 'some-ability', 'card_code': 'SOME-CARD'},
+        },
+        'state': {'turn': 3, 'players': {
+            'p1': {'hp': 5000, 'fp': 0, 'passive_state': {}, 'zones': {
+                'hand': list(hand), 'side': list(side), 'list': list(lists), 'lumen': [],
+            }},
+            'p2': {'hp': 5000, 'fp': 0, 'passive_state': {}, 'zones': {
+                'hand': [], 'list': [{**item, 'face_up': True} for item in rival], 'lumen': [],
+            }},
+        }, 'engine': {}},
+    }
+
+
+class CommonDefaultTests(SimpleTestCase):
+    """전문가 연구로 바꾼 공통 기본 처리(docs/characters/*.md 9절)."""
+
+    RIVAL = (
+        attack('r-fast', 'p2', frame=4, damage=300, position='상단'),
+        attack('r-mid', 'p2', frame=6, damage=500, position='중단'),
+    )
+
+    def test_break_replenish_takes_a_side_card_instead_of_declining(self):
+        side = (attack('s1', 'p1', frame=9, damage=300), attack('s2', 'p1', frame=3, damage=600))
+        obs = common_observation('break_replenish', '보충', side=side, rival=self.RIVAL)
+        action = decision_action(['s1', 's2', 'decline'])
+
+        selected = _decision_selections(obs, action, role='p1')['selected']
+
+        self.assertEqual(len(selected), 1)
+        self.assertIn(selected[0], {'s1', 's2'})
+        self.assertEqual(
+            _decision_selections(obs, action, role='p1', profile={'effect_settings': {'common_defaults': False}}),
+            {'selected': ['decline']},
+        )
+
+    def test_hand_guess_picks_a_shown_card_and_declares_the_likelier_kind(self):
+        # 사용자 지시(2026-12-10): AI는 상대 패 구성(공격·수비, 홀짝 비율)을 안다고 보고 확률이 높은 쪽을 찍는다.
+        shown = {**attack('r-shown', 'p2', frame=5), 'hidden': False}
+        obs = common_observation('hand_guess_card', '종류를 추측할 상대 패 1장을 선택하세요.')
+        obs['state']['players']['p2']['zones']['hand'] = [shown, {'hidden': True, 'name': '비공개 카드'}]
+        obs['pending_decision']['guess_categories'] = ['odd', 'even']
+        obs['memory'] = {'rival_hand': [
+            attack('h1', 'p2', frame=4), attack('h2', 'p2', frame=6), attack('h3', 'p2', frame=7),
+        ]}
+
+        self.assertEqual(
+            _decision_selections(obs, decision_action(['hidden-1', 'r-shown']), role='p1'), {'selected': ['r-shown']},
+        )
+        # 선언할 종류가 「짝수 공격」뿐이면 홀수인 공개 카드는 틀리므로 뒷면 카드가 낫다.
+        obs['pending_decision']['guess_categories'] = ['even_attack']
+        self.assertEqual(
+            _decision_selections(obs, decision_action(['hidden-1', 'r-shown']), role='p1'), {'selected': ['hidden-1']},
+        )
+
+        parity = common_observation('hand_guess_parity', '선택한 카드의 종류를 선언하세요.')
+        parity['memory'] = obs['memory']
+        parity['pending_decision']['guess_card_instance_id'] = 'hidden-1'
+        self.assertEqual(
+            _decision_selections(parity, decision_action(['odd', 'even']), role='p1'), {'selected': ['even']},
+        )
+        parity['state']['players']['p2']['zones']['hand'] = [shown]
+        parity['pending_decision']['guess_card_instance_id'] = 'r-shown'
+        self.assertEqual(
+            _decision_selections(parity, decision_action(['odd', 'even']), role='p1'), {'selected': ['odd']},
+        )
+
+    def test_send_to_lumen_keeps_hand_cards_and_sends_the_cheapest(self):
+        # 니아 오버 리밋 유지 비용: 엔진 기본(첫 선택지)은 패의 카드였다. 리스트·싼 카드부터 보낸다.
+        guard = defense('h-guard', 'p1')
+        strong = attack('h-strong', 'p1', frame=4, damage=600)
+        weak = attack('l-weak', 'p1', frame=11, damage=200)
+        other = attack('l-other', 'p1', frame=7, damage=400)
+        obs = common_observation(
+            'effect_choice', '루멘 존으로 보낼 카드 2장을 선택하세요.', hand=(guard, strong), lists=(weak, other),
+        )
+        obs['pending_decision']['default'] = ['h-guard', 'h-strong']
+        action = decision_action(['h-guard', 'h-strong', 'l-weak', 'l-other'])
+        action['minimum'] = action['maximum'] = 2
+        for option in action['options']:
+            option['ui'] = {'to_zone': 'lumen'}
+
+        self.assertEqual(_decision_selections(obs, action, role='p1'), {'selected': ['l-weak', 'l-other']})
+        off = parse_profile_text('[effects]\ncommon_off = ["send"]\n')
+        self.assertEqual(_decision_selections(obs, action, role='p1', profile=off), {'selected': ['h-guard', 'h-strong']})
+
+    def test_break_replenish_keeps_cards_that_work_from_the_side_deck(self):
+        # 드리프트 컨버전처럼 사이드 덱에서 쓰는 카드는 리스트로 옮기지 않는다(울프 대전 비교).
+        side = (attack('s1', 'p1', code='DRIFT', frame=3, damage=600), attack('s2', 'p1', code='PLAIN', frame=9))
+        obs = common_observation('break_replenish', '보충', side=side, rival=self.RIVAL)
+        obs['effect_combo_codes'] = {'side_active': ['DRIFT']}
+
+        self.assertEqual(
+            _decision_selections(obs, decision_action(['s1', 's2', 'decline']), role='p1'), {'selected': ['s2']},
+        )
+        only = {'side_active': ['DRIFT', 'PLAIN']}
+        self.assertEqual(
+            _decision_selections({**obs, 'effect_combo_codes': only}, decision_action(['s1', 's2', 'decline']), role='p1'),
+            {'selected': ['decline']},
+        )
+
+    def test_deck_rule_still_decides_break_replenish(self):
+        side = (attack('s1', 'p1', code='KEEP'), attack('s2', 'p1', code='OTHER'))
+        obs = common_observation('break_replenish', '보충', side=side, rival=self.RIVAL)
+        profile = parse_profile_text('[[effect]]\ndecision = "break_replenish"\nuse = false\n')
+
+        self.assertEqual(
+            _decision_selections(obs, decision_action(['s1', 's2', 'decline']), role='p1', profile=profile),
+            {'selected': ['decline']},
+        )
+
+    def test_gain_up_to_n_takes_the_maximum(self):
+        lists = (attack('l1', 'p1'), attack('l2', 'p1'), attack('l3', 'p1'))
+        obs = common_observation('effect_choice', '패로 가져올 자신의 기술을 2장까지 선택하세요.', lists=lists, rival=self.RIVAL)
+
+        selected = _decision_selections(obs, decision_action(['l1', 'l2', 'l3'], minimum=0, maximum=2), role='p1')
+
+        self.assertEqual(len(selected['selected']), 2)
+
+    def test_discard_keeps_the_card_that_answers_the_rival(self):
+        hand = (
+            attack('weak', 'p1', frame=12, damage=100, position='하단'),
+            attack('strong', 'p1', frame=3, damage=600, position='상단'),
+        )
+        obs = common_observation('effect_choice', '버릴 패 1장을 선택하세요.', hand=hand, rival=self.RIVAL)
+
+        self.assertEqual(
+            _decision_selections(obs, decision_action(['weak', 'strong']), role='p1'),
+            {'selected': ['weak']},
+        )
+
+    def test_effect_order_does_not_start_an_optional_effect_the_profile_refuses(self):
+        obs = observation('effect_order')
+        action = {
+            'type': 'submit_decision', 'action_id': 'decide', 'minimum': 0, 'maximum': 1,
+            'options': [
+                {'id': 'garage', 'ability_id': 'garage-n1', 'card_code': 'GARAGE', 'effect_mode': 'optional'},
+                {'id': 'other', 'ability_id': 'other-n1', 'card_code': 'OTHER', 'effect_mode': 'optional'},
+            ],
+        }
+        profile = parse_profile_text('[[effect]]\nability = "garage-n1"\nuse = false\n')
+
+        self.assertEqual(decide(obs, 'p1', action, profile, fallback={'selected': ['garage']}), {'selected': ['other']})
+        only = {**action, 'options': action['options'][:1]}
+        self.assertEqual(decide(obs, 'p1', only, profile, fallback={'selected': ['garage']}), {'selected': []})
+
+    def test_effect_order_uses_the_effect_a_rule_wants_instead_of_declining_all(self):
+        # 루트 차지(규칙 use = true)와 다른 선택적 효과가 같이 유발되면, 엔진 기본(아무것도 안 고름)
+        # 대신 규칙대로 차지를 먼저 쓴다.
+        obs = observation('effect_order')
+        action = {
+            'type': 'submit_decision', 'action_id': 'decide', 'minimum': 0, 'maximum': 1,
+            'options': [
+                {'id': 'ultimate', 'ability_id': 'ult-n1', 'card_code': 'ULT', 'effect_mode': 'optional'},
+                {'id': 'charge', 'ability_id': 'charge-n1', 'card_code': 'CHARGE', 'effect_mode': 'optional'},
+            ],
+        }
+        profile = parse_profile_text('[[effect]]\nability = "charge-n1"\nuse = true\n')
+
+        self.assertEqual(decide(obs, 'p1', action, profile, fallback={'selected': []}), {'selected': ['charge']})
+        declined = parse_profile_text(
+            '[effects]\ndefault_use = false\n[[effect]]\nability = "charge-n1"\nuse = false\n',
+        )
+        self.assertEqual(decide(obs, 'p1', action, declined, fallback={'selected': []}), {'selected': []})
+
+    def test_common_placement_rules_can_be_switched_off(self):
+        obs = observation('effect_choice', ability='rfs-ps-001-n3')
+        action = decision_action(['a', 'b', 'c'], minimum=0, maximum=2)
+
+        self.assertEqual(len(decide(obs, 'p1', action, fallback={'selected': []})['selected']), 2)
+        profile = parse_profile_text('[effects]\ncommon_defaults = false\n')
+        self.assertEqual(decide(obs, 'p1', action, profile, fallback={'selected': []}), {'selected': []})
 
 
 class PassiveEngineTests(SimpleTestCase):

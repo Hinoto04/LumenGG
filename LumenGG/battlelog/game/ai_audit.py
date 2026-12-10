@@ -324,10 +324,16 @@ def run_audit_game(
                 engine_cells=bool(setting['engine_cells']), value_net=setting.get('value_net'),
             )
             value_net = setting.get('value_net')
-            if value_net and value_net.get('get_scale'):
-                from .ai_value import load_value_net
+            if value_net and (value_net.get('get_scale') or value_net.get('catch_scale')):
+                from .ai_value import DEFAULT_MODEL_PATH, load_value_net
 
-                value_net = {'net': load_value_net(str(value_net['path'])), 'scale': value_net['get_scale']}
+                # 'default'(또는 경로 없음)는 함께 배포하는 모델. 원격 작업자(다른 OS)에서도 같은 파일을 찾게 한다.
+                path = value_net.get('path') or 'default'
+                value_net = {
+                    'net': load_value_net(str(DEFAULT_MODEL_PATH if path == 'default' else path)), 'scale': value_net.get('get_scale') or 0.0,
+                    'catch_scale': value_net.get('catch_scale') or 0.0,
+                    'catch_margin': value_net.get('catch_margin') or 0.0,
+                }
             else:
                 value_net = None
             decision = choose_action(

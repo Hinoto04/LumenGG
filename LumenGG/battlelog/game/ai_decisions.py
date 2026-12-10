@@ -17,10 +17,20 @@ DEFAULTS_PATH = Path(__file__).with_name('ai_effect_defaults.toml')
 
 def _load_defaults():
     raw = tomllib.loads(DEFAULTS_PATH.read_text(encoding='utf-8'))
-    return normalize_profile(raw)['effects']
+    common = normalize_profile({'effect': raw.get('common_effect') or []})['effects']
+    return normalize_profile({'effect': raw.get('effect') or []})['effects'], common
 
 
-DEFAULT_EFFECT_RULES = _load_defaults()
+# COMMON_EFFECT_RULES: 전문가 연구로 정한 공통 기본 규칙([[common_effect]]). 프로필의
+# effects.common_defaults = false면 쓰지 않는다(예전 동작과 대전 비교할 때).
+DEFAULT_EFFECT_RULES, COMMON_EFFECT_RULES = _load_defaults()
+
+
+def common_defaults_enabled(profile, part=None):
+    settings = (profile or {}).get('effect_settings') or {}
+    if settings.get('common_defaults', True) is False:
+        return False
+    return part is None or part not in (settings.get('common_off') or ())
 
 # 카드 효과 정의에서 뽑는 AI 힌트. 관찰에는 효과 정의가 없어 엔진을 가진 호출부가 룰셋에서 뽑아
 # observation['effect_combo_codes']로 넘긴다.
@@ -29,6 +39,7 @@ DEFAULT_EFFECT_RULES = _load_defaults()
 #   speed_boost: 효과로 자기 속도를 가장 많이 빠르게 하는 값(음수, 조건은 보지 않음. 예: 페인 프리즌 -8)
 #   play_counter: 이 카운터가 1개 이상 있어야 쓸 수 있는 카드(예: 페인 프리즌 → hidden_bond 「은연」)
 #   defense_costs: 비용을 치러야 하는 수비 판정 [{judgment, where}] (예: 차징 배리어 상쇄)
+#   side_active: 사이드 덱에 있어야 효과를 쓰는 카드(active_zones에 side. 예: 드리프트 컨버전)
 EFFECT_COMBO_OPS = ('start_combo', 'grant_catch')
 _effect_code_cache = {}
 
@@ -82,6 +93,7 @@ def effect_combo_codes(ruleset):
         cached = {
             **{op: [] for op in EFFECT_COMBO_OPS},
             'catch_speed': {}, 'speed_boost': {}, 'play_counter': {}, 'defense_costs': {},
+            'side_active': [],
         }
         for code, card in sorted(cards.items()):
             definition = (card or {}).get('effect_definition') or {}
@@ -103,6 +115,11 @@ def effect_combo_codes(ruleset):
             ]
             if costs:
                 cached['defense_costs'][code] = costs
+            if any(
+                isinstance(ability, dict) and 'side' in (ability.get('active_zones') or ())
+                for ability in definition.get('abilities') or []
+            ):
+                cached['side_active'].append(code)
         if len(_effect_code_cache) > 8:
             _effect_code_cache.clear()
         _effect_code_cache[key] = cached
@@ -134,7 +151,10 @@ def _rule_matches(rule, decision, observation, role, action):
 
 def matching_rules(observation, role, action, profile=None):
     decision = observation.get('pending_decision') or {}
-    rules = [*((profile or {}).get('effects') or []), *DEFAULT_EFFECT_RULES]
+    rules = [
+        *((profile or {}).get('effects') or []), *DEFAULT_EFFECT_RULES,
+        *(COMMON_EFFECT_RULES if common_defaults_enabled(profile, 'rules') else []),
+    ]
     return [rule for rule in rules if _rule_matches(rule, decision, observation, role, action)]
 
 
@@ -170,6 +190,58 @@ def _count(value, minimum, maximum, fallback):
     return fallback
 
 
+def _effect_order_respecting_use(observation, role, action, profile, options, minimum, fallback):
+    """In an effect-order choice, do not pick first an optional effect whose rule says ``use = false``.
+
+    The engine treats choosing an optional effect first as using it, so a
+    ``use = false`` rule would otherwise be skipped whenever the effect
+    triggers together with another one (델피.md 9절). Left last, it is asked
+    again as an ordinary optional effect.
+    """
+    # 모두 선택적이면 엔진 기본은 「아무것도 고르지 않음」(전부 발동하지 않음)이다. 규칙으로 쓰기로 한
+    # 효과(use = true, 예: 루트 차지)는 그래도 쓴다. 규칙이 없는 효과는 엔진 기본을 따른다:
+    # effects.default_use로 모두 쓰게 하자 핀프 34가 크게 나빠졌다(2026-12-10 새 판 1928판, −35).
+    blocked, wanted, mandatory = set(), [], []
+    for option in options:
+        option_id = str(option.get('id'))
+        if option.get('effect_mode') != 'optional':
+            mandatory.append(option_id)
+            continue
+        probe = {
+            **observation,
+            'pending_decision': {
+                'kind': 'optional_effect',
+                'source': {'ability_id': option.get('ability_id'), 'card_code': option.get('card_code')},
+            },
+        }
+        rule = _first(matching_rules(probe, role, action, profile), 'use')
+        if rule is None:
+            continue
+        if rule['use'] is False:
+            blocked.add(option_id)
+        else:
+            wanted.append(option_id)
+    if not blocked and not wanted:
+        return None
+    if wanted:
+        return {'selected': wanted[:1]}
+    fallback_ids = [str(value) for value in (fallback or {}).get('selected') or []]
+    chosen = [value for value in fallback_ids if value not in blocked]
+    if chosen:
+        return {'selected': chosen[:1]}
+    if minimum == 0 and not fallback_ids:
+        return {'selected': []}
+    # 기본 선택이 쓰지 않기로 한 효과였다: 그 효과를 뒤로 미루고 다른 효과부터 해결한다.
+    allowed = [
+        str(option.get('id')) for option in options
+        if str(option.get('id')) not in blocked and str(option.get('id')) not in mandatory
+    ]
+    allowed = mandatory + allowed
+    if allowed:
+        return {'selected': allowed[:1]}
+    return {'selected': []} if minimum == 0 else None
+
+
 def decide(observation, role, action, profile=None, fallback=None):
     """Selections for a ``submit_decision`` action, or ``fallback``."""
     decision = observation.get('pending_decision') or {}
@@ -182,6 +254,11 @@ def decide(observation, role, action, profile=None, fallback=None):
     maximum = max(minimum, int(action.get('maximum') or minimum))
     kind = decision.get('kind')
     rules = matching_rules(observation, role, action, profile)
+
+    if kind == 'effect_order' and common_defaults_enabled(profile, 'effect_order'):
+        ordered = _effect_order_respecting_use(observation, role, action, profile, options, minimum, fallback)
+        if ordered is not None:
+            return ordered
 
     use_rule = _first(rules, 'use')
     if kind == 'optional_effect':

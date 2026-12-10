@@ -186,3 +186,86 @@ class ProductionValueNetTests(SimpleTestCase):
         value_net = choose.call_args.kwargs['value_net']
         self.assertEqual(value_net['scale'], 60.0)
         self.assertIs(value_net['net'], load_value_net(str(DEFAULT_MODEL_PATH)))
+
+
+def hp_fp_net(hp_slope=4.0, fp_slope=4.0):
+    """캐릭터 루트·린을 알고, 로짓 = hp_slope × 체력 차이 + fp_slope × (FP 차이 / 10)인 작은 망."""
+    first = [0.0] * 4 + [0.0] * 16
+    first[4 + HP_DIFF] = hp_slope
+    first[4 + 5] = fp_slope
+    return ValueNet({
+        'format': 1,
+        'vocab': {'cards': [], 'chars': ['루트', '린'], 'counters': []},
+        'layers': [
+            {'weight': [first], 'bias': [5.0]},
+            {'weight': [[1.0]], 'bias': [0.0]},
+            {'weight': [[1.0]], 'bias': [-5.0]},
+        ],
+    })
+
+
+class ValueNetCatchTests(SimpleTestCase):
+    """캐치 뒤 국면(상대 체력 −, 양쪽 FP 0 + 히트 FP)과 거절(FP 우위 유지)을 가치망으로 비교한다."""
+
+    def catch_spot(self, damage, *, rival_hp=5000, hit='2'):
+        from .test_ai_deck import observation
+
+        card = attack('jab', 'p1', frame=4, damage=damage, hit=hit)
+        obs = observation(rival={'hand': []}, my_hand=[card], rival_hp=rival_hp)
+        obs['state']['players']['p1']['character'] = {'name': '루트'}
+        obs['state']['players']['p2']['character'] = {'name': '린'}
+        obs['state']['players']['p1']['fp'] = 8
+        actions = [
+            {'type': 'play_catch_card', 'action_id': 'catch-jab', 'card': card},
+            {'type': 'decline_catch', 'action_id': 'decline'},
+        ]
+        obs['legal_actions'] = actions
+        return obs, actions
+
+    def test_small_catch_that_throws_away_a_big_fp_lead_is_declined(self):
+        from .game.ai import _value_catch_plan, choose_action
+
+        obs, actions = self.catch_spot(100)
+        value_net = {'net': hp_fp_net(), 'scale': 0.0, 'catch_scale': 10.0}
+
+        plan = _value_catch_plan(obs, 'p1', actions, value_net)
+
+        # 지금 로짓 4 × 0.8 = 3.2, 캐치 뒤 4 × 0.02 + 4 × 0.2 = 0.88
+        self.assertLess(plan['deltas']['catch-jab'], 0)
+        self.assertEqual(plan['decline']['type'], 'decline_catch')
+        self.assertEqual(choose_action(obs, 'p1', value_net=value_net).action['type'], 'decline_catch')
+
+    def test_catch_that_gains_more_than_the_fp_lead_is_kept(self):
+        from .game.ai import _value_catch_plan
+
+        obs, actions = self.catch_spot(1500)
+        # FP를 덜 중요하게 보는 망: 지금 0.8, 캐치 뒤 4 × 0.3 + 0.2 = 1.4
+        plan = _value_catch_plan(obs, 'p1', actions, {'net': hp_fp_net(fp_slope=1.0), 'scale': 0.0, 'catch_scale': 10.0})
+
+        self.assertGreater(plan['bonus']['catch-jab'], 0)
+        self.assertIsNone(plan['decline'])
+
+    def test_lethal_catch_is_never_declined(self):
+        from .game.ai import _value_catch_plan
+
+        obs, actions = self.catch_spot(100, rival_hp=100)
+
+        plan = _value_catch_plan(obs, 'p1', actions, {'net': hp_fp_net(hp_slope=0.0), 'scale': 0.0, 'catch_scale': 10.0})
+
+        self.assertIsNone(plan['decline'])
+
+    def test_off_without_catch_scale(self):
+        from .game.ai import _value_catch_plan, choose_action
+
+        obs, actions = self.catch_spot(100)
+        value_net = {'net': hp_fp_net(), 'scale': 60.0}
+
+        self.assertEqual(_value_catch_plan(obs, 'p1', actions, value_net), {'bonus': {}, 'decline': None, 'deltas': {}})
+        self.assertEqual(choose_action(obs, 'p1', value_net=value_net).action['type'], 'play_catch_card')
+
+    @override_settings(LUMEN_AI_VALUE_CATCH_SCALE=30)
+    def test_catch_scale_setting_reaches_the_ai(self):
+        setting = get_bonus_setting()
+
+        self.assertEqual(setting['catch_scale'], 30.0)
+        self.assertEqual(load_get_bonus(setting)['catch_scale'], 30.0)
