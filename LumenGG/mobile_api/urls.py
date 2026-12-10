@@ -14,6 +14,7 @@ urlpatterns = [
     path('tournaments/<int:tournament_id>', tournaments.detail),
     path('tournaments/<int:tournament_id>/matches/<int:match_id>/calculator', tournaments.calculator),
     path('tournaments/<int:tournament_id>/matches/<int:match_id>/report', tournaments.report),
+    path('tournaments/<int:tournament_id>/matches/<int:match_id>/battle', tournaments.battle),
     path('simulator/sessions', simulator.sessions),
     path('simulator/ai-decks', simulator.ai_decks),
     path('simulator/records', simulator.records),

@@ -29,6 +29,11 @@ const words: Record<string, [string, string]> = {
   "경기 계산기": ["Match calculator", "試合計算機"],
   "경기 결과 제출": ["Submit match result", "試合結果の提出"],
   "결과 제출": ["Submit result", "結果を提出"],
+  "대전 입장": ["Enter match", "対戦に入る"],
+  "온라인 대회는 시뮬레이터로 대전하고 결과가 자동으로 들어갑니다.": [
+    "Online tournaments are played in the simulator and results are recorded automatically.",
+    "オンライン大会はシミュレーターで対戦し、結果は自動で記録されます。",
+  ],
   "결과 제출 완료": ["Result submitted", "結果提出済み"],
   "결과 대기": ["Awaiting result", "結果待ち"],
   "참가 접수": ["Registration", "参加受付"],

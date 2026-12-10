@@ -88,6 +88,25 @@ def calculator(request, tournament_id, match_id):
 
 
 @api_view(['POST'])
+def battle(request, tournament_id, match_id):
+    """온라인 대회 매치의 내 좌석 대전 주소. 앱은 WebView(/play)로 연다."""
+    from battlelog.tournament_online import entry_url
+
+    match = get_object_or_404(my_matches(request.user), pk=match_id, round__tournament_id=tournament_id)
+    if match.is_bye:
+        raise ValidationError('BYE 매치는 대전할 수 없습니다.')
+    if not match.round.tournament.is_online:
+        raise ValidationError('온라인 대회가 아닙니다. 경기 계산기를 사용해주세요.')
+    try:
+        url = entry_url(match, request.user)
+    except ValueError as exc:
+        raise ValidationError(f'대전을 시작할 수 없습니다: {exc}')
+    if not url:
+        raise ValidationError('아직 대전이 시작되지 않았습니다.')
+    return Response({'url': request.build_absolute_uri(url)})
+
+
+@api_view(['POST'])
 def report(request, tournament_id, match_id):
     match = get_object_or_404(my_matches(request.user), pk=match_id, round__tournament_id=tournament_id)
     body = request.data

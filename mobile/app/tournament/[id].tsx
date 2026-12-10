@@ -12,6 +12,7 @@ import { request } from "../../src/api";
 import { saveShared } from "../../src/shared";
 import { userMessage } from "../../src/errors";
 import { useCalculatorEntry } from "../../src/calculator-entry";
+import { rememberBattle } from "../../src/battle";
 import {
   useTournamentResource,
   tournamentStatus,
@@ -80,6 +81,29 @@ export default function MyTournament() {
           pathname: "/calculator",
           params: { tournament: "1", ui },
         });
+    } catch (err) {
+      setError(userMessage(err));
+    } finally {
+      setOpening(false);
+    }
+  }
+  // 온라인 대회: 서버가 내 좌석 대전 주소를 주고, 대전 화면(WebView)으로 연다.
+  async function enterBattle(match: TournamentMatch) {
+    if (!user || !online || opening) return;
+    const owner = user.id;
+    setOpening(true);
+    setError("");
+    try {
+      const result = await request(
+        `/tournaments/${id}/matches/${match.id}/battle`,
+        { method: "POST" },
+        true,
+        false,
+        owner,
+      );
+      if (ownerRef.current !== owner || typeof result?.url !== "string") return;
+      await rememberBattle(result.url, `${data?.name || t("대회")} R${match.round_number} · ${match.table}`);
+      router.push({ pathname: "/play", params: { url: result.url } });
     } catch (err) {
       setError(userMessage(err));
     } finally {
@@ -205,6 +229,26 @@ export default function MyTournament() {
                     new Date(match.round_ends_at).toLocaleTimeString(language)
                   }
                 />
+                {!!match.game_entry_path && (
+                  <>
+                    <Text style={styles.muted}>
+                      {t("온라인 대회는 시뮬레이터로 대전하고 결과가 자동으로 들어갑니다.")}
+                    </Text>
+                    {match.round_status === "running" && (
+                      <View style={matchStyles.actions}>
+                        <Button
+                          label="대전 입장"
+                          icon="game-controller-outline"
+                          variant="primary"
+                          style={{ flex: 1 }}
+                          loading={opening}
+                          disabled={!online}
+                          onPress={() => enterBattle(match)}
+                        />
+                      </View>
+                    )}
+                  </>
+                )}
                 {(match.can_open_calculator || match.can_report) && (
                   <View style={matchStyles.actions}>
                     {match.can_open_calculator && (

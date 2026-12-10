@@ -14,5 +14,7 @@ export function classifyNavigation(url: string, origin: string): WebNavigation {
   // 시뮬레이터 시작 화면(사이트의 '나가기' 대상)은 앱의 대전 화면으로 돌아간다.
   if (/^\/battlelog\/simulator\/?(?:[?#]|$)/.test(path)) return "close";
   if (path.startsWith("/battlelog/simulator/")) return "allow";
+  // 온라인 대회 대전의 '대회로 돌아가기'(대회 상세 화면)는 앱의 대회 화면으로 돌아간다.
+  if (/^\/tournament\/(?:v2\/)?\d+\/?(?:[?#]|$)/.test(path)) return "close";
   return "external";
 }

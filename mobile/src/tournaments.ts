@@ -38,6 +38,10 @@ export interface TournamentMatch {
   reported_at: string | null;
   can_report: boolean;
   can_open_calculator: boolean;
+  /** 서버 2026-12 이후: "offline"(계산기) / "online"(시뮬레이터). 예전 서버는 보내지 않는다. */
+  play_mode?: string;
+  /** 온라인 대회 매치(BYE 제외)일 때만 있다. */
+  game_entry_path?: string | null;
 }
 export interface TournamentDetail extends TournamentSummary {
   description: string;

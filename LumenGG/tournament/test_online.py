@@ -123,6 +123,21 @@ class OnlineTournamentTests(OnlineTournamentFixture, TestCase):
         self.assertIn(f'game={session.view_token}', location)
         self.assertNotIn('token=', location)
 
+        # 앱(/api/mobile/v1/)도 자기 좌석 주소를 절대 주소로 받는다. 참가자가 아니면 찾을 수 없다.
+        from rest_framework.test import APIClient
+
+        api = APIClient()
+        app_url = f'/api/mobile/v1/tournaments/{tournament.id}/matches/{match.id}/battle'
+        for user in (self.user, self.guest):
+            api.force_authenticate(user)
+            side = self.seat(match, user)
+            response = api.post(app_url)
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertTrue(response.data['url'].startswith('http'))
+            self.assertIn(f'seat={side}&token={self.token(session, side)}', response.data['url'])
+        api.force_authenticate(self.organizer)
+        self.assertEqual(api.post(app_url).status_code, 404)
+
         # 상대 좌석 링크는 주지 않는다.
         envelope = serialize_simulator_session(session, 'p1', session.player1_token)
         self.assertEqual(envelope['player2_url'], '')
