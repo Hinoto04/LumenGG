@@ -1,0 +1,22 @@
+# AI 이름: (운영 AI 덱 없음, 후보)
+# 덱: 개발 37 ← 운영 덱 1643 「화톳불」 / 린
+# 의도: 린 기술을 스스로 브레이크해 불씨를 모은다(브레이크 보충 수락, 대차륜퇴·초염상룡권으로 극염옥·옥천각 태우기)
+# 마지막 점검: 2026-12-09, 새 판 40~79 877판, 기본 대비 0.360 → 0.407 (z +2.54). 판 0~39 878판 0.350 → 0.385 (z +1.96)
+style = "balanced"
+
+[[effect]]
+name = "브레이크 보충: 사이드 린 기술"
+decision = "break_replenish"
+pick = ["CB02-AT-038", "CB03-AT-019", "CRS-AT-007", "CRS-AT-002"]
+count = "max"
+
+[[effect]]
+name = "대차륜퇴 카운터: 극염옥·옥천각 패 브레이크(불씨 +2)"
+ability = "crs-at-005-n2"
+pick = ["CRS-AT-002", "CRS-AT-003"]
+
+[[effect]]
+name = "초염상룡권: 리스트 린 기술 2장 브레이크(불씨 +2 추가)"
+ability = "pmp-at-044-n1"
+decision = "effect_choice"
+pick = ["CRS-AT-002", "CRS-AT-003"]

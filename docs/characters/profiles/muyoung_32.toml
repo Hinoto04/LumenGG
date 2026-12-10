@@ -1,0 +1,30 @@
+# 무영 (덱 1829 「무영1」, 개발 id 32) — 기본 AI 결정 기록(88판)에서 찾은 규칙
+# 마지막 점검: 2026-12-09, 22조합 × 40판, 기본 0.501 → 0.594 (z +4.07); 새 판(40~79) 0.497 → 0.581 (z +3.69)
+style = "balanced"
+
+[[effect]]
+name = "밤까치: 게임 시작 시 귀섬 3장 배치"
+ability = "rfs-ps-001-function-2"
+count = "max"
+
+[[effect]]
+name = "밤까치 ③ 청염: 리커버리에 귀섬 2장 배치"
+ability = "rfs-ps-001-n3"
+count = "max"
+
+[[effect]]
+name = "극검 -무영참- ①: 귀섬 5장까지 배치"
+ability = "rfs-at-001-n1"
+count = "max"
+
+[[effect]]
+name = "극검 -무영참- ②: 귀섬 3장까지 배치"
+ability = "rfs-at-001-n2"
+count = "max"
+
+[[effect]]
+name = "브레이크 보충: 사이드 기술(귀섬 제외)"
+decision = "break_replenish"
+pick = ["RFS-AT-012", "RFS-AT-009", "DFR-AT-036", "ST1-019", "AWL-AT-049"]
+avoid = ["RFS-AT-002"]
+count = "max"

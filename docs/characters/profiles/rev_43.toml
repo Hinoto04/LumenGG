@@ -1,0 +1,39 @@
+# AI 이름: (운영 AI 덱 없음, 후보)
+# 덱: 개발 43 ← 운영 덱 1808 / 레브
+# 의도: 밤의 장막은 FP가 불리할 때만 쓰고, 상쇄 카드(벤전스·레노어 노크)를 더 자주 레디해 특성 +100·암야를 노린다 (레브.md 6절)
+# 측정(판 0~39, 878판): 기본 대비 0.524 → 0.577 (z +2.62). A(밤의 장막 조건 등)만 z +0.97, A 위에 상쇄 레디 선호 z +2.18
+# 새 판(40~79) 재확인: 874판, 기본 대비 0.531 → 0.584 (z +2.59)
+style = "balanced"
+
+# A: 밤의 장막은 FP가 불리할 때만(FP 리셋이 이득). 같거나 유리하면 아낀다.
+[[effect]]
+name = "밤의 장막: FP 불리할 때만"
+ability = "dfr-at-021-n1"
+when = { fp_lead_max = -1 }
+use = true
+
+[[effect]]
+name = "밤의 장막: 그 밖에는 아낌"
+ability = "dfr-at-021-n1"
+use = false
+
+# 브레이크 보충: 사이드(점프·대쉬·마르노메리·래피드 닷지·술래잡기)에서 리스트로. 사람 5/5 받음.
+[[effect]]
+name = "브레이크 보충"
+decision = "break_replenish"
+pick = ["AWL-AT-006", "CB01-AT-024", "ST1-015", "CRS-AT-053", "ST1-014"]
+count = "max"
+
+# 오컴 나이프 ②(캐치 시 단검 1장 → 리스트의 레브 기술 획득): 기본 AI는 0장을 골랐다.
+[[effect]]
+name = "오컴 나이프: 가져올 레브 기술"
+ability = "pmp-at-034-n2"
+decision = "effect_choice"
+pick = ["AWL-AT-005", "PMP-AT-032", "AWL-AT-011", "UNC-AT-041", "PMP-AT-033", "AWL-AT-008", "AWL-AT-006", "CB01-AT-024", "AWL-AT-002"]
+count = "max"
+
+# D: 상쇄 카드 레디 선호(실측 보정 벤전스 +1.0·레노어 노크 +0.5, 사람 레디 비율 29%·12% 대 AI 14%·3%).
+[[situation]]
+name = "레디: 상쇄 카드"
+when = { action = ["ready"] }
+prefer = { "PMP-AT-032" = 2, "UNC-AT-041" = 1 }

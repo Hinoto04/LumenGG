@@ -1,0 +1,71 @@
+# AI 이름: (운영 AI 덱 없음, 후보)
+# 덱: 개발 29 ← 운영 덱 1742 / 리타
+# 의도: 패를 지켜 무응답 실격을 막고(나의 영혼 감점, 겟 스킵 제한), 카드 고르기 효과에서 나의 영혼을 피한다
+# 마지막 점검: 2026-12-09, 880판, 기본 대비 0.733 → 0.801 (z +3.79)
+# 새 판(40~79) 재확인: 879판, 0.696 → 0.787 (z +4.76)
+style = "balanced"
+
+[prefer]
+"LMI-AT-010" = -6   # 나의 영혼은 성녀를 위해: 쓸 때마다 패 2장 + 겟 스킵. 반복 레디로 패가 바닥나 무응답 실격
+"LMI-AT-005" = -2   # 이단처형: 어쌔신 턴에만 쓸 수 있어 쥐고만 있다(42덱 겟 137·레디 6)
+
+[[situation]]
+name = "상대 체력 1500 이하·어쌔신이면 이단처형(+300)"
+when = { rival_hp_max = 1500, my_state = ["assassin"], action = ["ready"] }
+prefer = { "LMI-AT-005" = 5 }
+
+[[effect]]
+name = "레기온: 이단처형을 쥐고 상대 체력 1500 이하면 어쌔신"
+ability = "lmi-ps-001-bless"
+when = { rival_hp_max = 1500, i_hold = ["LMI-AT-005"] }
+choose = ["assassin", "paladin", "guardian"]
+
+
+# ── 가져오기: 나의 영혼은 성녀를 위해(LMI-AT-010)는 피한다 ──
+[[effect]]
+name = "스타라이트 ①: 획득할 리타 기술"
+ability = "lmi-at-006-n1"
+decision = "effect_choice"
+pick = ["LMI-AT-004", "CB02-AT-035", "LMI-AT-002", "RFS-AT-041", "LMI-AT-006", "LMI-AT-009", "LMI-AT-007"]
+avoid = ["LMI-AT-010"]
+
+[[effect]]
+name = "트리니티 캐치: 획득할 기술"
+ability = "rfs-at-041-n1"
+decision = "effect_choice"
+pick = ["LMI-AT-004", "CB02-AT-035", "LMI-AT-002", "LMI-AT-006", "LMI-AT-009", "LMI-AT-007"]
+avoid = ["LMI-AT-010"]
+
+[[effect]]
+name = "팔라딘 콤보: 획득할 기술"
+ability = "lmi-ps-001-paladin-blessing"
+decision = "effect_choice"
+pick = ["LMI-AT-004", "CB02-AT-035", "LMI-AT-002", "RFS-AT-041", "LMI-AT-006", "LMI-AT-009", "LMI-AT-007"]
+avoid = ["LMI-AT-010"]
+
+[[effect]]
+name = "트라이얼 슬래시 ①: 획득할 성녀 기술"
+ability = "crs-at-048-n1"
+decision = "effect_choice"
+pick = ["CB02-AT-035", "LMI-AT-006", "RFS-AT-041"]
+avoid = ["LMI-AT-010"]
+
+# ── 버리기: 나의 영혼을 먼저 버리고 슈팅스타는 남긴다 ──
+[[effect]]
+name = "성녀 기술 버리기(스타라이트 ②, 상투스 ②, 트라이얼 ②)"
+ability = ["lmi-at-006-n2", "lmi-at-004-n2", "crs-at-048-n2"]
+decision = "effect_choice"
+pick = ["LMI-AT-010", "PMP-AT-042"]
+avoid = ["CB02-AT-035"]
+
+[[effect]]
+name = "슈팅스타 ②: 패가 4장 이하면 겟을 건너뛰지 않는다"
+ability = "cb02-at-035-n2"
+when = { hand_max = 4 }
+use = false
+
+[[effect]]
+name = "브레이크 보충: 사이드의 스타라이트·플렉시블 닷지"
+decision = "break_replenish"
+pick = ["LMI-AT-006", "LMI-AT-049", "PMP-AT-042"]
+avoid = ["LMI-AT-010"]

@@ -1,0 +1,35 @@
+# AI 이름: (운영 AI 덱 없음, 후보)
+# 덱: docs/characters/decks/CMYK_new_기준.txt (= 유저 리플레이 덱 #1, CMYK_replay_1.txt) / CMYK
+# 의도: 뉴 싱글 토큰을 레디하지 않고(엔진 의심 Q-AUTO-033), 잼 데이에는 토큰만 배치해 실제 기술을 잃지 않는다.
+#       토큰은 세트된 채 CMYK 기술과 함께 쓰이면 브레이크되며 리스트의 CMYK 기술을 가져온다.
+# 측정: docs/characters/CMYK.md 6절
+style = "balanced"
+
+# 트러블 메이커 ①: 루멘 페이즈 효과 순서에서 잼 데이보다 먼저 해결해 토큰을 패에 들인다.
+# (규칙이 없으면 잼 데이가 use = false일 때 효과 순서가 아무것도 고르지 않아 트러블 메이커도 쓰지 않는다)
+[[effect]]
+name = "트러블 메이커: 뉴 싱글 토큰 획득(잼 데이보다 먼저)"
+ability = "dfr-at-011-n1"
+use = true
+
+# 잼 데이 ①: 패에 토큰이 있으면 토큰 2장만 배치한다. 공통 기본(최대한 배치)은 실제 기술 3장을 배치해
+# 상대가 회피·방어·히트·카운터하면 ③으로 3장을 리스트로 잃고, 패가 바닥나 무응답 실격까지 났다.
+[[effect]]
+name = "잼 데이: 토큰이 있으면 토큰만 배치"
+ability = "dfr-ps-001-n1"
+when = { i_hold = ["DFR-TK-001"] }
+use = true
+pick = ["DFR-TK-001"]
+count = 2
+
+[[effect]]
+name = "잼 데이: 토큰이 없으면 쓰지 않음"
+ability = "dfr-ps-001-n1"
+use = false
+
+# 패의 뉴 싱글(1속도, 데미지·위치 없음)을 레디·캐치하지 않는다. 엔진이 허용해 【기타】 세트로 매 턴 100 확정 데미지가 나는
+# 루프가 생긴다(Q-AUTO-033 답이 나올 때까지 쓰지 않는다).
+[[situation]]
+name = "뉴 싱글 토큰은 레디·캐치에 쓰지 않는다"
+when = { action = ["ready", "catch"] }
+prefer = { "DFR-TK-001" = -10 }
