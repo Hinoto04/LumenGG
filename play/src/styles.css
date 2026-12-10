@@ -3395,25 +3395,53 @@ button.prep-tile-name {
   flex: none;
 }
 
-/* ------------------------------------------------------------------ 설정 · 자동 발동 기술 */
-.auto-activate-head {
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
+/* ------------------------------------------------------------------ 설정 · 편의성 */
+.convenience-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
 }
 
-.auto-activate-caret {
+.convenience-label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8em;
+  cursor: pointer;
+}
+
+.convenience-guide-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.convenience-guide {
+  display: grid;
+  gap: 0.8em;
+}
+
+.convenience-back {
+  justify-self: start;
+}
+
+.convenience-guide p {
+  margin: 0;
+}
+
+.convenience-list {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 0.7em;
+}
+
+.convenience-list ul {
+  margin: 0.3em 0 0;
+  padding-left: 1.1em;
+  display: grid;
+  gap: 0.25em;
   color: var(--muted);
-}
-
-.auto-activate .menu-row + .menu-row,
-.auto-activate-head + .menu-row,
-.auto-activate-note {
-  margin-top: 0.6em;
 }
 
 /* ------------------------------------------------------------------ 상대 시작 패 확인 */

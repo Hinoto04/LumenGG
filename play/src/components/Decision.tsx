@@ -6,7 +6,6 @@ import { triggerLabel, ZONE_LABELS } from "../labels";
 import { perspective, refKey, usePlay } from "../store";
 import { Card } from "./Card";
 import { ClockBadge } from "./Clock";
-import { autoActivateChoice, usePlayerSettings } from "../autoActivate";
 import { setDecisionHidden, usePanels } from "./PanelToggle";
 import { t } from "../i18n";
 
@@ -279,9 +278,13 @@ export function DecisionPanel({
     autoSent.current = decisionId;
     onSubmit(action, { selected: autoSelect.map(String) });
   }, [autoSelect, busy, decisionId, action, onSubmit]);
-  // 설정 · 자동 발동 기술: 목록에 있는 카드의 임의 효과가 혼자 뜨면 묻지 않고 발동한다.
-  const autoNames = usePlayerSettings((s) => s.autoActivate);
-  const autoChoice = useMemo(() => autoActivateChoice(envelope, options, autoNames), [envelope, options, autoNames]);
+  // 설정 · 편의성: 결과가 뻔한 발동 여부 선택은 서버가 붙인 힌트(convenience)대로 바로 보낸다.
+  const convenienceOn = usePlay((s) => s.convenience);
+  const hinted = decision?.convenience;
+  const autoChoice =
+    convenienceOn && kind === "optional_effect" && hinted && options.some((option) => option.id === hinted)
+      ? hinted
+      : null;
   useEffect(() => {
     if (!autoChoice || busy || autoSent.current === decisionId) return;
     autoSent.current = decisionId;

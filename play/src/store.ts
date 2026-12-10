@@ -21,6 +21,9 @@ interface PlayStore {
   /** 설정 · 빠른 확정: 카드 옮기기 선택에서 옮겨야 할 장 수를 다 옮기면 확정 버튼 없이 바로 보낸다. */
   quickConfirm: boolean;
   setQuickConfirm: (on: boolean) => void;
+  /** 설정 · 편의성: 결과가 뻔한 발동 여부 선택을 서버 힌트(pending_decision.convenience)대로 바로 보낸다. */
+  convenience: boolean;
+  setConvenience: (on: boolean) => void;
   /** 펼친 더미 패널(ZoneDock)을 가렸는지 */
   dockHidden: boolean;
   setDockHidden: (hidden: boolean) => void;
@@ -43,6 +46,7 @@ interface PlayStore {
 }
 
 const QUICK_CONFIRM_KEY = "lumen-play-quick-confirm";
+const CONVENIENCE_KEY = "lumen-play-convenience";
 
 function storedFlag(key: string): boolean {
   try {
@@ -71,6 +75,15 @@ export const usePlay = create<PlayStore>((set) => ({
       /* 저장하지 못해도 이번 접속에는 적용된다 */
     }
     set({ quickConfirm });
+  },
+  convenience: storedFlag(CONVENIENCE_KEY),
+  setConvenience: (convenience) => {
+    try {
+      localStorage.setItem(CONVENIENCE_KEY, convenience ? "1" : "0");
+    } catch {
+      /* 저장하지 못해도 이번 접속에는 적용된다 */
+    }
+    set({ convenience });
   },
   dockHidden: false,
   setDockHidden: (dockHidden) => set({ dockHidden }),

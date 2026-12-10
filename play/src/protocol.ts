@@ -248,6 +248,8 @@ export interface PendingDecision {
   optional?: boolean;
   /** 대상이 없거나 막혀서 고를 수 없는 선택지(흐리게, 이유와 함께 보여 준다) */
   unavailable_options?: { id: string; label: string; reason: string }[];
+  /** 설정 · 편의성을 켰을 때 화면이 대신 고를 답(발동 여부 선택, 선택자 본인에게만 온다) */
+  convenience?: "accept" | "decline";
   [extra: string]: unknown;
 }
 

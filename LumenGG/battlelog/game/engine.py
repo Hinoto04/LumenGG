@@ -12291,6 +12291,66 @@ class AutomaticGameEngine:
         self._finish(winner, str(reason or 'card_effect'))
         return True
 
+    def _projected_battle_result(self):
+        """판정 전(사용 시)에 지금 상태 그대로 판정하면 나올 결과. 사본에서 계산한다."""
+        pipeline = self.engine_state.get('pipeline') or {}
+        battle = self.engine_state.get('battle') or {}
+        if pipeline.get('kind') != 'battle' or not all(
+            (battle.get(side) or {}).get('card') for side in PLAYER_SIDES
+        ):
+            return None
+        if battle.get('result'):
+            return dict(battle['result'])
+        sim = type(self)(
+            fast_deepcopy(self.state), self.ruleset, version=self.version,
+            now=self.now, events=[], seed=self.seed,
+        )
+        try:
+            sim._capture_battle_speed()
+            sim._resolve_battle_judgment()
+        except (EngineError, KeyError, TypeError, ValueError, IndexError):
+            return None
+        return dict(sim.engine_state['battle'].get('result') or {}) or None
+
+    def _convenience_choice(self, decision):
+        """설정 · 편의성: 발동 여부를 묻는 선택에 화면이 대신 고를 답("accept"/"decline").
+
+        선택 자체는 그대로 두고 힌트만 준다. 화면은 플레이어가 편의성을 켰을 때만 따른다.
+        - 세이프티 디스턴스(CB03-AT-034): 배틀에서 자신만 히트·카운터하게 되면 발동하지 않는다.
+        - 판도라 박스(CRS-AT-020): 사이드 덱의 효과는 발동한다. 루멘 존의 효과는
+          디제스터 원 상태가 아니면 발동하고, 이미 디제스터 원이면 발동하지 않는다.
+        """
+        if (decision or {}).get('kind') != 'optional_effect':
+            return None
+        owner = decision.get('owner')
+        code = (decision.get('source') or {}).get('card_code')
+        accept = next(
+            (option for option in decision.get('options') or [] if option.get('id') == 'accept'),
+            None,
+        )
+        if owner not in PLAYER_SIDES or not accept:
+            return None
+        try:
+            if code == 'CB03-AT-034':
+                result = self._projected_battle_result() or {}
+                success = {'hit', 'counter'}
+                if result.get(owner) in success and result.get(opponent(owner)) not in success:
+                    return 'decline'
+                return None
+            if code == 'CRS-AT-020':
+                zone = accept.get('source_zone')
+                if zone == 'side':
+                    return 'accept'
+                if zone == 'lumen':
+                    disaster = condition_matches(
+                        {'op': 'has_state', 'player': {'controller': True}, 'state': 'disaster_one'},
+                        self.state, {'controller': owner},
+                    )
+                    return 'decline' if disaster else 'accept'
+        except (KeyError, TypeError, ValueError):
+            return None
+        return None
+
     def observe(self, role, *, include_state=True, include_memory=False):
         """Return the role-filtered automatic overlay for humans or AI.
 
@@ -12328,6 +12388,9 @@ class AutomaticGameEngine:
                     role, decision_payload.get('options'),
                     self._decision_destination(decision),
                 )
+                convenience = self._convenience_choice(decision)
+                if convenience:
+                    decision_payload['convenience'] = convenience
         observation = {
             'state': self._observation_state(role) if include_state else None,
             'legal_actions': self._with_action_ui(role, self.legal_actions(role)),

@@ -1,12 +1,11 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { liveUrl } from "../mode";
 import type { Selections } from "../net/live";
 import { reportIssue } from "../net/report";
 import type { LegalAction, PlayEnvelope } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { seconds, t } from "../i18n";
-import { saveAutoActivate, usePlayerSettings } from "../autoActivate";
 
 export type SystemSubmit = (
   action: LegalAction,
@@ -100,86 +99,6 @@ function IssueReport() {
   );
 }
 
-/**
- * 설정 · 자동 발동 기술. 펼치면 카드 이름을 줄마다 적는 칸이 나온다.
- * 계정에 저장하므로 로그인했거나(앱은 앱 계정) 이 자리에 계정이 있어야 쓸 수 있다.
- */
-function AutoActivateSettings() {
-  const available = usePlayerSettings((s) => s.available);
-  const names = usePlayerSettings((s) => s.autoActivate);
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
-  const [saving, setSaving] = useState(false);
-  const saved = names.join("\n");
-  const value = text ?? saved;
-  const save = async () => {
-    setSaving(true);
-    try {
-      const list = await saveAutoActivate(value);
-      setText(null);
-      setStatus(list.length ? t("저장했습니다 · {n}장", { n: list.length }) : t("저장했습니다"));
-    } catch (error) {
-      setStatus((error as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <section className="auto-activate">
-      <button
-        type="button"
-        className="menu-row menu-toggle auto-activate-head"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span>
-          {t("자동 발동 기술 설정")}
-          <small className="muted">
-            {available === false
-              ? t("로그인하면 사용할 수 있습니다.")
-              : names.length
-                ? t("{n}장 자동 발동", { n: names.length })
-                : t("혼자 뜬 임의 효과를 항상 발동할 카드를 정합니다.")}
-          </small>
-        </span>
-        <span aria-hidden className="auto-activate-caret">
-          {open ? "▴" : "▾"}
-        </span>
-      </button>
-      {open &&
-        (available ? (
-          <div className="menu-row">
-            <small className="muted">
-              {t("카드 이름을 한 줄에 하나씩 적으면, 그 카드의 임의 효과만 발동 선택에 떴을 때 항상 \"발동\"을 고릅니다. 여러 효과가 함께 떠서 순서를 고를 때는 그대로 묻습니다.")}
-            </small>
-            <textarea
-              className="menu-textarea"
-              rows={4}
-              value={value}
-              placeholder={t("예) 나찰염희")}
-              aria-label={t("자동 발동할 카드 이름")}
-              onChange={(event) => {
-                setText(event.target.value);
-                setStatus("");
-              }}
-            />
-            <div className="menu-buttons">
-              <button type="button" className="btn-secondary" disabled={saving || value === saved} onClick={save}>
-                {saving ? t("저장하는 중…") : t("저장")}
-              </button>
-              {status && <span className="muted">{status}</span>}
-            </div>
-          </div>
-        ) : (
-          <p className="muted auto-activate-note">
-            {available === false ? t("로그인한 플레이어만 계정에 설정을 저장해 쓸 수 있습니다.") : t("불러오는 중…")}
-          </p>
-        ))}
-    </section>
-  );
-}
-
 function CopyRow({ label, url }: { label: string; url: string }) {
   const flash = usePlay((s) => s.flash);
   const copy = async () => {
@@ -216,6 +135,15 @@ export function GameMenu({
   /** 맨 위에 붙는 화면 설정(연결 상태·연출 속도·효과음·기록·나가기) */
   screen?: ReactNode;
 }) {
+  // 편의성 가이드: 메뉴 안에서 넘어가는 페이지. 메뉴를 닫으면 처음 화면으로 돌아간다.
+  const [guide, setGuide] = useState(false);
+  useEffect(() => {
+    if (!open) setGuide(false);
+  }, [open]);
+  const close = () => {
+    setGuide(false);
+    onClose();
+  };
   return (
     <AnimatePresence>
       {open && (
@@ -224,7 +152,7 @@ export function GameMenu({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={close}
         >
           <motion.div
             className="zone-sheet game-menu"
@@ -235,18 +163,25 @@ export function GameMenu({
             onClick={(event) => event.stopPropagation()}
           >
             <header>
-              <h2>{t("메뉴")}</h2>
-              <button type="button" className="btn-ghost" onClick={onClose}>
+              <h2>{guide ? t("편의성 가이드") : t("메뉴")}</h2>
+              <button type="button" className="btn-ghost" onClick={close}>
                 {t("닫기")}
               </button>
             </header>
-            {screen}
-            {envelope && (
-              <GameMenuSections
-                envelope={envelope}
-                onClose={onClose}
-                onSubmit={onSubmit}
-              />
+            {guide ? (
+              <ConvenienceGuide onBack={() => setGuide(false)} />
+            ) : (
+              <>
+                {screen}
+                {envelope && (
+                  <GameMenuSections
+                    envelope={envelope}
+                    onClose={close}
+                    onSubmit={onSubmit}
+                    onGuide={() => setGuide(true)}
+                  />
+                )}
+              </>
             )}
           </motion.div>
         </motion.div>
@@ -259,10 +194,12 @@ function GameMenuSections({
   envelope,
   onClose,
   onSubmit,
+  onGuide,
 }: {
   envelope: PlayEnvelope;
   onClose: () => void;
   onSubmit: SystemSubmit;
+  onGuide: () => void;
 }) {
   const [confirmConcede, setConfirmConcede] = useState(false);
   const pause = systemActions(envelope, "pause_clock")[0];
@@ -278,10 +215,11 @@ function GameMenuSections({
     setConfirmConcede(false);
     onClose();
   };
+  const seatedAutomatic = envelope.role !== "viewer" && envelope.mode === "automatic";
   return (
     <>
       <QuickConfirmRow />
-      {envelope.role !== "viewer" && envelope.mode === "automatic" && <AutoActivateSettings />}
+      {seatedAutomatic && <ConvenienceRow onGuide={onGuide} />}
       <section>
         {opponentLink && <CopyRow label={t("상대 좌석")} url={opponentLink} />}
         <CopyRow label={t("관전")} url={spectate} />
@@ -473,6 +411,74 @@ function QuickConfirmRow() {
           checked={on}
           onChange={(event) => setOn(event.target.checked)}
         />
+      </label>
+    </section>
+  );
+}
+
+/** 설정 · 편의성. 옆의 "가이드"로 켰을 때 무엇이 자동으로 처리되는지 볼 수 있다. */
+function ConvenienceRow({ onGuide }: { onGuide: () => void }) {
+  const on = usePlay((s) => s.convenience);
+  const setOn = usePlay((s) => s.setConvenience);
+  return (
+    <section>
+      <div className="menu-row menu-toggle convenience-row">
+        <label className="convenience-label">
+          <span>
+            {t("편의성")}
+            <small className="muted">{t("결과가 뻔한 발동 여부 선택을 대신 고릅니다.")}</small>
+          </span>
+          <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
+        </label>
+        <button type="button" className="btn-secondary convenience-guide-button" onClick={onGuide}>
+          {t("가이드")} ›
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** 편의성을 켰을 때 자동으로 처리되는 것들 */
+const CONVENIENCE_ITEMS: { card: string; rules: string[] }[] = [
+  {
+    card: "세이프티 디스턴스",
+    rules: ["배틀 페이즈에 자신만 히트 또는 카운터하게 되면 효과를 \"발동하지 않기\"로 고릅니다."],
+  },
+  {
+    card: "판도라 박스",
+    rules: [
+      "사이드 덱에서의 효과(루멘 존에 배치)를 자동으로 발동합니다.",
+      "루멘 존에서의 효과는 \"디제스터 원\" 상태가 아니면 자동으로 발동하고, \"디제스터 원\" 상태라면 \"발동하지 않기\"로 고릅니다.",
+    ],
+  },
+];
+
+function ConvenienceGuide({ onBack }: { onBack: () => void }) {
+  const on = usePlay((s) => s.convenience);
+  const setOn = usePlay((s) => s.setConvenience);
+  return (
+    <section className="convenience-guide">
+      <button type="button" className="btn-ghost convenience-back" onClick={onBack}>
+        ‹ {t("메뉴로 돌아가기")}
+      </button>
+      <p className="muted">
+        {t("편의성을 켜면 아래 선택을 묻지 않고 바로 고릅니다. 다른 선택은 지금처럼 직접 고릅니다.")}
+      </p>
+      <ul className="convenience-list">
+        {CONVENIENCE_ITEMS.map((item) => (
+          <li key={item.card}>
+            <strong>{t(item.card)}</strong>
+            <ul>
+              {item.rules.map((rule) => (
+                <li key={rule}>{t(rule)}</li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      <label className="menu-row menu-toggle">
+        <span>{t("편의성")}</span>
+        <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
       </label>
     </section>
   );
