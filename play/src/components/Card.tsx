@@ -1,8 +1,8 @@
 import { animate, motion, useIsPresent, useMotionValue, type MotionStyle } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BoardCard, CardRef, Side, VisibleCard, ZoneName } from "../protocol";
 import { showCardInfo } from "../store";
-import { cardImage, useCardView, type CardView, type ImageSize } from "../catalog";
+import { cardImage, isImageLoaded, loadedFallbackImage, preloadImage, useCardView, type CardView, type ImageSize } from "../catalog";
 import { cardTypeClass } from "../labels";
 import { t } from "../i18n";
 import { StatChangeOverlay, type StatChanges } from "./StatChanges";
@@ -122,7 +122,24 @@ export function Card({
   const view = useCardView(card);
   const image = cardImage(view, IMAGE_SIZE[size]);
   const [failed, setFailed] = useState<string | null>(null);
-  const showImage = !!image && failed !== image;
+  // 아직 받지 않은 이미지는 받는 동안 빈 칸으로 보이므로, 받을 때까지 받아 둔 다른 크기나 그린 면을 쓴다.
+  const [readyImage, setReadyImage] = useState<string | null>(null);
+  const loaded = !!image && (readyImage === image || isImageLoaded(image));
+  useEffect(() => {
+    if (!image || loaded) return;
+    let alive = true;
+    void preloadImage(image).then((ok) => {
+      if (!alive) return;
+      if (ok) setReadyImage(image);
+      else setFailed(image);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [image, loaded]);
+  const fallback = !loaded ? loadedFallbackImage(view) : null;
+  const shownImage = loaded ? image : fallback;
+  const showImage = !!shownImage && failed !== shownImage;
   // 손패는 원래 비공개이므로 표시하지 않는다. 필드에 뒷면으로 놓인 내 카드만 표시한다.
   // 공개된 손패를 레디해 배틀 존에 뒷면으로 놓였지만 이미 알려진 카드(요한 예지 등)
   const knownCard = !!view && !card.face_up && !!(card as VisibleCard).publicly_known && size !== "large";
@@ -199,7 +216,7 @@ export function Card({
     >
       {!view && <span className="card-back-mark">L</span>}
       {view && showImage && (
-        <img className="card-image" src={image!} alt="" draggable={false} onError={() => setFailed(image)} />
+        <img className="card-image" src={shownImage!} alt="" draggable={false} onError={() => setFailed(shownImage)} />
       )}
       {view && !showImage && <DrawnFace view={view} />}
       {hasStatChanges && view && <StatChangeOverlay

@@ -16,8 +16,55 @@ interface CatalogStore {
 
 export const useCatalog = create<CatalogStore>((set) => ({
   cards: {},
-  merge: (cards) => set((state) => ({ cards: { ...state.cards, ...cards } })),
+  merge: (cards) => {
+    set((state) => ({ cards: { ...state.cards, ...cards } }));
+    preloadCardImages(Object.values(cards));
+  },
 }));
+
+// ---------------------------------------------------------------------------
+// 이미지 미리 받기: 효과 발동·겟 강조처럼 카드가 갑자기 크게 뜰 때 이미지가 아직 없어
+// 흰 화면이나 테두리만 보이지 않도록, 카드 정보를 받는 즉시 모든 크기를 받아 둔다.
+
+const loadedImages = new Set<string>();
+const loadingImages = new Map<string, Promise<boolean>>();
+
+/** 받아 두기(이미 받았거나 받는 중이면 그 약속을 돌려준다). 실패해도 거부하지 않고 false. */
+export function preloadImage(url: string): Promise<boolean> {
+  if (loadedImages.has(url)) return Promise.resolve(true);
+  const loading = loadingImages.get(url);
+  if (loading) return loading;
+  const promise = new Promise<boolean>((resolve) => {
+    const image = new Image();
+    image.decoding = "async";
+    image.onload = () => {
+      loadedImages.add(url);
+      loadingImages.delete(url);
+      resolve(true);
+    };
+    image.onerror = () => {
+      loadingImages.delete(url);
+      resolve(false);
+    };
+    image.src = url;
+  });
+  loadingImages.set(url, promise);
+  return promise;
+}
+
+export function isImageLoaded(url: string | null | undefined): boolean {
+  return !!url && loadedImages.has(url);
+}
+
+/** 작은 이미지부터 받는다(보드에 먼저 쓰이고, 큰 이미지를 받는 동안 대신 보여 줄 수 있다). */
+function preloadCardImages(cards: CardMeta[]): void {
+  for (const key of ["img_sm", "img", "img_lg"] as const) {
+    for (const card of cards) {
+      const url = (card as Record<string, unknown>)[key];
+      if (typeof url === "string" && url) void preloadImage(url);
+    }
+  }
+}
 
 /** 상태의 카드 값(게임 중 바뀐 수치)이 우선이고, 비어 있는 것만 카탈로그로 채운다. */
 export interface CardView extends Partial<CardMeta> {
@@ -50,6 +97,12 @@ export function cardImage(view: CardView | null, size: ImageSize): string | null
   if (size === "sm") return view.img_sm || view.img || null;
   if (size === "lg") return view.img_lg || view.img || null;
   return view.img || view.img_sm || null;
+}
+
+/** 원하는 크기가 아직 없으면 이미 받아 둔 다른 크기(없으면 null)를 대신 쓴다. */
+export function loadedFallbackImage(view: CardView | null): string | null {
+  if (!view) return null;
+  return [view.img, view.img_lg, view.img_sm].find((url): url is string => isImageLoaded(url)) ?? null;
 }
 
 /** 서버가 렌더한 *_label을 우선 쓰고, 남은 마크업은 markup.ts에서 이름만 남긴다. */

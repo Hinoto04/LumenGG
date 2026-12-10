@@ -4,6 +4,7 @@ import { PHASE_LABELS, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { addFloat, clearFx, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
+import { clearMoves, flushMoves, queueMove } from "./moves";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
 import { soundForEvent } from "../sound/events";
 import { plainMarkup } from "../markup";
@@ -61,6 +62,7 @@ export function resetPlayback(envelope: PlayEnvelope | null) {
   lastQueued = envelope?.event_count ?? 0;
   running = false;
   clearFx();
+  clearMoves();
   useFx.setState({ playing: false, behind: false });
   usePlay.getState().setEnvelope(envelope ? withPending(envelope) : envelope);
 }
@@ -125,6 +127,7 @@ async function run(runGeneration: number) {
         const fast = queue.length > FAST_FORWARD_BACKLOG ? 4 : 1;
         const { envelope, ms } = applyEvent(current, next, speed * fast);
         show(envelope);
+        flushMoves(speed * fast);
         if (ms > 0) await sleep(ms / (speed * fast));
         continue;
       }
@@ -538,8 +541,20 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         players[to].zones[toZone].push(moved);
         return { envelope, ms: 200 };
       }
+      // 어느 카드가 어디로 갔는지 보이도록 영역 사이를 날아가 도착 영역 위에서 커졌다 작아진다(anim/moves.ts).
+      // 4배속으로 밀린 이벤트를 따라잡을 때는 건너뛴다.
+      if (speed < 4) {
+        queueMove({
+          instanceId: !isPrivate && payload.card_instance_id != null ? String(payload.card_instance_id) : null,
+          fromOwner: from,
+          fromZone,
+          toOwner: to,
+          toZone,
+          hidden: !!moved.hidden,
+        });
+      }
       players[to].zones[toZone].push(moved);
-      return { envelope, ms: getCard ? 1250 : 420 };
+      return { envelope, ms: getCard ? 1250 : 560 };
     }
 
     case "card_visibility_changed": {

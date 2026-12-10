@@ -1592,6 +1592,18 @@ button {
 
 /* ------------------------------------------------------------------ fx */
 
+/* 카드 이동 연출(anim/moves.ts): 영역 사이를 나는 카드 사본 */
+.move-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  pointer-events: none;
+}
+
+.move-layer > .card {
+  box-shadow: 0 0 0 2px rgba(255, 214, 102, 0.85), 0 0.8em 1.8em rgba(0, 0, 0, 0.55);
+}
+
 .fx-layer {
   position: fixed;
   inset: 0;
