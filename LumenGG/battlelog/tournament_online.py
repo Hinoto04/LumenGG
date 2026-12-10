@@ -81,18 +81,29 @@ def _create_session(match):
 
     round_obj = match.round
     tournament = round_obj.tournament
+    seats = {'p1': match.player1, 'p2': match.player2}
+    # AI 참가자(tournament/ai_entries.py)의 좌석은 그 AI 덱의 설정으로 AI가 둔다.
+    controllers = {
+        side: LumenSimulatorSession.CONTROLLER_AI if participant.ai_deck_id else LumenSimulatorSession.CONTROLLER_HUMAN
+        for side, participant in seats.items()
+    }
     session = create_simulator_session(
         match.player1.name,
         match.player2.name,
         participant_deck(match.player1),
         participant_deck(match.player2),
         mode=LumenSimulatorSession.MODE_AUTOMATIC,
+        player1_controller=controllers['p1'],
+        player2_controller=controllers['p2'],
         regulation_version=tournament.regulation_version,
         # 대회 플로어룰 5.1: 상대가 레디한 뒤 10초 안에 레디해야 한다.
         ready_timeout_seconds=TOURNAMENT_READY_SECONDS,
-        seat_users={'p1': match.player1.user_id, 'p2': match.player2.user_id},
+        seat_users={side: None if participant.ai_deck_id else participant.user_id for side, participant in seats.items()},
     )
     document = copy.deepcopy(session.document)
+    ai_decks = {side: participant.ai_deck.payload() for side, participant in seats.items() if participant.ai_deck_id}
+    if ai_decks:
+        document['ai_decks'] = ai_decks
     document['match'] = tournament_match_settings(round_obj.set_count)
     document['tournament'] = {
         'id': tournament.id,
@@ -117,17 +128,30 @@ def ensure_online_session(match):
         locked = (
             TournamentMatch.objects.select_for_update()
             .select_related('round', 'round__tournament', 'round__tournament__regulation_version',
-                            'player1', 'player1__user', 'player2', 'player2__user', 'simulator_session')
+                            'player1', 'player1__user', 'player1__ai_deck', 'player2', 'player2__user', 'player2__ai_deck',
+                            'simulator_session')
             .get(pk=match.pk)
         )
         session = locked.simulator_session
         if _session_alive(session) or locked.status != TournamentMatch.STATUS_PENDING:
+            if session is not None and locked.status == TournamentMatch.STATUS_PENDING:
+                _kick_ai_after_commit(session)
             return session
         if locked.round.status != TournamentRound.STATUS_RUNNING or locked.round.tournament.status != Tournament.STATUS_RUNNING:
             return session
         locked.simulator_session = _create_session(locked)
         locked.save(update_fields=['simulator_session'])
+        _kick_ai_after_commit(locked.simulator_session)
         return locked.simulator_session
+
+
+def _kick_ai_after_commit(session):
+    """AI끼리의 매치는 사람이 들어오지 않아도 서버가 진행한다(`tournament_ai`). 이미 돌고 있으면 아무것도 하지 않는다."""
+    from .tournament_ai import kick_ai_only_match
+
+    if session.player1_controller == session.player2_controller == 'ai':
+        session_id = session.pk
+        transaction.on_commit(lambda: kick_ai_only_match(session_id))
 
 
 def ensure_online_sessions_for_round(round_obj):

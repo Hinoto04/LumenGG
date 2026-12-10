@@ -18,6 +18,8 @@ def is_deck_locked_by_tournament(deck):
             Tournament.STATUS_RUNNING,
             Tournament.STATUS_FINISHED,
         ],
+        # 운영자가 넣은 AI 참가자(시험용)의 덱은 AI 덱 원본이라 잠그지 않는다.
+        participant__ai_deck__isnull=True,
     ).exists()
 
 

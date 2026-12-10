@@ -67,7 +67,8 @@ def copy_deck_for_tournament_submission(deck, user, tournament):
 
 def copy_external_submitted_decks(tournament):
     copied_count = 0
-    submissions = TournamentDeckSubmission.objects.filter(participant__tournament=tournament).select_related(
+    # AI 참가자(tournament/ai_entries.py)의 덱은 AI 덱 원본 그대로 쓴다. 복사·잠금·태그를 하지 않는다.
+    submissions = TournamentDeckSubmission.objects.filter(participant__tournament=tournament, participant__ai_deck__isnull=True).select_related(
         'participant',
         'participant__user',
         'deck',
@@ -96,6 +97,7 @@ def lock_submitted_decks(tournament):
     copy_external_submitted_decks(tournament)
     Deck.objects.filter(
         tournament_submissions__participant__tournament=tournament,
+        tournament_submissions__participant__ai_deck__isnull=True,
     ).distinct().update(locked=True)
 
 
@@ -103,6 +105,7 @@ def tag_submitted_decks(tournament):
     tournament_tag = tournament.name
     decks = Deck.objects.filter(
         tournament_submissions__participant__tournament=tournament,
+        tournament_submissions__participant__ai_deck__isnull=True,
     ).distinct()
     for deck in decks:
         update_fields = []
@@ -716,7 +719,9 @@ def revalidate_submissions(tournament, *, require_all=False):
     modern = bool(tournament.regulation_version_id)
     for participant in tournament.participants.filter(dropped=False):
         submissions = list(participant.deck_submissions.select_related('deck__character', 'deck__trait_card', 'deck__regulation_version'))
-        if require_all and tournament.require_decklist and len(submissions) != tournament.decklist_required_count:
+        # AI 참가자는 AI 덱 하나로 참가한다(tournament/ai_entries.py).
+        required = 1 if participant.ai_deck_id else tournament.decklist_required_count
+        if require_all and tournament.require_decklist and len(submissions) != required:
             errors.append(f'{participant.name}: 제출 덱 수를 확인해주세요.')
         for submission in submissions:
             if not submission.snapshot:

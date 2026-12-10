@@ -137,6 +137,14 @@ class TournamentParticipant(models.Model):
     display_name = models.CharField(max_length=40, blank=True, default='')
     deck = models.ForeignKey(Deck, on_delete=models.SET_NULL, related_name='tournament_entries', null=True, blank=True)
     seed = models.PositiveSmallIntegerField(null=True, blank=True)
+    # 운영자가 넣은 AI 참가자(온라인 대회 시험용). 로그인할 수 없는 전용 계정을 user로 쓴다(tournament/ai_entries.py).
+    ai_deck = models.ForeignKey(
+        'battlelog.SimulatorAIDeck',
+        on_delete=models.PROTECT,
+        related_name='tournament_entries',
+        null=True,
+        blank=True,
+    )
     dropped = models.BooleanField(default=False)
     joined_at = models.DateTimeField(auto_now_add=True)
 
@@ -152,6 +160,10 @@ class TournamentParticipant(models.Model):
     @property
     def name(self):
         return self.display_name or self.user.username
+
+    @property
+    def is_ai(self):
+        return self.ai_deck_id is not None
 
 
 class TournamentDeckSubmission(models.Model):

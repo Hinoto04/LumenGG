@@ -78,7 +78,7 @@ def _next_game_registration(locked, preparation, side, body, user):
 
 def perform_simulator_preparation(session, body, user=None):
     """``user``: 요청한 플레이어 계정. 다음 게임에서 덱을 바꿀 때(``select_deck``) 덱 권한을 본다."""
-    from .simulator_services import role_for_token, simulator_session_is_expired, simulator_session_expires_at
+    from .simulator_services import role_for_token, simulator_session_is_expired
     with transaction.atomic():
         locked = LumenSimulatorSession.objects.select_for_update().select_related('ruleset_release').get(pk=session.pk)
         side = role_for_token(locked, body.get('seat', ''), body.get('seat_token', ''))
@@ -107,27 +107,74 @@ def perform_simulator_preparation(session, body, user=None):
         updated, start = apply_preparation(preparation, side, body, ruleset=ruleset, finished=finished, ai_sides=ai_sides, registration=registration)
         if updated is preparation:
             return locked
-        if updated['game_number'] != preparation['game_number']:
-            document.setdefault('games', []).append({k: copy.deepcopy(document.get(k)) for k in ('preparation', 'initial_state', 'state', 'events')})
-            document['events'] = []
-            for p in document['state']['players'].values():
-                p.update(hp=0, initial_hp=0, passive_state={}, zones={z: [] for z in p['zones']})
-            document['initial_state'] = copy.deepcopy(document['state'])
-        if start and document.pop('judge_manual', False) and locked.ruleset_release_id:
-            # 운영자가 수동 모드로 바꾼 것은 그 게임에만 적용한다. 다음 게임은 다시 자동 판정이다.
-            locked.mode = 'automatic'
-        if start:
-            state = state_from_preparation(updated, {'p1': locked.player1_name, 'p2': locked.player2_name})
-            if locked.mode == 'automatic':
-                from .automatic_services import initialize_automatic_document
-                initialized = initialize_automatic_document(state, locked.ruleset_release, seed=f'{locked.view_token}:game:{updated["game_number"]}', settings=document.get('pending_settings'))
-                initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'pending_settings', 'tournament') if k in document})
-                document = initialized
-            else:
-                document.update(initial_state=copy.deepcopy(state), state=state, events=[])
-        document['preparation'] = updated
-        locked.document = document
-        locked.version += 1
-        locked.expires_at = simulator_session_expires_at()
-        locked.save(update_fields=['document', 'mode', 'version', 'expires_at', 'updated_at'])
-        return locked
+        return _store_preparation(locked, document, preparation, updated, start)
+
+
+def _store_preparation(locked, document, preparation, updated, start):
+    """준비 결과를 세션에 저장한다. 다음 게임이면 지난 게임을 보관하고, 시작이면 게임 상태를 만든다."""
+    from .simulator_services import simulator_session_expires_at
+    if updated['game_number'] != preparation['game_number']:
+        document.setdefault('games', []).append({k: copy.deepcopy(document.get(k)) for k in ('preparation', 'initial_state', 'state', 'events')})
+        document['events'] = []
+        for p in document['state']['players'].values():
+            p.update(hp=0, initial_hp=0, passive_state={}, zones={z: [] for z in p['zones']})
+        document['initial_state'] = copy.deepcopy(document['state'])
+    if start and document.pop('judge_manual', False) and locked.ruleset_release_id:
+        # 운영자가 수동 모드로 바꾼 것은 그 게임에만 적용한다. 다음 게임은 다시 자동 판정이다.
+        locked.mode = 'automatic'
+    if start:
+        state = state_from_preparation(updated, {'p1': locked.player1_name, 'p2': locked.player2_name})
+        if locked.mode == 'automatic':
+            from .automatic_services import initialize_automatic_document
+            initialized = initialize_automatic_document(state, locked.ruleset_release, seed=f'{locked.view_token}:game:{updated["game_number"]}', settings=document.get('pending_settings'))
+            initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'ai_decks', 'pending_settings', 'tournament') if k in document})
+            document = initialized
+        else:
+            document.update(initial_state=copy.deepcopy(state), state=state, events=[])
+    document['preparation'] = updated
+    locked.document = document
+    locked.version += 1
+    locked.expires_at = simulator_session_expires_at()
+    locked.save(update_fields=['document', 'mode', 'version', 'expires_at', 'updated_at'])
+    return locked
+
+
+def advance_ai_only_preparation(session):
+    """양쪽 좌석이 모두 AI인 대전(대회 AI 참가자끼리의 매치)의 준비를 서버가 진행한다.
+
+    준비 중이고 양쪽이 준비 완료면 게임을 시작하고, 게임이 끝났고 매치가 남았으면 다음 게임을 준비한다.
+    바뀐 세션을, 할 일이 없으면 None을 돌려준다.
+    """
+    from deck.validation import validate
+
+    from .play_match import ensure_next_game_allowed, game_finished
+    from .preparation import next_preparation
+
+    with transaction.atomic():
+        locked = LumenSimulatorSession.objects.select_for_update().select_related('ruleset_release').get(pk=session.pk)
+        if not (locked.player1_controller == locked.player2_controller == LumenSimulatorSession.CONTROLLER_AI):
+            return None
+        document = copy.deepcopy(locked.document)
+        preparation = document.get('preparation')
+        if not preparation:
+            return None
+        ruleset = locked.ruleset_release.snapshot if locked.ruleset_release_id else None
+        state = document['state']
+        if preparation.get('status') == 'editing':
+            if not all(player['ready'] for player in preparation['players'].values()):
+                return None
+            for player in preparation['players'].values():
+                if not validate(player['registered'], stage='setup', active=player['active'], ruleset=ruleset)['is_valid']:
+                    raise ValueError('확정할 수 없는 준비 상태입니다.')
+            updated = copy.deepcopy(preparation)
+            updated['status'] = 'playing'
+            updated['version'] += 1
+            return _store_preparation(locked, document, preparation, updated, True)
+        if game_finished(state) or any(p.get('hp', 1) <= 0 for p in state['players'].values()):
+            try:
+                ensure_next_game_allowed(document)
+            except ValueError:
+                return None
+            updated = next_preparation(preparation, ai_sides=('p1', 'p2'))
+            return _store_preparation(locked, document, preparation, updated, False)
+        return None

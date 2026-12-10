@@ -5760,6 +5760,13 @@ body.v2-card-edition-open {
     display: grid;
 }
 
+.v2-tournament-ai-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
 .v2-tournament-main {
     min-width: 0;
 }

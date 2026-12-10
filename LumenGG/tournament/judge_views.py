@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from battlelog.game.engine import EngineError
 from battlelog.realtime import broadcast_simulator_session
+from battlelog.tournament_ai import kick_tournament_ai
 from battlelog.tournament_judge import JudgeError, judge_view, perform_judge_action
 from battlelog.tournament_online import ensure_online_session, judge_watch_url, neighbour_matches
 
@@ -67,6 +68,7 @@ def judge(req, id, match_id):
             messages.error(req, str(exc))
         else:
             broadcast_simulator_session(session)
+            kick_tournament_ai(session)
             summary = ((session.document or {}).get('judge_log') or [{}])[-1].get('summary') or '조치했습니다.'
             messages.success(req, summary)
         return redirect('tournament:judge', id=tournament.id, match_id=match.id)

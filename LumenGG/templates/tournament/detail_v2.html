@@ -128,6 +128,51 @@
             <a class="v2-button" href="{% url "tournament:joinQr" tournament.id %}" target="_blank" rel="noopener">{% tr "QR 이미지 열기" %}</a>
         </div>
         {% endif %}
+        {% if tournament.play_mode == "online" %}
+        <div class="v2-panel v2-tournament-join" data-ai-participants>
+            <h2>{% tr "AI 참가자" %}</h2>
+            <p class="v2-tournament-note">{% tr "대회 기능 시험용입니다. AI는 등록된 AI 덱으로 대전하고, AI끼리 붙은 매치는 서버가 끝까지 진행합니다." %}</p>
+            {% for entry in ai_participants %}
+            <div class="v2-tournament-ai-entry">
+                <span>{{ entry.name }}{% if entry.dropped %} · {% tr "참가 취소" %}{% endif %}</span>
+                {% if tournament.status == "registration" %}
+                <form action="{% url "tournament:removeAIParticipant" tournament.id entry.id %}" method="post">
+                    {% csrf_token %}
+                    <button class="v2-button" type="submit">{% tr "빼기" %}</button>
+                </form>
+                {% endif %}
+            </div>
+            {% endfor %}
+            {% if tournament.status == "registration" %}
+            {% if ai_decks %}
+            <form action="{% url "tournament:addAIParticipants" tournament.id %}" method="post">
+                {% csrf_token %}
+                <div class="v2-admin-field">
+                    <label for="ai-participant-deck">{% tr "AI 덱" %}</label>
+                    <select id="ai-participant-deck" name="ai_deck" required>
+                        {% for ai_deck in ai_decks %}
+                        <option value="{{ ai_deck.id }}">{{ ai_deck.name }} · {{ ai_deck.deck.character|character_name:current_language }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="v2-tournament-round-rule-grid">
+                    <div class="v2-admin-field">
+                        <label for="ai-participant-count">{% tr "인원" %}</label>
+                        <input id="ai-participant-count" type="number" name="count" min="1" max="32" value="1">
+                    </div>
+                    <div class="v2-admin-field">
+                        <label for="ai-participant-name">{% tr "표시 이름(선택)" %}</label>
+                        <input id="ai-participant-name" type="text" name="display_name" maxlength="36">
+                    </div>
+                </div>
+                <button class="v2-button" type="submit">{% tr "AI 참가자 추가" %}</button>
+            </form>
+            {% else %}
+            <p class="v2-tournament-note">{% tr "로비에 표시 중인 AI 덱이 없습니다." %}</p>
+            {% endif %}
+            {% endif %}
+        </div>
+        {% endif %}
         {% if elimination_winner %}
         <div class="v2-panel v2-tournament-join">
             <h2>{% tr "라운드 시작" %}</h2>

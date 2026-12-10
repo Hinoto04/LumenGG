@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -434,6 +435,11 @@ def detailV2(req, id):
         'round_character_stats': round_character_stats,
         'now': timezone.now(),
     }
+    if is_operator and tournament.is_online:
+        from battlelog.play_start import active_ai_decks
+
+        context['ai_decks'] = list(active_ai_decks())
+        context['ai_participants'] = list(tournament.participants.filter(ai_deck__isnull=False).select_related('ai_deck', 'user'))
     return render(req, 'tournament/detail_v2.html', context)
 
 
@@ -863,6 +869,7 @@ def _online_sudden_death(req, tournament, round_obj):
     """온라인 대회: 결과가 나지 않은 테이블의 진행 중인 게임을 모두 서든 데스로 바꾼다."""
     from battlelog.game.engine import EngineError
     from battlelog.realtime import broadcast_simulator_session
+    from battlelog.tournament_ai import kick_tournament_ai
     from battlelog.tournament_judge import JudgeError, perform_judge_action
 
     matches = (
@@ -879,6 +886,7 @@ def _online_sudden_death(req, tournament, round_obj):
             skipped.append(f'{match.table_label}: {exc}')
             continue
         broadcast_simulator_session(session)
+        kick_tournament_ai(session)
         converted.append(match.table_label)
     if converted:
         messages.success(req, f'테이블 {", ".join(converted)}을(를) 서든 데스로 전환했습니다.')
@@ -1009,6 +1017,56 @@ def deleteV2(req, id):
         return redirect('tournament:detail', id=tournament.id)
 
     tournament_name = tournament.name
-    tournament.delete()
+    from .ai_entries import AI_USERNAME_PREFIX
+    ai_user_ids = list(tournament.participants.filter(ai_deck__isnull=False, user__username__startswith=AI_USERNAME_PREFIX, user__is_active=False).values_list('user_id', flat=True))
+    with transaction.atomic():
+        tournament.delete()
+        # AI 참가자 전용 계정도 지운다(tournament/ai_entries.py).
+        User.objects.filter(id__in=ai_user_ids).delete()
     messages.success(req, f'{tournament_name} 대회를 삭제했습니다.')
     return redirect('tournament:index')
+
+
+@login_required(login_url='common:login', redirect_field_name='next')
+def addAIParticipantsV2(req, id):
+    """운영자가 온라인 대회에 AI 참가자를 넣는다(대회 기능 시험용, tournament/ai_entries.py)."""
+    from battlelog.play_start import active_ai_decks
+
+    from .ai_entries import AIEntryError, add_ai_participants
+
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer', 'regulation_version'), id=id)
+    if not _is_operator(req.user, tournament):
+        raise PermissionDenied()
+    if req.method != 'POST':
+        return redirect('tournament:detail', id=tournament.id)
+    ai_deck_id = req.POST.get('ai_deck', '')
+    ai_deck = active_ai_decks().filter(id=int(ai_deck_id)).first() if ai_deck_id.isdigit() else None
+    if ai_deck is None:
+        messages.error(req, 'AI 덱을 선택해주세요.')
+        return redirect('tournament:detail', id=tournament.id)
+    try:
+        created = add_ai_participants(tournament, ai_deck, req.POST.get('count', 1), req.POST.get('display_name', ''))
+    except AIEntryError as exc:
+        messages.error(req, str(exc))
+    else:
+        messages.success(req, f'AI 참가자 {len(created)}명을 넣었습니다.')
+    return redirect('tournament:detail', id=tournament.id)
+
+
+@login_required(login_url='common:login', redirect_field_name='next')
+def removeAIParticipantV2(req, id, participant_id):
+    from .ai_entries import AIEntryError, remove_ai_participant
+
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    if not _is_operator(req.user, tournament):
+        raise PermissionDenied()
+    if req.method != 'POST':
+        return redirect('tournament:detail', id=tournament.id)
+    participant = get_object_or_404(TournamentParticipant.objects.select_related('user'), id=participant_id, tournament=tournament)
+    try:
+        remove_ai_participant(tournament, participant)
+    except AIEntryError as exc:
+        messages.error(req, str(exc))
+    else:
+        messages.success(req, f'{participant.name}을(를) 뺐습니다.')
+    return redirect('tournament:detail', id=tournament.id)

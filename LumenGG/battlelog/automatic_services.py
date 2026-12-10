@@ -1256,11 +1256,13 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                 policy_payload = copy.deepcopy((session.document or {}).get('ai_policy') or {})
                 weights = policy_payload.get('weights') or session.ai_policy.weights
                 profile = (session.document or {}).get('ai_deck') or None
+                # 대회처럼 좌석마다 다른 AI 덱이면 `ai_decks`에 좌석별 설정이 있다.
+                seat_profiles = (session.document or {}).get('ai_decks') or {}
                 from .ai_compute import choose_ai_decision
 
                 for role in _ai_roles(session):
                     # 무거운 계산(엔진 평가)은 작업 프로세스에서 한다(ai_compute).
-                    decision = choose_ai_decision(_ai_decision_job(session, role, weights, profile))
+                    decision = choose_ai_decision(_ai_decision_job(session, role, weights, seat_profiles.get(role) or profile))
                     if decision:
                         decisions.append((role, decision))
             if not decisions:
