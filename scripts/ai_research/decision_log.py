@@ -59,6 +59,45 @@ def _state_values(player):
     return values
 
 
+def _code_of(engine, instance_id):
+    for player in engine.state['players'].values():
+        for cards in (player.get('zones') or {}).values():
+            for card in cards or []:
+                if isinstance(card, dict) and card.get('instance_id') == instance_id:
+                    return card.get('code')
+    return None
+
+
+def _play_details(engine, action, entry):
+    """플레이 방식 보고서(play_report.py)용: 레디 프레임, 캐치 프레임, 콤보 루트, 상대 상태."""
+    kind = action.get('type')
+    payload = action.get('payload') or {}
+    entry['rival_state'] = _state_values(engine.state['players']['p2'])
+    if kind == 'ready_card':
+        card = action.get('card') or {}
+        wanted = payload.get('card_instance_id') or card.get('instance_id')
+        real = next((item for item in engine.state['players']['p1']['zones'].get('hand') or []
+                     if item.get('instance_id') == wanted), None)
+        if real is not None:
+            entry['frame'] = engine.card_stat(real, 'frame', 'p1', include_fp=True)
+    elif kind == 'play_catch_card':
+        catch = engine.engine_state.get('catch') or {}
+        entry['catch'] = {
+            'max_speed': catch.get('max_speed'), 'source': catch.get('source'),
+            'speed': payload.get('choice_speed'), 'random': bool(payload.get('random_pick')),
+        }
+    elif kind and 'combo' in kind and kind not in ('end_combo', 'cancel_combo_first'):
+        combo = engine.engine_state.get('combo') or {}
+        ids = (payload.get('proposal') or {}).get('card_instance_ids') or payload.get('card_instance_ids') or []
+        if not ids and payload.get('card_instance_id'):
+            ids = [payload['card_instance_id']]
+        entry['combo'] = {
+            'source': _code_of(engine, combo.get('source')) if combo.get('source') else None,
+            'cards': [_code_of(engine, item) for item in ids],
+            'context': combo.get('use_context'),
+        }
+
+
 def play(job):
     from battlelog.game.ai_audit import AuditRecorder, run_audit_game
 
@@ -88,6 +127,7 @@ def play(job):
                         options=[option.get('label') or option.get('id') for option in action.get('options') or []][:12],
                         selected=(decision.selections or {}).get('selected'),
                     )
+                _play_details(engine, action, entry)
                 if decision.details and decision.details.get('probabilities'):
                     entry['probabilities'] = decision.details['probabilities']
                 log.append(entry)
@@ -143,6 +183,8 @@ def summarize(path):
 
 
 def main():
+    # 도움말(-h)도 cp949 콘솔에서 깨지지 않게 먼저 UTF-8로 바꾼다.
+    sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--deck', help='p1 덱 id(묶음 기준)')
     parser.add_argument('--profile', help='p1 프로필 TOML. 없으면 기본 프로필')
