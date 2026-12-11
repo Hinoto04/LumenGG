@@ -3,7 +3,7 @@ import { withPending } from "../net/optimistic";
 import { PHASE_LABELS, PHASE_ORDER, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
-import { addFloat, clearFx, comboHit, comboStart, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
+import { addFloat, clearFx, comboDamage, comboHit, comboStart, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
 import {
   abilityCutIn,
   BALLARE_ABILITY,
@@ -46,6 +46,8 @@ let queue: GameEvent[] = [];
 let lastQueued = 0;
 let running = false;
 let generation = 0;
+/** 이번 배틀에서 카드별로 상대에게 준 데미지(키: 피해자:카드). 콤보를 연 기술의 데미지를 콤보 합계에 넣는 데 쓴다. */
+const cardDamage = new Map<string, number>();
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -77,6 +79,7 @@ export function resetPlayback(envelope: PlayEnvelope | null) {
   queue = [];
   lastQueued = envelope?.event_count ?? 0;
   running = false;
+  cardDamage.clear();
   clearFx();
   clearMoves();
   useFx.setState({ playing: false, behind: false });
@@ -485,6 +488,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     case "phase_started": {
       // 판정 연출의 흑백 등은 그 배틀까지만 남긴다.
       clearClash();
+      cardDamage.clear();
       const phase = String(payload.phase ?? "");
       const ballare = ballarePending;
       ballarePending = false;
@@ -708,6 +712,15 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const amount = Number(payload.amount ?? 0);
       const before = players[actor].hp;
       players[actor].hp = Number(payload.after ?? players[actor].hp);
+      const lost = before - players[actor].hp;
+      if (lost > 0) {
+        comboDamage(actor, lost);
+        const sourceId = payload.source_card_instance_id;
+        if (sourceId) {
+          const key = `${actor}:${sourceId}`;
+          cardDamage.set(key, (cardDamage.get(key) ?? 0) + lost);
+        }
+      }
       // 원인 카드 자리에서 숫자를 크게 띄워 체력으로 날려 보낸다(anim/stats.ts). 원인을 모르면 초상 위에 띄운다.
       const arrive = flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, ...statSource(envelope, payload), speed });
       if (arrive) return { envelope, ms: arrive + 350 };
@@ -775,7 +788,15 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 동시 콤보 정리(mutual)는 실제 콤보가 아니다.
       if (payload.mutual) return { envelope, ms: 0 };
       if (actor !== "p1" && actor !== "p2") return { envelope, ms: 0 };
-      comboStart(actor, actor === me, visibleAt(envelope, payload.source_card_instance_id));
+      // 일반 콤보의 시작 카드는 히트·카운터로 콤보 타임을 연 공격 기술(1콤보)이다. 특수 콤보는 시작 카드를 세지 않는다.
+      // 합계에는 콤보 타임을 연 기술이 준 데미지부터 넣는다.
+      comboStart(
+        actor,
+        actor === me,
+        visibleAt(envelope, payload.source_card_instance_id),
+        !payload.special,
+        cardDamage.get(`${actor === "p1" ? "p2" : "p1"}:${payload.source_card_instance_id}`) ?? 0,
+      );
       if (speed >= 4) return { envelope, ms: 0 };
       return { envelope, ms: comboStartCutIn(envelope, actor, me, dur) - 250 };
 
@@ -783,7 +804,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const base = applyStatEvent(envelope, event.type, payload) ? 900 : 350;
       if (actor !== "p1" && actor !== "p2") return { envelope, ms: base };
       const card = visibleAt(envelope, payload.card_instance_id);
-      comboHit(actor, actor === me, Number(payload.damage) || 0, card);
+      comboHit(actor, actor === me, card);
       return { envelope, ms: base };
     }
 

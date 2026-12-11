@@ -75,6 +75,8 @@ export interface ComboMeter {
   side: Side;
   mine: boolean;
   count: number;
+  /** 히트·카운터로 콤보 타임을 연 공격 기술을 1콤보로 센 몫(0 또는 1). 이어진 기술이 없으면 종료 띠를 띄우지 않는다. */
+  base: number;
   damage: number;
   /** 시작 카드와 콤보로 쓴 카드(순서대로). 종료 띠에 늘어놓는다. */
   cards: VisibleCard[];
@@ -207,24 +209,36 @@ export function showCutIn(cutin: Omit<CutIn, "id">, ms: number) {
   });
 }
 
-/** 콤보 미터: 시작하면 0, 콤보 기술마다 +1·데미지 누적, 끝나면 합계를 잠깐 보여 준다. */
-export function comboStart(side: Side, mine: boolean, starter?: VisibleCard) {
-  useFx.setState({ combo: { id: fxId(), side, mine, count: 0, damage: 0, cards: starter ? [starter] : [] } });
+/**
+ * 콤보 미터: 히트·카운터로 콤보 타임을 연 공격 기술이 1콤보이므로 그 기술이 있으면 1부터 센다.
+ * 효과로 연 특수 콤보는 시작 카드가 콤보 기술이 아니므로 0부터 센다. 콤보 기술마다 +1·데미지 누적.
+ */
+export function comboStart(side: Side, mine: boolean, starter?: VisibleCard, starterIsCombo = false, starterDamage = 0) {
+  const base = starter && starterIsCombo ? 1 : 0;
+  const damage = base ? Math.max(0, starterDamage) : 0;
+  useFx.setState({ combo: { id: fxId(), side, mine, count: base, base, damage, cards: starter ? [starter] : [] } });
 }
 
-export function comboHit(side: Side, mine: boolean, damage: number, card?: VisibleCard) {
+/** 콤보 기술 하나를 더 센다. 데미지는 실제로 깎인 체력으로 comboDamage가 더한다. */
+export function comboHit(side: Side, mine: boolean, card?: VisibleCard) {
   useFx.setState((state) => {
-    const current = state.combo && state.combo.side === side ? state.combo : { id: fxId(), side, mine, count: 0, damage: 0, cards: [] };
+    const current = state.combo && state.combo.side === side ? state.combo : { id: fxId(), side, mine, count: 0, base: 0, damage: 0, cards: [] };
     const cards = card && !current.cards.some((item) => item.instance_id === card.instance_id) ? [...current.cards, card] : current.cards;
-    return { combo: { ...current, count: current.count + 1, damage: current.damage + Math.max(0, damage), cards } };
+    return { combo: { ...current, count: current.count + 1, cards } };
   });
+}
+
+/** 콤보 중 상대 체력이 깎이면(기술 데미지든 효과 피해든) 합계에 더한다. */
+export function comboDamage(victim: Side, amount: number) {
+  if (amount <= 0) return;
+  useFx.setState((state) => (state.combo && state.combo.side !== victim ? { combo: { ...state.combo, damage: state.combo.damage + amount } } : {}));
 }
 
 /** 콤보 미터를 내리고, 이어진 콤보였으면 그 기록을 돌려준다(종료 띠를 띄우는 데 쓴다). */
 export function comboEnd(): ComboMeter | null {
   const combo = useFx.getState().combo;
   useFx.setState({ combo: null });
-  return combo && combo.count ? combo : null;
+  return combo && combo.count > combo.base ? combo : null;
 }
 
 export function addFloat(float: Omit<Float, "id">, ms = 1400) {

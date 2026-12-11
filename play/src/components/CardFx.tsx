@@ -210,7 +210,7 @@ function LastWord({ cutin }: { cutin: CutIn }) {
 
 /** 콤보 중 쌓이는 횟수·데미지. 기술이 이어질 때마다 숫자가 튀어 오른다(끝나면 종료 띠가 이어받는다). */
 function ComboMeterView({ combo }: { combo: ComboMeter }) {
-  if (!combo.count) return null;
+  if (combo.count <= combo.base) return null;
   return (
     <motion.div
       className={`fx-combo ${combo.mine ? "is-mine" : "is-theirs"}`}
