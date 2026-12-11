@@ -5852,3 +5852,561 @@ a.record-row:focus-visible {
 .public-room-list .btn-primary {
   grid-area: join;
 }
+
+/* ------------------------------------------------------------------ 카드 연출(anim/cardFx.ts, components/CardFx.tsx) */
+
+/* 콤보·캐치처럼 크게 터뜨리는 알림: 글자를 키우고 충격파 고리와 화면 가장자리 빛을 더한다 */
+.fx-banner.is-big {
+  position: relative;
+  padding: 0.6em 3em 0.7em;
+}
+
+.fx-banner.is-big strong {
+  font-size: calc(4.2em * var(--banner-scale, 1));
+  font-style: italic;
+  letter-spacing: 0.02em;
+  animation: fx-big-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.fx-banner.is-big::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6em;
+  height: 6em;
+  margin: -3em 0 0 -3em;
+  border-radius: 50%;
+  border: 0.25em solid currentColor;
+  color: #ffe08a;
+  opacity: 0;
+  z-index: -1;
+  animation: fx-shockwave 0.7s ease-out both;
+}
+
+.fx-banner.is-big.tone-bad::before {
+  color: #ff8a95;
+}
+
+.fx-banner.is-big::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  box-shadow: inset 0 0 12vmin rgba(255, 200, 80, 0.45);
+  animation: fx-edge-glow 0.9s ease-out both;
+}
+
+.fx-banner.is-big.tone-bad::after {
+  box-shadow: inset 0 0 12vmin rgba(255, 80, 100, 0.4);
+}
+
+@keyframes fx-big-pop {
+  0% {
+    transform: scale(2.2);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  60% {
+    transform: scale(0.94);
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fx-shockwave {
+  0% {
+    transform: scale(0.3);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}
+
+@keyframes fx-edge-glow {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 컷인 공통: 화면 전체를 덮고, 뒤에 그 카드의 배경 그림을 비친다 */
+.fx-cutin {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  --cut-color: #e0b45b;
+}
+
+.fx-cutin-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  mix-blend-mode: screen;
+  opacity: 0.75;
+  animation: fx-cutin-image 0.6s ease-out both;
+}
+
+@keyframes fx-cutin-image {
+  from {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+.fx-cutin-title {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.1em;
+  text-align: center;
+  text-shadow: 0 0.1em 0.8em rgba(0, 0, 0, 0.8);
+}
+
+.fx-cutin-title span {
+  padding: 0.1em 0.9em 0.15em;
+  border-radius: 999px;
+  font-size: 1.05em;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  color: #fff;
+  background: color-mix(in srgb, var(--cut-color) 70%, #000);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cut-color) 60%, #fff);
+}
+
+.fx-cutin-title strong {
+  font-size: clamp(2.2em, 6vw, 4.4em);
+  font-weight: 900;
+  line-height: 1.05;
+  color: #fff;
+}
+
+/* 얼티밋·콤보 띠: 화면보다 훨씬 길게 그려 양 끝이 화면 밖으로 넘어간다 */
+.fx-cutin.kind-ultimate,
+.fx-cutin.kind-combo_start,
+.fx-cutin.kind-combo_end {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.fx-band {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.fx-band-bar {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 300vmax;
+  height: var(--band-h, clamp(150px, 42vh, 440px));
+  translate: -50% -50%;
+  rotate: -6deg;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cut-color) 60%, #000),
+    color-mix(in srgb, var(--cut-color) 32%, #000) 50%,
+    color-mix(in srgb, var(--cut-color) 60%, #000)
+  );
+  border-block: 3px solid color-mix(in srgb, var(--cut-color) 70%, #fff);
+  box-shadow: 0 0 4em color-mix(in srgb, var(--cut-color) 50%, transparent);
+  animation: fx-band-in 0.34s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.fx-cutin.is-theirs .fx-band-bar {
+  rotate: 6deg;
+  animation-name: fx-band-in-reverse;
+}
+
+@keyframes fx-band-in {
+  from {
+    transform: translateX(-60%);
+  }
+}
+
+@keyframes fx-band-in-reverse {
+  from {
+    transform: translateX(60%);
+  }
+}
+
+/* 띠 바탕을 흐르는 외곽선 글자(ULTIMATE, COMBO) */
+.fx-band-word {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  white-space: pre;
+  font-size: calc(var(--band-h, clamp(150px, 42vh, 440px)) * 0.62);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: transparent;
+  -webkit-text-stroke: 2px color-mix(in srgb, var(--cut-color) 40%, #fff);
+  opacity: 0.32;
+}
+
+.fx-band-word span {
+  flex: none;
+  padding-right: 0.5em;
+  animation: fx-band-word 9s linear infinite;
+}
+
+.fx-cutin.is-theirs .fx-band-word span {
+  animation-direction: reverse;
+}
+
+@keyframes fx-band-word {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* 띠 위를 빠르게 흐르는 빛줄기 */
+.fx-cutin-streaks {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 3%, rgba(255, 255, 255, 0.16) 3% 3.15%, transparent 3.15% 7.5%);
+  background-size: 200% 100%;
+  animation: fx-streaks 0.6s linear infinite;
+  mix-blend-mode: screen;
+}
+
+.fx-cutin.is-theirs .fx-cutin-streaks {
+  animation-direction: reverse;
+}
+
+@keyframes fx-streaks {
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* 띠 위 내용(카드·제목). 기울기를 띠와 맞춘다. */
+.fx-band-content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 4vw, 64px);
+  max-width: 96vw;
+  rotate: -6deg;
+}
+
+.fx-band-content.is-reverse {
+  rotate: 6deg;
+  flex-direction: row-reverse;
+}
+
+.fx-band-title {
+  display: grid;
+  justify-items: center;
+  gap: 0.2em;
+  text-align: center;
+  text-shadow: 0 0.1em 0.8em rgba(0, 0, 0, 0.8);
+}
+
+.fx-band-title strong {
+  font-size: clamp(2.2em, 6vw, 4.4em);
+  font-weight: 900;
+  line-height: 1.05;
+  color: #fff;
+}
+
+.fx-band-title span {
+  font-size: 1.4em;
+  font-weight: 800;
+  color: color-mix(in srgb, var(--cut-color) 35%, #fff);
+}
+
+.fx-band-shout {
+  font-size: clamp(4em, 12vw, 9em);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 0.3em color-mix(in srgb, var(--cut-color) 80%, transparent), 0 0.08em 0.4em rgba(0, 0, 0, 0.7);
+}
+
+/* 콤보 종료: 쓴 카드를 한 줄로 */
+.fx-cutin.kind-combo_end .fx-band-content {
+  flex-direction: column;
+  gap: clamp(8px, 2vh, 20px);
+}
+
+.fx-cutin.kind-combo_end {
+  --band-h: clamp(220px, 62vh, 640px);
+}
+
+.fx-combo-row {
+  --combo-w: min(calc(var(--cw) * 1.9), calc((90vw - (var(--n) - 1) * 12px) / var(--n)), 36dvh);
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.fx-combo-card {
+  width: var(--combo-w);
+  filter: drop-shadow(0 0.5em 1em rgba(0, 0, 0, 0.6));
+}
+
+.fx-combo-card > .card-large {
+  --lw: var(--combo-w);
+  display: block;
+}
+
+.fx-combo-card:first-child {
+  /* 콤보를 시작한 카드 */
+  outline: 2px solid color-mix(in srgb, var(--cut-color) 60%, #fff);
+  outline-offset: 3px;
+  border-radius: calc(var(--combo-w) * 0.08);
+}
+
+.fx-cutin-card {
+  --act-w: min(calc(var(--cw) * 2.4), 30vw, 40dvh);
+  position: relative;
+  width: var(--act-w);
+  flex: none;
+  filter: drop-shadow(0 0.6em 1.4em rgba(0, 0, 0, 0.6));
+}
+
+.fx-cutin-card > .card-large {
+  --lw: var(--act-w);
+  display: block;
+}
+
+/* 밤의 장막 */
+/* 밤이 내려앉은 뒤 그 위로 레브의 배경 그림이 떠오른다 */
+.fx-cutin.kind-night_veil .fx-cutin-image {
+  z-index: 1;
+  opacity: 0.7;
+  animation: fx-cutin-image 0.8s 0.45s ease-out both;
+}
+
+.fx-cutin.kind-night_veil .fx-night-stars,
+.fx-cutin.kind-night_veil .fx-cutin-title {
+  z-index: 2;
+}
+
+.fx-night {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(4, 6, 18, 0.96) 0%, rgba(6, 10, 28, 0.9) 70%, rgba(6, 10, 28, 0.5));
+}
+
+.fx-night-stars i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #dfe8ff;
+  box-shadow: 0 0 8px #bcd0ff;
+  animation: fx-star-out 1.2s ease-in both;
+}
+
+@keyframes fx-star-out {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+
+.fx-cutin.kind-night_veil .fx-cutin-title span {
+  background: rgba(40, 56, 110, 0.85);
+  box-shadow: 0 0 0 1px #9fb4e8;
+}
+
+/* 이단처형 */
+.fx-flash {
+  position: absolute;
+  inset: 0;
+  animation: fx-flash 0.55s ease-out both;
+}
+
+.fx-flash.tone-crimson {
+  background: radial-gradient(circle at 55% 45%, rgba(255, 90, 110, 0.75), rgba(120, 0, 30, 0.55) 55%, rgba(0, 0, 0, 0.5));
+}
+
+.fx-flash.tone-white {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(200, 230, 255, 0.6) 45%, rgba(0, 0, 0, 0.45));
+}
+
+@keyframes fx-flash {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.35;
+  }
+}
+
+.fx-slash {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fx-slash.is-flipped {
+  transform: scaleX(-1);
+}
+
+.fx-slash path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 1400;
+  stroke-dashoffset: 1400;
+  animation: fx-slash-draw 0.28s 0.05s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+
+.fx-slash-glow {
+  stroke: rgba(170, 230, 255, 0.55);
+  stroke-width: 34;
+  filter: blur(10px);
+}
+
+.fx-slash-core {
+  stroke: #f4fbff;
+  stroke-width: 7;
+}
+
+@keyframes fx-slash-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.fx-cutin.kind-execution .fx-cutin-image {
+  opacity: 0.55;
+}
+
+/* 라스트 워드 */
+.fx-cutin.kind-last_word .fx-cutin-image {
+  opacity: 0.65;
+  animation-delay: 0.25s;
+}
+
+.fx-shards i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3.2vmin;
+  height: 1.4vmin;
+  margin: -0.7vmin 0 0 -1.6vmin;
+  background: linear-gradient(135deg, #e8f6ff, #6fb6d8 60%, #2c4a5c);
+  clip-path: polygon(0 20%, 70% 0, 100% 60%, 30% 100%);
+  animation: fx-shard 0.9s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+
+@keyframes fx-shard {
+  from {
+    transform: translate(0, 0) rotate(0deg) scale(1.3);
+    opacity: 1;
+  }
+  to {
+    transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.6);
+    opacity: 0;
+  }
+}
+
+/* 콤보 미터: 콤보를 하는 쪽 필드 오른쪽에 붙는다 */
+.fx-combo {
+  position: fixed;
+  right: max(12px, 4vw);
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: end;
+  column-gap: 0.3em;
+  text-shadow: 0 0.1em 0.6em rgba(0, 0, 0, 0.8);
+  --combo-color: #ffe08a;
+}
+
+.fx-combo.is-mine {
+  top: 58%;
+}
+
+.fx-combo.is-theirs {
+  top: 22%;
+  --combo-color: #ff8a95;
+}
+
+.fx-combo b {
+  grid-row: span 2;
+  font-size: 4.4em;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.9;
+  color: var(--combo-color);
+}
+
+.fx-combo-label {
+  font-size: 1.2em;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  color: var(--combo-color);
+}
+
+.fx-combo-damage {
+  font-size: 1em;
+  font-weight: 800;
+  color: #fff;
+}
+
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
+  .fx-banner.is-big strong {
+    font-size: calc(3em * var(--banner-scale, 1));
+  }
+
+  .fx-combo b {
+    font-size: 3.2em;
+  }
+
+  .fx-cutin.kind-combo_end {
+    --band-h: clamp(200px, 36vh, 420px);
+  }
+
+  .fx-band-content:not(.fx-combo-row) {
+    flex-direction: column !important;
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-cutin-streaks,
+  .fx-shards i,
+  .fx-night-stars i {
+    animation: none;
+    opacity: 0;
+  }
+}

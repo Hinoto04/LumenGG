@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { useFx, type Activation, type Float } from "../anim/fx";
 import type { Side } from "../protocol";
 import { Card } from "./Card";
+import { CardFxLayer } from "./CardFx";
 
 /** 화면 가운데 배너(페이즈, 콤보 등)와 위쪽 효과 띠. 배틀 판정은 카드 돌진 연출(anim/clash.ts)로 보여 준다. */
 export function FxLayer({ me }: { me: Side }) {
@@ -11,11 +12,13 @@ export function FxLayer({ me }: { me: Side }) {
   const activation = useFx((s) => s.activation);
   return (
     <div className="fx-layer" aria-live="polite">
+      <CardFxLayer />
       <AnimatePresence>
         {banner && (
           <motion.div
             key={banner.id}
-            className={`fx-banner kind-${banner.kind} ${"tone" in banner && banner.tone ? `tone-${banner.tone}` : ""}`}
+            className={`fx-banner kind-${banner.kind} ${"tone" in banner && banner.tone ? `tone-${banner.tone}` : ""} ${"big" in banner && banner.big ? "is-big" : ""}`}
+            style={"scale" in banner && banner.scale ? ({ "--banner-scale": banner.scale } as CSSProperties) : undefined}
             initial={{ opacity: 0, scale: 0.7 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 1.15, transition: { duration: 0.18 } }}

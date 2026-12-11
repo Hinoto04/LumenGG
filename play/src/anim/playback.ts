@@ -3,7 +3,8 @@ import { withPending } from "../net/optimistic";
 import { PHASE_LABELS, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
-import { addFloat, clearFx, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
+import { addFloat, clearFx, comboHit, comboStart, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
+import { abilityCutIn, catchBanner, comboEndCutIn, comboStartCutIn, executionCheck, ultimateCutIn } from "./cardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
@@ -212,6 +213,12 @@ function locate(envelope: PlayEnvelope, instanceId: unknown) {
     }
   }
   return null;
+}
+
+/** 보드에 공개된 그 카드(없으면 undefined) */
+function visibleAt(envelope: PlayEnvelope, instanceId: unknown): VisibleCard | undefined {
+  const found = locate(envelope, instanceId);
+  return found ? (envelope.state.players[found.side].zones[found.zone][found.index] as VisibleCard) : undefined;
 }
 
 /** 효과를 발동한 카드. 보드에 공개된 카드가 있으면 그것을, 없으면 카드 번호로 카탈로그에서 그린다. */
@@ -606,11 +613,13 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     }
 
     case "battle_revealed": {
+      const revealed: Side[] = [];
       for (const side of ["p1", "p2"] as const) {
         const entry = payload[side] as Record<string, unknown> | undefined;
         if (!entry) continue;
         const battle = players[side].zones.battle;
         const index = battle.findIndex((card) => !card.hidden && card.instance_id === entry.card_instance_id);
+        revealed.push(side);
         if (index >= 0) {
           battle[index] = { ...(battle[index] as VisibleCard), face_up: true };
           continue;
@@ -620,7 +629,19 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         if (hidden >= 0) battle[hidden] = stub;
         else battle.push(stub);
       }
-      return { envelope, ms: 900 };
+      // 얼티밋이 공개되면 컷인(둘 다 얼티밋이면 우선권 쪽 하나만). 따라잡는 중에는 건너뛴다.
+      let cutin = 0;
+      if (speed < 4) {
+        const order = envelope.state.priority_player === "p2" ? (["p2", "p1"] as const) : (["p1", "p2"] as const);
+        for (const side of order) {
+          if (!revealed.includes(side)) continue;
+          const entry = payload[side] as Record<string, unknown>;
+          const card = players[side].zones.battle.find((item) => !item.hidden && item.instance_id === entry.card_instance_id) as VisibleCard | undefined;
+          if (card) cutin = ultimateCutIn(envelope, side, card, me, dur);
+          if (cutin) break;
+        }
+      }
+      return { envelope, ms: 900 + cutin };
     }
 
     case "battle_judged": {
@@ -636,7 +657,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         later(dur(pause), () => playClash(plan, ids, speed, quiet));
         later(dur(pause + CLASH_MS), settleClash);
       }
-      return { envelope, ms: pause + (plan ? CLASH_MS + 250 : 400) };
+      // 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 띄운다.
+      const finisher = plan && speed < 4 ? executionCheck(envelope, payload, me, pause + CLASH_MS * 0.45, dur) : 0;
+      return { envelope, ms: pause + (plan ? CLASH_MS + 250 : 400) + (finisher ? finisher * 0.6 : 0) };
     }
 
     case "hp_changed": {
@@ -677,6 +700,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const label = String(payload.card_label ?? "");
       // 발동한 카드를 잠깐 크게 띄운다. 따라잡는 중(4배속)이거나 카드를 알 수 없으면 효과문 띠만 보여 준다.
       const card = speed < 4 ? activationCard(envelope, payload, side) : null;
+      // 전용 연출이 있는 효과(밤의 장막, 라스트 워드)는 카드 팝업 대신 화면 연출로 보여 준다.
+      if (speed < 4 && side !== "system") {
+        const special = abilityCutIn(envelope, payload.ability_id, side, card, me, dur);
+        if (special) return { envelope, ms: special - 300 };
+      }
       if (card) {
         showActivation({ side, card, label, text, from: boardRect(card.instance_id) }, dur(1700));
         return { envelope, ms: 1250 };
@@ -702,15 +730,27 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
 
     case "combo_started":
       applyStatEvent(envelope, event.type, payload);
-      showBanner({ kind: "text", title: t("콤보!"), tone: actor === me ? "good" : "bad" }, dur(800));
-      return { envelope, ms: 700 };
+      // 동시 콤보 정리(mutual)는 실제 콤보가 아니다.
+      if (payload.mutual) return { envelope, ms: 0 };
+      if (actor !== "p1" && actor !== "p2") return { envelope, ms: 0 };
+      comboStart(actor, actor === me, visibleAt(envelope, payload.source_card_instance_id));
+      if (speed >= 4) return { envelope, ms: 0 };
+      return { envelope, ms: comboStartCutIn(envelope, actor, me, dur) - 250 };
 
-    case "combo_card_used":
-      return { envelope, ms: applyStatEvent(envelope, event.type, payload) ? 900 : 0 };
+    case "combo_card_used": {
+      if (actor === "p1" || actor === "p2") comboHit(actor, actor === me, Number(payload.damage) || 0, visibleAt(envelope, payload.card_instance_id));
+      return { envelope, ms: applyStatEvent(envelope, event.type, payload) ? 900 : 350 };
+    }
+
+    case "combo_ended":
+      if (speed >= 4) {
+        useFx.setState({ combo: null });
+        return { envelope, ms: 0 };
+      }
+      return { envelope, ms: comboEndCutIn(envelope, me, dur) };
 
     case "catch_started":
-      showBanner({ kind: "text", title: t("캐치!"), tone: actor === me ? "good" : "bad" }, dur(800));
-      return { envelope, ms: 700 };
+      return { envelope, ms: speed >= 4 ? 0 : catchBanner(payload, actor === me, dur) };
 
     case "card_broken":
       if (players[actor]) addFloat({ side: actor, text: t("브레이크"), tone: "info" });

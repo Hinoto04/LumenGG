@@ -1,0 +1,193 @@
+import { useCatalog } from "../catalog";
+import type { PlayEnvelope, Side, VisibleCard } from "../protocol";
+import { t } from "../i18n";
+import { comboEnd, later, showBanner, showCutIn, type CutInKind } from "./fx";
+
+/**
+ * 중요한 카드의 전용 연출을 고른다(anim/playback.ts가 이벤트마다 묻는다).
+ *
+ * - 얼티밋 공통 컷인: 얼티밋이 배틀 존에 공개되면 카드 일러스트가 띠를 타고 들어온다.
+ * - 특정 효과(엔진의 ability_id)가 발동하면 그 카드만의 연출(밤의 장막, 라스트 워드).
+ * - 특정 판정(이단처형이 어쌔신·상대 체력 1500 이하에서 적중)이면 마무리 연출.
+ *
+ * 그림은 새로 만들지 않고 카드 일러스트와 패시브 배경(play/public/backdrops/)을 다시 쓴다.
+ * 길이는 ×1 기준(ms)이고, 재생기가 배속으로 나눈다.
+ */
+
+export const ULTIMATE_MS = 1500;
+
+interface AbilityFx {
+  kind: CutInKind;
+  title: string;
+  sub: string;
+  image?: string;
+  ms: number;
+}
+
+/** 엔진 효과 ID → 전용 연출. 효과가 실제로 발동했을 때만 나온다. */
+const ABILITY_FX: Record<string, AbilityFx> = {
+  // 레브 「밤의 장막」(DFR-AT-021): 겟 페이즈 끝, 체력 3000 이하에서 브레이크 → 서로 FP 0, 턴 종료
+  "dfr-at-021-n1": {
+    kind: "night_veil",
+    title: t("밤의 장막"),
+    sub: t("서로 FP 0 · 이번 턴 종료"),
+    image: "rev_dark_night",
+    ms: 2300,
+  },
+  // 핀프 「라스트 워드」(RFS-AT-013): 사용 후 자신을 브레이크하고 파츠를 모두 잃는다
+  "rfs-at-013-n2": {
+    kind: "last_word",
+    title: t("라스트 워드"),
+    sub: t("모든 파츠 해제"),
+    image: "finf_zero_suit",
+    ms: 1900,
+  },
+};
+
+/** 이단처형(LMI-AT-005) 마무리: 어쌔신 축복 + 상대 체력 1500 이하일 때 +300 */
+const EXECUTION_CODE = "LMI-AT-005";
+const EXECUTION_HP = 1500;
+export const EXECUTION_MS = 1500;
+
+const ON = new Set<unknown>([true, "true", "on", "ON"]);
+
+function isUltimate(card: VisibleCard): boolean {
+  if (card.card_id == null) return false;
+  return !!useCatalog.getState().cards[String(card.card_id)]?.ultimate;
+}
+
+function colorOf(envelope: PlayEnvelope, side: Side): string | undefined {
+  const color = envelope.state.players[side]?.character?.color;
+  return color ? String(color) : undefined;
+}
+
+/** 얼티밋이면 컷인을 띄우고 그 길이(ms, ×1)를 돌려준다. 아니면 0. */
+export function ultimateCutIn(envelope: PlayEnvelope, side: Side, card: VisibleCard, me: Side, dur: (ms: number) => number): number {
+  if (!isUltimate(card)) return 0;
+  showCutIn(
+    {
+      side,
+      kind: "ultimate",
+      mine: side === me,
+      title: String(card.name ?? ""),
+      card,
+      color: colorOf(envelope, side),
+    },
+    dur(ULTIMATE_MS),
+  );
+  return ULTIMATE_MS;
+}
+
+/** 효과 발동에 걸린 전용 연출. 띄웠으면 길이(ms, ×1), 아니면 0. */
+export function abilityCutIn(
+  envelope: PlayEnvelope,
+  abilityId: unknown,
+  side: Side,
+  card: VisibleCard | null,
+  me: Side,
+  dur: (ms: number) => number,
+): number {
+  const fx = ABILITY_FX[String(abilityId ?? "")];
+  if (!fx) return 0;
+  showCutIn(
+    {
+      side,
+      kind: fx.kind,
+      mine: side === me,
+      title: fx.title,
+      sub: fx.sub,
+      card: card ?? undefined,
+      color: colorOf(envelope, side),
+      image: fx.image,
+    },
+    dur(fx.ms),
+  );
+  return fx.ms;
+}
+
+/**
+ * 배틀 판정에서 이단처형 마무리가 들어갔으면 카드가 부딪히는 순간(delay)에 참격을 띄운다.
+ * 판정 이벤트는 데미지보다 먼저 오므로, 지금 상태의 상대 체력이 맞기 전 체력이다.
+ */
+export function executionCheck(
+  envelope: PlayEnvelope,
+  payload: Record<string, unknown>,
+  me: Side,
+  delay: number,
+  dur: (ms: number) => number,
+): number {
+  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
+  const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
+  for (const side of ["p1", "p2"] as const) {
+    if (String(cards[side]?.card_code ?? "").toUpperCase() !== EXECUTION_CODE) continue;
+    if (result[side] !== "hit" && result[side] !== "counter") continue;
+    const self = envelope.state.players[side];
+    const rival = envelope.state.players[side === "p1" ? "p2" : "p1"];
+    if (!self || !rival || !ON.has(self.passive_state?.assassin?.value)) continue;
+    if (Number(rival.hp) > EXECUTION_HP) continue;
+    const card = self.zones.battle.find((item) => !item.hidden && item.instance_id === cards[side]?.card_instance_id) as VisibleCard | undefined;
+    later(dur(delay), () =>
+      showCutIn(
+        {
+          side,
+          kind: "execution",
+          mine: side === me,
+          title: t("이단처형"),
+          sub: t("어쌔신 · 데미지 +300"),
+          card,
+          color: colorOf(envelope, side),
+          image: "rita_assassin",
+        },
+        dur(EXECUTION_MS),
+      ),
+    );
+    return EXECUTION_MS;
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------------------- 콤보·캐치
+
+export const COMBO_START_MS = 1100;
+export const COMBO_END_MS = 3200;
+/** 콤보 종료 띠를 띄운 뒤 재생을 멈추는 시간(띠는 그 뒤로도 잠깐 남는다) */
+export const COMBO_END_WAIT = 2200;
+
+/** 콤보 시작: 얼티밋과 같은 띠에 COMBO 글자가 흐르고 가운데 "COMBO!"가 박힌다. */
+export function comboStartCutIn(envelope: PlayEnvelope, side: Side, me: Side, dur: (ms: number) => number): number {
+  showCutIn(
+    { side, kind: "combo_start", mine: side === me, title: "COMBO!", color: colorOf(envelope, side) },
+    dur(COMBO_START_MS),
+  );
+  return COMBO_START_MS;
+}
+
+/** 콤보 종료: 쓴 카드를 띠 위에 한 줄로 늘어놓고 횟수·합계 데미지를 적는다(스크린샷용). */
+export function comboEndCutIn(envelope: PlayEnvelope, me: Side, dur: (ms: number) => number): number {
+  const combo = comboEnd();
+  if (!combo) return 0;
+  showCutIn(
+    {
+      side: combo.side,
+      kind: "combo_end",
+      mine: combo.side === me,
+      title: `${combo.count} COMBO`,
+      sub: t("합계 {n}", { n: combo.damage }),
+      cards: combo.cards,
+      color: colorOf(envelope, combo.side),
+    },
+    dur(COMBO_END_MS),
+  );
+  return COMBO_END_WAIT;
+}
+
+/**
+ * 캐치: 항상 "CATCH!" 글자로, 캐치할 수 있는 최대 스피드(= FP 차이)가 클수록 조금 더 크게.
+ * 1이면 0.85배, 10 이상이면 1.3배.
+ */
+export function catchBanner(payload: Record<string, unknown>, good: boolean, dur: (ms: number) => number): number {
+  const speed = Math.max(1, Number(payload.max_speed) || 1);
+  const scale = 0.85 + (Math.min(speed, 10) - 1) * 0.05;
+  showBanner({ kind: "text", title: "CATCH!", big: true, scale, tone: good ? "good" : "bad" }, dur(1000));
+  return 850;
+}

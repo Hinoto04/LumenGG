@@ -5,7 +5,8 @@ import { clearClash } from "./clash";
 /** 화면 가운데 큰 알림 */
 export type Banner =
   | { id: number; kind: "phase"; title: string; sub?: string }
-  | { id: number; kind: "text"; title: string; tone?: Tone }
+  /** big: 콤보·캐치처럼 크게 터뜨리는 알림(충격파 고리와 화면 가장자리 빛이 함께 나온다) */
+  | { id: number; kind: "text"; title: string; tone?: Tone; big?: boolean; sub?: string; scale?: number }
   /** 효과로 고른 패를 양쪽이 함께 확인하는 연출(요한 선언 등) */
   | { id: number; kind: "card"; title: string; sub?: string; card: VisibleCard; tone?: Tone };
 
@@ -40,6 +41,44 @@ export interface Activation {
   from?: { x: number; y: number; width: number };
 }
 
+/**
+ * 화면 전체를 쓰는 카드 연출(anim/cardFx.ts가 고른다).
+ * - ultimate: 얼티밋이 배틀 존에 공개될 때 카드가 띠를 타고 들어오는 컷인
+ * - night_veil: 레브 「밤의 장막」 발동(화면에 밤이 내려앉는다)
+ * - execution: 리타 「이단처형」 마무리(+300) 적중(초승달 참격)
+ * - last_word: 핀프 「라스트 워드」 사용 후 파츠 해제(장갑이 터져 나간다)
+ * - combo_start / combo_end: 콤보 시작 띠, 콤보가 끝나면 쓴 카드를 띠 위에 늘어놓는다
+ */
+export type CutInKind = "ultimate" | "night_veil" | "execution" | "last_word" | "combo_start" | "combo_end";
+
+export interface CutIn {
+  id: number;
+  side: Side;
+  kind: CutInKind;
+  /** 연출을 본 사람 기준으로 내 쪽인지(띠가 들어오는 방향·색) */
+  mine: boolean;
+  title: string;
+  sub?: string;
+  card?: VisibleCard;
+  /** 콤보 종료 때 늘어놓을 카드(시작 카드부터 쓴 순서대로) */
+  cards?: VisibleCard[];
+  /** 캐릭터 색(초상 테두리와 같은 값) */
+  color?: string;
+  /** 함께 비칠 배경 그림(backdrops의 이름) */
+  image?: string;
+}
+
+/** 콤보 중 쌓이는 횟수와 데미지. 콤보가 끝나면 종료 띠(combo_end)가 이어받는다. */
+export interface ComboMeter {
+  id: number;
+  side: Side;
+  mine: boolean;
+  count: number;
+  damage: number;
+  /** 시작 카드와 콤보로 쓴 카드(순서대로). 종료 띠에 늘어놓는다. */
+  cards: VisibleCard[];
+}
+
 /** 연출은 끌 수 없다(카드 이동이 안 보이면 게임을 따라갈 수 없다). */
 export type PlaybackSpeed = 1 | 2;
 
@@ -48,6 +87,8 @@ interface FxStore {
   floats: Float[];
   ribbon: Ribbon | null;
   activation: Activation | null;
+  cutin: CutIn | null;
+  combo: ComboMeter | null;
   /** side → 마지막으로 맞은 시각 id. 값이 바뀌면 초상이 흔들린다. */
   shake: Partial<Record<Side, number>>;
   /**
@@ -79,6 +120,8 @@ export const useFx = create<FxStore>((set) => ({
   floats: [],
   ribbon: null,
   activation: null,
+  cutin: null,
+  combo: null,
   shake: {},
   statHold: {},
   playing: false,
@@ -133,6 +176,34 @@ export function showActivation(activation: Omit<Activation, "id">, ms: number) {
   });
 }
 
+export function showCutIn(cutin: Omit<CutIn, "id">, ms: number) {
+  const id = fxId();
+  useFx.setState({ cutin: { ...cutin, id } });
+  later(ms, () => {
+    if (useFx.getState().cutin?.id === id) useFx.setState({ cutin: null });
+  });
+}
+
+/** 콤보 미터: 시작하면 0, 콤보 기술마다 +1·데미지 누적, 끝나면 합계를 잠깐 보여 준다. */
+export function comboStart(side: Side, mine: boolean, starter?: VisibleCard) {
+  useFx.setState({ combo: { id: fxId(), side, mine, count: 0, damage: 0, cards: starter ? [starter] : [] } });
+}
+
+export function comboHit(side: Side, mine: boolean, damage: number, card?: VisibleCard) {
+  useFx.setState((state) => {
+    const current = state.combo && state.combo.side === side ? state.combo : { id: fxId(), side, mine, count: 0, damage: 0, cards: [] };
+    const cards = card && !current.cards.some((item) => item.instance_id === card.instance_id) ? [...current.cards, card] : current.cards;
+    return { combo: { ...current, count: current.count + 1, damage: current.damage + Math.max(0, damage), cards } };
+  });
+}
+
+/** 콤보 미터를 내리고, 이어진 콤보였으면 그 기록을 돌려준다(종료 띠를 띄우는 데 쓴다). */
+export function comboEnd(): ComboMeter | null {
+  const combo = useFx.getState().combo;
+  useFx.setState({ combo: null });
+  return combo && combo.count ? combo : null;
+}
+
 export function addFloat(float: Omit<Float, "id">, ms = 1400) {
   const id = fxId();
   useFx.setState((state) => ({ floats: [...state.floats, { ...float, id }] }));
@@ -148,6 +219,6 @@ export function clearFx() {
   timers.forEach(clearTimeout);
   timers.clear();
   clearClash();
-  useFx.setState({ banner: null, floats: [], ribbon: null, activation: null, statHold: {} });
+  useFx.setState({ banner: null, floats: [], ribbon: null, activation: null, cutin: null, combo: null, statHold: {} });
   if (typeof document !== "undefined") document.querySelectorAll(".stat-fly").forEach((element) => element.remove());
 }
