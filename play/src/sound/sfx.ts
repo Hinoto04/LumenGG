@@ -42,6 +42,21 @@ export const SOUND_NAMES = [
 
 export type SoundName = (typeof SOUND_NAMES)[number];
 
+/**
+ * 카드 전용 연출의 소리(anim/boardFx.ts 등). 합성음이 없어 파일이 있을 때만 난다.
+ * 파일은 scripts/build_sfx.py가 음원 라이브러리에서 잘라 만들고 manifest.json에 적는다.
+ */
+export const FX_SOUND_NAMES = [
+  "viola_dart_throw", // 블랙 다트: 다트가 날아감
+  "viola_dart_hit", // 블랙 다트: 꽂히고 금이 감
+  "viola_needle_spike", // 니들 스파이크: 가시 하나가 솟음
+  "viola_needle_pierce", // 니들 스파이크: 상대 카드를 뚫음
+  "viola_charm", // 매혹: 하트 연기가 피어오름
+  "viola_bond_out", // 은연 등불 하나가 꺼짐
+] as const;
+
+export type FxSoundName = (typeof FX_SOUND_NAMES)[number];
+
 const SETTINGS_KEY = "lumen-play-sound";
 
 interface SoundSettings {
@@ -109,7 +124,7 @@ let context: AudioContext | null = null;
 let master: GainNode | null = null;
 let reverb: ConvolverNode | null = null;
 let noise: AudioBuffer | null = null;
-const files = new Map<SoundName, AudioBuffer>();
+const files = new Map<string, AudioBuffer>();
 let manifestLoaded = false;
 
 function audio(): AudioContext | null {
@@ -172,11 +187,12 @@ async function loadManifest(ctx: AudioContext) {
   }
   await Promise.all(
     Object.entries(manifest).map(async ([name, file]) => {
-      if (!(SOUND_NAMES as readonly string[]).includes(name) || typeof file !== "string" || !file) return;
+      const known = (SOUND_NAMES as readonly string[]).includes(name) || (FX_SOUND_NAMES as readonly string[]).includes(name);
+      if (!known || typeof file !== "string" || !file) return;
       try {
         const response = await fetch(base + file);
         if (!response.ok) return;
-        files.set(name as SoundName, await ctx.decodeAudioData(await response.arrayBuffer()));
+        files.set(name, await ctx.decodeAudioData(await response.arrayBuffer()));
       } catch {
         /* 못 읽은 파일은 합성음으로 대신한다 */
       }
@@ -244,11 +260,17 @@ function applyAudioSession() {
 // ---------------------------------------------------------------------------
 // 재생
 
-const lastPlayed = new Map<SoundName, number>();
+const lastPlayed = new Map<string, number>();
 /** 같은 소리가 너무 촘촘하게 겹치지 않게 한다(빠른 재생·동시 이벤트). */
 const MIN_GAP_MS = 70;
 
-export function playSound(name: SoundName, { gain = 1 }: { gain?: number } = {}) {
+/** 카드 연출 소리. 파일이 없거나 아직 못 읽었으면 조용히 넘어간다. */
+export function playFxSound(name: FxSoundName, { gain = 1 }: { gain?: number } = {}) {
+  if (!files.has(name)) return;
+  playSound(name, { gain });
+}
+
+export function playSound(name: SoundName | FxSoundName, { gain = 1 }: { gain?: number } = {}) {
   const { muted, volume } = useSound.getState();
   if (muted || volume <= 0) return;
   if (typeof document !== "undefined" && document.hidden) return;
@@ -273,7 +295,8 @@ export function playSound(name: SoundName, { gain = 1 }: { gain?: number } = {})
     source.start();
     return;
   }
-  RECIPES[name](new Synth(ctx, out, reverb!, noise!));
+  const recipe = RECIPES[name as SoundName];
+  if (recipe) recipe(new Synth(ctx, out, reverb!, noise!));
 }
 
 

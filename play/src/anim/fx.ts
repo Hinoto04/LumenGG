@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Side, VisibleCard } from "../protocol";
 import { clearClash } from "./clash";
+import { clearBoardFx } from "./boardFx";
 
 /** 화면 가운데 큰 알림 */
 export type Banner =
@@ -219,6 +220,7 @@ export function clearFx() {
   timers.forEach(clearTimeout);
   timers.clear();
   clearClash();
+  clearBoardFx();
   useFx.setState({ banner: null, floats: [], ribbon: null, activation: null, cutin: null, combo: null, statHold: {} });
   if (typeof document !== "undefined") document.querySelectorAll(".stat-fly").forEach((element) => element.remove());
 }

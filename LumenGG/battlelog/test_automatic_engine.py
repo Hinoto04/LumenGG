@@ -28021,6 +28021,8 @@ class AutomaticEngineTests(SimpleTestCase):
 
         judgment = next(event for event in engine.events if event['type'] == 'battle_judged')
         self.assertEqual(judgment['payload']['result'], {'p1': 'hit', 'p2': 'failed_defense'})
+        # 재생 화면이 「방어 무시」 연출을 띄울 수 있게 막힌 판정을 알려 준다.
+        self.assertEqual(judgment['payload']['negated_judgment'], {'p2': 'guard'})
 
     def test_inactive_unguardable_card_does_not_stop_down_guard_from_guarding_lap_cats(self):
         down_guard = defense(
@@ -28078,6 +28080,7 @@ class AutomaticEngineTests(SimpleTestCase):
             judgment['payload']['result'],
             {'p1': 'guard', 'p2': 'guarded'},
         )
+        self.assertNotIn('negated_judgment', judgment['payload'])
 
     def test_current_technique_continuous_function_is_active_without_explicit_zone(self):
         attacker = attack('active-unguardable', 'p1', frame=5, damage=400)

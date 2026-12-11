@@ -2044,6 +2044,8 @@ class AutomaticGameEngine:
         c1, c2 = battle['p1']['card'], battle['p2']['card']
         result = {'p1': 'none', 'p2': 'none'}
         battle.pop('clash_sides', None)
+        # 효과(블랙 다트·니들 스파이크 등)로 막혀 히트로 바뀐 방어·회피 판정. 재생 화면 연출용.
+        battle.pop('negated_judgment', None)
         invalidated = {
             'p1': bool(c1.get('technique_invalidated')),
             'p2': bool(c2.get('technique_invalidated')),
@@ -2091,8 +2093,10 @@ class AutomaticGameEngine:
             if r2 and not self._defense_judgment_allowed(c2, c1, r2, 'p1'):
                 r2 = ''
             if r1 and self._rule_blocked(r1, 'p1', c1, c2):
+                self._note_negated_judgment('p1', r1)
                 r1 = ''
             if r2 and self._rule_blocked(r2, 'p2', c2, c1):
+                self._note_negated_judgment('p2', r2)
                 r2 = ''
             battle['pre_result_triggers'] = []
             if r1 == 'dodge' and r2 == 'dodge':
@@ -2164,6 +2168,9 @@ class AutomaticGameEngine:
                 entry['dodged'] = True
             self.engine_state.setdefault('battle_result_history', []).append(entry)
         battle['trigger_sequence'] = self._result_trigger_sequence(result, battle.get('pre_result_triggers'))
+        judged_payload_extra = {}
+        if battle.get('negated_judgment'):
+            judged_payload_extra['negated_judgment'] = dict(battle['negated_judgment'])
         self.emit('battle_judged', 'system', {
             'reference_speed': reference_speed,
             'speed': final_speed,
@@ -2182,7 +2189,13 @@ class AutomaticGameEngine:
                 }
                 for side in PLAYER_SIDES
             },
+            **judged_payload_extra,
         })
+
+    def _note_negated_judgment(self, side, judgment):
+        battle = self.engine_state.get('battle')
+        if isinstance(battle, dict):
+            battle.setdefault('negated_judgment', {})[side] = judgment
 
     def _attack_vs_defense(self, attack, defense, attacker_side, defender_side):
         defense_result = _guard_result(defense, attack.get('pos'))
@@ -2196,6 +2209,7 @@ class AutomaticGameEngine:
             defense,
             attack,
         ):
+            self._note_negated_judgment(defender_side, defense_result)
             defense_result = 'hit'
         if defense_result == 'dodge':
             return 'opponent_dodge', 'dodge'
@@ -4411,6 +4425,7 @@ class AutomaticGameEngine:
         self.engine_state['pipeline']['damage'] = damage
         self.emit('combo_card_used', role, {
             'card_instance_id': instance_id, 'damage': damage,
+            # 재생 화면이 보정 무시(아리나 바트망 6콤보 이후 등)를 연출할 수 있게 알려 준다.
         })
 
     def _present_combo_cards(self, role, combo, card_ids):

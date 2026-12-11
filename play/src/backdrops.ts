@@ -61,6 +61,38 @@ const LEGIONS = ["guardian", "assassin", "paladin"];
 
 const ON = new Set<unknown>([true, "true", "on", "ON"]);
 
+/**
+ * 루멘 존에 놓여 있는 동안 까는 배경(패시브 상태보다 먼저 본다). 특성 무효(매혹)와 상관없이 남는다.
+ * 팜므파탈은 그림을 아직 만들지 않았으면 은연 그림을 진하게 대신 쓴다.
+ */
+const LUMEN_CARD_RULES: { code: string; slugs: string[] }[] = [
+  { code: "CB01-AT-020", slugs: ["viola_femme_fatale", "viola_hidden_bond"] },
+];
+
+/** 매혹(AWL-SP-003): 루멘 존에 있는 동안 서로의 특성(패시브)이 무효가 된다 */
+const CHARM_CODE = "AWL-SP-003";
+
+function hasLumenCard(player: PlayerState | undefined, code: string): boolean {
+  return !!player?.zones.lumen?.some((card) => !card.hidden && String(card.code ?? "").toUpperCase() === code);
+}
+
+/** 어느 쪽이든 매혹이 루멘 존에 있으면 양쪽 특성이 무효 */
+export function traitsNegated(players: Partial<Record<string, PlayerState>>): boolean {
+  return Object.values(players).some((player) => hasLumenCard(player, CHARM_CODE));
+}
+
+/**
+ * 팜므파탈(CB01-AT-020)이 루멘 존에 있으면, 다음 리커버리 페이즈에 소모될 은연 카운터 수.
+ * 팜므파탈 1개, 자기 루멘 존에 매혹도 있으면 1개 더. 팜므파탈이 없으면 0(깜박이지 않는다).
+ */
+export function bondDue(player: PlayerState): number {
+  if (!hasLumenCard(player, "CB01-AT-020")) return 0;
+  return 1 + (hasLumenCard(player, CHARM_CODE) ? 1 : 0);
+}
+
+/** 특성이 무효인 동안 패시브 배경 진하기에 곱하는 값 */
+const NEGATED_STRENGTH = 0.3;
+
 export interface Backdrop {
   /** 바뀌면 새 배경으로 교차한다 */
   id: string;
@@ -81,7 +113,15 @@ function countOf(entry: Record<string, unknown>): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-export function backdropFor(player: PlayerState): Backdrop | null {
+export function backdropFor(player: PlayerState, negated = false): Backdrop | null {
+  for (const rule of LUMEN_CARD_RULES) {
+    if (hasLumenCard(player, rule.code)) return { id: rule.slugs[0], slugs: rule.slugs, strength: 1 };
+  }
+  const passive = passiveBackdrop(player);
+  return passive && negated ? { ...passive, strength: passive.strength * NEGATED_STRENGTH } : passive;
+}
+
+function passiveBackdrop(player: PlayerState): Backdrop | null {
   const legions = LEGIONS.filter((key) => ON.has(entryOf(player, key)?.value));
   if (legions.length > 1) {
     return { id: "rita_trinity", slugs: ["rita_trinity", `rita_${legions[0]}`], strength: 1 };

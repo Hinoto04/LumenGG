@@ -1,1 +1,19 @@
-{}
+{
+  "viola_dart_throw": "viola_dart_throw.mp3",
+  "viola_dart_hit": "viola_dart_hit.mp3",
+  "viola_needle_spike": "viola_needle_spike.mp3",
+  "viola_needle_pierce": "viola_needle_pierce.mp3",
+  "viola_charm": "viola_charm.mp3",
+  "viola_bond_out": "viola_bond_out.mp3",
+  "card_move": "card_move.mp3",
+  "card_ready": "card_ready.mp3",
+  "card_reveal": "card_reveal.mp3",
+  "shuffle": "shuffle.mp3",
+  "heal": "heal.mp3",
+  "fp_up": "fp_up.mp3",
+  "fp_down": "fp_down.mp3",
+  "effect": "effect.mp3",
+  "prompt": "prompt.mp3",
+  "tick": "tick.mp3",
+  "ui": "ui.mp3"
+}

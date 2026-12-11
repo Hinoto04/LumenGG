@@ -1,10 +1,22 @@
 import { requestCards, useCatalog } from "../catalog";
 import { withPending } from "../net/optimistic";
-import { PHASE_LABELS, ZONE_LABELS } from "../labels";
+import { PHASE_LABELS, PHASE_ORDER, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { addFloat, clearFx, comboHit, comboStart, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
-import { abilityCutIn, catchBanner, comboEndCutIn, comboStartCutIn, executionCheck, ultimateCutIn, ultimateHitCheck } from "./cardFx";
+import {
+  abilityCutIn,
+  BALLARE_ABILITY,
+  BALLARE_RIBBON_ENABLED,
+  catchBanner,
+  comboEndCutIn,
+  comboStartCutIn,
+  executionCheck,
+  ultimateCutIn,
+  ultimateHitCheck,
+  violaPierce,
+} from "./cardFx";
+import { DART_MS, NEEDLE_MS, playDart, playNeedles, playRibbonToReady, RIBBON_MS } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
@@ -28,6 +40,8 @@ const FAST_FORWARD_BACKLOG = 40;
 const SKIP_BACKLOG = 160;
 
 let target: PlayEnvelope | null = null;
+/** 엔드리스 발라레 ②가 발동했다: 이어지는 레디 재시작을 천 띠로 보여 준다 */
+let ballarePending = false;
 let queue: GameEvent[] = [];
 let lastQueued = 0;
 let running = false;
@@ -470,6 +484,15 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 판정 연출의 흑백 등은 그 배틀까지만 남긴다.
       clearClash();
       const phase = String(payload.phase ?? "");
+      const ballare = ballarePending;
+      ballarePending = false;
+      if (payload.restarted && phase === "ready" && ballare) {
+        // 화면은 아직 이전 페이즈를 강조하고 있다: 그 자리에서 천 띠가 강조 표시를 레디로 옮긴다.
+        if (speed < 4 && playRibbonToReady(PHASE_ORDER.indexOf("ready"), speed)) {
+          envelope.state.phase = phase;
+          return { envelope, ms: RIBBON_MS - 300 };
+        }
+      }
       const turnChanged = Number(payload.turn) !== Number(envelope.state.turn);
       envelope.state.phase = phase;
       if (payload.turn != null) envelope.state.turn = Number(payload.turn);
@@ -649,7 +672,17 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 1) 판정 속도(FP 반영)를 카드에 보여 주고, 2) 잠시 뒤 두 카드가 돌진하는 연출을 한다.
       const showedSpeed = applyStatEvent(envelope, event.type, payload);
       const plan = clashPlan((payload.result ?? {}) as Partial<Record<Side, string>>);
-      const pause = showedSpeed ? 700 : 150;
+      const shownPause = showedSpeed ? 700 : 150;
+      // 블랙 다트·니들 스파이크가 방어를 무시하고 들어가면, 돌진 전에 보드 위 그림 연출을 먼저 한다.
+      const pierce = plan && speed < 4 ? violaPierce(payload) : null;
+      let pierceMs = 0;
+      if (pierce) {
+        pierceMs = pierce.kind === "dart" ? DART_MS : NEEDLE_MS;
+        later(dur(shownPause), () => {
+          (pierce.kind === "dart" ? playDart : playNeedles)(pierce.from, pierce.to, speed);
+        });
+      }
+      const pause = shownPause + pierceMs;
       if (plan) {
         const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
         const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
@@ -661,7 +694,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 공격 얼티밋 적중, 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 하나만 띄운다.
       const impact = pause + CLASH_MS * 0.45;
       const finisher =
-        plan && speed < 4 ? ultimateHitCheck(envelope, payload, me, impact, dur) || executionCheck(envelope, payload, me, impact, dur) : 0;
+        plan && speed < 4
+          ? ultimateHitCheck(envelope, payload, me, impact, dur) ||
+            executionCheck(envelope, payload, me, impact, dur)
+          : 0;
       return { envelope, ms: pause + (plan ? CLASH_MS + 250 : 400) + (finisher ? finisher * 0.6 : 0) };
     }
 
@@ -698,6 +734,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       return { envelope, ms: applyStatEvent(envelope, event.type, payload) ? 900 : 0 };
 
     case "effect_resolved": {
+      if (BALLARE_RIBBON_ENABLED && payload.ability_id === BALLARE_ABILITY) ballarePending = true;
       const text = plainMarkup(payload.effect_label);
       const side = actor === "p1" || actor === "p2" ? actor : "system";
       const label = String(payload.card_label ?? "");
@@ -741,8 +778,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       return { envelope, ms: comboStartCutIn(envelope, actor, me, dur) - 250 };
 
     case "combo_card_used": {
-      if (actor === "p1" || actor === "p2") comboHit(actor, actor === me, Number(payload.damage) || 0, visibleAt(envelope, payload.card_instance_id));
-      return { envelope, ms: applyStatEvent(envelope, event.type, payload) ? 900 : 350 };
+      const base = applyStatEvent(envelope, event.type, payload) ? 900 : 350;
+      if (actor !== "p1" && actor !== "p2") return { envelope, ms: base };
+      const card = visibleAt(envelope, payload.card_instance_id);
+      comboHit(actor, actor === me, Number(payload.damage) || 0, card);
+      return { envelope, ms: base };
     }
 
     case "combo_ended":

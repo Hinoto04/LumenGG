@@ -16,6 +16,7 @@ import { PauseNotice, RewindPrompt } from "./components/SystemUi";
 import { CardInspector, Notice, ZoneSheet } from "./components/Overlays";
 import { isEmbedded } from "./dev/DevicePreview";
 import { FixtureBar } from "./dev/FixtureBar";
+import { FxPreview } from "./dev/FxPreview";
 import { Lobby } from "./Lobby";
 import type { AppMode } from "./mode";
 import { connectLive, isPreparing, submitAction, useLive } from "./net/live";
@@ -96,6 +97,7 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
   return (
     <div className={`app ${mode.kind === "replay" ? "is-replay" : ""}`}>
       {mode.kind === "fixtures" && import.meta.env.DEV && <FixtureBar headless={isEmbedded()} />}
+      {mode.kind === "fixtures" && import.meta.env.DEV && !isEmbedded() && <FxPreview />}
       {mode.kind === "replay" && <ReplayBar target={mode.target} />}
       {live && <LiveBar envelope={envelope} onSubmit={onSubmit} />}
       {envelope && isPreparing(envelope) ? (

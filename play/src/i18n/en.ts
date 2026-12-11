@@ -474,6 +474,8 @@ export const EN: Record<string, string> = {
   "이단처형": "Heretic Execution",
   "어쌔신 · 데미지 +300": "Assassin · Damage +300",
   "합계 {n}": "Total {n}",
+  "팜므파탈": "Femme Fatale",
+  "특성 무효": "Traits negated",
   "효과음": "Sound effects",
   "히트": "Hit",
   "속도": "Speed",

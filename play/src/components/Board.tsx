@@ -22,6 +22,9 @@ import {
 } from "./Decision";
 import { Floats } from "./FxLayer";
 import { PassiveBackdrop } from "./PassiveBackdrop";
+import { traitsNegated } from "../backdrops";
+import { effectUrl } from "../anim/boardFx";
+import { playFxSound } from "../sound/sfx";
 import { ZoneDock } from "./ZoneDock";
 import { passiveItems } from "../passives";
 import { setDecisionHidden } from "./PanelToggle";
@@ -303,15 +306,29 @@ interface FieldProps {
   mine?: boolean;
 }
 
+/** 매혹이 놓여 서로의 특성이 무효가 되는 순간 한 번 소리를 낸다(두 필드 중 내 쪽에서만). 처음 그릴 때는 내지 않는다. */
+function useCharmSound(negated: boolean, mine: boolean) {
+  const previous = useRef(negated);
+  useEffect(() => {
+    if (mine && negated && !previous.current) playFxSound("viola_charm");
+    previous.current = negated;
+  }, [negated, mine]);
+}
+
 function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) {
   const battleHandlers = useCardHandlers(side, "battle", actions, onAction);
   const listHandlers = useCardHandlers(side, "list", actions, onAction);
   const priority = envelope.state.priority_player === side;
   const compact = useCompact();
-  const pileProps = { side, player, actions, onAction };
+  const negated = traitsNegated(envelope.state.players);
+  useCharmSound(negated, !!mine);
+  const pileProps = { side, player, actions, onAction, negated };
   return (
-    <section className={`field ${mine ? "field-me" : "field-opp"}`} aria-label={mine ? t("내 필드") : t("상대 필드")}>
-      <PassiveBackdrop player={player} mine={mine} />
+    <section
+      className={`field ${mine ? "field-me" : "field-opp"} ${negated ? "is-traits-negated" : ""}`}
+      aria-label={mine ? t("내 필드") : t("상대 필드")}
+    >
+      <PassiveBackdrop player={player} mine={mine} negated={negated} />
       {/* 가로 화면: 캐릭터 패널(가운데 선 쪽) · 패시브·얼티밋(배틀존 옆). 세로 화면에서는 감싸지 않은 것처럼 놓인다. */}
       <div className="field-lead">
         <Portrait
@@ -417,6 +434,7 @@ function Piles({
   onAction,
   zones,
   className,
+  negated,
 }: {
   side: Side;
   player: PlayerState;
@@ -424,6 +442,8 @@ function Piles({
   onAction: (action: LegalAction) => void;
   zones: ZoneName[];
   className?: string;
+  /** 매혹으로 특성이 무효인 동안 패시브 칸에 사슬을 건다 */
+  negated?: boolean;
 }) {
   const setOpenZone = usePlay((s) => s.setOpenZone);
   const ultimateHandlers = useCardHandlers(side, "ultimate", actions, onAction);
@@ -449,8 +469,19 @@ function Piles({
           const index = cards.indexOf(shown[0]);
           const handlers = zone === "ultimate" ? ultimateHandlers : passiveHandlers;
           return (
-            <div key={zone} className={`pile pile-single pile-${zone}`} data-drop-owner={side} data-drop-zone={zone}>
+            <div
+              key={zone}
+              className={`pile pile-single pile-${zone} ${zone === "passive" && negated ? "is-negated" : ""}`}
+              data-drop-owner={side}
+              data-drop-zone={zone}
+            >
               <Card card={shown[0]} size="mini" {...handlers(shown[0], index)} />
+              {/* 매혹: 서로의 특성이 무효인 동안 카드는 흑백, 위로 하트 연기가 피어오른다 */}
+              {zone === "passive" && negated && (
+                <span className="pile-charm" role="img" aria-label={t("특성 무효")}>
+                  <img src={effectUrl("viola_charm_smoke")} alt="" draggable={false} />
+                </span>
+              )}
               <span className="pile-label">{ZONE_LABELS[zone]}</span>
             </div>
           );

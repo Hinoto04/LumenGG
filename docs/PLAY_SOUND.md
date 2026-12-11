@@ -75,6 +75,41 @@
 | `win` / `lose` | 대전 종료 | 승리·패배 징글 |
 | `ui` | (예비) 버튼 | 클릭 |
 
+## 적용한 음원(2026-12-11)
+
+카드·UI 소리만 Sonniss GDC 2026 번들 음원으로 바꿨다. 원본 파일·구간·음량은 `scripts/build_sfx.py`의 `SOUNDS`에 있다.
+
+| 이름 | 원본 |
+| --- | --- |
+| `card_move` · `ui` | Epic Stock Media Board Game(카드 던지기, 버튼 딸깍) |
+| `card_ready` · `card_reveal` · `shuffle` | 344 Audio Casino Cards(딜), 종이 넘기는 소리, 타로 카드 셔플 |
+| `heal` · `fp_up` · `fp_down` · `prompt` | UI 음(칼림바, 플럭, 핑, 알림) |
+| `effect` | 마법 생성음 |
+| `tick` | 앤티크 시계 |
+
+타격·판정(`rush`·`hit`·`counter`·`guard`·`clash`·`dodge`·`grab`·`damage`), `catch`·`combo`·`break`·`shield`, `turn`·`win`·`lose`는
+음원으로 바꿔 보니 너무 격해서 합성음으로 되돌렸다. 자주 나는 작은 소리(카드 이동·버튼·FP·틱)는 최고 음량을 낮춰 두었다(`peak`).
+
+## 카드 연출 소리
+
+카드 전용 연출(`anim/boardFx.ts` 등)의 소리는 `sfx.ts`의 `FX_SOUND_NAMES`에 있다. 합성음이 없어 파일이 있을 때만 난다.
+
+| 이름 | 언제 | 원본(Sonniss GDC 2026 번들) |
+| --- | --- | --- |
+| `viola_dart_throw` | 다트가 날아감 | Woosh Sweep Slide Infographics Basic |
+| `viola_dart_hit` | 다트가 꽂히고 금이 감 | Arrow Hit Rattle + 얼음 금(Alexander Kopeikin) |
+| `viola_needle_spike` | 니들 스파이크 가시가 하나씩 솟음(점점 크게) | InMotionAudio Instrument Case: CaseDown Concrete(짧게, 작게) |
+| `viola_needle_pierce` | 마지막 가시가 상대 카드를 뚫음 | 같은 케이스 소리를 꼬리까지 |
+| `viola_charm` | 매혹으로 서로의 특성이 무효가 됨 | MAGAngl Magic Light Spell (Epic Stock Media) |
+| `viola_bond_out` | 은연 등불 하나가 꺼짐 | Cartoon Pops Random Sequence Reverb |
+
+원본 라이브러리는 저장소 밖(`F:\LumenAudio\Sonniss`)에 둔다. 크고(약 7.5GB) 라이선스상 묶어서 다시 배포할 수 없다.
+`scripts/build_sfx.py`에 파일·구간·섞는 방법이 적혀 있고, 잘라 만든 mp3(iOS WebView 호환)만 `play/public/sfx/`에 커밋한다.
+
+```powershell
+.venv\Scripts\python.exe scripts\build_sfx.py F:\LumenAudio\Sonniss --ffmpeg <ffmpeg.exe 경로>
+```
+
 ## 추천 음원
 
 라이선스는 바뀔 수 있다. 구입하거나 내려받기 전에 각 페이지의 조건을 다시 확인한다.

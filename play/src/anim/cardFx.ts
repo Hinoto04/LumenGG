@@ -20,7 +20,7 @@ export const ULTIMATE_MS = 1500;
 interface AbilityFx {
   kind: CutInKind;
   title: string;
-  sub: string;
+  sub?: string;
   image?: string;
   ms: number;
 }
@@ -42,6 +42,12 @@ const ABILITY_FX: Record<string, AbilityFx> = {
     sub: t("모든 파츠 해제"),
     image: "finf_zero_suit",
     ms: 1900,
+  },
+  // 비올라 「팜므파탈」(CB01-AT-020): 루멘 존에 놓이면 은연 +2. 놓여 있는 동안은 배경으로 남는다(backdrops.ts).
+  "cb01-at-020-n2": {
+    kind: "ultimate",
+    title: t("팜므파탈"),
+    ms: 1500,
   },
 };
 
@@ -138,7 +144,8 @@ export function abilityCutIn(
       side,
       kind: fx.kind,
       mine: side === me,
-      title: fx.title,
+      // 화면 언어로 옮긴 카드 이름이 있으면 그것을 쓴다(fx.title은 이름을 모를 때만).
+      title: card?.name || fx.title,
       sub: fx.sub,
       card: card ?? undefined,
       color: colorOf(envelope, side),
@@ -235,3 +242,36 @@ export function catchBanner(payload: Record<string, unknown>, good: boolean, dur
   showBanner({ kind: "text", title: "CATCH!", big: true, scale, tone: good ? "good" : "bad" }, dur(1000));
   return 850;
 }
+
+// ---------------------------------------------------------------------------- 비올라
+
+/** 상대 방어·회피 판정을 무시하고 들어가는 기술 → 보드 그림 연출(anim/boardFx.ts) */
+const PIERCERS: Record<string, "dart" | "needle"> = { "ST6-004": "dart", "AWL-AT-042": "needle" };
+
+export interface PierceFx {
+  kind: "dart" | "needle";
+  from?: string;
+  to?: string;
+}
+
+/**
+ * 블랙 다트·니들 스파이크가 효과로 상대 방어(·회피)를 막고 들어갔는가.
+ * 엔진이 막은 판정을 negated_judgment(측 → 막힌 판정)로 알려 준다. 들어갔으면 연출할 두 카드, 아니면 null.
+ */
+export function violaPierce(payload: Record<string, unknown>): PierceFx | null {
+  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
+  const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
+  const negated = (payload.negated_judgment ?? {}) as Partial<Record<Side, string>>;
+  for (const side of ["p1", "p2"] as const) {
+    const other = side === "p1" ? "p2" : "p1";
+    const kind = PIERCERS[String(cards[side]?.card_code ?? "").toUpperCase()];
+    if (!kind || !LANDED.has(String(result[side] ?? "")) || !negated[other]) continue;
+    return { kind, from: cards[side]?.card_instance_id, to: cards[other]?.card_instance_id };
+  }
+  return null;
+}
+
+/** 엔드리스 발라레 ②(콤보 타임 종료 → 레디 다시): 이 효과 뒤의 레디 재시작에 천 띠 연출을 건다 */
+export const BALLARE_ABILITY = "dfr-at-020-n2";
+/** 천 띠 연출을 쓸지. 연출이 아쉬워 꺼 두었다(2026-12-11). 더 나은 연출을 정하면 켜거나 바꾼다 */
+export const BALLARE_RIBBON_ENABLED = false;
