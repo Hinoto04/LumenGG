@@ -105,6 +105,18 @@ export function addCard(active: PrepActive, cardId: number): PrepActive {
   return { ...active, cards };
 }
 
+/**
+ * 서버에 저장된 내 구성을 비교하는 열쇠. 편집 초안은 이 값이 바뀔 때만 서버 구성으로 다시 맞춘다
+ * (상대의 준비 완료처럼 내 구성과 무관한 변경에는 초안을 지킨다).
+ */
+export function activeKey(active: PrepActive | null | undefined): string {
+  if (!active) return "";
+  const cards = [...active.cards]
+    .sort((a, b) => a.card_id - b.card_id)
+    .map((row) => [row.card_id, row.count, row.hand ?? 0, row.side ?? 0]);
+  return JSON.stringify([active.character_id, active.trait_card_id ?? null, cards]);
+}
+
 export type Placement = "list" | "hand" | "side";
 
 /** 한 장짜리 카드의 시작 위치 */

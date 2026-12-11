@@ -5,6 +5,7 @@ import { perspective, usePlay } from "../store";
 import { playSound } from "../sound/sfx";
 import { plainMarkup } from "../markup";
 import {
+  activeKey,
   available,
   canMove,
   checkPreparation,
@@ -198,10 +199,12 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const checkSeq = useRef(0);
 
-  // 서버의 준비 버전이 바뀌면(저장·준비·게임 번호) 서버 구성으로 다시 맞춘다.
+  // 서버에 있는 내 구성이 바뀌었을 때(내 저장·준비·덱 바꾸기)만 초안을 서버 구성으로 다시 맞춘다.
+  // 준비 버전은 상대의 준비 완료·취소·덱 바꾸기로도 올라가므로, 버전으로 맞추면 편집 중이던 손패·사이드가 날아간다.
+  const serverActive = activeKey(mine?.active);
   useEffect(() => {
     setDraft(mine?.active ?? null);
-  }, [preparation.version, preparation.game_number]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [serverActive, preparation.game_number]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 고칠 때마다 서버에 검사만 맡긴다(저장하지 않음).
   useEffect(() => {

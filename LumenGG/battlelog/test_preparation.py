@@ -72,6 +72,22 @@ class PreparationTests(TestCase):
         with self.assertRaises(ValueError):
             apply_preparation(preparation, 'p2', old)
 
+    def test_rival_ready_keeps_my_composition_and_my_edit_still_applies(self):
+        # 상대가 준비 완료를 누르면 버전만 오르고 내 구성은 그대로다. 클라이언트는 내 구성이 바뀔 때만
+        # 편집 초안을 서버 값으로 되돌리므로(play/src/prep/model.ts activeKey), 편집 중인 손패·사이드가 남는다.
+        preparation = create_preparation({'p1': self.snapshot(), 'p2': self.snapshot()})
+        before = preparation_view(preparation, 'p1')['players']['p1']['active']
+        draft = copy.deepcopy(before)
+        draft['cards'][0]['hand'] = 1
+        preparation, _ = apply_preparation(preparation, 'p2', self.body(preparation))
+        after = preparation_view(preparation, 'p1')
+        self.assertEqual(after['version'], 2)
+        self.assertTrue(after['players']['p2']['ready'])
+        self.assertEqual(after['players']['p1']['active'], before)
+        preparation, started = apply_preparation(preparation, 'p1', self.body(preparation, active=draft))
+        self.assertTrue(started)
+        self.assertEqual(preparation['players']['p1']['active'], draft)
+
     def test_public_swaps_never_reveal_opening_placement(self):
         preparation = create_preparation({'p1': self.snapshot(swaps_public=True), 'p2': self.snapshot()})
         preparation, _ = apply_preparation(preparation, 'p1', self.body(preparation))
