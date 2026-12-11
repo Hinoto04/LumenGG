@@ -16,6 +16,11 @@
 | 매튜드 | 은연 카운터 하나당 등불 하나(CSS, 그림 없음) | — |
 | 엔드리스 발라레 | **꺼 둠**(`cardFx.ts`의 `BALLARE_RIBBON_ENABLED`). ② 처리 뒤 레디로 돌아갈 때 천 띠가 오른쪽에서 들어와 페이즈 강조 표시를 레디로 옮기는 연출이 있으나 아쉬워서 더 나은 방식을 정할 때까지 쓰지 않는다 | `viola_ballare_ribbon`·`viola_ballare_sparkle` |
 
+| 타오 패시브 | 필드 양쪽에 음양 마크. 음이면 음 반쪽(파랑), 양이면 양 반쪽(주황), 조화면 두 반쪽이 돌며 합쳐져 태극 | SVG(그림 없음) |
+| 타오 「손」 판정 기술 | 히트·카운터 때 부딪히는 순간 상대 배틀 존에 발바닥 젤리가 꾹 박힌다 | `tao_paw` |
+| 패왕포효권 -발- | 방어할 때 부딪히는 순간 내 배틀 존 앞에 젤리 두 손이 펼쳐지고 푸른 선이 소용돌이치며 퍼진다 | `tao_paw`(좌우로 두 번)·`tao_guard_ripple` |
+| 패왕포효권 -동- | 히트·카운터·콤보, ① 발동 때 카드가 살짝 물러났다가 상대에게 빔. ①이면 빔 뒤에 브레이크 | `tao_beam` |
+
 - 하지 않기로 한 것: 아리나 바트망·씬 녹턴 연출, 캐릭터가 들어간 컷인 그림·영상, 매혹 자물쇠, 은연 문장 그림.
   (`viola_charm_lock`·`viola_bond_crest`는 만들었지만 쓰지 않는다.)
 - 변환: `.venv\Scripts\python.exe scripts\build_effects.py` → `play/public/effects/`. 쓰는 그림 목록은 스크립트의 `TARGETS`.
@@ -229,3 +234,57 @@ No text, letters, numbers, logos, frames or borders.
 ```
 
 ---
+
+## 타오
+
+타오 일러스트의 색: 음은 파랑·보라, 양은 주황(패시브 배경 `tao_yin`·`tao_yang`과 같다). 타오는 분홍 머리 고양이 소녀라 발바닥 젤리는 분홍.
+
+### 음양 마크 — 그림 없음
+
+필드 양쪽 끝에 같은 마크를 두고, 반쪽 모양(태극의 올챙이 모양)을 코드(SVG)로 그린다. 두 반쪽이 정확히 맞물려야 하므로 그림을 따로 만들지 않는다.
+음 상태면 파랑 반쪽, 양 상태면 주황 반쪽만 천천히 돈다. 조화가 되면 두 반쪽이 돌아 들어와 하나의 원으로 맞물리고 테두리가 빛난다.
+
+### 「손」 판정 히트·카운터 — 발바닥 젤리
+
+**조건**: 타오가 쓴 손 판정 기술이 히트·카운터. **연출**(코드): 부딪히는 순간 상대 배틀 존 카드 위에 젤리가 위에서 꾹 눌러 찍히고(말랑하게 눌렸다 튐), 잠깐 남았다 사라진다.
+
+### 패왕포효권 -발- 방어 — 젤리 두 손과 푸른 선
+
+**조건**: 패왕포효권 -발-(UNC-AT-010)로 방어. **근거**: UNC-AT-010 일러의 타오 둘레를 감는 검은 붓선과 하늘색 실선 소용돌이.
+**연출**(코드): 부딪히는 순간 내 배틀 존 앞에서 젤리 두 개(`tao_paw`를 좌우로 기울여)가 손바닥을 펼치듯 커지며 막고, 그 뒤로 푸른 선이 원을 그리며 퍼진다.
+
+### 패왕포효권 -동- — 빔
+
+**조건**: 패왕포효권 -동-(UNC-AT-007)이 히트·카운터, 콤보로 쓰임, ① 「방어되면 브레이크하고 500 데미지」 발동.
+**근거**: UNC-AT-007 일러의 화면 왼쪽을 덮는 흰 빛 소용돌이(흰색·옅은 하늘·라벤더, 검은 붓선이 감긴다).
+**연출**(코드): 카드가 상대 반대쪽으로 살짝 물러났다가, 상대 카드 쪽으로 빔이 화면 끝까지 뻗어 나간다. 빔은 카드 쪽이 가늘고 멀어질수록 넓어진다(그림의 가는 왼쪽 끝이 카드 쪽). ①이면 빔이 끝난 뒤 카드가 브레이크된다.
+
+| 파일 | 바탕 | 비율 | 첨부 |
+|---|---|---|---|
+| `tao_paw` 발바닥 젤리 | 초록 | 1:1 | 타오 일러(색 참고, 선택) |
+| `tao_guard_ripple` 퍼지는 푸른 선 | 검정 | 1:1 | UNC-AT-010 일러 |
+| `tao_beam` 빔 | 검정 | 21:9(오른쪽으로 뻗는 가로 빔) | UNC-AT-007 일러 |
+
+`tao_paw`
+
+```
+Square image, 1:1. Solid flat chroma-key green background (#00FF00) filling the entire image, no shadows, no gradient, no floor, no reflections.
+In the center, a single cute cat paw seen straight from the palm side, like a soft squishy stamp: one large rounded pink paw pad (a soft triangle-heart shape) and four small round toe beans above it, all glossy, plump jelly-like pastel pink with soft white highlights, set on a short creamy-white fur paw outline around them. Symmetrical, filling about 75% of the image.
+Clean crisp edges; no glow, no particles, no motion lines. No green anywhere on the paw. No text, letters, logos, frames or borders.
+```
+
+`tao_guard_ripple`
+
+```
+Square image, 1:1. Pure black background (#000000) everywhere.
+A swirling burst of light radiating from the center like a deflected shockwave: many thin, sharp curved strokes of bright cyan and pale sky-blue light that sweep around the center in a spiral vortex, as if drawn with a fine brush, some long arcs and some short flicks, brightest near a ring around the center and fading toward the edges. The very center is empty and dark.
+No text, letters, numbers, logos, frames or borders.
+```
+
+`tao_beam`
+
+```
+Wide image, 21:9. Pure black background (#000000) everywhere.
+A single massive energy beam fired horizontally from the left edge toward the right, filling the whole width: a blinding white core, wrapped in swirling layers of pale sky-blue and lavender light that twist around it like a whirlwind, with thin dark ink-brush streaks spiraling along it. The beam starts wide and flared at the left and keeps a strong, slightly widening shape to the right edge, about one third of the image height thick.
+No text, letters, numbers, logos, frames or borders.
+```

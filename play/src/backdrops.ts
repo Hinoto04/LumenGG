@@ -90,6 +90,15 @@ export function bondDue(player: PlayerState): number {
   return 1 + (hasLumenCard(player, CHARM_CODE) ? 1 : 0);
 }
 
+/** 타오 음양 마크(PassiveBackdrop의 TaoMarks): 조화 > 음·양. 셋 다 아니면 null */
+export type TaoMode = "yin" | "yang" | "harmony";
+export function taoMode(player: PlayerState): TaoMode | null {
+  for (const key of ["harmony", "yin", "yang"] as const) {
+    if (ON.has(entryOf(player, key)?.value)) return key;
+  }
+  return null;
+}
+
 /** 특성이 무효인 동안 패시브 배경 진하기에 곱하는 값 */
 const NEGATED_STRENGTH = 0.3;
 

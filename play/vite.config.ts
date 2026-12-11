@@ -70,6 +70,8 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: 5175,
     strictPort: true,
+    // 그림 원본 폴더(git에 올리지 않는 큰 PNG)는 보지 않는다. 쓰는 중인 파일을 보려다 EBUSY로 서버가 꺼졌다.
+    watch: { ignored: ["**/effects-src/**", "**/backdrops-src/**"] },
     proxy: {
       "/battlelog": backend,
       "/play-dev": backend,

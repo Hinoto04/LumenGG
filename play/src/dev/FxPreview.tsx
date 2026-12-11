@@ -103,6 +103,62 @@ export function FxPreview() {
     usePlay.getState().setEnvelope(next);
   };
 
+  /** 내 쪽을 타오로 만든다(캐릭터 id 8, 배틀 카드는 손 판정). 바꾼 상태를 돌려준다 */
+  const asTao = (code?: string) => {
+    const next = structuredClone(envelope);
+    const player = next.state.players[me]!;
+    player.character = { ...(player.character ?? {}), id: 8, name: "타오" } as typeof player.character;
+    const card = player.zones.battle?.[0] as Record<string, unknown> | undefined;
+    if (card) {
+      card.body = "손";
+      if (code) card.code = code;
+    }
+    usePlay.getState().setEnvelope(next);
+    return next;
+  };
+
+  const taoJudge = (code: string, result: [string, string]) => {
+    const next = asTao(code);
+    play(next, [
+      {
+        type: "battle_judged",
+        actor: "system",
+        payload: {
+          cards: { [me]: { card_code: code, card_instance_id: mine }, [rival]: { card_code: "", card_instance_id: theirs } },
+          result: { [me]: result[0], [rival]: result[1] },
+        },
+      } as unknown as Omit<GameEvent, "seq">,
+    ]);
+  };
+
+  const taoBeamEffect = () => {
+    const next = asTao("UNC-AT-007");
+    play(next, [
+      {
+        type: "effect_resolved",
+        actor: me,
+        payload: { ability_id: "unc-at-007-n1", card_instance_id: mine, card_label: "패왕포효권-동-", effect_label: "상대 방어 시 자신을 브레이크하면 500 효과 데미지" },
+      } as unknown as Omit<GameEvent, "seq">,
+    ]);
+  };
+
+  const TAO_MODES = ["yin", "yang", "harmony", null] as const;
+  const taoState = envelope.state.players[me]?.passive_state ?? {};
+  const taoNow = (["harmony", "yin", "yang"] as const).find((key) => (taoState[key] as { value?: unknown } | undefined)?.value === true) ?? null;
+  const cycleTao = () => {
+    const nextMode = TAO_MODES[(TAO_MODES.indexOf(taoNow) + 1) % TAO_MODES.length];
+    const next = asTao();
+    const player = next.state.players[me]!;
+    const rest = { ...(player.passive_state ?? {}) } as Record<string, unknown>;
+    delete rest.yin;
+    delete rest.yang;
+    delete rest.harmony;
+    if (nextMode) rest[nextMode] = { value: true };
+    player.passive_state = rest as typeof player.passive_state;
+    usePlay.getState().setEnvelope(next);
+  };
+  const TAO_LABEL = { yin: "음", yang: "양", harmony: "조화" } as const;
+
   if (!open) {
     return (
       <button type="button" className="fx-preview-toggle" onClick={() => setOpen(true)}>
@@ -138,6 +194,22 @@ export function FxPreview() {
       </button>
       <button type="button" onClick={spendBond}>
         은연 1개 쓰기
+      </button>
+      <b className="fx-preview-group">타오</b>
+      <button type="button" className={taoNow ? "is-on" : ""} onClick={cycleTao}>
+        음양 마크: {taoNow ? TAO_LABEL[taoNow] : "없음"} → 다음
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => taoJudge("AWL-AT-055", ["hit", "failed_defense"])}>
+        손 기술 히트(젤리)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => taoJudge("UNC-AT-010", ["guard", "guarded"])}>
+        패왕포효권 -발- 방어
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => taoJudge("UNC-AT-007", ["hit", "failed_defense"])}>
+        패왕포효권 -동- 히트(빔)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={taoBeamEffect}>
+        패왕포효권 -동- ①(빔, 브레이크 이동은 생략)
       </button>
       {!canBattle && <small>{battleHint}</small>}
     </div>

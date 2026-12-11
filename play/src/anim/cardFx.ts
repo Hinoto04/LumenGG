@@ -271,6 +271,73 @@ export function violaPierce(payload: Record<string, unknown>): PierceFx | null {
   return null;
 }
 
+// ---------------------------------------------------------------------------- 타오
+
+/** 타오(캐릭터 id 8). 이름은 화면 언어에 따라 바뀔 수 있어 id를 먼저 본다 */
+function isTao(player: { character?: { id?: unknown; name?: unknown } } | undefined): boolean {
+  const character = player?.character;
+  return Number(character?.id) === 8 || String(character?.name ?? "").trim() === "타오";
+}
+
+/** 패왕포효권 -동-(빔), -발-(젤리 두 손 방어) */
+export const TAO_BEAM_CODE = "UNC-AT-007";
+export const TAO_FOOT_CODE = "UNC-AT-010";
+/** -동- ① 방어되면 이 기술을 브레이크하고 500 데미지(이 효과 다음에 브레이크 이동이 온다) */
+export const TAO_BEAM_ABILITY = "unc-at-007-n1";
+
+export interface TaoFx {
+  kind: "beam" | "paw" | "foot";
+  /** 타오 쪽 */
+  side: Side;
+  /** 타오 카드 */
+  own?: string;
+  /** 상대 카드 */
+  other?: string;
+}
+
+/**
+ * 판정에 걸린 타오 연출. 패왕포효권 -동-이 히트·카운터면 빔, 그 밖의 손 판정 기술이 히트·카운터면 발바닥 젤리,
+ * 패왕포효권 -발-로 방어하면 젤리 두 손. 양쪽 다 타오면 둘 다.
+ */
+export function taoJudged(envelope: PlayEnvelope, payload: Record<string, unknown>): TaoFx[] {
+  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
+  const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
+  const found: TaoFx[] = [];
+  for (const side of ["p1", "p2"] as const) {
+    const other = side === "p1" ? "p2" : "p1";
+    const player = envelope.state.players[side];
+    if (!isTao(player)) continue;
+    const own = cards[side]?.card_instance_id;
+    const code = String(cards[side]?.card_code ?? "").toUpperCase();
+    const outcome = String(result[side] ?? "");
+    const base = { side, own, other: cards[other]?.card_instance_id };
+    if (code === TAO_FOOT_CODE && outcome === "guard") {
+      found.push({ kind: "foot", ...base });
+      continue;
+    }
+    if (!LANDED.has(outcome)) continue;
+    if (code === TAO_BEAM_CODE) {
+      found.push({ kind: "beam", ...base });
+      continue;
+    }
+    const card = player.zones.battle?.find((item) => !item.hidden && item.instance_id === own) as VisibleCard | undefined;
+    if (String(card?.body ?? "").includes("손")) found.push({ kind: "paw", ...base });
+  }
+  return found;
+}
+
+/** 콤보로 쓴 패왕포효권 -동-이면 빔을 쏠 두 카드 */
+export function taoComboBeam(envelope: PlayEnvelope, side: Side, cardId: unknown): TaoFx | null {
+  const player = envelope.state.players[side];
+  if (!isTao(player)) return null;
+  const own = String(cardId ?? "");
+  const card = player.zones.battle?.find((item) => !item.hidden && item.instance_id === own) as VisibleCard | undefined;
+  if (String(card?.code ?? "").toUpperCase() !== TAO_BEAM_CODE) return null;
+  const other = side === "p1" ? "p2" : "p1";
+  const target = envelope.state.players[other]?.zones.battle?.find((item) => !item.hidden) as VisibleCard | undefined;
+  return { kind: "beam", side, own, other: target?.instance_id };
+}
+
 /** 엔드리스 발라레 ②(콤보 타임 종료 → 레디 다시): 이 효과 뒤의 레디 재시작에 천 띠 연출을 건다 */
 export const BALLARE_ABILITY = "dfr-at-020-n2";
 /** 천 띠 연출을 쓸지. 연출이 아쉬워 꺼 두었다(2026-12-11). 더 나은 연출을 정하면 켜거나 바꾼다 */

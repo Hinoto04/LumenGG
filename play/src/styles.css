@@ -1168,6 +1168,12 @@ button {
   background: rgba(190, 110, 255, 0.25);
 }
 
+.fx-preview-group {
+  margin-top: 6px;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
 .fx-preview small {
   color: var(--muted);
   line-height: 1.3;
@@ -6460,6 +6466,91 @@ a.record-row:focus-visible {
   .fx-night-stars i {
     animation: none;
     opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ 타오 카드 연출 */
+
+/* 음양 마크: 필드 양쪽(passive-backdrop 안, screen 합성). 음·양은 반쪽만, 조화면 맞물린 태극 */
+.tao-marks {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14%;
+  opacity: 0.5;
+  transition: opacity 0.6s;
+}
+
+.tao-marks.is-harmony {
+  opacity: 0.62;
+}
+
+.tao-marks.is-dim {
+  opacity: 0.18;
+}
+
+.tao-mark {
+  height: min(70%, 22vmin);
+  aspect-ratio: 1;
+  overflow: visible;
+}
+
+/* 오른쪽 마크는 반대로 돈다 */
+.tao-mark-spin {
+  transform-box: view-box;
+  transform-origin: 50px 50px;
+  animation: tao-spin 28s linear infinite;
+}
+
+.tao-mark + .tao-mark .tao-mark-spin {
+  animation-direction: reverse;
+}
+
+.tao-marks.is-harmony .tao-mark-spin {
+  animation-duration: 16s;
+}
+
+.tao-half.is-yang {
+  filter: drop-shadow(0 0 3px rgba(255, 150, 70, 0.9)) drop-shadow(0 0 10px rgba(255, 110, 40, 0.55));
+}
+
+.tao-half.is-yin {
+  filter: drop-shadow(0 0 3px rgba(150, 160, 255, 0.9)) drop-shadow(0 0 10px rgba(100, 90, 255, 0.55));
+}
+
+.tao-ring {
+  stroke: #ffe9c4;
+  stroke-width: 1.2;
+  filter: drop-shadow(0 0 4px rgba(255, 230, 200, 0.9));
+  animation: tao-ring 2.4s ease-in-out infinite alternate;
+}
+
+/* 발바닥 젤리(초록을 지운 그림): 살짝 그림자를 줘 카드 위에 얹힌 느낌 */
+.board-fx-sprite.is-paw {
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 10px rgba(255, 170, 210, 0.45));
+}
+
+@keyframes tao-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes tao-ring {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tao-mark-spin,
+  .tao-ring {
+    animation: none;
   }
 }
 

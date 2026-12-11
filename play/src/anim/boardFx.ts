@@ -106,6 +106,157 @@ function jolt(element: HTMLElement | null, dx: number, dy: number, duration: num
   );
 }
 
+/** 배틀 존 자리(카드가 없을 때 겨냥할 곳). side: 화면의 내 쪽이면 "me" */
+function zoneRect(side: "me" | "opp"): DOMRect | null {
+  const rect = document.querySelector<HTMLElement>(`.field-${side} .battle-zone`)?.getBoundingClientRect();
+  return rect && rect.width > 0 && rect.height > 0 ? rect : null;
+}
+
+// ---------------------------------------------------------------------------- 타오
+
+/**
+ * 타오의 손 판정 기술이 들어갔다: 부딪히는 순간 상대 배틀 존 카드에 발바닥 젤리가 위에서 꾹 찍힌다.
+ * 말랑하게 눌렸다 튀고, 잠깐 남았다 사라진다.
+ */
+export function playPawStamp(targetId: string | undefined, fallback: "me" | "opp", speed: number): boolean {
+  const target = cardRect(targetId) ?? zoneRect(fallback);
+  if (!target) return false;
+  const k = 1 / Math.max(speed, 1);
+  const c = centerOf(target);
+  const size = Math.min(target.width * 0.95, target.height * 0.7);
+  const paw = sprite({ name: "tao_paw", x: c.x, y: c.y, width: size, height: size, angle: -8 + Math.random() * 16, className: "is-paw" });
+  paw.animate(
+    [
+      { opacity: 0, scale: "1.9", translate: `0 ${-size * 0.35}px` },
+      { opacity: 1, scale: "0.82 0.7", translate: "0 0", offset: 0.22 },
+      { opacity: 1, scale: "1.08 1.1", offset: 0.34 },
+      { opacity: 1, scale: "1", offset: 0.44 },
+      { opacity: 1, scale: "1", offset: 0.82 },
+      { opacity: 0, scale: "0.96" },
+    ],
+    { duration: 1300 * k, easing: "ease-out", fill: "forwards" },
+  );
+  at(280 * k, () => jolt(cardElement(targetId), 0, size * 0.06, 260 * k));
+  remove(paw, 1350 * k);
+  return true;
+}
+
+/**
+ * 패왕포효권 -발-로 막았다: 부딪히는 순간 내 배틀 존 카드 앞(상대 쪽)에 젤리 두 개가 손바닥을 펼치듯 커지며 막고,
+ * 그 뒤로 푸른 선이 소용돌이치며 퍼진다.
+ */
+export function playFootGuard(ownId: string | undefined, attackerId: string | undefined, fallback: "me" | "opp", speed: number): boolean {
+  const own = cardRect(ownId) ?? zoneRect(fallback);
+  if (!own) return false;
+  const k = 1 / Math.max(speed, 1);
+  const a = centerOf(own);
+  const attacker = cardRect(attackerId);
+  // 상대 카드 쪽 가장자리에 세운다(상대가 없으면 화면 위·아래 중 상대 필드 쪽)
+  const towardY = attacker ? Math.sign(centerOf(attacker).y - a.y) || -1 : fallback === "me" ? -1 : 1;
+  const front = { x: a.x, y: a.y + towardY * own.height * 0.32 };
+  const ripple = sprite({ name: "tao_guard_ripple", x: front.x, y: front.y, width: own.width * 2.6, height: own.width * 2.6, glow: true });
+  ripple.animate(
+    [
+      { opacity: 0, scale: "0.25", rotate: "0deg" },
+      { opacity: 1, scale: "0.8", rotate: "70deg", offset: 0.3 },
+      { opacity: 0.8, scale: "1.15", rotate: "120deg", offset: 0.6 },
+      { opacity: 0, scale: "1.45", rotate: "170deg" },
+    ],
+    { duration: 1100 * k, easing: "ease-out", fill: "forwards" },
+  );
+  remove(ripple, 1150 * k);
+  const size = own.width * 0.72;
+  for (const dir of [-1, 1]) {
+    const paw = sprite({
+      name: "tao_paw",
+      x: front.x + dir * own.width * 0.3,
+      y: front.y,
+      width: size,
+      height: size,
+      angle: dir * 24 + (towardY > 0 ? 180 : 0),
+      className: "is-paw",
+    });
+    paw.animate(
+      [
+        { opacity: 0, scale: "0.3", translate: `${-dir * size * 0.3}px 0` },
+        { opacity: 1, scale: "1.12", translate: "0 0", offset: 0.25 },
+        { opacity: 1, scale: "0.94 1.04", offset: 0.36 },
+        { opacity: 1, scale: "1", offset: 0.48 },
+        { opacity: 1, scale: "1", offset: 0.8 },
+        { opacity: 0, scale: "1.06" },
+      ],
+      { duration: 1250 * k, easing: "ease-out", fill: "forwards" },
+    );
+    remove(paw, 1300 * k);
+  }
+  return true;
+}
+
+/** 점에서 (ux, uy) 방향으로 화면 끝까지의 거리 */
+function toScreenEdge(point: { x: number; y: number }, ux: number, uy: number): number {
+  const reach = [
+    ux > 0.001 ? (window.innerWidth - point.x) / ux : ux < -0.001 ? -point.x / ux : Infinity,
+    uy > 0.001 ? (window.innerHeight - point.y) / uy : uy < -0.001 ? -point.y / uy : Infinity,
+  ];
+  return Math.max(0, Math.min(...reach));
+}
+
+/** 물러남 → 빔이 다 뻗기까지(×1, ms). 판정 돌진·브레이크는 이 뒤에 */
+export const BEAM_MS = 1050;
+
+/**
+ * 패왕포효권 -동-: 카드가 상대 반대쪽으로 살짝 물러났다가, 상대 카드(없으면 상대 배틀 존) 쪽으로 빔을 쏜다.
+ * 빔은 상대 카드를 지나 화면 끝까지 뻗는다. 했으면 true.
+ */
+export function playBeam(fromId: string | undefined, toId: string | undefined, fallback: "me" | "opp", speed: number): boolean {
+  const from = cardRect(fromId);
+  const to = cardRect(toId) ?? zoneRect(fallback);
+  if (!from || !to) return false;
+  const k = 1 / Math.max(speed, 1);
+  const a = centerOf(from);
+  const b = centerOf(to);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  const ux = dx / distance;
+  const uy = dy / distance;
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  // 1) 물러남(0~300ms) → 쏘는 반동 → 제자리
+  const back = from.height * 0.14;
+  cardElement(fromId)?.animate(
+    [
+      { translate: "0px 0px" },
+      { translate: `${-ux * back}px ${-uy * back}px`, offset: 0.28 },
+      { translate: `${-ux * back}px ${-uy * back}px`, offset: 0.36 },
+      { translate: `${-ux * back * 1.4}px ${-uy * back * 1.4}px`, filter: "brightness(1.8)", offset: 0.42 },
+      { translate: `${-ux * back * 0.6}px ${-uy * back * 0.6}px`, offset: 0.85 },
+      { translate: "0px 0px" },
+    ],
+    { duration: BEAM_MS * 1.25 * k, easing: "ease-out" },
+  );
+  // 2) 빔: 카드 앞 가장자리에서 그 방향의 화면 끝까지(조금 넘게)
+  const start = { x: a.x + ux * (from.height * 0.3 - back), y: a.y + uy * (from.height * 0.3 - back) };
+  const length = toScreenEdge(start, ux, uy) + from.width * 0.5;
+  const beam = sprite({ name: "tao_beam", x: start.x, y: start.y, width: length, height: from.width * 1.35, originX: 0, angle, glow: true });
+  const fireAt = 380 * k;
+  at(fireAt, () => {
+    beam.animate(
+      [
+        { opacity: 0, scale: "0 0.4" },
+        { opacity: 1, scale: "1 1.15", offset: 0.22 },
+        { opacity: 1, scale: "1 0.92", offset: 0.4 },
+        { opacity: 1, scale: "1 1.05", offset: 0.58 },
+        { opacity: 0.9, scale: "1 0.95", offset: 0.75 },
+        { opacity: 0, scale: "1 0.3" },
+      ],
+      { duration: 900 * k, easing: "ease-out", fill: "forwards" },
+    );
+    at(150 * k, () => jolt(cardElement(toId), ux * 14, uy * 14, 420 * k));
+  });
+  remove(beam, fireAt + 950 * k);
+  return true;
+}
+
 // ---------------------------------------------------------------------------- 블랙 다트
 
 /** 조준 → 다트가 날아가 꽂히기까지(×1, ms). 판정 돌진은 이 뒤에 시작한다 */

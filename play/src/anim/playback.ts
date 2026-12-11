@@ -12,11 +12,14 @@ import {
   comboEndCutIn,
   comboStartCutIn,
   executionCheck,
+  TAO_BEAM_ABILITY,
+  taoComboBeam,
+  taoJudged,
   ultimateCutIn,
   ultimateHitCheck,
   violaPierce,
 } from "./cardFx";
-import { DART_MS, NEEDLE_MS, playDart, playNeedles, playRibbonToReady, RIBBON_MS } from "./boardFx";
+import { BEAM_MS, DART_MS, NEEDLE_MS, playBeam, playDart, playFootGuard, playNeedles, playPawStamp, playRibbonToReady, RIBBON_MS } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
@@ -688,6 +691,15 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
           (pierce.kind === "dart" ? playDart : playNeedles)(pierce.from, pierce.to, speed);
         });
       }
+      // 타오: 패왕포효권 -동-이 들어가면 돌진 전에 빔을 쏜다. 손 판정 적중의 젤리, -발- 방어의 젤리 두 손은 부딪히는 순간.
+      const tao = plan && cardFx ? taoJudged(envelope, payload) : [];
+      const beam = tao.find((item) => item.kind === "beam");
+      const fieldOf = (side: Side) => (side === me ? "me" : "opp") as "me" | "opp";
+      const otherOf = (side: Side) => (side === "p1" ? "p2" : "p1") as Side;
+      if (beam && !pierce) {
+        pierceMs = BEAM_MS;
+        later(dur(shownPause), () => playBeam(beam.own, beam.other, fieldOf(otherOf(beam.side)), speed));
+      }
       const pause = shownPause + pierceMs;
       if (plan) {
         const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
@@ -699,6 +711,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       }
       // 공격 얼티밋 적중, 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 하나만 띄운다.
       const impact = pause + CLASH_MS * 0.45;
+      for (const item of tao) {
+        if (item.kind === "paw") later(dur(impact), () => playPawStamp(item.other, fieldOf(otherOf(item.side)), speed));
+        if (item.kind === "foot") later(dur(impact), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
+      }
       const finisher =
         plan && cardFx
           ? ultimateHitCheck(envelope, payload, me, impact, dur) ||
@@ -750,6 +766,14 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
 
     case "effect_resolved": {
       if (BALLARE_RIBBON_ENABLED && payload.ability_id === BALLARE_ABILITY) ballarePending = true;
+      // 패왕포효권 -동- ①(방어되면 브레이크하고 500): 빔을 쏜 뒤에 브레이크 이동이 이어진다.
+      if (cardFx && payload.ability_id === TAO_BEAM_ABILITY && (actor === "p1" || actor === "p2")) {
+        const other = actor === "p1" ? "p2" : "p1";
+        const target = players[other]?.zones.battle?.find((item) => !item.hidden);
+        if (playBeam(String(payload.card_instance_id ?? ""), target?.instance_id, actor === me ? "opp" : "me", speed)) {
+          return { envelope, ms: BEAM_MS + 250 };
+        }
+      }
       const text = plainMarkup(payload.effect_label);
       const side = actor === "p1" || actor === "p2" ? actor : "system";
       const label = String(payload.card_label ?? "");
@@ -805,6 +829,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (actor !== "p1" && actor !== "p2") return { envelope, ms: base };
       const card = visibleAt(envelope, payload.card_instance_id);
       comboHit(actor, actor === me, card);
+      // 패왕포효권 -동-을 콤보로 쓰면 빔
+      const comboBeam = cardFx ? taoComboBeam(envelope, actor, payload.card_instance_id) : null;
+      if (comboBeam && playBeam(comboBeam.own, comboBeam.other, actor === me ? "opp" : "me", speed)) {
+        return { envelope, ms: Math.max(base, BEAM_MS + 200) };
+      }
       return { envelope, ms: base };
     }
 

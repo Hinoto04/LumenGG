@@ -31,7 +31,14 @@ TARGETS = {
     'viola_charm_smoke': (560, False),
     'viola_ballare_ribbon': (1400, True),
     'viola_ballare_sparkle': (1400, True),
+    'tao_paw': (480, True),
+    'tao_guard_ripple': (720, False),
+    'tao_beam': (1400, True),
 }
+
+# 좌우를 뒤집을 그림(코드는 그림의 왼쪽 끝이 출발점이라고 본다).
+# 빔은 가는 쪽(왼쪽)에서 출발해 넓어지며 뻗는 것이 맞아 뒤집지 않는다.
+FLIP: set[str] = set()
 
 SPARKLE_FROM_EDGE = 115
 SPARKLE_HALF = 62
@@ -95,6 +102,8 @@ def build(path: Path, width: int, crop: bool) -> Path:
         corner = image.crop((image.width - 300, image.height - 300, image.width - 200, image.height - 200))
         dark = max(corner.convert('L').getextrema()) < 30
         fill_sparkle(image, (0, 0, 0) if dark else None)
+    if path.stem in FLIP:
+        image = image.transpose(Image.FLIP_LEFT_RIGHT)
     if crop:
         image = crop_to_content(image, keyed)
     if image.width > width:

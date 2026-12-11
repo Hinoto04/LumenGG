@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { backdropFor, backdropUrl, bondDue, FOCUS, TALL_VARIANTS, useBackdropSettings, type Backdrop } from "../backdrops";
+import { backdropFor, backdropUrl, bondDue, FOCUS, TALL_VARIANTS, taoMode, useBackdropSettings, type Backdrop, type TaoMode } from "../backdrops";
 import type { PlayerState } from "../protocol";
 import { playFxSound } from "../sound/sfx";
 
@@ -36,6 +36,7 @@ export function PassiveBackdrop({ player, mine, negated }: { player: PlayerState
       <AnimatePresence>
         {backdrop && <BackdropImage key={`${backdrop.id}-${tall}`} backdrop={backdrop} tall={tall} />}
       </AnimatePresence>
+      {enabled && <TaoMarks mode={taoMode(player)} dim={!!negated} />}
       {enabled && Number.isFinite(bondCount) && <BondLights count={Math.max(0, Math.min(BOND_SLOTS, bondCount))} due={bondDue(player)} dim={!!negated} />}
     </div>
   );
@@ -64,6 +65,79 @@ function BackdropImage({ backdrop, tall }: { backdrop: Backdrop; tall: boolean }
       // 아직 만들지 않은 이미지면 다음 후보로, 후보가 없으면 그리지 않는다.
       onError={() => setIndex((value) => value + 1)}
     />
+  );
+}
+
+/*
+ * 타오 음양 마크: 필드 양쪽에 같은 마크. 반쪽(태극의 올챙이 모양)은 지름 100 기준 좌표.
+ * 양(주황)은 왼쪽 반에 머리가 아래, 음(파랑)은 오른쪽 반에 머리가 위. 둘이 맞물리면 원이 된다.
+ * 각 반쪽의 머리에는 눈(구멍)이 있고, 조화일 때만 상대 반쪽이 그 구멍을 자기 색 점으로 채운다.
+ */
+const YANG_HALF = "M50 0 A50 50 0 0 0 50 100 A25 25 0 0 0 50 50 A25 25 0 0 1 50 0 Z M50 68 A7 7 0 1 0 50 82 A7 7 0 1 0 50 68 Z";
+const YIN_HALF = "M50 100 A50 50 0 0 0 50 0 A25 25 0 0 0 50 50 A25 25 0 0 1 50 100 Z M50 18 A7 7 0 1 0 50 32 A7 7 0 1 0 50 18 Z";
+const HALF_ORIGIN = { transformBox: "view-box", transformOrigin: "50px 50px" } as const;
+
+function TaoMarks({ mode, dim }: { mode: TaoMode | null; dim: boolean }) {
+  if (!mode) return null;
+  const yang = mode !== "yin";
+  const yin = mode !== "yang";
+  return (
+    <div className={`tao-marks is-${mode} ${dim ? "is-dim" : ""}`}>
+      {[0, 1].map((index) => (
+        <svg key={index} className="tao-mark" viewBox="-6 -6 112 112">
+          <defs>
+            <radialGradient id={`tao-yang-${index}`} cx="35%" cy="30%" r="80%">
+              <stop offset="0" stopColor="#fff1d6" />
+              <stop offset="0.45" stopColor="#ffab5c" />
+              <stop offset="1" stopColor="#e2541f" />
+            </radialGradient>
+            <radialGradient id={`tao-yin-${index}`} cx="65%" cy="70%" r="80%">
+              <stop offset="0" stopColor="#e4e8ff" />
+              <stop offset="0.45" stopColor="#8d96ff" />
+              <stop offset="1" stopColor="#4b3fc4" />
+            </radialGradient>
+          </defs>
+          <g className="tao-mark-spin">
+            <AnimatePresence>
+              {yang && (
+                <motion.g
+                  key="yang"
+                  style={HALF_ORIGIN}
+                  initial={{ opacity: 0, rotate: -150, scale: 0.7 }}
+                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                  exit={{ opacity: 0, rotate: 120, scale: 0.7 }}
+                  transition={{ duration: 1.1, ease: [0.2, 0.8, 0.3, 1] }}
+                >
+                  <path d={YANG_HALF} fill={`url(#tao-yang-${index})`} fillRule="evenodd" className="tao-half is-yang" />
+                </motion.g>
+              )}
+              {yin && (
+                <motion.g
+                  key="yin"
+                  style={HALF_ORIGIN}
+                  initial={{ opacity: 0, rotate: 150, scale: 0.7 }}
+                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                  exit={{ opacity: 0, rotate: -120, scale: 0.7 }}
+                  transition={{ duration: 1.1, ease: [0.2, 0.8, 0.3, 1] }}
+                >
+                  <path d={YIN_HALF} fill={`url(#tao-yin-${index})`} fillRule="evenodd" className="tao-half is-yin" />
+                </motion.g>
+              )}
+            </AnimatePresence>
+            {/* 조화: 맞물린 뒤 눈을 서로의 색으로 채우고 테두리가 빛난다 */}
+            <AnimatePresence>
+              {mode === "harmony" && (
+                <motion.g key="union" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ delay: 0.8, duration: 0.6 }}>
+                  <circle cx="50" cy="25" r="7" fill={`url(#tao-yang-${index})`} />
+                  <circle cx="50" cy="75" r="7" fill={`url(#tao-yin-${index})`} />
+                  <circle className="tao-ring" cx="50" cy="50" r="51.5" fill="none" />
+                </motion.g>
+              )}
+            </AnimatePresence>
+          </g>
+        </svg>
+      ))}
+    </div>
   );
 }
 
