@@ -6,7 +6,8 @@ import { comboEnd, later, showBanner, showCutIn, type CutInKind } from "./fx";
 /**
  * 중요한 카드의 전용 연출을 고른다(anim/playback.ts가 이벤트마다 묻는다).
  *
- * - 얼티밋 공통 컷인: 얼티밋이 배틀 존에 공개되면 카드 일러스트가 띠를 타고 들어온다.
+ * - 얼티밋 공통 컷인: 카드 일러스트가 띠를 타고 들어온다. 공격 기술은 상대에게 들어갔을 때(히트·카운터)만,
+ *   수비·특수 기술은 배틀 존에 공개될 때마다 나온다.
  * - 특정 효과(엔진의 ability_id)가 발동하면 그 카드만의 연출(밤의 장막, 라스트 워드).
  * - 특정 판정(이단처형이 어쌔신·상대 체력 1500 이하에서 적중)이면 마무리 연출.
  *
@@ -51,31 +52,74 @@ export const EXECUTION_MS = 1500;
 
 const ON = new Set<unknown>([true, "true", "on", "ON"]);
 
-function isUltimate(card: VisibleCard): boolean {
-  if (card.card_id == null) return false;
-  return !!useCatalog.getState().cards[String(card.card_id)]?.ultimate;
+function metaOf(card: VisibleCard) {
+  return card.card_id == null ? undefined : useCatalog.getState().cards[String(card.card_id)];
 }
+
+function isUltimate(card: VisibleCard): boolean {
+  return !!metaOf(card)?.ultimate;
+}
+
+/** 공격 기술인지(type은 화면 언어와 상관없는 원문 분류) */
+function isAttack(card: VisibleCard): boolean {
+  return (card.type || metaOf(card)?.type) === "공격";
+}
+
+/** 판정 결과 중 기술이 상대에게 들어간 것 */
+const LANDED = new Set(["hit", "counter"]);
 
 function colorOf(envelope: PlayEnvelope, side: Side): string | undefined {
   const color = envelope.state.players[side]?.character?.color;
   return color ? String(color) : undefined;
 }
 
-/** 얼티밋이면 컷인을 띄우고 그 길이(ms, ×1)를 돌려준다. 아니면 0. */
+/**
+ * 배틀 존에 공개된 카드가 수비·특수 얼티밋이면 컷인을 띄우고 그 길이(ms, ×1)를 돌려준다. 아니면 0.
+ * 공격 얼티밋은 여기서 띄우지 않고 판정에서 들어갔을 때(ultimateHitCheck) 띄운다.
+ */
 export function ultimateCutIn(envelope: PlayEnvelope, side: Side, card: VisibleCard, me: Side, dur: (ms: number) => number): number {
-  if (!isUltimate(card)) return 0;
+  if (!isUltimate(card) || isAttack(card)) return 0;
+  showUltimate(envelope, side, card, me, dur);
+  return ULTIMATE_MS;
+}
+
+/**
+ * 공격 얼티밋이 상대에게 들어갔으면(히트·카운터) 카드가 부딪히는 순간(delay)에 컷인을 띄운다.
+ * 둘 다 들어갔으면(상쇄 없는 맞교환) 우선권 쪽 하나만. 띄웠으면 길이(ms, ×1), 아니면 0.
+ */
+export function ultimateHitCheck(
+  envelope: PlayEnvelope,
+  payload: Record<string, unknown>,
+  me: Side,
+  delay: number,
+  dur: (ms: number) => number,
+): number {
+  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
+  const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
+  const order = envelope.state.priority_player === "p2" ? (["p2", "p1"] as const) : (["p1", "p2"] as const);
+  for (const side of order) {
+    if (!LANDED.has(String(result[side] ?? ""))) continue;
+    const id = cards[side]?.card_instance_id;
+    const card = envelope.state.players[side]?.zones.battle.find((item) => !item.hidden && item.instance_id === id) as VisibleCard | undefined;
+    if (!card || !isUltimate(card) || !isAttack(card)) continue;
+    later(dur(delay), () => showUltimate(envelope, side, card, me, dur));
+    return ULTIMATE_MS;
+  }
+  return 0;
+}
+
+function showUltimate(envelope: PlayEnvelope, side: Side, card: VisibleCard, me: Side, dur: (ms: number) => number) {
   showCutIn(
     {
       side,
       kind: "ultimate",
       mine: side === me,
-      title: String(card.name ?? ""),
+      title: String(card.name || metaOf(card)?.name || ""),
       card,
       color: colorOf(envelope, side),
     },
     dur(ULTIMATE_MS),
   );
-  return ULTIMATE_MS;
 }
 
 /** 효과 발동에 걸린 전용 연출. 띄웠으면 길이(ms, ×1), 아니면 0. */

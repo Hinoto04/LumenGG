@@ -4,7 +4,7 @@ import { PHASE_LABELS, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { addFloat, clearFx, comboHit, comboStart, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
-import { abilityCutIn, catchBanner, comboEndCutIn, comboStartCutIn, executionCheck, ultimateCutIn } from "./cardFx";
+import { abilityCutIn, catchBanner, comboEndCutIn, comboStartCutIn, executionCheck, ultimateCutIn, ultimateHitCheck } from "./cardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
@@ -629,7 +629,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         if (hidden >= 0) battle[hidden] = stub;
         else battle.push(stub);
       }
-      // 얼티밋이 공개되면 컷인(둘 다 얼티밋이면 우선권 쪽 하나만). 따라잡는 중에는 건너뛴다.
+      // 수비·특수 얼티밋은 공개될 때 컷인(둘 다면 우선권 쪽 하나만). 공격 얼티밋은 판정에서 들어갔을 때 띄운다.
+      // 따라잡는 중에는 건너뛴다.
       let cutin = 0;
       if (speed < 4) {
         const order = envelope.state.priority_player === "p2" ? (["p2", "p1"] as const) : (["p1", "p2"] as const);
@@ -657,8 +658,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         later(dur(pause), () => playClash(plan, ids, speed, quiet));
         later(dur(pause + CLASH_MS), settleClash);
       }
-      // 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 띄운다.
-      const finisher = plan && speed < 4 ? executionCheck(envelope, payload, me, pause + CLASH_MS * 0.45, dur) : 0;
+      // 공격 얼티밋 적중, 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 하나만 띄운다.
+      const impact = pause + CLASH_MS * 0.45;
+      const finisher =
+        plan && speed < 4 ? ultimateHitCheck(envelope, payload, me, impact, dur) || executionCheck(envelope, payload, me, impact, dur) : 0;
       return { envelope, ms: pause + (plan ? CLASH_MS + 250 : 400) + (finisher ? finisher * 0.6 : 0) };
     }
 
