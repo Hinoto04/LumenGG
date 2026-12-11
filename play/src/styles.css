@@ -6554,6 +6554,188 @@ a.record-row:focus-visible {
   }
 }
 
+/* ------------------------------------------------------------------ 울프 카드 연출 */
+
+/* passive-backdrop 안(screen 합성). 상흔과 달은 필드 오른쪽 빈 자리(배틀 존과 덱 사이)에, 번갈아 보인다 */
+.wolf-scene {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.6s;
+}
+
+.wolf-scene.is-dim {
+  opacity: 0.3;
+}
+
+/* 하울링 상흔: 세로 넷을 나란히, 다섯째는 가로지른다 */
+.wolf-scars {
+  position: absolute;
+  top: 12%;
+  bottom: 12%;
+  left: 70%;
+  translate: -50% 0;
+  aspect-ratio: 1.15;
+  opacity: 0.75;
+}
+
+.wolf-scar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 17%;
+}
+
+.wolf-scar.is-0 { left: 8%;  top: 3%;  height: 92%; }
+.wolf-scar.is-1 { left: 29%; top: 0;   height: 100%; }
+.wolf-scar.is-2 { left: 50%; top: 5%;  height: 90%; }
+.wolf-scar.is-3 { left: 71%; top: 2%;  height: 96%; }
+
+/* 그어지는 방향(위→아래)이 왼쪽→오른쪽이 되도록 돌려 놓는다 */
+.wolf-scar.is-cross {
+  left: 50%;
+  top: 50%;
+  width: 20%;
+  height: 128%;
+  translate: -50% -50%;
+  rotate: -72deg;
+}
+
+.wolf-scar img,
+.wolf-scar-line {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 그림이 없을 때: 가운데가 굵고 양 끝이 가는 푸른 빛줄기 */
+.wolf-scar-line {
+  margin: 0 auto;
+  width: 22%;
+  background: linear-gradient(180deg, transparent, #cfefff 20%, #ffffff 50%, #8fd3ff 80%, transparent);
+  clip-path: polygon(50% 0, 100% 45%, 55% 100%, 45% 100%, 0 55%);
+  filter: drop-shadow(0 0 4px #6cc6ff) drop-shadow(0 0 12px #2f8fff);
+}
+
+/* 위압·처형의 밤: 하늘 두 장(파랑·빨강)을 겹쳐 색만 교차하고, 달이 오른쪽에 뜬다 */
+.wolf-night {
+  position: absolute;
+  inset: 0;
+}
+
+.wolf-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 40%;
+  filter: saturate(0.9) brightness(0.85);
+  transition: opacity 1.4s ease;
+}
+
+.wolf-sky-fallback.is-blue {
+  background:
+    radial-gradient(ellipse 34% 90% at 70% 45%, rgba(90, 160, 255, 0.35), transparent 70%),
+    linear-gradient(180deg, rgba(20, 40, 90, 0.6), rgba(5, 10, 30, 0.2) 70%, rgba(40, 90, 160, 0.35));
+}
+
+.wolf-sky-fallback.is-red {
+  background:
+    radial-gradient(ellipse 34% 90% at 70% 45%, rgba(255, 70, 90, 0.4), transparent 70%),
+    linear-gradient(180deg, rgba(110, 10, 40, 0.6), rgba(30, 0, 15, 0.2) 70%, rgba(150, 20, 50, 0.4));
+}
+
+.wolf-moon-rise {
+  position: absolute;
+  top: 4%;
+  bottom: 4%;
+  left: 70%;
+  aspect-ratio: 1;
+  translate: -50% 0;
+  /* 달 그림의 검은 바탕이 뒤의 구름을 가리지 않게 하늘과도 screen으로 섞는다 */
+  mix-blend-mode: screen;
+}
+
+.wolf-moon {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.62;
+  isolation: isolate;
+}
+
+/* 흰 달에 색을 곱한다(검은 바탕은 검은 채로). sepia 필터는 밝은 부분이 노랗게 남아 쓰지 않는다 */
+.wolf-moon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--moon-tint, #fff);
+  mix-blend-mode: multiply;
+  transition: background-color 1.4s ease;
+}
+
+.wolf-moon img,
+.wolf-moon-disc {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 달 그림은 흰색: 위압은 푸르게, 처형의 밤은 붉게 물들인다 */
+.wolf-night.is-blue .wolf-moon::after {
+  background-color: #9cc8ff;
+}
+
+.wolf-night.is-red .wolf-moon::after {
+  background-color: #e8303c;
+}
+
+.wolf-moon-disc {
+  border-radius: 50%;
+  scale: 0.72;
+  background:
+    radial-gradient(circle at 34% 38%, rgba(0, 0, 0, 0.18) 0 7%, transparent 8%),
+    radial-gradient(circle at 60% 62%, rgba(0, 0, 0, 0.16) 0 10%, transparent 11%),
+    radial-gradient(circle at 42% 40%, #e6e6e6, #b4b4b4 50%, #8a8a8a 75%, #6a6a6a);
+  box-shadow: 0 0 24px 4px rgba(255, 255, 255, 0.3), 0 0 70px 20px rgba(255, 255, 255, 0.12);
+}
+
+/* 처형의 밤 특수 승리: 달이 크게 타오른다 */
+.wolf-moon.is-finale {
+  animation: wolf-moon-finale 2.4s ease-out forwards;
+}
+
+@keyframes wolf-moon-finale {
+  0% {
+    scale: 1;
+  }
+  25% {
+    scale: 1.45;
+    opacity: 0.95;
+    filter: brightness(1.5) saturate(1.4);
+  }
+  100% {
+    scale: 1.3;
+    opacity: 0.82;
+    filter: brightness(1.15);
+  }
+}
+
+/*
+ * 펜리르 스틱스·제트 라이징의 발톱(검은 바탕 그림, screen 합성).
+ * 검은 바탕이 불투명한 그림이라 drop-shadow를 걸면 사각형 테두리가 빛나므로 쓰지 않는다.
+ * 특수 승리의 발톱은 푸른 그림을 붉게 돌린다(boardFx.ts의 애니메이션 filter).
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  .wolf-moon.is-finale {
+    animation: none;
+  }
+}
+
 /* ------------------------------------------------------------------ 비올라 카드 연출 */
 
 /* 매튜드 은연 등불: 필드 배경에 카운터 개수만큼 켜진다(passive-backdrop 안, screen 합성) */

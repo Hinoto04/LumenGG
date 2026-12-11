@@ -18,8 +18,15 @@ import {
   ultimateCutIn,
   ultimateHitCheck,
   violaPierce,
+  WOLF_EXECUTION_ABILITY,
+  WOLF_EXECUTION_REASON,
+  wolfComboCard,
+  wolfComboStart,
+  wolfFinaleCutIn,
+  wolfJudged,
 } from "./cardFx";
-import { BEAM_MS, DART_MS, NEEDLE_MS, playBeam, playDart, playFootGuard, playNeedles, playPawStamp, playRibbonToReady, RIBBON_MS } from "./boardFx";
+import { useExecutionNight } from "../backdrops";
+import { BEAM_MS, CLAW_MS, DART_MS, NEEDLE_MS, playBeam, playClaw, playDart, playFootGuard, playNeedles, playPawStamp, playRibbonToReady, RIBBON_MS } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
@@ -85,6 +92,7 @@ export function resetPlayback(envelope: PlayEnvelope | null) {
   cardDamage.clear();
   clearFx();
   clearMoves();
+  useExecutionNight.setState({ nights: {}, finale: null });
   useFx.setState({ playing: false, behind: false });
   usePlay.getState().setEnvelope(envelope ? withPending(envelope) : envelope);
 }
@@ -715,6 +723,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         if (item.kind === "paw") later(dur(impact), () => playPawStamp(item.other, fieldOf(otherOf(item.side)), speed));
         if (item.kind === "foot") later(dur(impact), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
       }
+      // 울프: 제트 라이징이 들어가면 부딪히는 순간 상대 카드를 아래에서 긁어 올린다.
+      for (const claw of plan && cardFx ? wolfJudged(payload) : []) {
+        later(dur(impact), () => playClaw(claw.other, fieldOf(otherOf(claw.side)), speed, claw.pattern));
+      }
       const finisher =
         plan && cardFx
           ? ultimateHitCheck(envelope, payload, me, impact, dur) ||
@@ -766,6 +778,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
 
     case "effect_resolved": {
       if (BALLARE_RIBBON_ENABLED && payload.ability_id === BALLARE_ABILITY) ballarePending = true;
+      // 처형의 밤: 그 턴 동안 붉은 밤(상태로 남지 않으므로 턴을 기억한다). 컷인이 끝날 무렵 바꾼다.
+      if (payload.ability_id === WOLF_EXECUTION_ABILITY && (actor === "p1" || actor === "p2")) {
+        const turn = envelope.state.turn;
+        later(cardFx && speed < 4 ? dur(1200) : 0, () => useExecutionNight.getState().mark(actor, turn));
+      }
       // 패왕포효권 -동- ①(방어되면 브레이크하고 500): 빔을 쏜 뒤에 브레이크 이동이 이어진다.
       if (cardFx && payload.ability_id === TAO_BEAM_ABILITY && (actor === "p1" || actor === "p2")) {
         const other = actor === "p1" ? "p2" : "p1";
@@ -812,6 +829,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 동시 콤보 정리(mutual)는 실제 콤보가 아니다.
       if (payload.mutual) return { envelope, ms: 0 };
       if (actor !== "p1" && actor !== "p2") return { envelope, ms: 0 };
+      // 펜리르 스틱스가 카운터·캐치 히트로 콤보를 열면 상대 배틀 존을 X자로 벤다(콤보 컷인과 함께).
+      {
+        const claw = cardFx ? wolfComboStart(envelope, actor, payload.source_card_instance_id) : null;
+        if (claw) playClaw(claw.other, actor === me ? "opp" : "me", speed, claw.pattern);
+      }
       // 일반 콤보의 시작 카드는 히트·카운터로 콤보 타임을 연 공격 기술(1콤보)이다. 특수 콤보는 시작 카드를 세지 않는다.
       // 합계에는 콤보 타임을 연 기술이 준 데미지부터 넣는다.
       comboStart(
@@ -834,6 +856,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (comboBeam && playBeam(comboBeam.own, comboBeam.other, actor === me ? "opp" : "me", speed)) {
         return { envelope, ms: Math.max(base, BEAM_MS + 200) };
       }
+      // 제트 라이징을 콤보로 쓰면 긁어 올린다
+      const comboClaw = cardFx ? wolfComboCard(envelope, actor, payload.card_instance_id) : null;
+      if (comboClaw && playClaw(comboClaw.other, actor === me ? "opp" : "me", speed, comboClaw.pattern)) {
+        return { envelope, ms: Math.max(base, CLAW_MS) };
+      }
       return { envelope, ms: base };
     }
 
@@ -843,6 +870,18 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         return { envelope, ms: 0 };
       }
       return { envelope, ms: comboEndCutIn(envelope, me, dur) };
+
+    // 처형의 밤으로 특수 승리: 달이 타오르고, 상대 필드 전체를 붉은 X자로 벤 뒤 컷인
+    case "game_finished": {
+      const winner = payload.winner;
+      if (payload.reason !== WOLF_EXECUTION_REASON || (winner !== "p1" && winner !== "p2")) return { envelope, ms: 0 };
+      const night = useExecutionNight.getState();
+      night.mark(winner, envelope.state.turn);
+      night.setFinale(winner);
+      if (!cardFx) return { envelope, ms: 0 };
+      playClaw(undefined, winner === me ? "opp" : "me", speed, "finale");
+      return { envelope, ms: 900 + wolfFinaleCutIn(envelope, winner, me, 900, dur) * 0.7 };
+    }
 
     case "catch_started":
       return { envelope, ms: speed >= 4 ? 0 : catchBanner(payload, actor === me, dur) };

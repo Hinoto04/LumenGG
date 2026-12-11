@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { PlayerState } from "./protocol";
+import type { PlayerState, Side } from "./protocol";
 
 /**
  * 패시브 배경 연출: 패시브 상태가 켜진 쪽 필드 뒤에 그 상태의 배경 이미지를 깐다.
@@ -20,7 +20,7 @@ interface BackdropRule {
   full?: number;
 }
 
-/** 위에 있을수록 먼저 고른다(조화 > 음·양, 위압 > 하울링). */
+/** 위에 있을수록 먼저 고른다(조화 > 음·양). 울프(하울링·위압)는 그림 대신 WolfScene이 그린다. */
 const RULES: BackdropRule[] = [
   { key: "harmony", slug: "tao_harmony", mode: "flag" },
   { key: "yin", slug: "tao_yin", mode: "flag" },
@@ -32,7 +32,6 @@ const RULES: BackdropRule[] = [
   { key: "advance_notice", slug: "kiss_notice", mode: "flag" },
   { key: "disaster_one", slug: "yohan_disaster_one", mode: "flag" },
   { key: "over_limit", slug: "nia_over_limit", mode: "flag" },
-  { key: "intimidation", slug: "wolf_intimidation", mode: "flag" },
   { key: "dark_night", slug: "rev_dark_night", mode: "flag" },
   { key: "down_stance", slug: "delphi_down_stance", mode: "flag" },
   { key: "blue_flame", slug: "muyoung_blue_flame", mode: "flag" },
@@ -40,7 +39,6 @@ const RULES: BackdropRule[] = [
   { key: "zero_suit", slug: "finf_zero_suit", mode: "flag" },
   { key: "frost", slug: "bukuki_frost", mode: "flag" },
   { key: "ember", slug: "rin_ember", mode: "count", full: 9 },
-  { key: "howling", slug: "wolf_howling", mode: "count", full: 5 },
   { key: "hidden_bond", slug: "viola_hidden_bond", mode: "count", full: 3 },
   { key: "spider_token", slug: "jezebel_spider", mode: "count", full: 8 },
 ];
@@ -98,6 +96,43 @@ export function taoMode(player: PlayerState): TaoMode | null {
   }
   return null;
 }
+
+/**
+ * 울프 장면(PassiveBackdrop의 WolfScene): 하울링 카운터는 상흔으로 세고, 위압·처형의 밤이면 달이 뜬 밤이 된다.
+ * 하울링·위압 둘 다 passive_state에 없으면(울프가 아니면) null.
+ */
+export interface WolfState {
+  howling: number;
+  night: "blue" | "red" | null;
+}
+export function wolfState(player: PlayerState, side: Side, turn: number, nights: Partial<Record<Side, number>>): WolfState | null {
+  const howling = entryOf(player, "howling");
+  const intimidation = entryOf(player, "intimidation");
+  if (!howling && !intimidation) return null;
+  const execution = nights[side] === turn;
+  return {
+    howling: howling ? Math.max(0, Math.min(5, countOf(howling))) : 0,
+    night: execution ? "red" : ON.has(intimidation?.value) ? "blue" : null,
+  };
+}
+
+/**
+ * 처형의 밤(DFR-AT-019 ①)은 상태가 아니라 「이번 턴 종료 시까지」 걸리는 효과라 상태에 남지 않는다.
+ * 효과가 발동한 턴을 기억해 두고, 그 턴 동안 배경을 붉은 밤으로 둔다.
+ * finale: 그 효과로 특수 승리했을 때 달이 크게 타오르는 연출(쪽).
+ */
+interface ExecutionNight {
+  nights: Partial<Record<Side, number>>;
+  finale: Side | null;
+  mark: (side: Side, turn: number) => void;
+  setFinale: (side: Side | null) => void;
+}
+export const useExecutionNight = create<ExecutionNight>((set) => ({
+  nights: {},
+  finale: null,
+  mark: (side, turn) => set((state) => ({ nights: { ...state.nights, [side]: turn } })),
+  setFinale: (finale) => set({ finale }),
+}));
 
 /** 특성이 무효인 동안 패시브 배경 진하기에 곱하는 값 */
 const NEGATED_STRENGTH = 0.3;

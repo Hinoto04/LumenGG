@@ -329,7 +329,7 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
       className={`field ${mine ? "field-me" : "field-opp"} ${negated ? "is-traits-negated" : ""}`}
       aria-label={mine ? t("내 필드") : t("상대 필드")}
     >
-      <PassiveBackdrop player={player} mine={mine} negated={negated} />
+      <PassiveBackdrop player={player} side={side} turn={envelope.state.turn} mine={mine} negated={negated} />
       {/* 가로 화면: 캐릭터 패널(가운데 선 쪽) · 패시브·얼티밋(배틀존 옆). 세로 화면에서는 감싸지 않은 것처럼 놓인다. */}
       <div className="field-lead">
         <Portrait

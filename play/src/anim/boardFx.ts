@@ -550,3 +550,67 @@ export function clearBoardFx() {
   cleanups.forEach((fn) => fn());
   cleanups = [];
 }
+
+// ---------------------------------------------------------------------------- 울프
+
+export const CLAW_MS = 900;
+
+/**
+ * 울프의 발톱(wolf_claw: 세 줄 발톱 자국, 왼쪽→오른쪽으로 긁은 모양).
+ * - x: 펜리르 스틱스가 콤보로 이어졌다. 상대 배틀 존을 두 번 교차해 X자로 벤다.
+ * - up: 제트 라이징이 들어갔다. 상대 카드를 아래에서 위로 긁어 올린다.
+ * - finale: 처형의 밤 특수 승리. 상대 필드 전체를 붉은 X자로 크게 벤다.
+ * 긁고 지나간 자리는 푸른 상흔으로 잠시 남았다 사라진다. 했으면 true.
+ */
+export function playClaw(targetId: string | undefined, fallback: "me" | "opp", speed: number, pattern: "x" | "up" | "finale"): boolean {
+  const field = pattern === "finale" ? document.querySelector<HTMLElement>(`.field-${fallback}`)?.getBoundingClientRect() : null;
+  const rect = field && field.width > 0 ? field : cardRect(targetId) ?? zoneRect(fallback);
+  if (!rect) return false;
+  const k = 1 / Math.max(speed, 1);
+  const c = centerOf(rect);
+  const strokes =
+    pattern === "up"
+      ? [{ angle: -78, delay: 0, length: rect.height * 1.9, thick: rect.width * 0.95 }]
+      : pattern === "x"
+        ? [
+            { angle: 38, delay: 0, length: Math.hypot(rect.width, rect.height) * 1.5, thick: rect.width * 0.8 },
+            { angle: 142, delay: 200, length: Math.hypot(rect.width, rect.height) * 1.5, thick: rect.width * 0.8 },
+          ]
+        : [
+            { angle: 24, delay: 0, length: rect.width * 0.75, thick: rect.height * 0.9 },
+            { angle: 156, delay: 260, length: rect.width * 0.75, thick: rect.height * 0.9 },
+          ];
+  strokes.forEach((stroke) => {
+    const claw = sprite({
+      name: "wolf_claw",
+      x: c.x,
+      y: c.y,
+      width: stroke.length,
+      height: stroke.thick,
+      angle: stroke.angle,
+      glow: true,
+      className: `is-claw ${pattern === "finale" ? "is-finale" : ""}`,
+    });
+    const start = stroke.delay * k;
+    const total = (pattern === "finale" ? 1700 : 1300) * k;
+    // 애니메이션의 filter가 CSS filter를 덮으므로 특수 승리의 붉은 색조는 여기서 함께 건다.
+    const tint = pattern === "finale" ? " hue-rotate(160deg) saturate(1.8)" : "";
+    at(start, () => {
+      // 그림의 왼쪽(꼬리)부터 오른쪽(발톱 끝)으로 그어지며 지나간다. 지나간 자리는 옅은 상흔으로 남는다.
+      claw.animate(
+        [
+          { opacity: 1, clipPath: "inset(0 100% 0 0)", filter: `brightness(2.4)${tint}` },
+          { opacity: 1, clipPath: "inset(0 0% 0 0)", filter: `brightness(1.8)${tint}`, offset: 0.16 },
+          { opacity: 0.55, clipPath: "inset(0 0% 0 0)", filter: `brightness(1)${tint}`, offset: 0.4 },
+          { opacity: 0.4, clipPath: "inset(0 0% 0 0)", filter: `brightness(0.9)${tint}`, offset: 0.75 },
+          { opacity: 0, clipPath: "inset(0 0% 0 0)", filter: `brightness(0.8) blur(3px)${tint}` },
+        ],
+        { duration: total, easing: "ease-out", fill: "forwards" },
+      );
+      const rad = (stroke.angle * Math.PI) / 180;
+      at(total * 0.12, () => jolt(cardElement(targetId), Math.cos(rad) * 12, Math.sin(rad) * 12, 380 * k));
+    });
+    remove(claw, start + total + 60);
+  });
+  return true;
+}

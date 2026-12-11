@@ -21,6 +21,12 @@
 | 패왕포효권 -발- | 방어할 때 부딪히는 순간 내 배틀 존 앞에 젤리 두 손이 펼쳐지고 푸른 선이 소용돌이치며 퍼진다 | `tao_paw`(좌우로 두 번)·`tao_guard_ripple` |
 | 패왕포효권 -동- | 히트·카운터·콤보, ① 발동 때 카드가 살짝 물러났다가 상대에게 빔. ①이면 빔 뒤에 브레이크 | `tao_beam` |
 
+| 울프 하울링 | 필드 오른쪽 빈 자리에 푸른 상흔으로 카운터를 센다. 1~4개는 세로, 5개째는 네 줄을 가로로 긋는다 | `wolf_scar` |
+| 울프 위압 | 상흔이 지워지고 푸른 밤하늘이 깔리며 달이 뜬다. 꺼지면 달이 지고 배경이 사라진다 | 배경 `backdrops/wolf_night_blue`·`wolf_moon` |
+| 처형의 밤 | 발동하면 얼티밋 컷인 뒤 그 턴 동안 붉은 밤으로(위압 중이면 색만 바뀌고, 아니면 달이 뜨며 켜진다) | 배경 `backdrops/wolf_night_red`·`wolf_moon` |
+| 펜리르 스틱스 | 콤보로 이어지면(카운터·캐치 히트) 상대 배틀 존을 X자로 베어 긁고 푸른 상흔이 남는다 | `wolf_claw` |
+| 제트 라이징 | 히트·카운터 때 상대 카드를 아래에서 위로 긁어 올리고 푸른 상흔이 남는다 | `wolf_claw` |
+
 - 하지 않기로 한 것: 아리나 바트망·씬 녹턴 연출, 캐릭터가 들어간 컷인 그림·영상, 매혹 자물쇠, 은연 문장 그림.
   (`viola_charm_lock`·`viola_bond_crest`는 만들었지만 쓰지 않는다.)
 - 변환: `.venv\Scripts\python.exe scripts\build_effects.py` → `play/public/effects/`. 쓰는 그림 목록은 스크립트의 `TARGETS`.
@@ -286,5 +292,73 @@ No text, letters, numbers, logos, frames or borders.
 ```
 Wide image, 21:9. Pure black background (#000000) everywhere.
 A single massive energy beam fired horizontally from the left edge toward the right, filling the whole width: a blinding white core, wrapped in swirling layers of pale sky-blue and lavender light that twist around it like a whirlwind, with thin dark ink-brush streaks spiraling along it. The beam starts wide and flared at the left and keeps a strong, slightly widening shape to the right edge, about one third of the image height thick.
+No text, letters, numbers, logos, frames or borders.
+```
+
+## 울프
+
+색: 위압·하울링은 차가운 파랑(하늘·은청), 처형의 밤은 진홍·자주(카드 DFR-AT-019 일러: 커다란 보름달, 진홍 구름, 첨탑 실루엣, 박쥐).
+
+제미나이에 파일 하나만 넣어 다섯 장을 한 번에 만들 때는 [`docs/gemini/WOLF_IMAGES.md`](gemini/WOLF_IMAGES.md)를 쓴다(아래 프롬프트와 같은 내용, 카드 일러 첨부 없이 말로 설명).
+
+### 하울링 — 다섯 줄 상흔
+
+필드 오른쪽 빈 자리(배틀 존과 덱 사이)에 상흔 그림 한 장(`wolf_scar`)을 여러 번 쓴다. 카운터를 얻으면 위에서 아래로 그어지고(1~4개째는 세로로 나란히), 5개째는 네 줄을 가로지르며 그어진다. 카운터를 쓰면 상흔이 흐려지며 사라진다.
+
+### 위압·처형의 밤 — 달이 뜨는 밤
+
+위압이 켜지면 상흔이 지워지고, 하늘 배경(`wolf_night_blue`)이 서서히 깔리며 달(`wolf_moon`)이 아래에서 떠오른다. 꺼지면 달이 지고 배경이 사라진다.
+처형의 밤이 발동하면 얼티밋 컷인 뒤 하늘이 붉은 그림(`wolf_night_red`)으로 바뀌고 달도 붉게 물든다. 효과가 끝나는 턴 끝에 원래대로 돌아간다.
+달은 흰 그림 한 장을 코드가 파랑·빨강으로 물들인다. 두 하늘 그림은 **구도가 같아야** 색만 바뀌는 것처럼 보인다(빨강을 먼저 만들고, 그 그림을 첨부해 파랑으로 바꿔 달라고 한다).
+
+### 펜리르 스틱스·제트 라이징 — 긁기
+
+발톱 자국 그림(`wolf_claw`) 한 장을 돌려 쓴다. 펜리르 스틱스는 두 번 교차해 X자로, 제트 라이징은 아래에서 위로 긁어 올린다. 긁힌 자리는 잠시 푸른 상흔으로 남았다 사라진다.
+
+| 파일 | 넣는 곳 | 바탕 | 비율 | 첨부 |
+|---|---|---|---|---|
+| `wolf_night_red` 붉은 밤하늘 | `play/backdrops-src/` | 어두운 하늘(검정에 가깝게) | 21:9 | DFR-AT-019 일러 |
+| `wolf_night_blue` 푸른 밤하늘 | `play/backdrops-src/` | 같음 | 21:9 | 위에서 만든 `wolf_night_red` |
+| `wolf_moon` 보름달 | `play/effects-src/` | 검정 | 1:1 | DFR-AT-019 일러(달 부분, 선택) |
+| `wolf_scar` 상흔 한 줄 | `play/effects-src/` | 검정 | 9:16(세로) | — |
+| `wolf_claw` 발톱 자국 | `play/effects-src/` | 검정 | 21:9(가로) | — |
+
+`wolf_night_red`
+
+```
+Ultra-wide image, 21:9. A dark gothic night sky as a game background, seen from a high rooftop: deep crimson and wine-purple clouds drifting across a near-black sky, thin silhouettes of gothic spires, towers and broken rooftops along the bottom edge in solid black, a few small black bats flying in the distance, faint glowing red mist low between the towers.
+Do NOT draw a moon. Keep the area around 70% from the left, at mid height, open dark sky with a soft red glow, because a large moon will be placed there.
+The middle of the image stays dark and calm so cards and text on top remain readable. Mostly dark, glowing colors only in the clouds and mist.
+No characters, no people, no wolves. No text, letters, logos, frames or borders.
+```
+
+`wolf_night_blue`(만든 `wolf_night_red`를 첨부)
+
+```
+Recreate the attached image with exactly the same composition, shapes, clouds, spires and bats, changing only the color palette: replace all crimson, red and purple tones with cold icy blue, steel blue and pale cyan, like a freezing moonlit night. Keep the black silhouettes and the dark sky. Keep the empty open area around 70% from the left where a moon will be placed.
+No moon, no characters. No text, letters, logos, frames or borders.
+```
+
+`wolf_moon`
+
+```
+Square image, 1:1. Pure black background (#000000) everywhere.
+A huge full moon in the exact center, filling about 70% of the image: pale silver-white, softly glowing, with faint gray craters and a gentle halo of white light around its edge that fades into the black. Neutral white and gray only, no color tint.
+No clouds in front of it, no bats, no silhouettes. No text, letters, numbers, logos, frames or borders.
+```
+
+`wolf_scar`
+
+```
+Tall portrait image, 9:16. Pure black background (#000000) everywhere.
+A single fresh claw gash torn vertically down the middle, like a deep scratch ripped into the darkness by a wolf's claw: a long, thin, jagged slash, sharp and narrow at both ends and slightly wider in the middle, glowing icy blue and white from inside with a cold cyan rim of light, tiny torn edges and a few small sparks. Slightly curved, top to bottom, filling about 85% of the image height.
+No text, letters, numbers, logos, frames or borders.
+```
+
+`wolf_claw`
+
+```
+Wide image, 21:9. Pure black background (#000000) everywhere.
+Three parallel claw slash marks swept horizontally across the image from left to right, as if a giant wolf claw just raked through the air: three long, thin, slightly curved glowing streaks of icy blue and white light, evenly spaced, each sharp at its tip on the right and frayed into fading cyan light trails at the left, with a few torn sparks.
 No text, letters, numbers, logos, frames or borders.
 ```

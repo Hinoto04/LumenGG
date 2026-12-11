@@ -34,6 +34,9 @@ TARGETS = {
     'tao_paw': (480, True),
     'tao_guard_ripple': (720, False),
     'tao_beam': (1400, True),
+    'wolf_moon': (720, False),
+    'wolf_scar': (360, True),
+    'wolf_claw': (1200, True),
 }
 
 # 좌우를 뒤집을 그림(코드는 그림의 왼쪽 끝이 출발점이라고 본다).

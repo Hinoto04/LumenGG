@@ -1,7 +1,21 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { backdropFor, backdropUrl, bondDue, FOCUS, TALL_VARIANTS, taoMode, useBackdropSettings, type Backdrop, type TaoMode } from "../backdrops";
-import type { PlayerState } from "../protocol";
+import { effectUrl } from "../anim/boardFx";
+import {
+  backdropFor,
+  backdropUrl,
+  bondDue,
+  FOCUS,
+  TALL_VARIANTS,
+  taoMode,
+  useBackdropSettings,
+  useExecutionNight,
+  wolfState,
+  type Backdrop,
+  type TaoMode,
+  type WolfState,
+} from "../backdrops";
+import type { PlayerState, Side } from "../protocol";
 import { playFxSound } from "../sound/sfx";
 
 /**
@@ -12,8 +26,10 @@ import { playFxSound } from "../sound/sfx";
 const TALL_RATIO = 2.2;
 
 /** 필드 뒤에 까는 패시브 배경. 클릭·드래그를 가로채지 않고, 상태가 바뀌면 천천히 교차한다. */
-export function PassiveBackdrop({ player, mine, negated }: { player: PlayerState; mine?: boolean; negated?: boolean }) {
+export function PassiveBackdrop({ player, side, turn, mine, negated }: { player: PlayerState; side: Side; turn: number; mine?: boolean; negated?: boolean }) {
   const enabled = useBackdropSettings((state) => state.enabled);
+  const nights = useExecutionNight((state) => state.nights);
+  const wolf = enabled ? wolfState(player, side, turn, nights) : null;
   const backdrop = enabled ? backdropFor(player, negated) : null;
   const bond = player.passive_state?.hidden_bond;
   const bondCount = bond && typeof bond === "object" ? Number((bond as { count?: unknown; value?: unknown }).count ?? (bond as { value?: unknown }).value) : NaN;
@@ -37,6 +53,7 @@ export function PassiveBackdrop({ player, mine, negated }: { player: PlayerState
         {backdrop && <BackdropImage key={`${backdrop.id}-${tall}`} backdrop={backdrop} tall={tall} />}
       </AnimatePresence>
       {enabled && <TaoMarks mode={taoMode(player)} dim={!!negated} />}
+      {wolf && <WolfScene wolf={wolf} side={side} dim={!!negated} />}
       {enabled && Number.isFinite(bondCount) && <BondLights count={Math.max(0, Math.min(BOND_SLOTS, bondCount))} due={bondDue(player)} dim={!!negated} />}
     </div>
   );
@@ -139,6 +156,93 @@ function TaoMarks({ mode, dim }: { mode: TaoMode | null; dim: boolean }) {
       ))}
     </div>
   );
+}
+
+/*
+ * 울프: 하울링 카운터는 필드 오른쪽 빈 자리의 푸른 상흔으로 센다(1~4개째는 세로로 나란히, 5개째는 네 줄을 가로지른다).
+ * 위압이면 상흔이 지워지고 푸른 밤하늘이 깔리며 달이 떠오른다. 처형의 밤이 발동한 턴에는 붉은 밤이 된다.
+ * 그림(wolf_scar·wolf_moon·wolf_night_*)이 아직 없으면 CSS로 그린 대체 모양을 쓴다.
+ */
+const SCAR_SLOTS = 5;
+
+function WolfScene({ wolf, side, dim }: { wolf: WolfState; side: Side; dim: boolean }) {
+  const finale = useExecutionNight((state) => state.finale === side);
+  return (
+    <div className={`wolf-scene ${dim ? "is-dim" : ""}`}>
+      <AnimatePresence>{!wolf.night && <WolfScars key="scars" count={wolf.howling} />}</AnimatePresence>
+      <AnimatePresence>{wolf.night && <WolfNight key="night" tone={wolf.night} finale={finale} />}</AnimatePresence>
+    </div>
+  );
+}
+
+function WolfScars({ count }: { count: number }) {
+  return (
+    <motion.div
+      className="wolf-scars"
+      // 위압으로 한꺼번에 지워질 때: 확 밝아졌다가 흩어진다
+      exit={{ opacity: [1, 1, 0], filter: ["brightness(1) blur(0px)", "brightness(2.4) blur(0px)", "brightness(1) blur(6px)"] }}
+      transition={{ duration: 0.7, times: [0, 0.25, 1] }}
+    >
+      {Array.from({ length: SCAR_SLOTS }, (_, index) => (
+        <AnimatePresence key={index}>
+          {index < count && (
+            <motion.span
+              className={`wolf-scar ${index === SCAR_SLOTS - 1 ? "is-cross" : `is-${index}`}`}
+              // 위에서 아래로 그어진다(가로 상흔은 돌려 놓았으므로 왼쪽에서 오른쪽으로)
+              initial={{ clipPath: "inset(0% 0% 100% 0%)", opacity: 1, filter: "brightness(2.2)" }}
+              animate={{ clipPath: "inset(0% 0% 0% 0%)", opacity: 1, filter: "brightness(1)" }}
+              exit={{ opacity: 0, filter: "brightness(2) blur(4px)" }}
+              transition={{ clipPath: { duration: 0.32, ease: [0.5, 0, 0.2, 1] }, filter: { duration: 0.9 }, opacity: { duration: 0.5 } }}
+            >
+              <FxImage name="wolf_scar" fallback="wolf-scar-line" />
+            </motion.span>
+          )}
+        </AnimatePresence>
+      ))}
+    </motion.div>
+  );
+}
+
+function WolfNight({ tone, finale }: { tone: "blue" | "red"; finale: boolean }) {
+  return (
+    <motion.div
+      className={`wolf-night is-${tone}`}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      // 꺼질 때는 달이 먼저 지고 하늘이 뒤따라 사라진다
+      exit={{ opacity: 0, transition: { duration: 1.1, delay: 0.7 } }}
+      transition={{ duration: 1.2, ease: "easeOut" }}
+    >
+      <SkyImage slug="wolf_night_blue" tone="blue" visible={tone === "blue"} />
+      <SkyImage slug="wolf_night_red" tone="red" visible={tone === "red"} />
+      <motion.div
+        className="wolf-moon-rise"
+        initial={{ y: "75%", opacity: 0 }}
+        animate={{ y: "0%", opacity: 1 }}
+        exit={{ y: "75%", opacity: 0 }}
+        transition={{ duration: 1.8, ease: [0.2, 0.7, 0.3, 1], delay: 0.3 }}
+      >
+        <span className={`wolf-moon ${finale ? "is-finale" : ""}`}>
+          <FxImage name="wolf_moon" fallback="wolf-moon-disc" />
+        </span>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+/** 하늘 그림 두 장을 겹쳐 두고 색(위압 파랑 ↔ 처형의 밤 빨강)만 교차한다 */
+function SkyImage({ slug, tone, visible }: { slug: string; tone: "blue" | "red"; visible: boolean }) {
+  const [missing, setMissing] = useState(false);
+  const style = { opacity: visible ? 1 : 0 };
+  if (missing) return <i className={`wolf-sky wolf-sky-fallback is-${tone}`} style={style} />;
+  return <img className="wolf-sky" src={backdropUrl(slug)} alt="" draggable={false} style={style} onError={() => setMissing(true)} />;
+}
+
+/** 연출 그림(effects/). 아직 없으면 CSS 대체 모양 */
+function FxImage({ name, fallback }: { name: string; fallback: string }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) return <i className={fallback} />;
+  return <img src={effectUrl(name)} alt="" draggable={false} onError={() => setMissing(true)} />;
 }
 
 /** 매튜드 은연 카운터 상한 */

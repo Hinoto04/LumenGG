@@ -476,6 +476,8 @@ export const EN: Record<string, string> = {
   "어쌔신 · 데미지 +300": "Assassin · Damage +300",
   "합계 {n}": "Total {n}",
   "팜므파탈": "Femme Fatale",
+  "처형의 밤": "Night of Execution",
+  "특수 승리": "Special Victory",
   "특성 무효": "Traits negated",
   "효과음": "Sound effects",
   "히트": "Hit",

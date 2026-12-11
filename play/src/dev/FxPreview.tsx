@@ -2,6 +2,7 @@ import { useState } from "react";
 import { pushEnvelope, pushEvents } from "../anim/playback";
 import { perspective, usePlay } from "../store";
 import { BALLARE_RIBBON_ENABLED } from "../anim/cardFx";
+import { useExecutionNight } from "../backdrops";
 import type { BoardCard, GameEvent, PlayEnvelope, Side } from "../protocol";
 
 /**
@@ -41,6 +42,7 @@ function battleIds(envelope: PlayEnvelope, me: Side) {
 export function FxPreview() {
   const envelope = usePlay((state) => state.envelope);
   const [open, setOpen] = useState(true);
+  const nights = useExecutionNight((state) => state.nights);
   if (!envelope?.state?.players) return null;
   const { me } = perspective(envelope);
   const { mine, theirs, rival } = battleIds(envelope, me);
@@ -159,6 +161,30 @@ export function FxPreview() {
   };
   const TAO_LABEL = { yin: "음", yang: "양", harmony: "조화" } as const;
 
+  /** 내 쪽을 울프로 만든다(하울링·위압 패시브 상태, 배틀 카드 코드). 바꾼 상태를 돌려준다 */
+  const wolfState = envelope.state.players[me]?.passive_state ?? {};
+  const howlingNow = Number((wolfState.howling as { count?: number } | undefined)?.count ?? 0);
+  const intimidationNow = (wolfState.intimidation as { value?: unknown } | undefined)?.value === true;
+  const asWolf = (patch: { howling?: number; intimidation?: boolean; code?: string } = {}) => {
+    const next = structuredClone(envelope);
+    const player = next.state.players[me]!;
+    player.character = { ...(player.character ?? {}), id: 5, name: "울프" } as typeof player.character;
+    const howling = patch.howling ?? howlingNow;
+    const intimidation = patch.intimidation ?? intimidationNow;
+    player.passive_state = {
+      ...(player.passive_state ?? {}),
+      howling: { count: howling, value: howling },
+      intimidation: { value: intimidation },
+    } as typeof player.passive_state;
+    const card = player.zones.battle?.[0] as Record<string, unknown> | undefined;
+    if (card && patch.code) card.code = patch.code;
+    usePlay.getState().setEnvelope(next);
+    return next;
+  };
+  const wolfEvents = (next: PlayEnvelope, events: Record<string, unknown>[]) =>
+    play(next, events as unknown as Omit<GameEvent, "seq">[]);
+  const executionOn = nights[me] === envelope.state.turn;
+
   if (!open) {
     return (
       <button type="button" className="fx-preview-toggle" onClick={() => setOpen(true)}>
@@ -210,6 +236,66 @@ export function FxPreview() {
       </button>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={taoBeamEffect}>
         패왕포효권 -동- ①(빔, 브레이크 이동은 생략)
+      </button>
+      <b className="fx-preview-group">울프</b>
+      <button type="button" onClick={() => asWolf({ howling: (howlingNow + 1) % 6, intimidation: false })}>
+        하울링 {howlingNow} → {(howlingNow + 1) % 6}
+      </button>
+      <button type="button" className={intimidationNow ? "is-on" : ""} onClick={() => asWolf({ howling: 0, intimidation: !intimidationNow })}>
+        위압 {intimidationNow ? "끄기" : "켜기"}
+      </button>
+      <button
+        type="button"
+        className={executionOn ? "is-on" : ""}
+        onClick={() => {
+          if (executionOn) {
+            useExecutionNight.getState().mark(me, -1);
+            return;
+          }
+          wolfEvents(asWolf(), [
+            { type: "effect_resolved", actor: me, payload: { ability_id: "dfr-at-019-n1", card_label: "처형의 밤", effect_label: "이번 턴 상대 체력 500 이하로 만들면 승리" } },
+          ]);
+        }}
+      >
+        처형의 밤 {executionOn ? "끄기(턴 넘김)" : "발동"}
+      </button>
+      <button
+        type="button"
+        disabled={!canBattle}
+        title={battleHint}
+        onClick={() =>
+          wolfEvents(asWolf({ code: "ST5-004" }), [
+            { type: "combo_started", actor: me, payload: { source_card_instance_id: mine, special: false } },
+            { type: "combo_ended", actor: me, payload: { used: [] } },
+          ])
+        }
+      >
+        펜리르 스틱스 콤보(X자)
+      </button>
+      <button
+        type="button"
+        disabled={!canBattle}
+        title={battleHint}
+        onClick={() =>
+          wolfEvents(asWolf({ code: "AWL-AT-038" }), [
+            {
+              type: "battle_judged",
+              actor: "system",
+              payload: {
+                cards: { [me]: { card_code: "AWL-AT-038", card_instance_id: mine }, [rival]: { card_code: "", card_instance_id: theirs } },
+                result: { [me]: "hit", [rival]: "failed_defense" },
+              },
+            },
+          ])
+        }
+      >
+        제트 라이징 히트(긁어 올림)
+      </button>
+      <button
+        type="button"
+        onClick={() => wolfEvents(asWolf(), [{ type: "game_finished", actor: "system", payload: { winner: me, reason: "card_effect:dfr-at-019" } }])}
+      >
+        처형의 밤 특수 승리
       </button>
       {!canBattle && <small>{battleHint}</small>}
     </div>
