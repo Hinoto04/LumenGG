@@ -554,7 +554,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         });
       }
       players[to].zones[toZone].push(moved);
-      return { envelope, ms: getCard ? 1250 : 560 };
+      // 다음 이동은 앞 카드가 커진 채로 머무는 동안 보이고 나서 시작한다(겹쳐도 작아지는 동안만).
+      return { envelope, ms: getCard ? 1250 : 1000 };
     }
 
     case "card_visibility_changed": {

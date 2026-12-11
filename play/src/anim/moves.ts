@@ -21,7 +21,10 @@ interface PlannedMove {
 }
 
 const FLIGHT_MS = 380;
-const POP_MS = 300;
+/** 도착 영역 위에서 커지기 · 커진 채로 머물기(카드를 알아볼 시간) · 작아지기 */
+const GROW_MS = 160;
+const HOLD_MS = 650;
+const SHRINK_MS = 200;
 /** 더미 위에 내려앉을 때 유령 카드의 폭 */
 const PILE_CARD_WIDTH = 64;
 /** 커질 때 적어도 이 폭까지 키운다 */
@@ -166,8 +169,10 @@ function play(move: PlannedMove, speed: number) {
   if (target) target.style.visibility = "hidden";
 
   const flight = from ? FLIGHT_MS / speed : 0;
-  const pop = POP_MS / speed;
-  const total = flight + pop + (target ? 0 : 160 / speed);
+  const grow = GROW_MS / speed;
+  const hold = HOLD_MS / speed;
+  const shrink = SHRINK_MS / speed;
+  const total = flight + grow + hold + shrink + (target ? 0 : 160 / speed);
   const start = from
     ? {
         translate: `${from.left + from.width / 2 - (to.left + to.width / 2)}px ${from.top + from.height / 2 - (to.top + to.height / 2)}px`,
@@ -176,12 +181,13 @@ function play(move: PlannedMove, speed: number) {
     : { translate: "0 0", scale: "0.85" };
   // 루멘 띠·리스트처럼 작은 카드도 눈에 띄도록 작을수록 더 크게 키운다(폭 약 70px까지).
   const peak = Math.min(2.4, Math.max(1.3, POP_TARGET_WIDTH / to.width));
-  // 구간마다 속도 곡선을 따로 준다: 날아가기 → 커지기 → 작아지기(→ 더미면 사라지기).
+  // 구간마다 속도 곡선을 따로 준다: 날아가기 → 커지기 → 커진 채로 머물기 → 작아지기(→ 더미면 사라지기).
   const frames: Keyframe[] = [
     { ...start, opacity: 1, offset: 0, easing: "cubic-bezier(0.25, 0.8, 0.3, 1)" },
     { translate: "0 0", scale: "1", opacity: 1, offset: flight / total, easing: "ease-out" },
-    { translate: "0 0", scale: String(peak), opacity: 1, offset: (flight + pop * 0.45) / total, easing: "ease-in-out" },
-    { translate: "0 0", scale: "1", opacity: 1, offset: (flight + pop) / total, easing: "ease-in" },
+    { translate: "0 0", scale: String(peak), opacity: 1, offset: (flight + grow) / total, easing: "linear" },
+    { translate: "0 0", scale: String(peak), opacity: 1, offset: (flight + grow + hold) / total, easing: "ease-in-out" },
+    { translate: "0 0", scale: "1", opacity: 1, offset: (flight + grow + hold + shrink) / total, easing: "ease-in" },
   ];
   if (!target) frames.push({ translate: "0 0", scale: "0.9", opacity: 0, offset: 1 });
   const animation = ghost.animate(frames, { duration: total, fill: "forwards" });
