@@ -309,10 +309,11 @@ interface FieldProps {
 /** 매혹이 놓여 서로의 특성이 무효가 되는 순간 한 번 소리를 낸다(두 필드 중 내 쪽에서만). 처음 그릴 때는 내지 않는다. */
 function useCharmSound(negated: boolean, mine: boolean) {
   const previous = useRef(negated);
+  const cardFx = useFx((s) => s.cardFx);
   useEffect(() => {
-    if (mine && negated && !previous.current) playFxSound("viola_charm");
+    if (cardFx && mine && negated && !previous.current) playFxSound("viola_charm");
     previous.current = negated;
-  }, [negated, mine]);
+  }, [negated, mine, cardFx]);
 }
 
 function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) {
@@ -446,6 +447,7 @@ function Piles({
   negated?: boolean;
 }) {
   const setOpenZone = usePlay((s) => s.setOpenZone);
+  const cardFx = useFx((s) => s.cardFx);
   const ultimateHandlers = useCardHandlers(side, "ultimate", actions, onAction);
   const passiveHandlers = useCardHandlers(side, "passive", actions, onAction);
   const envelope = usePlay((s) => s.envelope);
@@ -477,7 +479,7 @@ function Piles({
             >
               <Card card={shown[0]} size="mini" {...handlers(shown[0], index)} />
               {/* 매혹: 서로의 특성이 무효인 동안 카드는 흑백, 위로 하트 연기가 피어오른다 */}
-              {zone === "passive" && negated && (
+              {zone === "passive" && negated && cardFx && (
                 <span className="pile-charm" role="img" aria-label={t("특성 무효")}>
                   <img src={effectUrl("viola_charm_smoke")} alt="" draggable={false} />
                 </span>

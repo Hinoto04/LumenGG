@@ -467,6 +467,7 @@ export const EN: Record<string, string> = {
   "효과로 배틀이 끝나 캐치 생략": "Catch skipped: an effect ended the battle",
   "효과를 선택하세요": "Choose an effect",
   "패시브 배경 연출": "Passive backdrops",
+  "카드 효과 연출": "Card effect animations",
   "밤의 장막": "Veil of Night",
   "서로 FP 0 · 이번 턴 종료": "Both FP 0 · Turn ends",
   "라스트 워드": "Last Word",

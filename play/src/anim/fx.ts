@@ -104,6 +104,19 @@ interface FxStore {
   /** 재생 속도 */
   speed: PlaybackSpeed;
   setSpeed: (speed: PlaybackSpeed) => void;
+  /** 카드 전용 연출(얼티밋 컷인, 밤의 장막 같은 효과 연출, 블랙 다트·니들 스파이크, 매혹 하트 연기). 기본 켬 */
+  cardFx: boolean;
+  setCardFx: (on: boolean) => void;
+}
+
+const CARD_FX_KEY = "lumen-play-card-fx";
+
+function storedCardFx(): boolean {
+  try {
+    return localStorage.getItem(CARD_FX_KEY) !== "0";
+  } catch {
+    return true;
+  }
 }
 
 function storedSpeed(): PlaybackSpeed {
@@ -135,6 +148,15 @@ export const useFx = create<FxStore>((set) => ({
       /* 저장 못 해도 이번 접속에는 적용된다 */
     }
     set({ speed });
+  },
+  cardFx: storedCardFx(),
+  setCardFx: (cardFx) => {
+    try {
+      localStorage.setItem(CARD_FX_KEY, cardFx ? "1" : "0");
+    } catch {
+      /* 저장 못 해도 이번 접속에는 적용된다 */
+    }
+    set({ cardFx });
   },
 }));
 

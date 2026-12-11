@@ -175,10 +175,23 @@ function ScreenSection({ envelope, onLog }: { envelope: PlayEnvelope | null; onL
             ))}
           </div>
         </div>
+        <CardFxToggle />
         <BackdropToggle />
         <SoundSettings />
       </section>
     </>
+  );
+}
+
+/** 얼티밋 컷인, 카드별 효과 연출(밤의 장막, 블랙 다트 등). 끄면 일반 효과 팝업·판정 연출만 나온다. */
+function CardFxToggle() {
+  const cardFx = useFx((s) => s.cardFx);
+  const setCardFx = useFx((s) => s.setCardFx);
+  return (
+    <label className="menu-row menu-toggle">
+      <span>{t("카드 효과 연출")}</span>
+      <input type="checkbox" checked={cardFx} onChange={(event) => setCardFx(event.target.checked)} />
+    </label>
   );
 }
 

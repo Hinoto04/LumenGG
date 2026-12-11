@@ -476,6 +476,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
   const payload = event.payload as Record<string, unknown>;
   const actor = event.actor as Side;
   const dur = (ms: number) => ms / Math.max(speed, 1);
+  // 카드 전용 연출: 메뉴에서 껐거나 따라잡는 중(4배속)이면 하지 않는다.
+  const cardFx = speed < 4 && useFx.getState().cardFx;
   // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
   if (speed < 4) soundForEvent(event, base, me);
 
@@ -488,7 +490,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       ballarePending = false;
       if (payload.restarted && phase === "ready" && ballare) {
         // 화면은 아직 이전 페이즈를 강조하고 있다: 그 자리에서 천 띠가 강조 표시를 레디로 옮긴다.
-        if (speed < 4 && playRibbonToReady(PHASE_ORDER.indexOf("ready"), speed)) {
+        if (cardFx && playRibbonToReady(PHASE_ORDER.indexOf("ready"), speed)) {
           envelope.state.phase = phase;
           return { envelope, ms: RIBBON_MS - 300 };
         }
@@ -655,7 +657,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 수비·특수 얼티밋은 공개될 때 컷인(둘 다면 우선권 쪽 하나만). 공격 얼티밋은 판정에서 들어갔을 때 띄운다.
       // 따라잡는 중에는 건너뛴다.
       let cutin = 0;
-      if (speed < 4) {
+      if (cardFx) {
         const order = envelope.state.priority_player === "p2" ? (["p2", "p1"] as const) : (["p1", "p2"] as const);
         for (const side of order) {
           if (!revealed.includes(side)) continue;
@@ -674,7 +676,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const plan = clashPlan((payload.result ?? {}) as Partial<Record<Side, string>>);
       const shownPause = showedSpeed ? 700 : 150;
       // 블랙 다트·니들 스파이크가 방어를 무시하고 들어가면, 돌진 전에 보드 위 그림 연출을 먼저 한다.
-      const pierce = plan && speed < 4 ? violaPierce(payload) : null;
+      const pierce = plan && cardFx ? violaPierce(payload) : null;
       let pierceMs = 0;
       if (pierce) {
         pierceMs = pierce.kind === "dart" ? DART_MS : NEEDLE_MS;
@@ -694,7 +696,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 공격 얼티밋 적중, 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 하나만 띄운다.
       const impact = pause + CLASH_MS * 0.45;
       const finisher =
-        plan && speed < 4
+        plan && cardFx
           ? ultimateHitCheck(envelope, payload, me, impact, dur) ||
             executionCheck(envelope, payload, me, impact, dur)
           : 0;
@@ -741,7 +743,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 발동한 카드를 잠깐 크게 띄운다. 따라잡는 중(4배속)이거나 카드를 알 수 없으면 효과문 띠만 보여 준다.
       const card = speed < 4 ? activationCard(envelope, payload, side) : null;
       // 전용 연출이 있는 효과(밤의 장막, 라스트 워드)는 카드 팝업 대신 화면 연출로 보여 준다.
-      if (speed < 4 && side !== "system") {
+      if (cardFx && side !== "system") {
         const special = abilityCutIn(envelope, payload.ability_id, side, card, me, dur);
         if (special) return { envelope, ms: special - 300 };
       }
