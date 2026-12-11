@@ -4,6 +4,7 @@ import { useFx, type PlaybackSpeed } from "../anim/fx";
 import { LogPanel } from "./LogPanel";
 import { setLogOpen, usePanels } from "./PanelToggle";
 import { SoundSettings } from "./SoundSettings";
+import { useBackdropSettings } from "../backdrops";
 import { FINISH_REASONS } from "../labels";
 import { currentTarget, useLive } from "../net/live";
 import type { PlayEnvelope } from "../protocol";
@@ -174,9 +175,21 @@ function ScreenSection({ envelope, onLog }: { envelope: PlayEnvelope | null; onL
             ))}
           </div>
         </div>
+        <BackdropToggle />
         <SoundSettings />
       </section>
     </>
+  );
+}
+
+/** 패시브 상태(리타 레기온 축복 등)에 맞춰 필드 뒤에 까는 배경 그림 */
+function BackdropToggle() {
+  const { enabled, setEnabled } = useBackdropSettings();
+  return (
+    <label className="menu-row menu-toggle">
+      <span>{t("패시브 배경 연출")}</span>
+      <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+    </label>
   );
 }
 

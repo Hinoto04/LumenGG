@@ -466,6 +466,7 @@ export const EN: Record<string, string> = {
   "효과 선택 제한": "Effect choice time limit",
   "효과로 배틀이 끝나 캐치 생략": "Catch skipped: an effect ended the battle",
   "효과를 선택하세요": "Choose an effect",
+  "패시브 배경 연출": "Passive backdrops",
   "효과음": "Sound effects",
   "히트": "Hit",
   "속도": "Speed",

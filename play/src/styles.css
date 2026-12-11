@@ -54,6 +54,8 @@ button {
   height: 100dvh;
   position: relative;
   overflow: hidden;
+  /* 패시브 배경(z-index: -1)이 .app 배경 위, 보드 아래에 그려지도록 쌓임 맥락을 여기서 끊는다 */
+  isolation: isolate;
   font-size: clamp(12px, calc(var(--cw) * 0.15), 26px);
   background:
     radial-gradient(ellipse 70% 40% at 50% 100%, rgba(224, 180, 91, 0.06), transparent 70%),
@@ -116,6 +118,46 @@ button {
   min-height: 0;
   padding: 0.5em 0;
   position: relative;
+}
+
+/*
+ * 패시브 배경 연출(backdrops.ts). 필드 뒤 화면 폭 전체에 깔고, 가장자리는 마스크로 흐린다.
+ * 그림은 검은 바탕 위의 빛이라 screen 합성으로 검은 부분이 사라지고 빛만 남는다.
+ */
+.passive-backdrop {
+  position: absolute;
+  inset: 0 calc(-1 * var(--gutter));
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  mix-blend-mode: screen;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%, #000 78%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 22%, #000 78%, transparent);
+}
+
+.passive-backdrop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  /* 카드·글자보다 튀지 않게 한 단계 누른다 */
+  filter: saturate(0.85) brightness(0.8);
+}
+
+/*
+ * 세로 화면에서 넓은 그림을 쓸 때: 좌우가 잘리지 않게 폭에 맞춰 줄여 세로 가운데에 둔다.
+ * 그림 자체의 위아래 끝(불꽃처럼 끝까지 밝은 그림)이 가로줄로 끊겨 보이지 않도록 그림 경계에서 흐린다.
+ */
+.passive-backdrop-img.is-contain {
+  inset: auto;
+  top: 50%;
+  left: 0;
+  height: auto;
+  translate: 0 -50%;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 20%, #000 80%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 20%, #000 80%, transparent);
 }
 
 /* 왼쪽 열: 캐릭터 패널은 바깥쪽, 패시브·얼티밋은 배틀존 쪽. 둘 다 가운데 선에 붙인다. */
