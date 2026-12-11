@@ -1074,3 +1074,29 @@ class RevealedHandCardStaysKnownTests(SimpleTestCase):
         engine.move_card('secret-card', 'battle', reason='ready')
         engine.set_card_visibility('secret-card', False)
         self.assertNotIn('publicly_known', engine._find_card('secret-card'))
+
+
+class StatChangeSourceCardTests(SimpleTestCase):
+    """HP·FP 변화 이벤트는 원인 카드를 알려 준다(대전 화면이 그 카드 자리에서 숫자를 띄운다)."""
+
+    def setup_engine(self):
+        starter = attack('stat-source', 'p1', frame=5)
+        state = base_state([], [])
+        state['players']['p1']['zones']['battle'] = [starter]
+        return AutomaticGameEngine.initialize(state, ruleset(starter), seed='stat-source')
+
+    def last_event(self, engine, event_type):
+        return [event for event in engine.events if event['type'] == event_type][-1]
+
+    def test_damage_and_fp_carry_source_card(self):
+        engine = self.setup_engine()
+        context = {'controller': 'p1', 'source_card_instance_id': 'stat-source'}
+        engine.deal_damage('p2', 300, source='effect', context=context)
+        engine.change_fp('p1', 2, source='effect', context=context)
+        self.assertEqual(self.last_event(engine, 'hp_changed')['payload']['source_card_instance_id'], 'stat-source')
+        self.assertEqual(self.last_event(engine, 'fp_changed')['payload']['source_card_instance_id'], 'stat-source')
+
+    def test_change_without_source_card_keeps_old_payload(self):
+        engine = self.setup_engine()
+        engine.change_fp('p1', 2, source='combo_cleanup')
+        self.assertNotIn('source_card_instance_id', self.last_event(engine, 'fp_changed')['payload'])

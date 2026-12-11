@@ -5,6 +5,7 @@ import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } 
 import { perspective, usePlay } from "../store";
 import { addFloat, clearFx, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
+import { flyStat } from "./stats";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
 import { soundForEvent } from "../sound/events";
 import { plainMarkup } from "../markup";
@@ -435,6 +436,17 @@ function applyStatEvent(envelope: PlayEnvelope, type: string, payload: Record<st
   return false;
 }
 
+/** 콤보 타임 중 FP 변화(엔진 change_fp/set_fp의 source): 콤보 기술 사용, 콤보 타임 종료 초기화 */
+const COMBO_FP_SOURCES = new Set(["combo", "combo_cleanup", "mutual_combo_cleanup"]);
+
+/** HP·FP 변화의 원인 카드와 그 카드가 지금 있는 영역 */
+function statSource(envelope: PlayEnvelope, payload: Record<string, unknown>) {
+  const id = payload.source_card_instance_id;
+  if (id == null || id === "") return { sourceId: null, sourceZone: null };
+  const found = locate(envelope, id);
+  return { sourceId: String(id), sourceZone: found ? { owner: found.side, zone: String(found.zone) } : null };
+}
+
 function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { envelope: PlayEnvelope; ms: number } {
   const event = base.mode === "manual" ? adaptManual(rawEvent, base) : rawEvent;
   const envelope = clone(base, event.seq);
@@ -630,8 +642,12 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     case "hp_changed": {
       if (!players[actor]) return { envelope, ms: 0 };
       const amount = Number(payload.amount ?? 0);
+      const before = players[actor].hp;
       players[actor].hp = Number(payload.after ?? players[actor].hp);
-      addFloat({ side: actor, text: `${amount > 0 ? "+" : ""}${amount}`, tone: amount < 0 ? "damage" : "heal" });
+      // 원인 카드 자리에서 숫자를 크게 띄워 체력으로 날려 보낸다(anim/stats.ts). 원인을 모르면 초상 위에 띄운다.
+      const arrive = flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, ...statSource(envelope, payload), speed });
+      if (arrive) return { envelope, ms: arrive + 350 };
+      addFloat({ side: actor, text: String(Math.abs(amount)), tone: amount < 0 ? "damage" : "heal" });
       if (amount < 0) shake(actor);
       return { envelope, ms: 650 };
     }
@@ -639,7 +655,12 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     case "fp_changed": {
       if (!players[actor]) return { envelope, ms: 0 };
       const amount = Number(payload.amount ?? 0);
+      const before = players[actor].fp;
       players[actor].fp = Number(payload.after ?? players[actor].fp);
+      // 콤보 타임에 얻은 FP는 콤보 타임이 끝나면 초기화되므로 얻을 때도, 초기화될 때도 연출하지 않는다.
+      if (COMBO_FP_SOURCES.has(String(payload.source ?? ""))) return { envelope, ms: 0 };
+      const arrive = flyStat({ side: actor, kind: "fp", before, after: players[actor].fp, ...statSource(envelope, payload), speed });
+      if (arrive) return { envelope, ms: arrive + 150 };
       addFloat({ side: actor, text: `FP ${amount > 0 ? "+" : ""}${amount}`, tone: "fp" });
       return { envelope, ms: 380 };
     }

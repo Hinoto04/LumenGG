@@ -362,6 +362,12 @@ def _fp_value(value):
     return 0
 
 
+
+def _source_card_payload(context):
+    """HP·FP 변화 이벤트에 원인 카드를 붙인다(대전 화면이 그 카드 자리에서 숫자를 띄운다)."""
+    instance_id = (context or {}).get('source_card_instance_id')
+    return {'source_card_instance_id': instance_id} if instance_id else {}
+
 class AutomaticGameEngine:
     """Ruleset-pinned automatic simulator engine."""
 
@@ -8308,7 +8314,10 @@ class AutomaticGameEngine:
             )
             after = min(after, maximum)
         self.state['players'][side]['hp'] = after
-        self.emit('hp_changed', side, {'before': before, 'after': after, 'amount': after - before, 'source': source})
+        self.emit('hp_changed', side, {
+            'before': before, 'after': after, 'amount': after - before, 'source': source,
+            **_source_card_payload(context),
+        })
         if context is not None:
             self._fire('hp_changed', {**fast_deepcopy(context), 'player': side, 'amount': after - before})
         if self.is_waiting:
@@ -8367,6 +8376,7 @@ class AutomaticGameEngine:
             self.state['players'][side]['hp'] = after
             self.emit('hp_changed', side, {
                 'before': before, 'after': after, 'amount': -actual, 'source': item.get('source'),
+                **_source_card_payload(item.get('context')),
             })
             item['stage'] = 'after_hp'
             if not item.get('shield_only'):
@@ -8404,7 +8414,10 @@ class AutomaticGameEngine:
         after = _number(value)
         self.state['players'][side]['fp'] = after
         if before != after:
-            self.emit('fp_changed', side, {'before': before, 'after': after, 'amount': after - before, 'source': source})
+            self.emit('fp_changed', side, {
+                'before': before, 'after': after, 'amount': after - before, 'source': source,
+                **_source_card_payload(context),
+            })
             if context is not None:
                 self._fire('fp_changed', {**fast_deepcopy(context), 'player': side, 'amount': after - before})
         return after

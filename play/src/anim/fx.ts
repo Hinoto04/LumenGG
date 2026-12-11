@@ -50,6 +50,11 @@ interface FxStore {
   activation: Activation | null;
   /** side → 마지막으로 맞은 시각 id. 값이 바뀌면 초상이 흔들린다. */
   shake: Partial<Record<Side, number>>;
+  /**
+   * "p1.hp"처럼 플레이어·수치별로, 날아가는 숫자가 도착하기 전까지 초상에 보여 줄 값(anim/stats.ts).
+   * pending은 아직 도착하지 않은 숫자 개수.
+   */
+  statHold: Record<string, { value: number; pending: number }>;
   /** 재생 중인지(조작을 막고 '진행 중' 표시) */
   playing: boolean;
   /** 화면에 올릴 더 새 서버 상태가 기다리는 중(이벤트 재생 전후). 이 동안 보이는 타이머는 지난 것이다. */
@@ -75,6 +80,7 @@ export const useFx = create<FxStore>((set) => ({
   ribbon: null,
   activation: null,
   shake: {},
+  statHold: {},
   playing: false,
   behind: false,
   speed: storedSpeed(),
@@ -93,7 +99,7 @@ export const fxId = () => nextId++;
 
 const timers = new Set<ReturnType<typeof setTimeout>>();
 
-function later(ms: number, run: () => void) {
+export function later(ms: number, run: () => void) {
   const timer = setTimeout(() => {
     timers.delete(timer);
     run();
@@ -142,5 +148,6 @@ export function clearFx() {
   timers.forEach(clearTimeout);
   timers.clear();
   clearClash();
-  useFx.setState({ banner: null, floats: [], ribbon: null, activation: null });
+  useFx.setState({ banner: null, floats: [], ribbon: null, activation: null, statHold: {} });
+  if (typeof document !== "undefined") document.querySelectorAll(".stat-fly").forEach((element) => element.remove());
 }

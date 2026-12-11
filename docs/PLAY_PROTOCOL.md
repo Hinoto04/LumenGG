@@ -144,7 +144,7 @@ GET simulator/<view_token>/card-metadata/?ids=109,110   (최대 200개)
 | `phase_started` | `phase`, `turn` |
 | `card_moved` | `card_instance_id`, `from_player`, `from_zone`, `to_player`, `to_zone`, `reason`, `card_label` |
 | `battle_revealed`, `battle_judged` | 양쪽 배틀 카드, 판정 결과 |
-| `hp_changed`, `fp_changed` | `before`, `after`, `amount`, `source` |
+| `hp_changed`, `fp_changed` | `before`, `after`, `amount`, `source`, `source_card_instance_id`(원인 카드를 알 때만) |
 | `damage_dealt` | `target`, `amount`, `source` |
 | `card_broken` | `card_instance_id`, `reason` |
 | `game_finished` | 승자, 사유 |
@@ -502,7 +502,7 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 | `battle_judged` | FP로 줄어든 판정 속도를 카드에 표시한 뒤 두 배틀 카드의 돌진 연출(`anim/clash.ts`): 히트·잡기는 맞은 수비 카드, 카운터는 끊긴 공격 카드를 흑백으로 바꾸며 돌진, 상쇄는 가운데서 부딪혀 튕김, 가드당함은 부딪혀 튕겨 나옴, 회피는 지나치고 비킴, 같은 속도는 서로 맞음. 돌진(`rush`)과 부딪히는 순간 판정 소리. 흑백은 다음 페이즈까지 |
 | `combo_started` | 판정 때 FP로 줄여 보인 속도를 FP 전 속도로 되돌린다 |
 | `combo_card_used` | 콤보로 잇는 기술의 대미지(콤보 보정 포함)를 카드에 표시 |
-| `hp_changed`, `fp_changed` | 초상 위 숫자, HP 바 변화, 피격 시 흔들림 |
+| `hp_changed`, `fp_changed` | 원인 카드 자리에 숫자를 크게 띄워 초상의 HP·FP로 날려 보내고, 도착하면 값을 세어 바꾸며 HP 게이지를 닳게 한다. 원인 카드를 모르면 초상 위 숫자. 피격 시 흔들림 |
 | `effect_resolved` | 발동한 카드를 보드 위 자리에서 크게 띄워 빛나게 하고 효과문을 곁들인다(내 효과는 왼쪽, 상대 효과는 오른쪽, 세로 화면은 가운데). 따라잡는 중(4배속)이거나 카드를 알 수 없으면 효과문 띠만 보여 준다 |
 | `combo_started`, `catch_started` | "콤보!", "캐치!" 배너 |
 

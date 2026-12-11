@@ -393,6 +393,11 @@ button {
   background: linear-gradient(90deg, #2fd58a, #9be15d);
 }
 
+/* 데미지로 닳은 부분: 잠깐 붉게 남았다가 따라 줄어든다 */
+.hp-bar i.hp-trail {
+  background: linear-gradient(90deg, #ff8a6b, #ff5a6e);
+}
+
 .hp-bar b {
   position: relative;
   display: block;
@@ -1640,6 +1645,40 @@ button {
   inset: 0;
   z-index: 19;
   pointer-events: none;
+}
+
+/* HP·FP 변화 숫자(anim/stats.ts): 원인 카드 자리에서 크게 떴다가 초상의 숫자로 날아간다 */
+.stat-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+}
+
+.stat-fly {
+  position: fixed;
+  font-size: clamp(2.2rem, 5vmin, 3.6rem);
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+  -webkit-text-stroke: 0.04em rgba(0, 0, 0, 0.75);
+  paint-order: stroke fill;
+  text-shadow: 0 0.06em 0.35em rgba(0, 0, 0, 0.85);
+  translate: -50% -50%;
+}
+
+.stat-fly.tone-damage {
+  color: #ff5a6e;
+  font-size: clamp(2.6rem, 6.5vmin, 4.4rem);
+}
+
+.stat-fly.tone-heal {
+  color: #7cf0a0;
+}
+
+.stat-fly.tone-fp {
+  color: var(--accent-2);
 }
 
 .move-layer > .card {

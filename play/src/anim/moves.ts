@@ -39,10 +39,23 @@ function visible(element: Element | null | undefined): element is HTMLElement {
   return rect.width > 0 && rect.height > 0;
 }
 
-function cardElement(instanceId: string | null): HTMLElement | null {
+function cardElement(instanceId: string | null, owner?: Side, zone?: ZoneName): HTMLElement | null {
   if (!instanceId) return null;
   const all = document.querySelectorAll<HTMLElement>(`[data-instance-id="${CSS.escape(instanceId)}"]`);
-  return [...all].find(visible) ?? null;
+  return [...all].find((element) => visible(element) && (!zone || inZone(element, owner!, zone))) ?? null;
+}
+
+/** 이 영역(주인·존)에 그려진 카드인지. 떠나는 중인 옛 자리의 카드(사라지는 연출 중)를 도착 카드로 착각하지 않게 한다. */
+function inZone(element: HTMLElement, owner: Side, zone: ZoneName): boolean {
+  const area = element.closest<HTMLElement>("[data-drop-zone]");
+  return !!area && area.dataset.dropZone === zone && area.dataset.dropOwner === owner;
+}
+
+/** 뒷면으로 들어간 카드(상대가 레디한 카드 등)는 표식이 없으므로 그 영역에 마지막으로 그려진 뒷면 카드를 쓴다. */
+function lastHiddenCard(zone: HTMLElement | null): HTMLElement | null {
+  if (!zone) return null;
+  const cards = [...zone.querySelectorAll<HTMLElement>(".card.card-back:not([data-instance-id])")].filter(visible);
+  return cards[cards.length - 1] ?? null;
 }
 
 /** 영역 표식. 루멘은 가로 띠(카드)와 더미가 함께 있으므로 더미를 먼저 본다. */
@@ -53,7 +66,7 @@ function zoneElement(owner: Side, zone: ZoneName): HTMLElement | null {
   return all.find((element) => element.classList.contains("pile")) ?? all[0] ?? null;
 }
 
-function moveLayer(): HTMLDivElement {
+export function moveLayer(): HTMLDivElement {
   if (layer && layer.isConnected) return layer;
   layer = document.createElement("div");
   layer.className = "move-layer";
@@ -128,8 +141,11 @@ export function clearMoves(): void {
 }
 
 function play(move: PlannedMove, speed: number) {
-  const target = cardElement(move.instanceId);
-  const zone = target ? null : zoneElement(move.toOwner, move.toZone);
+  const area = zoneElement(move.toOwner, move.toZone);
+  const target =
+    cardElement(move.instanceId, move.toOwner, move.toZone) ??
+    (move.hidden && move.toZone !== "lumen" ? lastHiddenCard(area) : null);
+  const zone = target ? null : area;
   if (!target && !zone) return;
   const ghost = move.ghost ?? (target ? cloneCard(target) : move.hidden ? backCard() : null);
   if (!ghost || !ghost.animate) return;
@@ -191,7 +207,24 @@ function play(move: PlannedMove, speed: number) {
   ];
   if (!target) frames.push({ translate: "0 0", scale: "0.9", opacity: 0, offset: 1 });
   const animation = ghost.animate(frames, { duration: total, fill: "forwards" });
+  // 같은 영역에 카드가 더 들어오면(콤보 1·2콤보 등) 자리가 밀리므로 유령도 진짜 카드 자리를 따라간다.
+  let follow = 0;
+  if (target) {
+    const track = () => {
+      if (!target.isConnected) return;
+      const rect = target.getBoundingClientRect();
+      if (rect.width > 0) {
+        ghost.style.left = `${rect.left}px`;
+        ghost.style.top = `${rect.top}px`;
+        ghost.style.width = `${rect.width}px`;
+        ghost.style.height = `${rect.height}px`;
+      }
+      follow = requestAnimationFrame(track);
+    };
+    follow = requestAnimationFrame(track);
+  }
   const finish = () => {
+    cancelAnimationFrame(follow);
     ghost.remove();
     if (target) target.style.visibility = "";
   };

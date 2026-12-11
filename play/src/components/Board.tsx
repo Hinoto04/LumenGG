@@ -1,9 +1,10 @@
-import { AnimatePresence, motion, useAnimate } from "motion/react";
-import { useEffect, useMemo, type CSSProperties } from "react";
+import { AnimatePresence, animate as animateValue, motion, useAnimate } from "motion/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type Side, type ZoneName } from "../protocol";
 import { PHASE_LABELS, PHASE_ORDER, PILE_ZONES, SINGLE_ZONES, ZONE_LABELS } from "../labels";
 import { cardActions, indexActions, perspective, refKey, showCardInfo, usePlay, type ActionIndex } from "../store";
 import { useFx } from "../anim/fx";
+import { statKey } from "../anim/stats";
 import { Card } from "./Card";
 import { dragPlan, insideSource, targetAt } from "../dragMoves";
 import { isManual, submitAction, useLive } from "../net/live";
@@ -193,8 +194,13 @@ function Portrait({
     if (hit && scope.current) void animate(scope.current, { x: [0, -9, 8, -5, 3, 0] }, { duration: 0.42 });
   }, [hit, animate, scope]);
   const character = player.character ?? {};
+  // 날아오는 숫자(anim/stats.ts)가 닿기 전까지는 바뀌기 전 값을 보여 준다.
+  const heldHp = useFx((s) => s.statHold[statKey(side, "hp")]?.value);
+  const heldFp = useFx((s) => s.statHold[statKey(side, "fp")]?.value);
+  const hp = heldHp ?? player.hp;
+  const fp = heldFp ?? player.fp;
   const maxHp = Number(player.initial_hp ?? 5000) || 5000;
-  const hpRatio = Math.max(0, Math.min(1, player.hp / maxHp));
+  const hpRatio = Math.max(0, Math.min(1, hp / maxHp));
   const color = character.color ? String(character.color) : undefined;
   const face = character.icon_img || character.img;
   return (
@@ -229,12 +235,19 @@ function Portrait({
       </div>
       <div className="portrait-info">
         <span className="portrait-name">{String(character.name ?? player.name)}</span>
-        <div className="hp-bar" aria-label={`HP ${player.hp}`}>
-          <motion.i animate={{ width: `${hpRatio * 100}%` }} transition={{ duration: 0.5 }} />
-          <b>{player.hp}</b>
+        <div className="hp-bar" aria-label={`HP ${hp}`}>
+          {/* 닳은 만큼 잠깐 남았다가 따라 줄어드는 게이지 */}
+          <motion.i
+            className="hp-trail"
+            initial={false}
+            animate={{ width: `${hpRatio * 100}%` }}
+            transition={{ duration: 0.6, delay: 0.35, ease: "easeInOut" }}
+          />
+          <motion.i className="hp-fill" initial={false} animate={{ width: `${hpRatio * 100}%` }} transition={{ duration: 0.4, ease: "easeOut" }} />
+          <CountingNumber value={hp} />
         </div>
         <span className="fp" title="FP" data-tutorial={`${side}.fp`}>
-          FP <b>{player.fp}</b>
+          FP <CountingNumber value={fp} />
           {active && (
             <i className="priority-badge" data-tutorial="priority">
               {t("우선권")}
@@ -245,6 +258,40 @@ function Portrait({
       </div>
     </div>
   );
+}
+
+/** 값이 바뀌면 옛 값에서 새 값까지 숫자를 세어 바꾼다(HP 감소·FP 증감이 눈에 보이게). */
+function CountingNumber({ value }: { value: number }) {
+  const ref = useRef<HTMLElement>(null);
+  const shown = useRef(value);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const from = shown.current;
+    if (from === value) {
+      element.textContent = String(value);
+      return;
+    }
+    element.textContent = String(from);
+    const controls = animateValue(from, value, {
+      duration: Math.min(0.7, 0.25 + Math.abs(value - from) / 4000),
+      ease: "easeOut",
+      onUpdate: (current) => {
+        shown.current = Math.round(current);
+        element.textContent = String(shown.current);
+      },
+      onComplete: () => {
+        shown.current = value;
+      },
+    });
+    return () => {
+      controls.stop();
+      shown.current = value;
+      element.textContent = String(value);
+    };
+  }, [value]);
+  // 글자는 위 효과가 직접 쓴다(React가 다시 그려도 세는 도중 값으로 덮지 않게).
+  return <b ref={ref} />;
 }
 
 interface FieldProps {

@@ -1,0 +1,169 @@
+import type { Side } from "../protocol";
+import { later, shake, useFx } from "./fx";
+
+/**
+ * HP·FP 변화 연출. 변화를 일으킨 카드 자리(효과 발동 중이면 떠 있는 발동 카드)에 숫자를 크게 띄우고,
+ * 잠시 보여 준 뒤 초상의 HP·FP 숫자로 날려 보낸다. 숫자가 도착하는 순간 초상의 값이 줄거나 늘고
+ * HP 게이지가 닳는다(Board.tsx의 Portrait가 useFx.statHold를 본다).
+ * 원인 카드를 찾지 못하면(라운드 정리로 FP가 0이 되는 등) 날리지 않고 초상 값만 바꾼다.
+ */
+
+export type StatKind = "hp" | "fp";
+
+const POP_MS = 240;
+const HOLD_MS = 420;
+const FLIGHT_MS = 420;
+const FADE_MS = 140;
+
+export const statKey = (side: Side, kind: StatKind) => `${side}.${kind}`;
+
+function visible(element: Element | null | undefined): element is HTMLElement {
+  if (!element) return false;
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function statTarget(side: Side, kind: StatKind): HTMLElement | null {
+  const selector = kind === "hp" ? ".hp-bar b" : ".fp b";
+  return (
+    [...document.querySelectorAll<HTMLElement>(`.portrait.side-${side} ${selector}`)].find(
+      (element) => visible(element) && !element.closest(".move-layer, .fx-layer"),
+    ) ?? null
+  );
+}
+
+let layer: HTMLDivElement | null = null;
+
+/** 효과 발동 카드(.fx-layer)보다 위에 숫자를 그린다. */
+function statLayer(): HTMLDivElement {
+  if (layer && layer.isConnected) return layer;
+  layer = document.createElement("div");
+  layer.className = "stat-layer";
+  layer.setAttribute("aria-hidden", "true");
+  document.body.appendChild(layer);
+  return layer;
+}
+
+/**
+ * 숫자가 나오는 자리: 원인 카드가 보드에 그려져 있으면 그 카드(가드 데미지면 배틀 존의 그 카드),
+ * 장 수만 보이는 더미 등에 있으면 그 영역, 둘 다 없으면 화면 가운데 떠 있는 발동 카드.
+ */
+function sourceRect(sourceId: string | null, sourceZone: { owner: Side; zone: string } | null): DOMRect | null {
+  if (!sourceId) return null;
+  const card = [...document.querySelectorAll<HTMLElement>(`[data-instance-id="${CSS.escape(sourceId)}"]`)].find(
+    (element) => visible(element) && !element.closest(".fx-layer, .move-layer, .stat-layer"),
+  );
+  if (card) return card.getBoundingClientRect();
+  if (sourceZone) {
+    const zones = [
+      ...document.querySelectorAll<HTMLElement>(
+        `[data-drop-owner="${sourceZone.owner}"][data-drop-zone="${CSS.escape(sourceZone.zone)}"]`,
+      ),
+    ].filter(visible);
+    const zone = zones.find((element) => element.classList.contains("pile")) ?? zones[0];
+    if (zone) return zone.getBoundingClientRect();
+  }
+  const activation = useFx.getState().activation;
+  if (activation && String(activation.card.instance_id) === sourceId) {
+    const popup = document.querySelector(".fx-activation-card");
+    if (visible(popup)) return popup.getBoundingClientRect();
+  }
+  return null;
+}
+
+function hold(key: string, value: number) {
+  useFx.setState((state) => {
+    const entry = state.statHold[key];
+    return {
+      statHold: {
+        ...state.statHold,
+        [key]: entry ? { ...entry, pending: entry.pending + 1 } : { value, pending: 1 },
+      },
+    };
+  });
+}
+
+function release(key: string, value: number) {
+  useFx.setState((state) => {
+    const entry = state.statHold[key];
+    if (!entry) return {};
+    const rest = { ...state.statHold };
+    if (entry.pending <= 1) delete rest[key];
+    else rest[key] = { value, pending: entry.pending - 1 };
+    return { statHold: rest };
+  });
+}
+
+/** 숫자가 도착한 자리를 잠깐 튀게 한다. HP는 게이지째(숫자만 키우면 게이지 안에서 잘린다). */
+function bump(element: HTMLElement | null, kind: StatKind) {
+  const subject = kind === "hp" ? element?.parentElement : element;
+  const peak = kind === "hp" ? "1.12" : "1.45";
+  subject?.animate?.([{ scale: "1" }, { scale: peak }, { scale: "1" }], { duration: 360, easing: "ease-out" });
+}
+
+/**
+ * HP·FP 변화 하나를 연출한다. 숫자가 초상에 닿기까지 걸리는 시간(ms, 배속 반영 전)을 돌려준다.
+ * 연출하지 않으면 0.
+ */
+export function flyStat(change: {
+  side: Side;
+  kind: StatKind;
+  before: number;
+  after: number;
+  sourceId: string | null;
+  /** 원인 카드가 지금 있는 영역(보드에 카드가 그려지지 않는 더미일 때 쓴다) */
+  sourceZone?: { owner: Side; zone: string } | null;
+  speed: number;
+}): number {
+  const { side, kind, before, after, speed } = change;
+  const amount = after - before;
+  if (typeof document === "undefined" || !amount || speed >= 4) return 0;
+  const target = statTarget(side, kind);
+  const from = sourceRect(change.sourceId, change.sourceZone ?? null);
+  if (!target || !from) return 0;
+
+  const key = statKey(side, kind);
+  hold(key, before);
+
+  const number = document.createElement("div");
+  const tone = kind === "fp" ? "fp" : amount < 0 ? "damage" : "heal";
+  number.className = `stat-fly tone-${tone}`;
+  // HP는 부호 없이 색으로 구분한다(회복 초록, 피해 빨강). FP는 늘었는지 줄었는지 부호로 보여 준다.
+  number.textContent = kind === "fp" ? `FP ${amount > 0 ? "+" : ""}${amount}` : String(Math.abs(amount));
+  const startX = from.left + from.width / 2;
+  const startY = from.top + from.height / 2;
+  Object.assign(number.style, { left: `${startX}px`, top: `${startY}px` });
+  statLayer().appendChild(number);
+
+  const to = target.getBoundingClientRect();
+  const dx = to.left + to.width / 2 - startX;
+  const dy = to.top + to.height / 2 - startY;
+  const pop = POP_MS / speed;
+  const pause = HOLD_MS / speed;
+  const flight = FLIGHT_MS / speed;
+  const fade = FADE_MS / speed;
+  const total = pop + pause + flight + fade;
+  const arrive = pop + pause + flight;
+  const frames: Keyframe[] = [
+    { translate: "-50% -50%", scale: "0.4", opacity: 0, offset: 0, easing: "ease-out" },
+    { translate: "-50% -50%", scale: "1.2", opacity: 1, offset: (pop * 0.6) / total, easing: "ease-in-out" },
+    { translate: "-50% -50%", scale: "1", opacity: 1, offset: pop / total, easing: "linear" },
+    { translate: "-50% -50%", scale: "1", opacity: 1, offset: (pop + pause) / total, easing: "cubic-bezier(0.5, 0, 0.75, 0.6)" },
+    { translate: `calc(-50% + ${dx}px) calc(-50% + ${dy}px)`, scale: "0.4", opacity: 1, offset: arrive / total, easing: "linear" },
+    { translate: `calc(-50% + ${dx}px) calc(-50% + ${dy}px)`, scale: "0.3", opacity: 0, offset: 1 },
+  ];
+  const animation = number.animate?.(frames, { duration: total, fill: "forwards" });
+  const remove = () => number.remove();
+  if (animation) {
+    animation.onfinish = remove;
+    animation.oncancel = remove;
+  }
+  // 탭이 가려져 애니메이션이 멈춰도 숫자와 붙잡아 둔 값이 남지 않게 시간으로 정리한다.
+  later(total + 300, remove);
+  later(arrive, () => {
+    release(key, after);
+    if (kind === "hp" && amount < 0) shake(side);
+    bump(statTarget(side, kind), kind);
+  });
+  return arrive * speed;
+}
