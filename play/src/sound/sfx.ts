@@ -58,6 +58,8 @@ export const FX_SOUND_NAMES = [
 export type FxSoundName = (typeof FX_SOUND_NAMES)[number];
 
 const SETTINGS_KEY = "lumen-play-sound";
+/** 처음 켰을 때의 볼륨. 음원 효과음이 커서 낮춰 둔다(사용자가 바꾸면 그 값을 저장해 쓴다). */
+const DEFAULT_VOLUME = 0.3;
 
 interface SoundSettings {
   volume: number;
@@ -72,7 +74,7 @@ function loadSettings(): SoundSettings {
     if (raw && typeof raw === "object") {
       const volume = Number(raw.volume);
       return {
-        volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.6,
+        volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : DEFAULT_VOLUME,
         muted: !!raw.muted,
         ignoreSilentSwitch: !!raw.ignoreSilentSwitch,
       };
@@ -80,7 +82,7 @@ function loadSettings(): SoundSettings {
   } catch {
     /* 저장소를 못 쓰면 기본값 */
   }
-  return { volume: 0.6, muted: false, ignoreSilentSwitch: false };
+  return { volume: DEFAULT_VOLUME, muted: false, ignoreSilentSwitch: false };
 }
 
 interface SoundStore extends SoundSettings {
