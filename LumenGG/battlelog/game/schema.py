@@ -1194,6 +1194,15 @@ def _validate_effect(value, path, issues):
                     f'{path}.counter_exemption_on_source_break.counter',
                     '소비를 면제할 카운터 키가 필요합니다.',
                 )
+        granted_exemption = value.get('counter_exemption')
+        if granted_exemption is not None:
+            if not isinstance(granted_exemption, dict):
+                _issue(issues, f'{path}.counter_exemption', '카운터 소비 면제는 객체여야 합니다.')
+            elif not str(granted_exemption.get('counter') or '').strip():
+                _issue(
+                    issues, f'{path}.counter_exemption.counter',
+                    '소비를 면제할 카운터 키가 필요합니다.',
+                )
         replacement = value.get('effect_replacement')
         if replacement is not None:
             replacement_path = f'{path}.effect_replacement'

@@ -39518,7 +39518,7 @@ def _run_unc_at_037_play_scenario(
 def _run_unc_at_037_catch_scenario(
     definition, ability, card_snapshot, owner, *, event_type='hit',
     hidden_bond=1, include_matching=True, choose=None,
-    source_break_forbidden=False, opponent_combo=False,
+    source_break_forbidden=False, opponent_combo=False, break_source=False,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     engine, source, opposing, matching, unrelated, token = _unc_at_037_engine(
@@ -39533,6 +39533,20 @@ def _run_unc_at_037_catch_scenario(
         'opponent_card': engine._find_card(opposing['instance_id']),
     })
     engine._continue()
+    # ①은 캐치 기술을 고르기 전에 이 기술을 브레이크할지 묻는다.
+    asked_break = False
+    for _ in range(4):
+        decision = engine.engine_state.get('pending_decision') or {}
+        if decision.get('owner') != owner:
+            break
+        option_ids = [str(item.get('id')) for item in decision.get('options') or []]
+        if decision.get('kind') == 'effect_branch':
+            asked_break = option_ids == ['break', 'keep']
+            selected_branch = ['break' if break_source else 'keep']
+        else:
+            selected_branch = list(decision.get('default') or [])
+        engine._submit_decision(owner, decision['id'], selected_branch)
+        engine._continue()
     granted_before_combo = len(engine.engine_state.get('granted_catches') or [])
     combo_opened = False
     if opponent_combo:
@@ -39563,31 +39577,20 @@ def _run_unc_at_037_catch_scenario(
         (action.get('payload') or {}).get('card_instance_id')
         == token['instance_id'] for action in actions
     )
-    regular = [
-        action for action in matching_actions
-        if 'source_break_counter_exemption'
-        not in (action.get('payload') or {})
-    ]
-    exempt = [
-        action for action in matching_actions
-        if (action.get('payload') or {}).get(
-            'source_break_counter_exemption'
-        ) == 'hidden_bond'
-    ]
+    # 캐치 기술마다 「원본 브레이크」 변형을 따로 두지 않는다(브레이크는 먼저 물었다).
+    variant_count = sum(
+        'source_break_counter_exemption' in (action.get('payload') or {})
+        for action in actions
+    )
     candidates = []
-    if choose == 'normal_optional':
+    if choose == 'optional':
         candidates = [
-            action for action in regular
+            action for action in matching_actions
             if (action.get('payload') or {}).get('catch_rule_index') == 0
         ]
-    elif choose == 'exempt_optional':
+    elif choose == 'base':
         candidates = [
-            action for action in exempt
-            if (action.get('payload') or {}).get('catch_rule_index') == 0
-        ]
-    elif choose == 'exempt_base':
-        candidates = [
-            action for action in exempt
+            action for action in matching_actions
             if 'catch_rule_index' not in (action.get('payload') or {})
         ]
     selected = candidates[0] if candidates else None
@@ -39612,7 +39615,7 @@ def _run_unc_at_037_catch_scenario(
         ),
         'action_count': len(actions),
         'matching_action_count': len(matching_actions),
-        'regular_count': len(regular), 'exempt_count': len(exempt),
+        'asked_break': asked_break, 'variant_count': variant_count,
         'unrelated_offered': unrelated_offered,
         'token_offered': token_offered,
         'selected': choose if selected else None,
@@ -39659,13 +39662,8 @@ def _review_unc_at_037_definition(definition, card_snapshot, extra_root):
         'op': 'zone_count', 'player': {'controller': True},
         'zone': 'list', 'min': 1, 'where': catch_where,
     }
-    grant = {
-        'op': 'grant_catch', 'player': {'controller': True},
-        'allow_zones': ['list'], 'where': catch_where,
-        'counter_exemption_on_source_break': {
-            'counter': 'hidden_bond',
-        },
-    }
+    from .drafts import UNC_AT_037_CATCH_EFFECTS
+
     valid = bool(
         extra_root == {'play_condition', 'defense_rules'}
         and len(abilities) == 2
@@ -39690,14 +39688,14 @@ def _review_unc_at_037_definition(definition, card_snapshot, extra_root):
             'event': 'hit', 'events': ['hit', 'counter'],
         }
         and catch.get('condition') == catch_condition
-        and catch.get('effects') == [grant]
+        and catch.get('effects') == UNC_AT_037_CATCH_EFFECTS
     )
     if not valid:
         return DefinitionReview(
             False, False, [AbilityReview(
                 'unc-at-037', False,
                 reason=(
-                    '은연 사용 조건·10속도 회피·리스트 캐치·'
+                    '은연 사용 조건·10속도 회피·브레이크 여부 질문·리스트 캐치·'
                     '소스 브레이크 소비 면제 정의가 일치하지 않습니다.'
                 ),
             )],
@@ -39751,10 +39749,11 @@ def _review_unc_at_037_definition(definition, card_snapshot, extra_root):
             'owner-p1-normal-leg-doll-catch-spends-every-counter', 'p1',
             {
                 'event_type': 'hit', 'hidden_bond': 5,
-                'choose': 'normal_optional',
+                'choose': 'optional',
             },
             lambda result: (
-                result['selected'] == 'normal_optional'
+                result['asked_break']
+                and result['selected'] == 'optional'
                 and result['hidden_bond'] == 0
                 and result['cost_paid'] == 1
                 and result['cost_waived'] == 0
@@ -39766,10 +39765,12 @@ def _review_unc_at_037_definition(definition, card_snapshot, extra_root):
             'owner-p2-breaks-source-and-waives-all-hidden-bond-spends', 'p2',
             {
                 'event_type': 'counter', 'hidden_bond': 0,
-                'choose': 'exempt_optional',
+                'choose': 'optional', 'break_source': True,
             },
             lambda result: (
-                result['selected'] == 'exempt_optional'
+                result['asked_break']
+                and result['selected'] == 'optional'
+                and result['variant_count'] == 0
                 and result['hidden_bond'] == 0
                 and result['cost_paid'] == 0
                 and result['cost_waived'] == 1
@@ -39800,13 +39801,17 @@ def _review_unc_at_037_definition(definition, card_snapshot, extra_root):
             ),
         ),
         (
-            'unbreakable-source-hides-counter-exemption-actions', 'p1',
+            'unbreakable-source-catch-keeps-hidden-bond-cost', 'p1',
             {
-                'event_type': 'hit', 'hidden_bond': 1,
-                'source_break_forbidden': True,
+                'event_type': 'hit', 'hidden_bond': 5,
+                'source_break_forbidden': True, 'break_source': True,
+                'choose': 'optional',
             },
             lambda result: (
-                result['regular_count'] >= 1 and result['exempt_count'] == 0
+                result['selected'] == 'optional'
+                and result['source_zone'] != 'break'
+                and result['cost_paid'] == 1
+                and result['cost_waived'] == 0
             ),
         ),
         (

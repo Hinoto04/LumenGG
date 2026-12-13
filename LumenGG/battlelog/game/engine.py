@@ -6126,6 +6126,9 @@ class AutomaticGameEngine:
             return []
         if not self._limited_grant_available(catch, role):
             return []
+        counter_exemptions = (
+            set(counter_exemptions or ()) | self._granted_catch_counter_exemptions(catch)
+        ) or None
         options = []
         base_zones = set(catch.get('allow_zones') or ['hand'])
         for zone in self.state['players'][role]['zones']:
@@ -6219,6 +6222,12 @@ class AutomaticGameEngine:
                         ),
                     })
         return options
+
+    @staticmethod
+    def _granted_catch_counter_exemptions(catch):
+        """캐치를 줄 때 이미 정해진 카운터 소모 면제(나이트메어 주테: 먼저 브레이크했을 때)."""
+        counter_key = str(((catch or {}).get('counter_exemption') or {}).get('counter') or '')
+        return {counter_key} if counter_key else set()
 
     def _catch_source_break_exemption(self, role, catch):
         exemption = catch.get('counter_exemption_on_source_break') or {}
@@ -6355,7 +6364,7 @@ class AutomaticGameEngine:
         counter_exemptions = (
             {str(source_break_counter_exemption)}
             if source_break_counter_exemption else set()
-        )
+        ) | self._granted_catch_counter_exemptions(catch)
         if source_break_counter_exemption and not source_break_paid:
             exemption = self._catch_source_break_exemption(role, catch)
             if (

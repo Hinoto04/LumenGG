@@ -2517,6 +2517,9 @@ class EffectResolver:
                     effect.get('counter_exemption_on_source_break'),
                 ),
                 **({
+                    'counter_exemption': fast_deepcopy(effect['counter_exemption']),
+                } if effect.get('counter_exemption') else {}),
+                **({
                     'effect_replacement': fast_deepcopy(
                         effect.get('effect_replacement'),
                     ),

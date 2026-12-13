@@ -14763,9 +14763,15 @@ class AutomaticEngineTests(SimpleTestCase):
         catch_ability['condition']['where']['text_contains'] = (
             '[[state:hidden_bond]]'
         )
-        catch_ability['effects'][0]['where']['text_contains'] = (
-            '[[state:hidden_bond]]'
-        )
+        catch_ability['effects'] = [{
+            'op': 'grant_catch', 'player': {'controller': True},
+            'allow_zones': ['list'],
+            'where': {
+                'is_technique': True,
+                'text_contains': '[[state:hidden_bond]]',
+            },
+            'counter_exemption_on_source_break': {'counter': 'hidden_bond'},
+        }]
         release['cards']['UNC-AT-037']['effect_definition'] = definition
 
         engine = AutomaticGameEngine.initialize(

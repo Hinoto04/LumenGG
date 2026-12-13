@@ -3532,6 +3532,11 @@ class NightmareJeteSpendingCatchTests(SimpleTestCase):
             'source_card': source, 'opponent_card': opposing,
             'result': 'hit', 'source_battle_card_only': True,
         })
+        # 브레이크 여부를 먼저 묻는다. 브레이크하지 않으면 은연 소모 기술 중 은연으로 쓸 수 있는 것만 제시한다.
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual(decision['kind'], 'effect_branch')
+        engine._submit_decision('p1', decision['id'], ['keep'])
+        engine._continue()
         engine._open_catch_or_cleanup()
 
         offered = {
@@ -5058,3 +5063,87 @@ class DoppelschwerterZweiComboContinuesTests(SimpleTestCase):
             e['payload']['card_instance_id'] for e in engine.events
             if e['type'] == 'combo_card_used'
         ], ['zwei', 'boxer'])
+
+
+class NightmareJeteAsksBreakBeforeCatchTests(SimpleTestCase):
+    """나이트메어 주테 ①: 캐치 기술을 고르기 전에 브레이크 여부를 묻는다.
+
+    먼저 브레이크하므로 그 브레이크로 리스트에 보충된 은연 소모 기술도 은연을 소모하지 않고
+    캐치할 수 있다. 예전에는 캐치할 기술을 고른 뒤 브레이크해 보충된 기술을 고를 수 없었다.
+    """
+
+    def make_engine(self):
+        from .game.drafts import build_effect_draft
+
+        source = attack('jute', 'p1', code='UNC-AT-037', frame=12, damage=500)
+        opposing = attack('opposing', 'p2', code='OPPOSING', frame=13)
+        listed = attack('st6-005', 'p1', code='ST6-005', frame=9, damage=400)
+        listed['text'] = NightmareJeteSpendingCatchTests.CARD_TEXTS['ST6-005']
+        listed['face_up'] = True
+        side = attack('st6-008', 'p1', code='ST6-008', frame=12, damage=500)
+        side['text'] = NightmareJeteSpendingCatchTests.CARD_TEXTS['ST6-008']
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [source]
+        state['players']['p1']['zones']['list'] = [listed]
+        state['players']['p1']['zones']['side'] = [side]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        release = ruleset(source, opposing, listed, side)
+        release['cards']['UNC-AT-037']['effect_definition'] = build_effect_draft(
+            'UNC-AT-037', NIGHTMARE_JETE_TEXT,
+        )
+        for card in (listed, side):
+            release['cards'][card['code']]['effect_definition'] = build_effect_draft(
+                card['code'], card['text'],
+            )
+        engine = AutomaticGameEngine.initialize(state, release, seed='nightmare-jete-ask-break')
+        engine.state['phase'] = 'battle'
+        engine.change_counter('p1', 'hidden_bond', 1)
+        engine.engine_state['battle'] = {
+            'p1': {'card': copy.deepcopy(source), 'instance_id': source['instance_id']},
+            'p2': {'card': copy.deepcopy(opposing), 'instance_id': opposing['instance_id']},
+            'result': {'p1': 'hit', 'p2': 'countered'},
+        }
+        engine._fire('hit', {
+            'controller': 'p1', 'source_card_instance_id': source['instance_id'],
+            'source_card': source, 'opponent_card': opposing,
+            'result': 'hit', 'source_battle_card_only': True,
+        })
+        return engine
+
+    def answer(self, engine, selected):
+        decision = engine.engine_state['pending_decision']
+        engine._submit_decision('p1', decision['id'], selected)
+        engine._continue()
+
+    def catch_actions(self, engine):
+        engine._open_catch_or_cleanup()
+        return [a for a in engine.legal_actions('p1') if a['type'] == 'play_catch_card']
+
+    def test_break_first_allows_catching_replenished_card_without_hidden_bond(self):
+        engine = self.make_engine()
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual(decision['kind'], 'effect_branch')
+        self.assertEqual({o['id'] for o in decision['options']}, {'break', 'keep'})
+        self.answer(engine, ['break'])
+        self.assertEqual(engine._find_location('jute')[1], 'break')
+        # 브레이크 보충으로 사이드의 기술을 리스트에 넣는다.
+        self.answer(engine, ['st6-008'])
+        self.assertEqual(engine._find_location('st6-008')[1], 'list')
+        actions = self.catch_actions(engine)
+        offered = {a['payload']['card_instance_id'] for a in actions}
+        self.assertIn('st6-008', offered)
+        self.assertFalse(any('source_break_counter_exemption' in a['payload'] for a in actions))
+        nine = next(
+            a for a in actions
+            if a['payload']['card_instance_id'] == 'st6-008' and a['payload'].get('choice_speed') == 9
+        )
+        engine.submit_action('p1', nine['action_id'], command_id='catch')
+        self.assertEqual(engine.state['players']['p1']['passive_state']['hidden_bond']['count'], 1)
+
+    def test_keeping_source_spends_hidden_bond(self):
+        engine = self.make_engine()
+        self.answer(engine, ['keep'])
+        self.assertEqual(engine._find_location('jute')[1], 'battle')
+        actions = self.catch_actions(engine)
+        self.assertEqual({a['payload']['card_instance_id'] for a in actions}, {'st6-005'})

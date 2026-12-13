@@ -21,6 +21,53 @@ PROPHETES_HIDE_AT_TURN_END = {
 }
 
 
+def _unc_at_037_grant(exempt):
+    grant = {
+        'op': 'grant_catch', 'player': {'controller': True},
+        'allow_zones': ['list'],
+        'where': {'is_technique': True, 'consumes_counter': 'hidden_bond'},
+    }
+    if exempt:
+        grant['counter_exemption'] = {'counter': 'hidden_bond'}
+    return grant
+
+
+# 나이트메어 주테 ①: 캐치 기술을 고르기 전에 이 기술을 브레이크할지 묻는다. 먼저 브레이크하므로
+# 브레이크로 리스트에 보충된 기술도 은연을 소모하지 않고 캐치할 수 있다(Q&A 131).
+UNC_AT_037_CATCH_EFFECTS = [{
+    'op': 'choose_effect', 'player': {'controller': True},
+    'prompt': '나이트메어 주테를 브레이크할까요? 브레이크하면 캐치한 기술은 은연을 소모하지 않습니다.',
+    'default': 'keep',
+    'options': [
+        {
+            'id': 'break',
+            'label': '브레이크한다 (캐치한 기술은 은연을 소모하지 않음)',
+            'effects': [
+                {
+                    'op': 'break_card',
+                    'card_instance_id': {'path': 'context.source_card_instance_id'},
+                    'result_key': 'unc_at_037_broken',
+                },
+                {
+                    'op': 'conditional',
+                    'condition': {
+                        'op': 'gte',
+                        'left': {'op': 'selection_count', 'selection_key': 'unc_at_037_broken'},
+                        'right': 1,
+                    },
+                    'then': [_unc_at_037_grant(True)],
+                    'else': [_unc_at_037_grant(False)],
+                },
+            ],
+        },
+        {
+            'id': 'keep', 'label': '브레이크하지 않는다',
+            'effects': [_unc_at_037_grant(False)],
+        },
+    ],
+}]
+
+
 PMP_AT_043_STATE_LABELS = (
     ('saintess', '성녀: 사용 후 리스트 기술 2장 획득'),
     ('guardian', '가디언: 이 기술 데미지 +200'),
@@ -17887,15 +17934,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                     'zone': 'list', 'min': 1,
                     'where': copy.deepcopy(catch_where),
                 },
-                'effects': [{
-                    'op': 'grant_catch',
-                    'player': {'controller': True},
-                    'allow_zones': ['list'],
-                    'where': copy.deepcopy(catch_where),
-                    'counter_exemption_on_source_break': {
-                        'counter': 'hidden_bond',
-                    },
-                }],
+                'effects': copy.deepcopy(UNC_AT_037_CATCH_EFFECTS),
             },
         ]
     if normalized_code == 'UNC-AT-038':
