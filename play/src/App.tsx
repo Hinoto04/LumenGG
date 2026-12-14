@@ -17,6 +17,7 @@ import { CardInspector, Notice, ZoneSheet } from "./components/Overlays";
 import { isEmbedded } from "./dev/DevicePreview";
 import { FixtureBar } from "./dev/FixtureBar";
 import { FxPreview } from "./dev/FxPreview";
+import { FullscreenButton } from "./fullscreen";
 import { Lobby } from "./Lobby";
 import type { AppMode } from "./mode";
 import { connectLive, isPreparing, submitAction, useLive } from "./net/live";
@@ -25,8 +26,12 @@ import { actionSeat, indexActions, perspective, usePlay } from "./store";
 import { t } from "./i18n";
 
 export function App({ mode }: { mode: AppMode }) {
-  if (mode.kind === "lobby") return <Lobby />;
-  return <GameScreen mode={mode} />;
+  return (
+    <>
+      {mode.kind === "lobby" ? <Lobby /> : <GameScreen mode={mode} />}
+      <FullscreenButton lobby={mode.kind === "lobby"} />
+    </>
+  );
 }
 
 function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {

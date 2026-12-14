@@ -7013,3 +7013,42 @@ a.record-row:focus-visible {
 .board.is-practice .opp-hand {
   margin-top: calc(var(--cw) * -0.05);
 }
+
+/* 모바일 전체화면 버튼(fullscreen.tsx): 대전 화면에서는 메뉴 버튼(왼쪽 위) 오른쪽에 같은 모양으로 둔다.
+   로비에는 메뉴 버튼이 없으므로 오른쪽 위에 둔다. */
+.fullscreen-btn {
+  position: fixed;
+  top: 0.4em;
+  left: calc(var(--gutter) + 2.7em);
+  z-index: 39;
+  display: grid;
+  place-items: center;
+  width: 2.3em;
+  height: 2.3em;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(27, 27, 27, 0.72);
+  color: var(--muted);
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+.fullscreen-btn svg {
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fullscreen-btn.is-active {
+  color: var(--accent-2);
+}
+
+.fullscreen-btn.in-lobby {
+  left: auto;
+  right: var(--gutter);
+}
