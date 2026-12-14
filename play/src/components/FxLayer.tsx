@@ -1,3 +1,4 @@
+import { effectUrl } from "../anim/boardFx";
 import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { useFx, type Activation, type Float } from "../anim/fx";
@@ -28,6 +29,7 @@ export function FxLayer({ me }: { me: Side }) {
               <>
                 <span className="fx-banner-sub">{banner.title}</span>
                 <div className="fx-banner-card">
+                  {banner.backdrop && <img className="fx-banner-backdrop" src={effectUrl(banner.backdrop)} alt="" draggable={false} />}
                   <Card card={banner.card} size="large" detached />
                 </div>
                 {banner.sub && <strong>{banner.sub}</strong>}

@@ -1,6 +1,7 @@
 """카드 연출 그림 원본(play/effects-src/*.png) → play/public/effects/<이름>.webp
 
-- 검은 바탕 그림(빛·연기·균열): 그대로 줄인다. 화면에서 mix-blend-mode: screen으로 검정이 사라진다.
+- 검은 바탕 그림(빛·연기·균열): 밝기를 불투명도로 바꿔 투명 webp로 만든다(unscreen). screen 합성이
+  막히는 자리에서도 검은 바탕이 보이지 않고, 잘라 쓰지 않는 그림은 가장자리를 서서히 지운다.
 - 초록 바탕 그림(다트·천 띠): 초록을 지워 투명 webp로 만든다(크로마키). 가장자리의 초록 번짐도 뺀다.
 - Gemini 워터마크(✦, 오른쪽 아래 끝에서 약 115px)는 바탕색으로 메운다.
 - 가로로 긴 그림(다트·가시·천 띠)은 내용에 맞춰 잘라, 끝(다트 촉)이 그림 끝과 맞게 한다.
@@ -14,7 +15,7 @@
 import argparse
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageFilter, ImageMath
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'play' / 'effects-src'
@@ -44,7 +45,7 @@ TARGETS = {
     'muyoung_feather': (900, True),
     'muyoung_slash': (1600, True),
     'bukuki_ice_burst': (640, False),
-    'bukuki_snow': (1600, False),
+    'bukuki_snow': (1280, False),
     'bukuki_frost_edge': (480, False),
     'finf_assemble': (640, False),
     'finf_drill': (900, True),
@@ -97,6 +98,52 @@ def chroma_key(image: Image.Image) -> Image.Image:
     return out
 
 
+NOISE_FLOOR = 12  # 검은 바탕의 잡티(0~12)는 완전히 투명하게
+EDGE_FEATHER = 0.035
+COLOR_BLUR = 3  # 잘라 쓰지 않는 정사각 그림은 가장자리를 이만큼 서서히 지운다
+
+
+def unscreen(image: Image.Image, feather: bool) -> Image.Image:
+    """검은 바탕 그림을 투명 그림으로 바꾼다.
+
+    밝기(가장 센 채널)를 불투명도로, 그 값으로 나눈 색을 본래 색으로 삼는다. 검은 바탕 위에
+    그대로 그리면 원본과 같고, screen 합성이 막히는 곳(부모가 따로 합성 묶음을 만들 때)에서도
+    검은 네모가 보이지 않는다. 가장자리에서 빛이 잘린 경계선도 없앤다.
+    """
+    rgb = image.convert('RGB')
+    r, g, b = rgb.split()
+    peak = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    span = 255 - NOISE_FLOOR
+    alpha = peak.point(lambda v: 0 if v <= NOISE_FLOOR else round(255 * (v - NOISE_FLOOR) / span))
+
+    # 색 = 채널 / 밝기 (밝기 0이면 검정)
+    # 빛 그림의 색은 넓게 부드럽게 바뀌고 세부는 밝기(불투명도)에 있다. 색을 조금 흐려 나누면
+    # 어두운 곳의 잡티가 강한 색 얼룩으로 커지지 않고, 파일도 작아진다.
+    soft = rgb.filter(ImageFilter.GaussianBlur(COLOR_BLUR))
+    sr, sg, sb = soft.split()
+    speak = ImageChops.lighter(ImageChops.lighter(sr, sg), sb)
+    color = [ImageMath.lambda_eval(lambda e: e['convert'](e['min'](e['c'] * 255 / e['max'](e['p'], 1), 255), 'L'),
+                                   c=channel, p=speak) for channel in (sr, sg, sb)]
+    if feather:
+        w, h = image.size
+        band = max(1.0, min(w, h) * EDGE_FEATHER)
+        alpha = ImageChops.multiply(alpha, edge_ramp(w, h, band))
+    return Image.merge('RGBA', (*color, alpha))
+
+
+def edge_ramp(w: int, h: int, band: float) -> Image.Image:
+    """가장자리에서 0, 안쪽 band px부터 255가 되는 부드러운 테두리 마스크."""
+    def ramp(n: int) -> list[int]:
+        values = []
+        for i in range(n):
+            t = min(1.0, min(i, n - 1 - i) / band)
+            values.append(round(255 * t * t * (3 - 2 * t)))
+        return values
+    xs = Image.new('L', (w, 1)); xs.putdata(ramp(w))
+    ys = Image.new('L', (1, h)); ys.putdata(ramp(h))
+    return ImageChops.multiply(xs.resize((w, h), Image.NEAREST), ys.resize((w, h), Image.NEAREST))
+
+
 def crop_to_content(image: Image.Image, keyed: bool) -> Image.Image:
     if keyed:
         mask = image.getchannel('A').point(lambda v: 255 if v > 16 else 0)
@@ -120,6 +167,8 @@ def build(path: Path, width: int, crop: bool) -> Path:
         corner = image.crop((image.width - 300, image.height - 300, image.width - 200, image.height - 200))
         dark = max(corner.convert('L').getextrema()) < 30
         fill_sparkle(image, (0, 0, 0) if dark else None)
+        image = unscreen(image, feather=not crop)
+        keyed = True  # 이제 투명도로 내용 범위를 잰다
     if path.stem in FLIP:
         image = image.transpose(Image.FLIP_LEFT_RIGHT)
     if crop:
@@ -127,7 +176,7 @@ def build(path: Path, width: int, crop: bool) -> Path:
     if image.width > width:
         image = image.resize((width, round(image.height * width / image.width)), Image.LANCZOS)
     target = OUT / f'{path.stem}.webp'
-    image.save(target, 'WEBP', quality=QUALITY, method=6)
+    image.save(target, 'WEBP', quality=QUALITY, alpha_quality=50, method=6)
     return target
 
 

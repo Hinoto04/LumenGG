@@ -1,9 +1,10 @@
 import type { BoardCard, PlayEnvelope, Side, VisibleCard } from "../protocol";
 import { later } from "./fx";
-import { playBurst, playCrawl, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "./boardFx";
+import { cardRectAnywhere, playBurst, playCrawl, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "./boardFx";
 
 /**
- * 캐릭터 카드 연출 2차(요한·이제벨·린·무영·부쿠키·핀프·미녕이·CMYK·니아). 비올라·타오·울프는 cardFx.ts.
+ * 캐릭터 카드 연출 2차(이제벨·린·무영·부쿠키·핀프·미녕이·CMYK). 비올라·타오·울프는 cardFx.ts.
+ * 요한 홀짝 적중은 공개 배너의 카드 뒤 배경(playback.ts card_guess_resolved)으로만 보인다.
  * 재생기(playback.ts)가 이벤트마다 부르고, 보드 위 그림 연출(boardFx.ts)을 예약한다.
  * 그림은 play/public/effects/(원본·프롬프트: docs/gemini/CARD_EFFECT_IMAGES_BATCH2.md). 없으면 보이지 않을 뿐 진행은 같다.
  */
@@ -21,7 +22,6 @@ const LANDED = new Set(["hit", "counter"]);
 const JEZEBEL_BROOD = "CB03-AT-024"; // 스파이더링 브루드: 상대 리스트에 거미
 const JEZEBEL_LULLABY = "CB04-AT-027"; // 머시풀 럴러바이: 거미를 데려와 1장당 200
 /** 린 */
-const RIN_ULTIMATE = "CB01-AT-031"; // 나찰폭염사왕
 /** 무영 */
 const MUYOUNG_RAIN = "DFR-AT-037"; // 폭우참: 깃털 1장당 100을 여러 번
 const MUYOUNG_ULTIMATE = "RFS-AT-001"; // 극검 -무영참-
@@ -34,7 +34,6 @@ const FINF_PART = /(^|\s)(R ARM|L ARM|ARM|LEG|OPTION)\s*:/i;
 /** 미녕이 */
 const MINYEONG_MARK = "CB03-AT-002"; // 너 내가 찍었어: 상대 루멘 존으로
 /** 니아 */
-const NIA_CANNONS = new Set(["AWL-AT-015", "PMP-AT-013"]); // 라이! 레피! 캐논!·블래스트!
 
 /** CMYK 세트 음표 색: 시안 → 마젠타 → 노랑 → 흰색(K) 순서로 돈다 */
 const CMYK_HUES: (number | null)[] = [188, 318, 52, null];
@@ -65,20 +64,9 @@ function battleCardOf(envelope: PlayEnvelope, side: Side): string | undefined {
   return envelope.state.players[side]?.zones.battle?.find((item) => !item.hidden)?.instance_id;
 }
 
-/** 니아의 포격: 히트·카운터면 돌진 전에 타오 빔처럼 쏜다(그림만 다르다) */
-export function niaCannon(payload: Record<string, unknown>): { side: Side; own?: string; other?: string } | null {
-  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
-  const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
-  for (const side of ["p1", "p2"] as const) {
-    if (!NIA_CANNONS.has(String(cards[side]?.card_code ?? "").toUpperCase())) continue;
-    if (!LANDED.has(String(result[side] ?? ""))) continue;
-    return { side, own: cards[side]?.card_instance_id, other: cards[other(side)]?.card_instance_id };
-  }
-  return null;
-}
-
-/** 배틀 판정: 부딪히는 순간(impact, ms ×1)에 낼 연출을 예약한다 */
-export function charJudged(ctx: FxContext, payload: Record<string, unknown>, impact: number) {
+/** 배틀 판정: 부딪히는 순간(impact, ms ×1)에 낼 연출을 예약한다. 예약했으면 true(카드 돌진 대신 이 연출로 보인다) */
+export function charJudged(ctx: FxContext, payload: Record<string, unknown>, impact: number): boolean {
+  let staged = false;
   const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
   const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
   for (const side of ["p1", "p2"] as const) {
@@ -87,11 +75,12 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     const landed = LANDED.has(String(result[side] ?? ""));
     const target = cards[other(side)]?.card_instance_id;
     const targetField = fieldOf(ctx, other(side));
-    const run = (fn: () => void) => later(ctx.dur(impact), fn);
+    const run = (fn: () => void) => {
+      staged = true;
+      later(ctx.dur(impact), fn);
+    };
     if (code === JEZEBEL_BROOD && landed) {
       run(() => playBurst("jezebel_web", target, targetField, ctx.speed, { scale: 1.9, ms: 1500 }));
-    } else if (code === RIN_ULTIMATE && landed) {
-      run(() => playBurst("rin_flame_burst", target, targetField, ctx.speed, { scale: 3.2, ms: 1300, spin: true }));
     } else if (code === MUYOUNG_ULTIMATE && landed) {
       run(() => playScreenStroke("muyoung_slash", ctx.speed, { ms: 1200, angle: 0, height: 0.42 }));
     } else if (code === BUKUKI_ULTIMATE) {
@@ -99,13 +88,7 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
       run(() => playScreenStroke("bukuki_snow", ctx.speed, { ms: 1800, sweep: true, angle: 0, height: 1 }));
     }
   }
-}
-
-/** 콤보로 쓴 카드: 블래스트(H콤보)를 콤보로 이으면 포격 */
-export function niaComboCannon(ctx: FxContext, side: Side, cardId: unknown): { own?: string; other?: string } | null {
-  const found = findCard(ctx.envelope, cardId);
-  if (!found || !NIA_CANNONS.has(codeOf(found.card))) return null;
-  return { own: String(cardId), other: battleCardOf(ctx.envelope, other(side)) };
+  return staged;
 }
 
 /** 체력 변화: 폭우참 깃털, 스핀 드릴, 머시풀 럴러바이 거미 한 마리당 타격. 연출 길이(ms ×1), 없으면 0 */
@@ -157,7 +140,10 @@ export function charCardMoved(
   const name = String((card as VisibleCard).name ?? "");
   const code = codeOf(card);
   if (code === MINYEONG_MARK && from !== to) {
-    later(ctx.dur(landing), () => playStamp("minyeong_mark", sideZoneRect(to, "lumen", fieldOf(ctx, to)), ctx.speed, "is-stamp"));
+    // 옮겨진 그 카드 가운데에 작게 찍는다(카드를 못 찾으면 루멘 존 가운데)
+    later(ctx.dur(landing), () =>
+      playStamp("minyeong_mark", cardRectAnywhere(card.instance_id) ?? sideZoneRect(to, "lumen", fieldOf(ctx, to)), ctx.speed, "is-stamp", 0.55),
+    )
     return;
   }
   if (FINF_PART.test(name)) {
@@ -172,17 +158,4 @@ export function charCardAttached(ctx: FxContext, side: Side, payload: Record<str
   const hue = CMYK_HUES[cmykIndex++ % CMYK_HUES.length];
   const host = payload.host_instance_id ? String(payload.host_instance_id) : undefined;
   return playBurst("cmyk_notes", host, fieldOf(ctx, side), ctx.speed, { scale: 2, hue, ms: 1100, shake: false }) ? 500 : 0;
-}
-
-/** 요한 홀짝 선언: 화면 가운데 예언의 마법진이 돌며 나타나고, 맞히면 금빛으로 터지고 틀리면 붉게 금이 간다 */
-export function charGuess(ctx: FxContext, correct: boolean) {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const size = Math.min(w, h) * 0.62;
-  const rect = new DOMRect(w / 2 - size / 2, h / 2 - (size * 0.75) / 2, size, size * 0.75);
-  playBurst("yohan_oracle_circle", rect, "me", ctx.speed, { scale: 1.5, ms: 2000, spin: true, shake: false });
-  later(ctx.dur(1100), () => {
-    if (correct) playBurst("yohan_oracle_circle", rect, "me", ctx.speed, { scale: 1.9, hue: 45, ms: 900, shake: false });
-    else playBurst("viola_dart_crack", rect, "me", ctx.speed, { scale: 1.2, hue: 0, ms: 1100, shake: false });
-  });
 }

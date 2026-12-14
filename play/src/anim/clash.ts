@@ -1,3 +1,4 @@
+import { burst } from "./particles";
 import type { Side } from "../protocol";
 import { playSound, type SoundName } from "../sound/sfx";
 
@@ -48,6 +49,16 @@ export function clashPlan(result: Partial<Record<Side, string>>): ClashPlan | nu
 
 /** 이 연출 전체 길이(×1 기준, ms). 재생기는 이만큼 기다린다. */
 export const CLASH_MS = 1100;
+
+/** 부딪힐 때 뿌릴 파티클. directed면 돌진한 방향으로 튄다 */
+const IMPACT_PARTICLES: Partial<Record<ClashKind, { preset: string; scale?: number; amount?: number; directed?: boolean }>> = {
+  hit: { preset: "impact", directed: true },
+  counter: { preset: "impact", scale: 1.3, amount: 1.5, directed: true },
+  trade: { preset: "impact", scale: 1.15, amount: 1.3 },
+  clash: { preset: "clash" },
+  guarded: { preset: "guard", scale: 1.2 },
+  grab: { preset: "impact", scale: 0.8, amount: 0.5 },
+};
 
 const IMPACT_SOUND: Record<ClashKind, SoundName> = {
   hit: "hit",
@@ -124,7 +135,7 @@ function struck(element: HTMLElement, duration: number, strong: boolean) {
  * 연출을 시작한다. ids: side → 배틀 카드 instance_id. speed: 재생 배속.
  * 카드가 화면에 없으면(좁은 화면에서 접힘 등) 소리만 낸다.
  */
-export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, speed: number, quiet = false) {
+export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, speed: number, quiet = false, still = false) {
   const scale = 1 / Math.max(speed, 1);
   const total = CLASH_MS * scale;
   const attackerSide = plan.attacker;
@@ -138,6 +149,10 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
   soundTimer(0, "rush");
   soundTimer(impactAt, IMPACT_SOUND[plan.kind]);
   if (!attacker) return;
+  if (still) {
+    settleStill(plan, attacker, target, total, impactAt);
+    return;
+  }
 
   const from = center(attacker);
   const to = target ? center(target) : { x: from.x, y: from.y + (from.y > window.innerHeight / 2 ? -1 : 1) * from.h * 1.4, h: from.h };
@@ -149,6 +164,26 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
   const back = (k: number) => px(-dx * k, -dy * k);
   const toward = (k: number) => px(dx * k, dy * k);
   const rushEasing = "cubic-bezier(.5,0,.9,.6)";
+  // 맞는 순간 접점에서 파티클이 터진다(anim/particles.ts)
+  const contactK = plan.kind === "clash" ? 0.5 : Math.max(0, 1 - (from.h * 0.32) / distance);
+  const contact = { x: from.x + dx * contactK, y: from.y + dy * contactK };
+  const sparkAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const particle = IMPACT_PARTICLES[plan.kind];
+  if (particle) {
+    timers.push(
+      setTimeout(
+        () =>
+          burst(particle.preset, contact.x, contact.y, {
+            speed,
+            scale: particle.scale,
+            amount: particle.amount,
+            angle: particle.directed ? sparkAngle : undefined,
+            spread: particle.directed ? 150 : undefined,
+          }),
+        impactAt,
+      ),
+    );
+  }
 
   lift(attacker);
   switch (plan.kind) {
@@ -295,6 +330,45 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
       );
       if (target) timers.push(setTimeout(() => struck(target, total, strong), impactAt));
     }
+  }
+}
+
+/**
+ * 기술 연출이 맞히는 장면을 대신할 때: 카드는 제자리에 둔 채 판정 결과만 보인다.
+ * 맞은 카드는 번쩍였다가 흑백으로 남고, 막은 카드는 빛나고, 피한 카드는 잠깐 옅어진다.
+ */
+function settleStill(plan: ClashPlan, attacker: HTMLElement, target: HTMLElement | null, total: number, impactAt: number) {
+  const gray = (element: HTMLElement | null) => {
+    if (!element) return;
+    timers.push(
+      setTimeout(
+        () =>
+          run(
+            element,
+            [{ filter: "brightness(2.4) saturate(0.6)" }, { filter: "brightness(1.2) grayscale(0.6)", offset: 0.25 }, { filter: "brightness(0.85) grayscale(1)" }],
+            total * 0.45,
+            { fill: "forwards" },
+          ),
+        impactAt,
+      ),
+    );
+  };
+  switch (plan.kind) {
+    case "clash":
+      return;
+    case "trade":
+      gray(attacker);
+      gray(target);
+      return;
+    case "guarded":
+      if (target) run(target, [{ filter: "brightness(1)" }, { filter: "brightness(1)", offset: 0.29 }, { filter: "brightness(1.8)", offset: 0.36 }, { filter: "brightness(1)", offset: 0.6 }], total);
+      return;
+    case "dodge":
+    case "double_dodge":
+      if (target) run(target, [{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0.45, offset: 0.36 }, { opacity: 0.45, offset: 0.55 }, { opacity: 1 }], total);
+      return;
+    default:
+      gray(target);
   }
 }
 

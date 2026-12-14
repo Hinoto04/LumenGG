@@ -1,3 +1,4 @@
+import { burst } from "./particles";
 import type { Side } from "../protocol";
 import { later, shake, useFx } from "./fx";
 
@@ -172,6 +173,17 @@ export function flyStat(change: {
   }
   // 탭이 가려져 애니메이션이 멈춰도 숫자와 붙잡아 둔 값이 남지 않게 시간으로 정리한다.
   later(total + 300, remove);
+  // 숫자가 튀어나올 때와 체력에 닿을 때 알갱이를 뿌린다(anim/particles.ts)
+  const big = Math.min(2, 0.7 + Math.abs(amount) / 800);
+  if (tone === "damage") later(pop * 0.3, () => burst("wound", startX, startY, { speed, amount: big }));
+  later(arrive, () => {
+    const at = target.getBoundingClientRect();
+    const cx = at.left + at.width / 2;
+    const cy = at.top + at.height / 2;
+    if (tone === "damage") burst("drain", cx, cy, { speed, amount: big });
+    else if (tone === "heal") burst("heal", cx, cy, { speed });
+    else burst("fp", cx, cy, { speed, hue: amount < 0 ? 215 : undefined, amount: 0.8 });
+  });
   later(arrive, () => {
     release(key, after);
     if (kind === "hp" && amount < 0) shake(side);

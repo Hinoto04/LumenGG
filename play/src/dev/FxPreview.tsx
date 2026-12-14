@@ -420,9 +420,6 @@ export function FxPreview() {
       <button type="button" onClick={() => setCounter("ember", 30)}>
         불씨 → 30
       </button>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB01-AT-031")}>
-        나찰폭염사왕 히트
-      </button>
       <b className="fx-preview-group">연타</b>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => barrage("PMP-AT-037", 12, 100)}>
         양극 유성연섬권(100 × 12)
@@ -454,15 +451,12 @@ export function FxPreview() {
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("DFR-AT-040", 3)}>
         스핀 드릴 3연타
       </button>
-      <b className="fx-preview-group">미녕이 · CMYK · 니아</b>
+      <b className="fx-preview-group">미녕이 · CMYK</b>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => toLumen("CB03-AT-002", "너 내가 찍었어", rival)}>
         너 내가 찍었어(상대 루멘에 도장)
       </button>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => send(mineAs(), [{ type: "card_attached", actor: me, payload: { host_instance_id: mine, card_label: "세트" } }])}>
         CMYK 세트(음표)
-      </button>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("AWL-AT-015")}>
-        라이! 레피! 캐논! 히트
       </button>
       {!canBattle && <small>{battleHint}</small>}
     </div>

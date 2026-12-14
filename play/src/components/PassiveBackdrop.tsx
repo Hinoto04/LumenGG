@@ -1,3 +1,4 @@
+import { stream } from "../anim/particles";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { effectUrl } from "../anim/boardFx";
@@ -295,32 +296,88 @@ function seeded(index: number, salt: number): number {
 const EMBER_SLOTS = 9;
 const EMBER_SPARKS = 24;
 
+/** 불씨 자리: [가로, 세로(vmin), 크기]. 앞의 것부터 켜지며, 가운데에서 바깥으로 느슨하게 퍼진 무리 */
+const EMBER_LAYOUT: [number, number, number][] = [
+  [0, 0.6, 1.1],
+  [-5.4, 1.6, 1],
+  [5.2, 1.2, 1],
+  [-2.6, -4.2, 0.82],
+  [2.9, -4.6, 0.8],
+  [-10.6, 0, 0.92],
+  [10.2, -0.4, 0.9],
+  [-15.2, 2.4, 0.78],
+  [14.8, 2, 0.76],
+];
+
+/** 불꽃 그라디언트(한 번만 정의하고 모든 불꽃이 같이 쓴다) */
+function EmberDefs() {
+  return (
+    <svg className="ember-defs" width="0" height="0" aria-hidden>
+      <defs>
+        <linearGradient id="ember-outer" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="#ff5a12" />
+          <stop offset="0.55" stopColor="#ff2d0a" />
+          <stop offset="1" stopColor="#b3120a" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="ember-mid" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor="#ffd04a" />
+          <stop offset="0.6" stopColor="#ff8a1c" />
+          <stop offset="1" stopColor="#ff5a12" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id="ember-core" cx="0.5" cy="0.62" r="0.5">
+          <stop offset="0" stopColor="#fffbe8" />
+          <stop offset="0.55" stopColor="#ffe9a0" />
+          <stop offset="1" stopColor="#ffc14a" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+    </svg>
+  );
+}
+
+/** 바깥 붉은 불꽃, 가운데 주황 불꽃, 흰 심지가 각자 다른 박자로 일렁인다 */
+function EmberFire() {
+  return (
+    <svg className="ember-fire" viewBox="0 0 40 64" aria-hidden>
+      <path
+        className="ember-fire-outer"
+        fill="url(#ember-outer)"
+        d="M20 62C9 62 3 53 4 43C5 33 12 29 13 19C18 24 18 30 21 32C22 22 26 12 24 1C34 11 39 27 37 41C36 54 30 62 20 62Z"
+      />
+      <path
+        className="ember-fire-mid"
+        fill="url(#ember-mid)"
+        d="M20 61C12 61 8 54 9 47C10 40 15 36 16 29C19 33 19 37 22 38C23 31 25 24 24 16C31 24 33 34 32 44C31 54 27 61 20 61Z"
+      />
+      <ellipse className="ember-fire-core" fill="url(#ember-core)" cx="20" cy="50" rx="7.5" ry="10.5" />
+    </svg>
+  );
+}
+
 /**
  * 린: 불씨 카운터 개수만큼 필드 오른쪽에 불씨가 켜진다.
- * 한꺼번에 여럿을 없애면(나찰폭염사왕) 불씨가 가운데로 모여 터진다.
  */
 function EmberLights({ count, dim }: { count: number; dim: boolean }) {
-  const previous = useRef(count);
-  const [burst, setBurst] = useState(0);
-  const [gather, setGather] = useState(0);
-  const [power, setPower] = useState(1);
+  const box = useRef<HTMLDivElement>(null);
+  const lit = count > 0 && !dim;
+  const many = count > EMBER_SLOTS;
+  // 불꽃마다 잔불이 피어오른다(anim/particles.ts). 많을수록 자주
   useEffect(() => {
-    const before = previous.current;
-    previous.current = count;
-    if (before - count >= 3) {
-      setGather(before);
-      // 없앤 개수가 많을수록 폭발이 크다(3개 1배 ~ 30개 이상 2.2배)
-      setPower(1 + Math.min(1.2, (before - count - 3) / 22));
-      setBurst((value) => value + 1);
-      const timer = setTimeout(() => setGather(0), 700);
-      return () => clearTimeout(timer);
-    }
-  }, [count]);
-  const shown = gather || count;
+    if (!lit) return;
+    return stream(
+      () =>
+        Array.from(box.current?.querySelectorAll<SVGElement>(".ember-fire") ?? [], (fire) => {
+          const rect = fire.getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.25 };
+        }),
+      "ember",
+      many ? 2.6 : 1.4,
+    );
+  }, [lit, many]);
+  const shown = count;
   const sparks = Math.min(EMBER_SPARKS, Math.max(0, shown - EMBER_SLOTS));
   const blaze = shown >= 15 ? "is-blaze" : shown > EMBER_SLOTS ? "is-many" : "";
   return (
-    <div className={`ember-lights ${dim ? "is-dim" : ""} ${gather ? "is-gathering" : ""} ${blaze}`}>
+    <div ref={box} className={`ember-lights ${dim ? "is-dim" : ""} ${blaze}`}>
       <span className="ember-sparks">
         {Array.from({ length: EMBER_SPARKS }, (_, index) => (
           <i
@@ -337,46 +394,39 @@ function EmberLights({ count, dim }: { count: number; dim: boolean }) {
           />
         ))}
       </span>
-      {Array.from({ length: EMBER_SLOTS }, (_, index) => (
+      <EmberDefs />
+      {EMBER_LAYOUT.map(([x, y, size], index) => (
         <span
           key={index}
           className="ember-slot"
           style={
             {
               "--i": index,
-              "--lift": `${(index - 4) ** 2 * 0.25}vmin`,
+              "--x": `${x}vmin`,
+              "--y": `${y}vmin`,
+              "--size": size,
             } as CSSProperties
           }
         >
           <AnimatePresence>
             {index < shown && (
-              <motion.i
+              <motion.span
                 className="ember-flame"
-                initial={{ opacity: 0, scale: 0.2, y: 8 }}
+                initial={{ opacity: 0, scale: 0.1, y: 12 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.2, transition: { duration: 0.3 } }}
-                transition={{ duration: 0.4, ease: "easeOut" }}
-              />
+                exit={{ opacity: 0, scale: 0.1, y: -10, transition: { duration: 0.35 } }}
+                transition={{ type: "spring", stiffness: 260, damping: 16 }}
+              >
+                <span className="ember-bob">
+                  <i className="ember-glow" />
+                  <EmberFire />
+                </span>
+              </motion.span>
             )}
           </AnimatePresence>
         </span>
       ))}
-      <AnimatePresence>
-        {burst > 0 && (
-          <motion.span
-            key={burst}
-            className="ember-burst"
-            initial={{ opacity: 0, scale: 0.3 }}
-            style={{ width: `${26 * power}vmin` }}
-            animate={{ opacity: [0, 1, 0], scale: [0.3, 1.3, 1.6] }}
-            transition={{ duration: 1.3, delay: 0.55, times: [0, 0.3, 1] }}
-            onAnimationComplete={() => setBurst(0)}
-          >
-            <FxImage name="rin_flame_burst" fallback="ember-burst-disc" />
-          </motion.span>
-        )}
-      </AnimatePresence>
-      <CountTag count={!gather && count > EMBER_SLOTS ? count : 0} className="ember-tag" />
+      <CountTag count={count > EMBER_SLOTS ? count : 0} className="ember-tag" />
     </div>
   );
 }

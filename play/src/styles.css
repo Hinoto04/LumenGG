@@ -3531,8 +3531,52 @@ button.prep-tile-name {
 }
 
 .fx-banner-card {
+  position: relative;
+  isolation: isolate;
   width: min(180px, 42vw);
   pointer-events: none;
+}
+
+/* 요한 홀짝 적중: 공개된 카드 뒤에 예언의 마법진이 잠깐 깔린다 */
+.fx-banner-backdrop {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: -1;
+  width: 230%;
+  max-width: none;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  filter: sepia(0.6) saturate(1.6) hue-rotate(-8deg) brightness(1.1);
+  opacity: 0;
+  animation: banner-backdrop 1.9s ease-out forwards;
+}
+
+@keyframes banner-backdrop {
+  0% {
+    opacity: 0;
+    scale: 0.75;
+    rotate: -20deg;
+  }
+  20% {
+    opacity: 0.9;
+    scale: 1;
+  }
+  70% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.06;
+    rotate: 25deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-banner-backdrop {
+    animation-duration: 1.2s;
+    rotate: none;
+  }
 }
 
 /* 효과로 공개된 손패 */
@@ -6767,15 +6811,14 @@ a.record-row:focus-visible {
 
 /* ------------------------------------------------------------------ 캐릭터 카드 연출 2차 */
 
-/* 린 불씨: 필드 오른쪽 빈 자리에 아홉 칸, 살짝 위로 휜 줄 */
+/* 린 불씨: 필드 오른쪽 빈 자리에 떠 있는 불꽃 무리(최대 아홉), 저마다 다른 박자로 일렁이며 떠다닌다 */
 .ember-lights {
   position: absolute;
   left: 70%;
   top: 50%;
+  width: 36vmin;
+  height: 15vmin;
   translate: -50% -50%;
-  display: flex;
-  gap: 0.5vmin;
-  align-items: center;
   transition: opacity 0.6s;
 }
 
@@ -6783,65 +6826,128 @@ a.record-row:focus-visible {
   opacity: 0.3;
 }
 
-.ember-slot {
-  position: relative;
-  width: 3.2vmin;
-  height: 4.6vmin;
-  translate: 0 var(--lift);
-  transition: translate 0.6s ease-in;
-}
-
-/* 한꺼번에 없어질 때: 가운데(다섯째 칸)로 모인다 */
-.ember-lights.is-gathering .ember-slot {
-  translate: calc((4 - var(--i)) * 3.7vmin) 0;
-}
-
-.ember-flame {
+.ember-defs {
   position: absolute;
-  inset: 0;
-  border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%;
-  background: radial-gradient(circle at 50% 72%, #fff6d0 0 14%, #ffc04a 30%, #ff6a1a 55%, rgba(200, 30, 0, 0) 72%);
-  filter: blur(0.3px) drop-shadow(0 0 6px rgba(255, 120, 30, 0.9));
-  animation: ember-flicker 1.1s ease-in-out infinite alternate;
-  animation-delay: calc(var(--i, 0) * -0.17s);
-  transform-origin: 50% 85%;
+  width: 0;
+  height: 0;
 }
 
-.ember-slot:nth-child(odd) .ember-flame {
-  animation-duration: 0.85s;
-}
-
-.ember-burst {
+.ember-slot {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 26vmin;
+  width: calc(3.6vmin * var(--size));
+  height: calc(5.8vmin * var(--size));
+  margin: calc(-2.9vmin * var(--size)) 0 0 calc(-1.8vmin * var(--size));
+  translate: var(--x) var(--y);
+  z-index: calc(10 - var(--i));
+}
+
+.ember-flame,
+.ember-bob {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+/* 제자리에서 천천히 떠오르고 가라앉는다 */
+.ember-bob {
+  animation: ember-float calc(2.4s + var(--i) * 0.23s) ease-in-out infinite alternate;
+  animation-delay: calc(var(--i) * -0.61s);
+}
+
+.ember-glow {
+  position: absolute;
+  left: 50%;
+  top: 72%;
+  width: 260%;
   aspect-ratio: 1;
   translate: -50% -50%;
-  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 140, 40, 0.55), rgba(255, 70, 10, 0.18) 40%, transparent 68%);
+  animation: ember-glow 0.9s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i) * -0.27s);
 }
 
-.ember-burst img,
-.ember-burst-disc {
-  display: block;
+.ember-fire {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  overflow: visible;
+  filter: drop-shadow(0 0 0.5vmin rgba(255, 110, 20, 0.85));
 }
 
-.ember-burst-disc {
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff3c0, #ff9a2a 30%, rgba(255, 60, 0, 0.5) 55%, transparent 70%);
+.ember-fire path,
+.ember-fire ellipse {
+  transform-box: fill-box;
+  transform-origin: 50% 92%;
 }
 
-@keyframes ember-flicker {
+.ember-fire-outer {
+  animation: ember-lick 0.78s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.19s);
+  opacity: 0.92;
+}
+
+.ember-fire-mid {
+  animation: ember-lick 0.56s ease-in-out infinite reverse;
+  animation-delay: calc(var(--i) * -0.13s);
+}
+
+.ember-fire-core {
+  animation: ember-core 0.42s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i) * -0.09s);
+}
+
+.ember-slot:nth-child(odd) .ember-fire {
+  scale: -1 1;
+}
+
+@keyframes ember-float {
   from {
-    scale: 0.92 1;
+    transform: translate(-0.25vmin, 0.45vmin);
+  }
+  to {
+    transform: translate(0.25vmin, -0.55vmin);
+  }
+}
+
+@keyframes ember-lick {
+  0%,
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+  25% {
+    transform: scale(0.94, 1.1) skewX(-5deg);
+  }
+  50% {
+    transform: scale(1.05, 0.93) skewX(2deg);
+  }
+  75% {
+    transform: scale(0.97, 1.07) skewX(5deg);
+  }
+}
+
+@keyframes ember-core {
+  from {
+    transform: scale(0.9, 0.95);
     opacity: 0.85;
   }
   to {
-    scale: 1.05 1.12;
+    transform: scale(1.06, 1.12);
     opacity: 1;
+  }
+}
+
+@keyframes ember-glow {
+  from {
+    opacity: 0.7;
+    scale: 0.92;
+  }
+  to {
+    opacity: 1;
+    scale: 1.05;
   }
 }
 
@@ -6870,11 +6976,6 @@ a.record-row:focus-visible {
   opacity: 1;
 }
 
-.ember-lights.is-gathering .ember-spark {
-  opacity: 0;
-  animation: none;
-}
-
 .ember-lights::before {
   content: "";
   position: absolute;
@@ -6896,7 +6997,11 @@ a.record-row:focus-visible {
 }
 
 .ember-lights.is-blaze .ember-flame {
-  scale: 1.18;
+  scale: 1.2;
+}
+
+.ember-lights.is-blaze .ember-fire-outer {
+  animation-duration: 0.5s;
 }
 
 @keyframes ember-rise {
@@ -7119,7 +7224,10 @@ a.record-row:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ember-flame,
+  .ember-bob,
+  .ember-glow,
+  .ember-fire path,
+  .ember-fire ellipse,
   .ember-spark.is-on,
   .ember-lights.is-blaze::before,
   .spider-hang,
@@ -7252,6 +7360,16 @@ a.record-row:focus-visible {
   z-index: 42;
   pointer-events: none;
   overflow: hidden;
+}
+
+/* 파티클 캔버스(anim/particles.ts): 그림 연출 바로 위 */
+.fx-particles {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 43;
+  pointer-events: none;
 }
 
 .board-fx-sprite {

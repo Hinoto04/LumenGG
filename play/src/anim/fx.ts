@@ -9,7 +9,7 @@ export type Banner =
   /** big: 콤보·캐치처럼 크게 터뜨리는 알림(충격파 고리와 화면 가장자리 빛이 함께 나온다) */
   | { id: number; kind: "text"; title: string; tone?: Tone; big?: boolean; sub?: string; scale?: number }
   /** 효과로 고른 패를 양쪽이 함께 확인하는 연출(요한 선언 등) */
-  | { id: number; kind: "card"; title: string; sub?: string; card: VisibleCard; tone?: Tone };
+  | { id: number; kind: "card"; title: string; sub?: string; card: VisibleCard; tone?: Tone; backdrop?: string };
 
 export type Tone = "good" | "bad" | "neutral";
 

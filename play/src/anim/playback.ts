@@ -26,7 +26,7 @@ import {
   wolfJudged,
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
-import { charCardAttached, charCardMoved, charFpChanged, charGuess, charHpChanged, charJudged, niaCannon, niaComboCannon, type FxContext } from "./charFx";
+import { charCardAttached, charCardMoved, charFpChanged, charHpChanged, charJudged, type FxContext } from "./charFx";
 import { BEAM_MS, CLAW_MS, DART_MS, NEEDLE_MS, playBeam, playClaw, playDart, playFootGuard, playNeedles, playPawStamp, playRibbonToReady, RIBBON_MS } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
@@ -739,31 +739,28 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         pierceMs = BEAM_MS;
         later(dur(shownPause), () => playBeam(beam.own, beam.other, fieldOf(otherOf(beam.side)), speed));
       }
-      // 니아: 라이! 레피! 캐논!·블래스트!가 들어가면 같은 방식으로 포격
-      const cannon = plan && cardFx && !beam && !pierce ? niaCannon(payload) : null;
-      if (cannon) {
-        pierceMs = BEAM_MS;
-        later(dur(shownPause), () => playBeam(cannon.own, cannon.other, fieldOf(otherOf(cannon.side)), speed, "nia_cannon"));
-      }
       const pause = shownPause + pierceMs;
-      if (plan) {
-        const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
-        const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
-        // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
-        const quiet = speed >= 4;
-        later(dur(pause), () => playClash(plan, ids, speed, quiet));
-        later(dur(pause + CLASH_MS), settleClash);
-      }
       // 공격 얼티밋 적중, 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 하나만 띄운다.
       const impact = pause + CLASH_MS * 0.45;
       for (const item of tao) {
         if (item.kind === "paw") later(dur(impact), () => playPawStamp(item.other, fieldOf(otherOf(item.side)), speed));
         if (item.kind === "foot") later(dur(impact), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
       }
-      if (plan && cardFx) charJudged(fxContext, payload, impact);
+      const charStaged = plan && cardFx ? charJudged(fxContext, payload, impact) : false;
       // 울프: 제트 라이징이 들어가면 부딪히는 순간 상대 카드를 아래에서 긁어 올린다.
-      for (const claw of plan && cardFx ? wolfJudged(payload) : []) {
+      const claws = plan && cardFx ? wolfJudged(payload) : [];
+      for (const claw of claws) {
         later(dur(impact), () => playClaw(claw.other, fieldOf(otherOf(claw.side)), speed, claw.pattern));
+      }
+      if (plan) {
+        const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
+        const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
+        // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
+        const quiet = speed >= 4;
+        // 기술 연출(빔·다트·젤리·발톱·눈보라 등)이 맞히는 장면을 대신하면 카드끼리 부딪히는 돌진은 하지 않고 결과만 보인다.
+        const still = !!pierce || !!beam || tao.length > 0 || claws.length > 0 || charStaged;
+        later(dur(pause), () => playClash(plan, ids, speed, quiet, still));
+        later(dur(pause + CLASH_MS), settleClash);
       }
       const finisher =
         plan && cardFx
@@ -902,11 +899,6 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (comboBeam && playBeam(comboBeam.own, comboBeam.other, actor === me ? "opp" : "me", speed)) {
         return { envelope, ms: Math.max(base, BEAM_MS + 200) };
       }
-      // 블래스트를 콤보로 이으면 포격
-      const comboCannon = cardFx ? niaComboCannon(fxContext, actor, payload.card_instance_id) : null;
-      if (comboCannon && playBeam(comboCannon.own, comboCannon.other, actor === me ? "opp" : "me", speed, "nia_cannon")) {
-        return { envelope, ms: Math.max(base, BEAM_MS + 200) };
-      }
       // 제트 라이징을 콤보로 쓰면 긁어 올린다
       const comboClaw = cardFx ? wolfComboCard(envelope, actor, payload.card_instance_id) : null;
       if (comboClaw && playClaw(comboClaw.other, actor === me ? "opp" : "me", speed, comboClaw.pattern)) {
@@ -973,7 +965,6 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const guess = GUESS_LABELS[String(payload.guess ?? "")] ?? String(payload.guess ?? "");
       const correct = !!(payload.correct ?? payload.guess_correct);
       const mine = actor === me;
-      if (cardFx) charGuess(fxContext, correct);
       showBanner(
         {
           kind: "card",
@@ -981,6 +972,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
           sub: correct ? t("적중!") : t("빗나감"),
           card: { ...card, face_up: true, hidden: false },
           tone: envelope.role === "viewer" ? "neutral" : correct === mine ? "good" : "bad",
+          // 요한: 적중하면 공개된 카드 뒤에 예언의 마법진을 잠깐 깐다(빗나가면 아무것도 없음)
+          backdrop: cardFx && correct ? "yohan_oracle_circle" : undefined,
         },
         dur(2200),
       );

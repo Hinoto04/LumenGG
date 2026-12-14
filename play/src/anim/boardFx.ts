@@ -8,6 +8,7 @@
  */
 
 import { playFxSound } from "../sound/sfx";
+import { along, burst, clearParticles, snowstorm } from "./particles";
 
 export function effectUrl(name: string): string {
   return `${import.meta.env.BASE_URL}effects/${name}.webp`;
@@ -136,7 +137,10 @@ export function playPawStamp(targetId: string | undefined, fallback: "me" | "opp
     ],
     { duration: 1300 * k, easing: "ease-out", fill: "forwards" },
   );
-  at(280 * k, () => jolt(cardElement(targetId), 0, size * 0.06, 260 * k));
+  at(280 * k, () => {
+    jolt(cardElement(targetId), 0, size * 0.06, 260 * k);
+    burst("paw", c.x, c.y, { speed });
+  });
   remove(paw, 1350 * k);
   return true;
 }
@@ -165,6 +169,7 @@ export function playFootGuard(ownId: string | undefined, attackerId: string | un
     { duration: 1100 * k, easing: "ease-out", fill: "forwards" },
   );
   remove(ripple, 1150 * k);
+  at(200 * k, () => burst("guard", front.x, front.y, { speed, scale: 1.2 }));
   const size = own.width * 0.72;
   for (const dir of [-1, 1]) {
     const paw = sprite({
@@ -252,6 +257,12 @@ export function playBeam(fromId: string | undefined, toId: string | undefined, f
       { duration: 900 * k, easing: "ease-out", fill: "forwards" },
     );
     at(150 * k, () => jolt(cardElement(toId), ux * 14, uy * 14, 420 * k));
+    // 빔이 뻗는 길을 따라 불꽃이 흩어지고, 맞는 자리에서 크게 터진다
+    const hue = 42;
+    const end = { x: start.x + ux * length, y: start.y + uy * length };
+    along("beam", start, end, { speed, hue, delayMs: 200, density: 1.3 });
+    at(160 * k, () => burst("impact", b.x, b.y, { speed, hue, scale: 1.5, amount: 1.6 }));
+    at(420 * k, () => along("beam", start, end, { speed, hue, density: 0.6 }));
   });
   remove(beam, fireAt + 950 * k);
   return true;
@@ -339,6 +350,7 @@ export function playDart(fromId: string | undefined, toId: string | undefined, s
   const crackSize = h * 1.5;
   at(launchAt + flight, () => {
     playFxSound("viola_dart_hit");
+    burst("dart", tip.x, tip.y, { speed, angle: angle + 180, spread: 140 });
     const crack = sprite({ name: "viola_dart_crack", x: tip.x, y: tip.y, width: crackSize, height: crackSize, glow: true });
     crack.animate(
       [
@@ -435,9 +447,10 @@ export function playNeedles(fromId: string | undefined, toId: string | undefined
   const pierceAt = (spikes.length - 1) * step + 110 * k;
   at(pierceAt, () => {
     playFxSound("viola_needle_pierce");
+    burst("dart", b.x, b.y, { speed, angle: base, spread: 120, amount: 1.4 });
     const size = h * 1.6;
-    const burst = sprite({ name: "viola_needle_burst", x: b.x, y: b.y, width: size, height: size, originX: 0.33, originY: 0.55, angle: base, glow: true });
-    burst.animate(
+    const flash = sprite({ name: "viola_needle_burst", x: b.x, y: b.y, width: size, height: size, originX: 0.33, originY: 0.55, angle: base, glow: true });
+    flash.animate(
       [
         { opacity: 0, scale: "0.4" },
         { opacity: 1, scale: "1", offset: 0.15 },
@@ -445,7 +458,7 @@ export function playNeedles(fromId: string | undefined, toId: string | undefined
       ],
       { duration: 700 * k, easing: "ease-out", fill: "forwards" },
     );
-    remove(burst, 760 * k);
+    remove(flash, 760 * k);
     jolt(cardElement(toId), ux * 10, uy * 10, 340 * k);
   });
   return true;
@@ -549,6 +562,7 @@ export function clearBoardFx() {
   nodes = [];
   cleanups.forEach((fn) => fn());
   cleanups = [];
+  clearParticles();
 }
 
 // ---------------------------------------------------------------------------- 울프
@@ -608,6 +622,13 @@ export function playClaw(targetId: string | undefined, fallback: "me" | "opp", s
         { duration: total, easing: "ease-out", fill: "forwards" },
       );
       const rad = (stroke.angle * Math.PI) / 180;
+      const half = stroke.length * 0.42;
+      along(
+        "claw",
+        { x: c.x - Math.cos(rad) * half, y: c.y - Math.sin(rad) * half },
+        { x: c.x + Math.cos(rad) * half, y: c.y + Math.sin(rad) * half },
+        { speed, delayMs: total * 0.16 * Math.max(speed, 1), density: pattern === "finale" ? 1.6 : 1.2, hue: pattern === "finale" ? 355 : undefined },
+      );
       at(total * 0.12, () => jolt(cardElement(targetId), Math.cos(rad) * 12, Math.sin(rad) * 12, 380 * k));
     });
     remove(claw, start + total + 60);
@@ -633,6 +654,10 @@ export function sideZoneRect(owner: string, zone: string, field: "me" | "opp"): 
 }
 
 /** 카드 자리(배틀 존 밖 카드도 찾는다) */
+export function cardRectAnywhere(instanceId: string | undefined): DOMRect | null {
+  return anyCardRect(instanceId);
+}
+
 function anyCardRect(instanceId: string | undefined): DOMRect | null {
   if (!instanceId) return null;
   for (const element of document.querySelectorAll<HTMLElement>(`.field [data-instance-id="${CSS.escape(instanceId)}"]`)) {
@@ -655,7 +680,21 @@ interface BurstOptions {
   shake?: boolean;
   glow?: boolean;
   className?: string;
+  /** 함께 뿌릴 파티클 프리셋(없으면 그림에 맞는 것, null이면 뿌리지 않음) */
+  particles?: string | null;
 }
+
+/** 그림마다 함께 뿌릴 파티클(anim/particles.ts) */
+const BURST_PARTICLES: Record<string, string> = {
+  hit_spark: "impact",
+  jezebel_web: "venom",
+  rin_flame_burst: "explosion",
+  bukuki_ice_burst: "ice",
+  finf_assemble: "assemble",
+  cmyk_notes: "notes",
+  yohan_oracle_circle: "holy",
+  viola_dart_crack: "curse",
+};
 
 /** 카드(없으면 영역) 위에서 그림이 터지듯 커졌다 사라진다. rect를 직접 줄 수도 있다. 했으면 true */
 export function playBurst(name: string, target: string | DOMRect | undefined, fallback: "me" | "opp", speed: number, options: BurstOptions = {}): boolean {
@@ -677,17 +716,25 @@ export function playBurst(name: string, target: string | DOMRect | undefined, fa
     { duration: ms * k, easing: "ease-out", fill: "forwards" },
   );
   if (shake && typeof target === "string") at(120 * k, () => jolt(cardElement(target), 0, 8, 320 * k));
+  const preset = options.particles === undefined ? BURST_PARTICLES[name] : options.particles;
+  if (preset) {
+    // 그림 크기에 맞춰 알갱이도 키운다(카드 한 장 크기 ≈ 1배)
+    const unit = Math.min(window.innerWidth, window.innerHeight) / 100;
+    const scaleBy = Math.max(0.6, Math.min(1.7, size / (unit * 22)));
+    const hued = preset === "notes" || preset === "impact" || preset === "holy" ? hue ?? undefined : undefined;
+    at(ms * k * 0.12, () => burst(preset, c.x, c.y, { speed, scale: scaleBy, hue: hued }));
+  }
   remove(node, ms * k + 60);
   return true;
 }
 
 /** 도장: 위에서 꾹 찍히고 잠깐 남는다(초록을 지운 그림). 했으면 true */
-export function playStamp(name: string, target: DOMRect | null, speed: number, className = ""): boolean {
+export function playStamp(name: string, target: DOMRect | null, speed: number, className = "", ratio = 0.9): boolean {
   if (!target) return false;
   const k = 1 / Math.max(speed, 1);
   const c = centerOf(target);
-  const size = Math.min(target.width, target.height) * 0.9;
-  const stamp = sprite({ name, x: c.x, y: c.y, width: size, height: size, angle: -14 + Math.random() * 10, className });
+  const size = Math.min(target.width, target.height) * ratio;
+  const stamp = sprite({ name, x: c.x, y: c.y, width: size, height: size, angle: -8 + Math.random() * 6, className });
   stamp.animate(
     [
       { opacity: 0, scale: "2" },
@@ -699,6 +746,7 @@ export function playStamp(name: string, target: DOMRect | null, speed: number, c
     ],
     { duration: 1500 * k, easing: "ease-out", fill: "forwards" },
   );
+  at(1500 * k * 0.18, () => burst("stamp", c.x, c.y, { speed, scale: Math.max(0.5, ratio) }));
   remove(stamp, 1550 * k);
   return true;
 }
@@ -749,6 +797,8 @@ export function playProjectile(
       { duration: 380 * k, easing: "ease-out", fill: "forwards" },
     );
     playBurst("hit_spark", new DOMRect(end.x - to.width / 2, end.y - to.height / 2, to.width, to.height), fallback, speed, { scale: 0.9, hue: sparkHue, ms: 420, shake: false });
+    const debris = name === "finf_drill" ? "metal" : name === "muyoung_feather" ? "feather" : null;
+    if (debris) burst(debris, end.x, end.y, { speed, angle: angle + 180, spread: 150, amount: 0.7 });
     jolt(cardElement(toId), Math.cos((angle * Math.PI) / 180) * 9, Math.sin((angle * Math.PI) / 180) * 9, 260 * k);
   });
   remove(node, fly + 420 * k);
@@ -762,6 +812,12 @@ export function playScreenStroke(name: string, speed: number, options: { ms?: nu
   const w = window.innerWidth;
   const h = window.innerHeight;
   const node = sprite({ name, x: w / 2, y: h / 2, width: w * (sweep ? 1.6 : 1.15), height: h * height, angle, glow: true });
+  if (sweep) {
+    // 쓸고 지나가는 그림은 앞뒤 끝이 일자로 잘려 보이지 않게 가장자리를 길게 흐린다
+    const fade = "linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent)";
+    node.style.maskImage = fade;
+    node.style.webkitMaskImage = fade;
+  }
   node.animate(
     sweep
       ? [
@@ -778,6 +834,12 @@ export function playScreenStroke(name: string, speed: number, options: { ms?: nu
         ],
     { duration: ms * k, easing: sweep ? "linear" : "ease-out", fill: "forwards" },
   );
+  if (name === "bukuki_snow") snowstorm(ms, { speed });
+  if (name === "muyoung_slash") {
+    // 베기 줄기를 따라 하얀 불티가 그어진다
+    const tilt = Math.tan((angle * Math.PI) / 180) * w * 0.5;
+    along("slash", { x: 0, y: h / 2 - tilt }, { x: w, y: h / 2 + tilt }, { speed, delayMs: ms * 0.2, density: 2.2 });
+  }
   remove(node, ms * k + 60);
   return true;
 }
