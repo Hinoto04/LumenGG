@@ -111174,6 +111174,7 @@ def _review_rfs_at_011_definition(definition, card_snapshot, extra_root):
         'allow_zones': ['lumen'], 'where': {'code': 'RFS-AT-002'},
         'min_combo': 2, 'max_combo': 3,
         'ignore_speed': True, 'damage_bonus': 500,
+        'use_together': True,
         'duration': 'battle',
     }
     valid = bool(

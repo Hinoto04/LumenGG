@@ -3546,6 +3546,11 @@ class AutomaticGameEngine:
                 first_combo_number + index
                 for index in range(len(card_ids))
             ]
+            if not self._combo_together_grants_satisfied(
+                combo, proposed_cards, source_zones, combo_numbers,
+                proposed_rule_sets,
+            ):
+                return
             if any(
                 speed_ignore
                 and not self._combo_optional_speed_cost_affordable(
@@ -5738,6 +5743,50 @@ class AutomaticGameEngine:
         if zone == 'hand':
             return True
         return any(zone in (rule.get('allow_zones') or []) for rule in self._combo_rules(role, card, combo))
+
+    def _combo_together_grants_satisfied(
+        self, combo, cards, source_zones, combo_numbers, rule_sets,
+    ):
+        """여러 장을 함께 쓰게 하는 콤보 허가(``use_together``)를 지키는 제시인가.
+
+        어스름 ②「루멘 존의 귀섬 2장을 속도를 무시하고 2, 3콤보로 취급하여 사용할 수
+        있다」는 귀섬 한 장만 다른 기술 뒤에 끼워 넣을 수 없다. 이 허가로만 쓸 수 있는
+        카드가 제시에 있으면, 그 허가가 정한 콤보 칸(min_combo~max_combo)을 같은 허가로
+        쓰는 카드로 모두 채워 함께 낼 때만 제시한다.
+        """
+        zones = [
+            self._combo_origin_zone(combo, card, zone)
+            for card, zone in zip(cards, source_zones)
+        ]
+
+        def zone_grants(index):
+            zone = zones[index]
+            return [
+                rule for rule in rule_sets[index] or []
+                if zone in (rule.get('allow_zones') or [])
+            ]
+
+        for index, zone in enumerate(zones):
+            if zone == 'hand':
+                continue
+            grants = zone_grants(index)
+            if not grants or not all(rule.get('use_together') for rule in grants):
+                continue
+            grant = grants[0]
+            slots = list(range(
+                max(1, _number(grant.get('min_combo'), 1)),
+                max(1, _number(grant.get('max_combo'), 1)) + 1,
+            ))
+            if list(combo_numbers) != slots:
+                return False
+            for other in range(len(cards)):
+                if not any(
+                    rule.get('use_together')
+                    and rule.get('source') == grant.get('source')
+                    for rule in zone_grants(other)
+                ):
+                    return False
+        return True
 
     @staticmethod
     def _combo_rule_location_allowed(rule, role, found_owner, found_zone):

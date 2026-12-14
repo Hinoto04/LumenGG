@@ -11492,6 +11492,8 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                     'where': {'code': 'RFS-AT-002'},
                     'min_combo': 2, 'max_combo': 3,
                     'ignore_speed': True, 'damage_bonus': 500,
+                    # 귀섬 2장을 2·3콤보로 함께 쓴다. 한 장만 끼워 넣을 수 없다.
+                    'use_together': True,
                     'duration': 'battle',
                 }],
             })

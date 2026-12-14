@@ -1415,7 +1415,7 @@ def _validate_effect(value, path, issues):
             'end_after_use', 'return_to_hand_after_use', 'exclude_source',
             'numbered_effect', 'requires_followup',
             'reopen_combo', 'allow_reuse', 'respect_speed_window',
-            'break_on_optional_ignore_damage_penalty',
+            'break_on_optional_ignore_damage_penalty', 'use_together',
         ):
             if field_name in value and not isinstance(value.get(field_name), bool):
                 _issue(issues, f'{path}.{field_name}', '콤보 예외 플래그는 불리언이어야 합니다.')

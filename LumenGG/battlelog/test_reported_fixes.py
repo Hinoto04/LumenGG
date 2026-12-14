@@ -5303,3 +5303,84 @@ class GlacialBloomOpponentCatchHitTests(SimpleTestCase):
         self.assertIsNotNone(engine._find_card('bloom', owner='p2', zone='break'))
         self.assertTrue(any(e['type'] == 'shield_gained' for e in engine.events))
         self.assertEqual(engine.state['players']['p2']['hp'], 5000)
+
+
+class TwilightGuisumPairTests(SimpleTestCase):
+    """어스름 ②「루멘 존의 귀섬 2장을 속도를 무시하고 2, 3콤보로 취급하여 사용할 수 있다」.
+
+    제보 #61: 패의 까치발 걷기를 2콤보로 쓰고 귀섬 한 장만 3콤보로 이을 수 있었다.
+    귀섬은 2·3콤보 두 칸을 함께 채울 때만 이 효과로 쓸 수 있다.
+    """
+
+    TEXT = (
+        '①히트 및 카운터 시, 루멘 존에 [[card:RFS-AT-002]]이 있다면 '
+        '이 기술의 히트 및 카운터 판정을 <콤보>로 변경한다.\n'
+        '②콤보 시, 루멘 존의 [[card:RFS-AT-002]] 2장을 속도를 '
+        '무시하고 2, 3콤보로 취급하여 사용할 수 있다.\n'
+        '그 경우, 해당 기술 데미지+500'
+    )
+
+    def build(self, *, use_together=True):
+        from .game.drafts import build_effect_draft
+
+        source = attack('twilight', 'p1', code='RFS-AT-011', frame=13, damage=500, hit='콤보')
+        guisum = [
+            attack(f'guisum-{index}', 'p1', code='RFS-AT-002', frame=1, damage=100)
+            for index in (1, 2)
+        ]
+        hand = [
+            attack(f'twilight-hand-{frame}', 'p1', frame=frame)
+            for frame in (11, 12, 14, 15)
+        ]
+        opposing = attack('twilight-opposing', 'p2', frame=9)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [source]
+        state['players']['p1']['zones']['lumen'] = guisum
+        state['players']['p1']['zones']['hand'] = hand
+        state['players']['p2']['zones']['battle'] = [opposing]
+        release = ruleset(source, *guisum, *hand, opposing)
+        definition = build_effect_draft('RFS-AT-011', self.TEXT)
+        if not use_together:
+            definition['abilities'][1]['effects'][0].pop('use_together')
+        release['cards']['RFS-AT-011']['effect_definition'] = definition
+        engine = AutomaticGameEngine.initialize(state, release, seed='twilight-pair')
+        engine.state['phase'] = 'battle'
+        engine.engine_state['battle'] = {
+            'p1': {'instance_id': 'twilight', 'card': engine._find_card('twilight')},
+            'p2': {'instance_id': 'twilight-opposing', 'card': engine._find_card('twilight-opposing')},
+        }
+        engine.grant_combo('p1', source='twilight')
+        engine._fire('combo', {
+            'controller': 'p1',
+            'source_card_instance_id': 'twilight',
+            'source_card': engine._find_card('twilight'),
+            'source_only_event': True,
+        })
+        return engine
+
+    @staticmethod
+    def pairs(engine):
+        return [
+            tuple(action['payload']['card_instance_ids'])
+            for action in engine._combo_actions('p1', engine.engine_state['combo'])
+            if action['type'] == 'play_combo_pair'
+        ]
+
+    def test_guisum_fills_both_second_and_third_combo(self):
+        pairs = self.pairs(self.build())
+        guisum_pairs = [pair for pair in pairs if any(i.startswith('guisum') for i in pair)]
+        self.assertIn(('guisum-1', 'guisum-2'), guisum_pairs)
+        self.assertTrue(all(
+            all(i.startswith('guisum') for i in pair) for pair in guisum_pairs
+        ), guisum_pairs)
+        self.assertTrue(any(
+            all(i.startswith('twilight-hand') for i in pair) for pair in pairs
+        ))
+
+    def test_without_pair_rule_a_single_guisum_could_follow_a_hand_card(self):
+        pairs = self.pairs(self.build(use_together=False))
+        self.assertTrue(any(
+            pair[0].startswith('twilight-hand') and pair[1].startswith('guisum')
+            for pair in pairs
+        ), pairs)
