@@ -49,7 +49,7 @@ export function ManualCardActions({
   if (!canControl(envelope) || card.hidden) return null;
   const visible = card as VisibleCard;
   const owner = (visible.owner ?? me) as Side;
-  // 연습장: 상대 카드도 옮길 수 있다.
+  // 훈련장: 상대 카드도 옮길 수 있다.
   if ((owner !== me && !envelope.practice?.enabled) || visible.kind === "character" || zone === "passive" || zone === "character") return null;
   const move = (toZone: ZoneName, toPlayer: Side = owner) => {
     sendManual("move_card", { card_instance_id: visible.instance_id, to_zone: toZone, to_player: toPlayer });

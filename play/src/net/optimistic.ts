@@ -130,7 +130,7 @@ export function predictCommand(
   action: LegalAction,
   selections?: { selected?: string[] },
 ): Mutator {
-  // 연습장: 상대 자리의 행동은 그 자리의 존으로 옮긴다.
+  // 훈련장: 상대 자리의 행동은 그 자리의 존으로 옮긴다.
   const me: Side = action.seat ?? (envelope.role === "p2" ? "p2" : "p1");
   const ref = action.ui.cards[0] ?? null;
   return (draft) => {

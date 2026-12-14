@@ -137,7 +137,7 @@ function targetsFor(
   if (isManual(envelope)) {
     if (!envelope.can_control || card.hidden) return [];
     const owner = ((card as VisibleCard).owner ?? ref.owner) as Side;
-    // 연습장: 상대 카드도 그 주인의 존으로 옮길 수 있다.
+    // 훈련장: 상대 카드도 그 주인의 존으로 옮길 수 있다.
     const side = isPractice(envelope) ? owner : me;
     if (owner !== side || card.kind === "character" || ref.zone === "passive") return [];
     const move = (target: ZoneRef) => () =>

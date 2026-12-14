@@ -226,11 +226,11 @@ def create_play_session(user, body):
 
 
 def create_practice_session(user, body):
-    """연습장(play_practice): 내 덱(p1_deck)과 상대 덱(p2_deck)으로 한 사람이 양쪽을 조작하는 세션."""
+    """훈련장(play_practice): 내 덱(p1_deck)과 상대 덱(p2_deck)으로 한 사람이 양쪽을 조작하는 세션."""
     from .play_practice import start_practice_session
 
     if not getattr(user, 'is_authenticated', False):
-        return {'ok': False, 'error': '연습장은 로그인한 뒤 이용할 수 있습니다.'}, 403
+        return {'ok': False, 'error': '훈련장은 로그인한 뒤 이용할 수 있습니다.'}, 403
     try:
         session = start_practice_session(
             user, player1_deck_id=body.get('p1_deck'), player2_deck_id=body.get('p2_deck'),

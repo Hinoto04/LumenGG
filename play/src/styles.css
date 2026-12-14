@@ -7420,7 +7420,7 @@ a.record-row:focus-visible {
 }
 
 /* ---------------------------------------------------------------------------
-   연습장(components/Practice.tsx): 대전판 가운데 위의 조작 줄과 카드 배치 표 */
+   훈련장(components/Practice.tsx): 대전판 가운데 위의 조작 줄과 카드 배치 표 */
 
 .practice-dock {
   position: absolute;
@@ -7520,7 +7520,7 @@ a.record-row:focus-visible {
   cursor: pointer;
 }
 
-/* 연습장: 상대 손패도 직접 쓰므로 화면 위로 덜 숨긴다. */
+/* 훈련장: 상대 손패도 직접 쓰므로 화면 위로 덜 숨긴다. */
 .board.is-practice .opp-hand {
   margin-top: calc(var(--cw) * -0.05);
 }
@@ -7800,4 +7800,34 @@ a.record-row:focus-visible {
 
 .battle-zone {
   position: relative;
+}
+
+/* 수동 모드·훈련장: 눌러서 펼쳐 둔 더미(ZoneDock pinned). 패널의 카드를 끌어 다른 영역으로 옮긴다. */
+.zone-dock-section h3:has(.zone-dock-close) {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.zone-dock-close {
+  margin-left: auto;
+  width: 1.7em;
+  height: 1.7em;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 1em;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pile.is-pinned .pile-thumb {
+  outline: 2px solid #8fd3ff;
+  outline-offset: 1px;
+}
+
+.pile.is-pinned .pile-label {
+  color: #8fd3ff;
 }

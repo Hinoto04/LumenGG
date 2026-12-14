@@ -490,7 +490,7 @@ def _role_for_command(session, body):
         raise PermissionDenied()
     from .play_practice import command_role
 
-    # 연습장: 한 사람이 양쪽 자리를 조작한다(play_practice).
+    # 훈련장: 한 사람이 양쪽 자리를 조작한다(play_practice).
     return command_role(session, seat, body)
 
 

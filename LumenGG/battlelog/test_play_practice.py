@@ -1,4 +1,4 @@
-"""연습장(play_practice): 한 사람이 양쪽 카드를 배치하고 자동 판정에서 양쪽 행동을 모두 낸다."""
+"""훈련장(play_practice): 한 사람이 양쪽 카드를 배치하고 자동 판정에서 양쪽 행동을 모두 낸다."""
 
 import json
 import uuid
@@ -65,7 +65,7 @@ class PracticeTests(TestCase):
         rival_hand = envelope['state']['players']['p2']['zones']['hand']
         self.assertTrue(rival_hand)
         self.assertTrue(all(not card['hidden'] and card.get('card_id') for card in rival_hand))
-        # 일반 대전 envelope에는 연습장 정보가 없다.
+        # 일반 대전 envelope에는 훈련장 정보가 없다.
         other = LumenSimulatorSession.objects.create(view_token='not-practice', player1_token='a', player2_token='b')
         self.assertIsNone(serialize_simulator_session(other, 'p1', 'a')['practice'])
 

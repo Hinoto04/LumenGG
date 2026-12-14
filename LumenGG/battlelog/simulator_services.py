@@ -504,7 +504,7 @@ def view_side_for_token(session, seat='', token=''):
     if role in PLAYER_SIDES:
         from .play_practice import is_practice_session
 
-        # 연습장은 한 사람이 양쪽을 조작하므로 모든 카드를 공개로 본다.
+        # 훈련장은 한 사람이 양쪽을 조작하므로 모든 카드를 공개로 본다.
         return JUDGE_VIEW if is_practice_session(session) else role
     return JUDGE_VIEW if judge_watch_mode(session, seat, token) == 'reveal' else role
 

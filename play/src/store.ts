@@ -30,6 +30,9 @@ interface PlayStore {
   /** 펼친 더미 패널(ZoneDock)을 가렸는지 */
   dockHidden: boolean;
   setDockHidden: (hidden: boolean) => void;
+  /** 수동 모드·훈련장: 더미를 눌러 펼쳐 둔 패널("p1:side" 꼴). 카드를 끌어 다른 영역으로 옮긴다. */
+  pinnedPiles: string[];
+  togglePinnedPile: (owner: Side, zone: ZoneName) => void;
   /** 끌고 있는 카드의 계획. active는 출발 영역 밖으로 나가 마스크를 보이는 중 */
   drag: (DragPlan & { active: boolean }) | null;
   setDrag: (drag: (DragPlan & { active: boolean }) | null) => void;
@@ -122,6 +125,14 @@ export const usePlay = create<PlayStore>((set, get) => ({
   },
   dockHidden: false,
   setDockHidden: (dockHidden) => set({ dockHidden }),
+  pinnedPiles: [],
+  togglePinnedPile: (owner, zone) => {
+    const key = `${owner}:${zone}`;
+    const current = get().pinnedPiles;
+    // 화면이 좁으니 최근 3개까지만 펼쳐 둔다.
+    const pinnedPiles = current.includes(key) ? current.filter((item) => item !== key) : [...current, key].slice(-3);
+    set({ pinnedPiles, dockHidden: false });
+  },
   drag: null,
   setDrag: (drag) => set({ drag }),
   selected: null,
@@ -146,7 +157,7 @@ export function perspective(envelope: PlayEnvelope): { me: Side; opp: Side } {
   return { me, opp: me === "p1" ? "p2" : "p1" };
 }
 
-/** 이 행동을 낼 자리. 연습장은 한 화면이 양쪽 행동을 받으므로 상대 자리의 행동이 있다(LegalAction.seat). */
+/** 이 행동을 낼 자리. 훈련장은 한 화면이 양쪽 행동을 받으므로 상대 자리의 행동이 있다(LegalAction.seat). */
 export function actionSeat(envelope: PlayEnvelope, action: LegalAction): Side {
   return action.seat ?? perspective(envelope).me;
 }

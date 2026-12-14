@@ -26,7 +26,7 @@ import { PassiveBackdrop } from "./PassiveBackdrop";
 import { traitsNegated } from "../backdrops";
 import { effectUrl } from "../anim/boardFx";
 import { playFxSound } from "../sound/sfx";
-import { ZoneDock } from "./ZoneDock";
+import { ZoneDock, pileMovable } from "./ZoneDock";
 import { UsableTray } from "./UsableTray";
 import { BattlePeek, toggleBattlePeek } from "./BattlePeek";
 import { passiveItems } from "../passives";
@@ -164,7 +164,7 @@ function OpponentHand({
   side: Side;
   actions: ActionIndex;
   onAction: (action: LegalAction) => void;
-  /** 연습장: 상대 손패도 내 손패처럼 눌러 쓰고 끌어 옮긴다. */
+  /** 훈련장: 상대 손패도 내 손패처럼 눌러 쓰고 끌어 옮긴다. */
   practice: boolean;
 }) {
   const handlers = useCardHandlers(side, "hand", actions, onAction);
@@ -507,6 +507,8 @@ function Piles({
   negated?: boolean;
 }) {
   const setOpenZone = usePlay((s) => s.setOpenZone);
+  const pinnedPiles = usePlay((s) => s.pinnedPiles);
+  const togglePinnedPile = usePlay((s) => s.togglePinnedPile);
   const cardFx = useFx((s) => s.cardFx);
   const ultimateHandlers = useCardHandlers(side, "ultimate", actions, onAction);
   const passiveHandlers = useCardHandlers(side, "passive", actions, onAction);
@@ -528,6 +530,9 @@ function Piles({
         const playable = usable > 0;
         const hasStaged = cards.some((card) => !card.hidden && staged.has(String(card.instance_id)));
         const top = shown[shown.length - 1];
+        // 수동 모드·훈련장: 누르면 목록 대신 끌어 옮길 수 있는 패널로 펼친다(다시 누르면 접는다).
+        const movable = !!envelope && pileMovable(envelope, side, zone);
+        const pinned = movable && pinnedPiles.includes(`${side}:${zone}`);
         // 얼티밋·패시브는 1장뿐이라 장 수 대신 카드 자체를 앞면으로 보여 주고, 바로 끌어 쓰거나 볼 수 있게 한다.
         if ((zone === "ultimate" || zone === "passive") && shown.length === 1) {
           const index = cards.indexOf(shown[0]);
@@ -554,10 +559,11 @@ function Piles({
           <button
             key={zone}
             type="button"
-            className={`pile ${shown.length ? "" : "is-empty"} ${playable ? "is-playable" : ""} ${hasStaged ? "is-staged" : ""}`}
+            className={`pile ${shown.length ? "" : "is-empty"} ${playable ? "is-playable" : ""} ${hasStaged ? "is-staged" : ""} ${pinned ? "is-pinned" : ""}`}
             data-drop-owner={side}
             data-drop-zone={zone}
-            onClick={() => setOpenZone({ owner: side, zone })}
+            aria-pressed={movable ? pinned : undefined}
+            onClick={() => (movable ? togglePinnedPile(side, zone) : setOpenZone({ owner: side, zone }))}
             aria-label={`${ZONE_LABELS[zone]} ${cardCount(shown.length)}`}
           >
             <span className={`pile-thumb ${top && !top.hidden ? "is-face" : ""}`}>

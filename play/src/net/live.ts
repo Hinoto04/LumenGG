@@ -118,7 +118,7 @@ export function normalizeEnvelope(envelope: PlayEnvelope): PlayEnvelope {
 }
 
 /**
- * 연습장: 한 화면이 양쪽 자리의 행동을 함께 받는다(LegalAction.seat). 상대 자리의 행동은 이름 앞에
+ * 훈련장: 한 화면이 양쪽 자리의 행동을 함께 받는다(LegalAction.seat). 상대 자리의 행동은 이름 앞에
  * "상대 ·"를 붙여 구분한다(양쪽에 같은 "단계 넘기기"가 있을 수 있다).
  */
 function labelPracticeActions(envelope: PlayEnvelope): PlayEnvelope {
@@ -135,12 +135,12 @@ function labelPracticeActions(envelope: PlayEnvelope): PlayEnvelope {
   };
 }
 
-/** 연습장 화면인지 */
+/** 훈련장 화면인지 */
 export function isPractice(envelope: PlayEnvelope | null): boolean {
   return !!envelope?.practice?.enabled;
 }
 
-/** 연습장: 자동 판정 시작(practice_start) · 배치로 돌아가기(practice_arrange) */
+/** 훈련장: 자동 판정 시작(practice_start) · 배치로 돌아가기(practice_arrange) */
 export function sendPractice(message: { type: "practice_start"; priority_player: Side } | { type: "practice_arrange"; restore: boolean }): void {
   current?.practice(message);
 }
@@ -444,7 +444,7 @@ export function connectLive(target: LiveTarget): () => void {
           action_id: action.action_id,
           expected_version: envelope.version,
           selections: selections ?? {},
-          // 연습장: 상대 자리의 행동은 그 자리로 낸다.
+          // 훈련장: 상대 자리의 행동은 그 자리로 낸다.
           ...(action.seat ? { act_as: action.seat } : {}),
         },
       });

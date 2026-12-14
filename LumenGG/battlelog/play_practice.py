@@ -1,8 +1,8 @@
-"""연습장: 한 사람이 양쪽 카드를 모두 조작해 자동 판정을 시험하는 대전(docs/PLAY_PROTOCOL.md "연습장").
+"""훈련장: 한 사람이 양쪽 카드를 모두 조작해 자동 판정을 시험하는 대전(docs/PLAY_PROTOCOL.md "훈련장").
 
 흐름
 1. ``start_practice_session``: 내 덱·상대 덱으로 수동 모드 세션을 만든다. 양쪽 자리 모두 만든 계정이고
-   덱 준비 단계는 건너뛴다(기본 배치로 시작). 연습장 자리는 모든 카드를 공개로 본다.
+   덱 준비 단계는 건너뛴다(기본 배치로 시작). 훈련장 자리는 모든 카드를 공개로 본다.
 2. 배치(stage ``arrange``): 수동 모드의 카드 이동(``move_card``)·HP/FP 조정으로 양쪽 카드의 영역을 정한다.
    수동 행동은 원래 어느 자리에서든 양쪽 카드를 옮길 수 있다.
 3. ``start_practice_battle``: 양쪽 배틀 존에 기술이 1장씩 있으면 같은 세션을 자동 모드로 바꿔
@@ -51,7 +51,7 @@ def _user_id(user):
 
 
 def start_practice_session(user, *, player1_deck_id, player2_deck_id):
-    """연습장 세션을 만든다. 오류는 ValueError(PermissionError: 덱 권한)로 알린다."""
+    """훈련장 세션을 만든다. 오류는 ValueError(PermissionError: 덱 권한)로 알린다."""
     from deck.game_validation import unreleased_card_message, unreleased_cards
 
     from .automatic_services import automatic_mode_release
@@ -59,7 +59,7 @@ def start_practice_session(user, *, player1_deck_id, player2_deck_id):
 
     release = automatic_mode_release()
     if not release:
-        raise ValueError('검증된 카드 규칙 릴리스가 없어 연습장을 열 수 없습니다.')
+        raise ValueError('검증된 카드 규칙 릴리스가 없어 훈련장을 열 수 없습니다.')
     session = start_session(
         user,
         player1_deck_id=player1_deck_id,
@@ -95,7 +95,7 @@ def start_practice_session(user, *, player1_deck_id, player2_deck_id):
 
 
 def _skip_preparation(session, document):
-    """덱 준비(사이드·시작 손패 고르기)를 기본 배치로 확정한다. 연습장은 배치를 직접 정한다."""
+    """덱 준비(사이드·시작 손패 고르기)를 기본 배치로 확정한다. 훈련장은 배치를 직접 정한다."""
     preparation = document.get('preparation')
     if not preparation or preparation.get('status') != 'editing':
         return
@@ -111,7 +111,7 @@ def _skip_preparation(session, document):
 
 
 # ---------------------------------------------------------------------------
-# 화면에 보내는 연습장 정보
+# 화면에 보내는 훈련장 정보
 
 
 def battle_candidates(state, side):
@@ -137,7 +137,7 @@ def start_issues(state):
 
 
 def practice_view(session, document, role):
-    """envelope의 ``practice`` 필드(필드 추가). 연습장 자리에만 보낸다."""
+    """envelope의 ``practice`` 필드(필드 추가). 훈련장 자리에만 보낸다."""
     practice = (document or {}).get('practice') or {}
     if not practice.get('enabled') or role not in PRACTICE_SIDES:
         return None
@@ -153,7 +153,7 @@ def practice_view(session, document, role):
 
 
 def merge_practice_observation(session, observation, role):
-    """연습장: 상대 자리의 행동과 상대가 고르는 선택을 이 자리의 observation에 합친다.
+    """훈련장: 상대 자리의 행동과 상대가 고르는 선택을 이 자리의 observation에 합친다.
 
     행동마다 ``seat``(그 행동을 낼 자리)를 붙인다. 같은 행동이 양쪽에 있어 action_id가 겹칠 수
     있으므로 클라이언트는 seat와 action_id를 함께 쓴다.
@@ -176,7 +176,7 @@ def merge_practice_observation(session, observation, role):
 
 
 def command_role(session, seat, body):
-    """연습장 명령은 ``act_as``로 다른 자리의 행동을 낼 수 있다."""
+    """훈련장 명령은 ``act_as``로 다른 자리의 행동을 낼 수 있다."""
     act_as = str((body or {}).get('act_as') or '')
     if act_as in PRACTICE_SIDES and act_as != seat and is_practice_session(session):
         return act_as
@@ -230,7 +230,7 @@ def start_practice_battle(session, seat, token, *, priority_player='p1'):
         if locked.mode != LumenSimulatorSession.MODE_MANUAL:
             raise ValueError('이미 자동 판정 중입니다. 배치로 돌아간 뒤 다시 시작해주세요.')
         if not locked.ruleset_release_id:
-            raise ValueError('연습장에 고정된 규칙 릴리스가 없습니다.')
+            raise ValueError('훈련장에 고정된 규칙 릴리스가 없습니다.')
         document = copy.deepcopy(locked.document or {})
         state = copy.deepcopy(document.get('state') or {})
         issues = start_issues(state)

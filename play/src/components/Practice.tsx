@@ -8,7 +8,7 @@ import { perspective, usePlay } from "../store";
 import { t } from "../i18n";
 
 /**
- * 연습장(battlelog/play_practice.py): 한 사람이 양쪽 카드를 조작해 자동 판정을 시험한다.
+ * 훈련장(battlelog/play_practice.py): 한 사람이 양쪽 카드를 조작해 자동 판정을 시험한다.
  * - 배치: 수동 모드. 카드를 끌어 옮기거나 "카드 배치" 표에서 영역을 고른다. HP·FP는 이름표를 눌러 바꾼다.
  * - 판정: 양쪽 배틀 존에 기술이 1장씩이면 배틀 페이즈부터 자동 판정. 양쪽 행동(캐치·콤보·유발 효과)을
  *   이 화면에서 모두 고른다(상대 자리의 행동은 "상대 ·"가 붙는다).
@@ -24,7 +24,7 @@ function sideName(envelope: PlayEnvelope, side: Side): string {
   return `${who} · ${String(player.character?.name ?? player.name ?? side.toUpperCase())}`;
 }
 
-/** 대전판 위 연습장 조작 줄. 배치 중에는 수동 대전 도구 자리(ManualDock)를 대신한다. */
+/** 대전판 위 훈련장 조작 줄. 배치 중에는 수동 대전 도구 자리(ManualDock)를 대신한다. */
 export function PracticeDock({ envelope }: { envelope: PlayEnvelope }) {
   const [sheet, setSheet] = useState(false);
   const [priority, setPriority] = useState<Side>("p1");
@@ -34,8 +34,8 @@ export function PracticeDock({ envelope }: { envelope: PlayEnvelope }) {
   const arranging = practice.stage === "arrange";
   return (
     <>
-      <div className="practice-dock" role="toolbar" aria-label={t("연습장")}>
-        <span className="practice-tag">{arranging ? t("연습장 · 배치") : t("연습장 · 자동 판정")}</span>
+      <div className="practice-dock" role="toolbar" aria-label={t("훈련장")}>
+        <span className="practice-tag">{arranging ? t("훈련장 · 배치") : t("훈련장 · 자동 판정")}</span>
         {arranging ? (
           <>
             <button type="button" className="btn-secondary" onClick={() => setSheet(true)}>

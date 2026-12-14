@@ -333,7 +333,7 @@ const TABS: [LobbyTab, string][] = [
   ["ai", t("AI와 대전")],
   ["room", t("방")],
   ["quick", t("퀵 매치")],
-  ["practice", t("연습장")],
+  ["practice", t("훈련장")],
 ];
 
 interface TutorialRow {
@@ -501,7 +501,7 @@ function TutorialPanel() {
 }
 
 /**
- * 연습장: 내 덱과 상대 덱을 골라 한 사람이 양쪽을 조작하는 대전을 만든다(battlelog/play_practice.py).
+ * 훈련장: 내 덱과 상대 덱을 골라 한 사람이 양쪽을 조작하는 대전을 만든다(battlelog/play_practice.py).
  * 양쪽 카드의 영역을 정하고, 배틀 존에 1장씩 놓은 채로 자동 판정을 시험한다.
  */
 function PracticePanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired: boolean }) {
@@ -532,7 +532,7 @@ function PracticePanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired
           {t("양쪽 카드를 모두 직접 조작합니다. 카드의 영역을 정하고, 양쪽 배틀 존에 기술을 1장씩 놓으면 자동 판정을 시작할 수 있습니다.")}
         </p>
         <button type="button" className="btn-primary lobby-start" disabled={creating || loginRequired || !p1 || !p2} onClick={start}>
-          {creating ? t("만드는 중…") : t("연습장 열기")}
+          {creating ? t("만드는 중…") : t("훈련장 열기")}
         </button>
         {error && <p className="lobby-error">{error}</p>}
       </div>

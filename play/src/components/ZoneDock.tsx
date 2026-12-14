@@ -8,10 +8,20 @@ import { Card } from "./Card";
 import { useCardHandlers } from "./Board";
 import { decisionCandidates, movesOnBoard, optionForCard } from "./Decision";
 import { t, cardCount } from "../i18n";
+import { isManual, isPractice } from "../net/live";
 import { setDockPresent, usePanels } from "./PanelToggle";
 
 /** 장 수만 보이는 더미 */
 const DOCK_ZONES = new Set<ZoneName>(["lumen", "break", "ultimate", "side"]);
+/**
+ * 수동 모드·훈련장에서 이 더미를 눌러 패널로 펼쳐 둘 수 있는지. 펼친 패널의 카드는 끌어서 바로 옮긴다
+ * (목록 시트의 카드는 끌 수 없다). 훈련장은 상대 더미도 옮긴다.
+ */
+export function pileMovable(envelope: PlayEnvelope, owner: Side, zone: ZoneName): boolean {
+  if (!isManual(envelope) || !envelope.can_control || envelope.role === "viewer" || !DOCK_ZONES.has(zone)) return false;
+  return owner === perspective(envelope).me || isPractice(envelope);
+}
+
 /** 끄는 동안에만 펼칠 때, 도착 더미가 이보다 많으면(수동 모드) 펼치지 않는다 */
 const MAX_DRAG_DOCKS = 2;
 
@@ -19,6 +29,8 @@ interface DockZone {
   owner: Side;
   zone: ZoneName;
   role: "from" | "to";
+  /** 수동 모드에서 더미를 눌러 펼쳐 둔 패널(× 로 닫는다) */
+  pinned?: boolean;
 }
 
 /**
@@ -42,6 +54,7 @@ export function ZoneDock({
   const setHidden = usePlay((s) => s.setDockHidden);
   // Tab·눈 버튼으로 한꺼번에 숨긴 동안에는 "펼치기" 탭도 가린다(PanelToggle).
   const allHidden = usePanels((s) => s.allHidden);
+  const pinnedPiles = usePlay((s) => s.pinnedPiles);
   const { me } = perspective(envelope);
 
   const decision = useMemo(() => {
@@ -59,9 +72,13 @@ export function ZoneDock({
 
   const zones = useMemo(() => {
     const found = new Map<string, DockZone>();
-    const add = (owner: Side, zone: ZoneName, role: DockZone["role"]) => {
-      if (DOCK_ZONES.has(zone) && !found.has(`${owner}:${zone}`)) found.set(`${owner}:${zone}`, { owner, zone, role });
+    const add = (owner: Side, zone: ZoneName, role: DockZone["role"], pinned = false) => {
+      if (DOCK_ZONES.has(zone) && !found.has(`${owner}:${zone}`)) found.set(`${owner}:${zone}`, { owner, zone, role, pinned });
     };
+    for (const key of pinnedPiles) {
+      const [owner, zone] = key.split(":") as [Side, ZoneName];
+      if (pileMovable(envelope, owner, zone)) add(owner, zone, "from", true);
+    }
     for (const option of decision?.options ?? []) {
       const card = option.ui.card!;
       add(card.owner, card.zone, "from");
@@ -78,7 +95,7 @@ export function ZoneDock({
       if (piles.length <= MAX_DRAG_DOCKS) piles.forEach((target) => add(target.owner, target.zone, "to"));
     }
     return [...found.values()];
-  }, [decision, drag, envelope, me]);
+  }, [decision, drag, envelope, me, pinnedPiles]);
 
   // 카드 정보 패널이 더미 패널과 겹치지 않게 펼친 더미가 있는지 알린다.
   const present = zones.length > 0;
@@ -153,6 +170,7 @@ function DockSection({
   onAction: (action: LegalAction) => void;
 }) {
   const handlers = useCardHandlers(zone.owner, zone.zone, actions, onAction);
+  const togglePinned = usePlay((s) => s.togglePinnedPile);
   const cards = envelope.state.players[zone.owner].zones[zone.zone];
   const candidates = decisionCandidates(envelope);
   const entries = zoneEntries(cards, (card, index) => {
@@ -164,6 +182,16 @@ function DockSection({
     <section className={`zone-dock-section is-${zone.role}`} data-drop-owner={zone.owner} data-drop-zone={zone.zone}>
       <h3>
         {title} <span className="muted">{cardCount(shown)}</span>
+        {zone.pinned && (
+          <button
+            type="button"
+            className="zone-dock-close"
+            aria-label={t("{zone} 접기", { zone: title })}
+            onClick={() => togglePinned(zone.owner, zone.zone)}
+          >
+            ×
+          </button>
+        )}
       </h3>
       <div className="zone-dock-cards">
         {entries.map(({ card, index, stacked }) => {
@@ -183,7 +211,9 @@ function DockSection({
             view
           );
         })}
-        {!cards.length && <span className="zone-dock-empty">{zone.role === "to" ? t("여기에 놓으세요") : t("비어 있음")}</span>}
+        {!cards.length && (
+          <span className="zone-dock-empty">{zone.role === "to" || zone.pinned ? t("여기에 놓으세요") : t("비어 있음")}</span>
+        )}
       </div>
     </section>
   );

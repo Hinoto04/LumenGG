@@ -387,7 +387,7 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
             kick_ai(session)
 
     def handle_practice(self, message_type, content, request_id):
-        """연습장: 배치에서 자동 판정 시작(practice_start), 판정에서 배치로 돌아가기(practice_arrange)."""
+        """훈련장: 배치에서 자동 판정 시작(practice_start), 판정에서 배치로 돌아가기(practice_arrange)."""
         from .play_practice import return_to_arrangement, start_practice_battle
 
         body = dict(content.get('payload') or {})
