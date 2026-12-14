@@ -20110,7 +20110,7 @@ class AutomaticEngineTests(SimpleTestCase):
         }
         self.assertEqual(
             speed['owner-p2-two-drums-still-increase-once']['speed_after'],
-            12,
+            8,
         )
         self.assertEqual(
             speed['attached-bass-does-not-enable-speed']['speed_after'], 10,

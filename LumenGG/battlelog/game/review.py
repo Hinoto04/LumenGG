@@ -119656,7 +119656,7 @@ def _review_cb03_at_032_definition(definition, card_snapshot, extra_root):
         and speed.get('condition') == speed_condition
         and speed.get('effects') == [{
             'op': 'modify_stat', 'player': {'controller': True},
-            'stat': 'frame', 'amount': 2, 'duration': 'battle',
+            'stat': 'frame', 'amount': -2, 'duration': 'battle',
         }]
         and setting.get('kind') == 'effect'
         and setting.get('mode') == 'optional'
@@ -119729,10 +119729,10 @@ def _review_cb03_at_032_definition(definition, card_snapshot, extra_root):
         _run_cb03_at_032_speed_scenario, definition, card_snapshot,
         (
             ('owner-p1-one-drum-increases-speed-by-two', 'p1', {}, {
-                'speed_before': 10, 'speed_after': 12, 'resolved': 1}),
+                'speed_before': 10, 'speed_after': 8, 'resolved': 1}),
             ('owner-p2-two-drums-still-increase-once', 'p2', {
                 'attached_count': 2,
-            }, {'speed_after': 12, 'resolved': 1}),
+            }, {'speed_after': 8, 'resolved': 1}),
             ('attached-bass-does-not-enable-speed', 'p1', {
                 'attached_keyword': 'bass',
             }, {'speed_after': 10, 'resolved': 0}),

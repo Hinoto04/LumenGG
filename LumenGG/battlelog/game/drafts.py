@@ -16457,7 +16457,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'draft_compiled': True,
                 'effects': [{
                     'op': 'modify_stat', 'player': {'controller': True},
-                    'stat': 'frame', 'amount': 2, 'duration': 'battle',
+                    'stat': 'frame', 'amount': -2, 'duration': 'battle',
                 }],
             })
         set_effect = by_id.get('cb03-at-032-n3')
