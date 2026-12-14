@@ -32203,6 +32203,15 @@ def _review_unc_at_028_definition(definition, card_snapshot, extra_root):
             },
         },
     ]
+    # 2026-12 원문은 "②효과로 이 기술이 브레이크되었을 경우 … 그 후, 사용 후 서로의 FP를 0"이라
+    # FP 초기화를 브레이크한 경우에만 예약한다.
+    broken_only_reset = '효과로 이 기술이 브레이크되었을 경우' in str(
+        (card_snapshot or {}).get('text') or '',
+    )
+    if broken_only_reset:
+        damage_step, reset_step = copy.deepcopy(notice_effects)
+        damage_step['then'][1]['then'].append(reset_step)
+        notice_effects = [damage_step]
     expected_source = {
         'code': 'UNC-AT-028', 'name': '스위치!',
         'type': '수비', 'ultimate': False,
@@ -32351,11 +32360,19 @@ def _review_unc_at_028_definition(definition, card_snapshot, extra_root):
     )
 
     notice_scenarios = []
+    unbroken_specs = (
+        (
+            ('below-six-hundred-does-not-reset-fp', 'p1', 599, True, 'guard', False, False, False, 'battle', 4000, 0, 3, 7, True),
+            ('break-protection-prevents-damage-and-fp-reset', 'p2', 700, True, 'guard', False, True, False, 'battle', 4000, 0, 3, 7, True),
+        ) if broken_only_reset else (
+            ('below-six-hundred-only-schedules-fp-reset', 'p1', 599, True, 'guard', False, False, False, 'battle', 4000, 1, 0, 0, True),
+            ('break-protection-prevents-followup-damage', 'p2', 700, True, 'guard', False, True, False, 'battle', 4000, 1, 0, 0, True),
+        )
+    )
     for spec in (
         ('owner-p1-breaks-deals-five-hundred-and-resets-fp', 'p1', 600, True, 'guard', False, False, False, 'break', 3500, 1, 0, 0, True),
         ('owner-p2-breaks-deals-five-hundred-and-resets-fp', 'p2', 800, True, 'guard', False, False, False, 'break', 3500, 1, 0, 0, True),
-        ('below-six-hundred-only-schedules-fp-reset', 'p1', 599, True, 'guard', False, False, False, 'battle', 4000, 1, 0, 0, True),
-        ('break-protection-prevents-followup-damage', 'p2', 700, True, 'guard', False, True, False, 'battle', 4000, 1, 0, 0, True),
+        *unbroken_specs,
         ('qna-361-lost-notice-still-resets-fp-after-use', 'p1', 700, True, 'guard', False, False, True, 'break', 3500, 1, 0, 0, True),
         ('without-notice-does-not-resolve', 'p2', 700, False, 'guard', False, False, False, 'battle', 4000, 0, 3, 7, False),
         ('wrong-event-does-not-resolve', 'p1', 700, True, 'hit', False, False, False, 'battle', 4000, 0, 3, 7, False),

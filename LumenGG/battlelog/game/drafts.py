@@ -21585,6 +21585,29 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
         definition.pop('effect_damage_limit', None)
         definition.pop('catch_rules', None)
     if normalized_code == 'UNC-AT-028':
+        # 2026-12 원문: ③[예고]: ②효과로 이 기술이 브레이크되었을 경우, 상대에게 500데미지를 준다.
+        # 그 후, 사용 후 서로의 FP를 0으로 조정한다. 문장 속 "②효과"에서 능력이 잘리므로
+        # 뒤쪽 조각(unc-at-028-n2-2)을 ③에 합친다. FP 초기화는 브레이크한 경우에만 예약한다.
+        broken_only_reset = '효과로 이 기술이 브레이크되었을 경우' in str(text or '')
+        if broken_only_reset:
+            tail = next((
+                ability for ability in abilities
+                if ability.get('id') == 'unc-at-028-n2-2'
+            ), None)
+            if tail is not None:
+                abilities.remove(tail)
+            for ability in abilities:
+                if ability.get('id') == 'unc-at-028-n3':
+                    notice_text = (
+                        '[[state:advance_notice]]: ②효과로 이 기술이 브레이크되었을 경우, '
+                        '상대에게 500데미지를 준다. 그 후, 사용 후 서로의 FP를 0으로 조정한다.'
+                    )
+                    ability.update({
+                        'label': notice_text, 'draft_text': notice_text,
+                        'kind': 'effect', 'timing': 'guard',
+                        'visibility': 'public',
+                        'trigger': {'event': 'guard'},
+                    })
         by_id = {ability.get('id'): ability for ability in abilities}
         normal_break = by_id.get('unc-at-028-n2')
         notice = by_id.get('unc-at-028-n3')
@@ -21662,6 +21685,10 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                     },
                 ],
             })
+            if broken_only_reset:
+                damage_step, reset_step = notice['effects']
+                damage_step['then'][1]['then'].append(reset_step)
+                notice['effects'] = [damage_step]
     if normalized_code == 'LMI-AT-011':
         by_id = {ability.get('id'): ability for ability in abilities}
         placement = by_id.get('lmi-at-011-n1')

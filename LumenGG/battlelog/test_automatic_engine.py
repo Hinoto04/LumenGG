@@ -29558,6 +29558,47 @@ class AutomaticEngineTests(SimpleTestCase):
             definition, card_has_text=True,
             card_snapshot={**snapshot, 'g_mid': None},
         ).passed)
+
+    def test_unc_at_028_errata_resets_fp_only_after_break(self):
+        # 2026-12 원문: ③은 ②효과로 브레이크되었을 때만 500데미지와 사용 후 FP 초기화를 한다.
+        text = (
+            '①방어 시, 자신은 100데미지를 받고 자신의 패를 1장 버린다.\r\n'
+            ' ②방어 시, 상대 기술 데미지가 600 이상일 경우 이 기술을 브레이크한다.\r\n'
+            ' ③[[state:advance_notice]]: ②효과로 이 기술이 브레이크되었을 경우, '
+            '상대에게 500데미지를 준다. 그 후, 사용 후 서로의 FP를 0으로 조정한다.'
+        )
+        detail_text = '③ 효과: 자신이 ②효과로 이 기술을 브레이크했을 경우 발동하는 효과입니다.'
+        definition = build_effect_draft(
+            'UNC-AT-028', text, qna_ids=[242, 361], detail_text=detail_text,
+        )
+        self.assertEqual(
+            [ability['id'] for ability in definition['abilities']],
+            ['unc-at-028-n1', 'unc-at-028-n2', 'unc-at-028-n3'],
+        )
+        snapshot = {
+            'code': 'UNC-AT-028', 'name': '스위치!',
+            'type': '수비', 'text': text, 'detail_text': detail_text,
+            'frame': None, 'damage': None, 'pos': None, 'body': None,
+            'special': None, 'ultimate': False,
+            'hit': None, 'guard': None, 'counter': None,
+            'g_top': '방어', 'g_mid': '방어', 'g_bot': None,
+        }
+        result = review_automatic_definition(
+            definition, card_has_text=True, card_snapshot=snapshot,
+        )
+        self.assertTrue(result.passed, result.as_dict())
+        notice = {
+            item['name']: item
+            for item in {
+                ability.ability_id: ability for ability in result.abilities
+            }['unc-at-028-n3'].scenarios
+        }
+        below = notice['below-six-hundred-does-not-reset-fp']
+        self.assertEqual((below['owner_fp'], below['opponent_fp']), (3, 7))
+        protected = notice['break-protection-prevents-damage-and-fp-reset']
+        self.assertEqual((protected['owner_fp'], protected['opponent_fp']), (3, 7))
+        broken = notice['owner-p1-breaks-deals-five-hundred-and-resets-fp']
+        self.assertEqual((broken['opponent_hp'], broken['owner_fp']), (3500, 0))
         self.assertEqual(
             validate_effect_definition(definition, card_has_text=True), [],
         )
