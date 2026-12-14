@@ -111881,13 +111881,14 @@ def _run_rfs_at_014_limit_scenario(
 def _run_rfs_at_014_damage_scenario(
     definition, card_snapshot, owner, *, source_zone='lumen',
     event_type='before_judgment', character_key='pinp', body='손',
-    negated=False,
+    negated=False, opponent_event=False, measure_other=False,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     source = _rfs_at_014_source(card_snapshot, owner, negated=negated)
+    attacker = other if opponent_event else owner
     attack = _card(
-        'REVIEW-POWER-GAUNTLET-ATTACK', owner,
-        f'{owner}-power-gauntlet-attack',
+        'REVIEW-POWER-GAUNTLET-ATTACK', attacker,
+        f'{attacker}-power-gauntlet-attack',
     )
     attack.update({
         'name': '판정 기술', 'character_key': character_key,
@@ -111897,8 +111898,20 @@ def _run_rfs_at_014_damage_scenario(
         'REVIEW-POWER-GAUNTLET-OPPONENT', other,
         f'{other}-power-gauntlet-opponent',
     )
+    # 같은 배틀 뒤에 쓰는 캐치 카드처럼 배틀 기술이 아닌 핀프 손 카드.
+    later = _card(
+        'REVIEW-POWER-GAUNTLET-LATER', owner,
+        f'{owner}-power-gauntlet-later',
+    )
+    later.update({
+        'name': '캐치 기술', 'character_key': 'pinp', 'body': '손',
+        'damage': 500, 'frame': 8,
+    })
     state = _state(source, opposing, owner, source_zone=source_zone)
-    state['players'][owner]['zones']['battle'] = [copy.deepcopy(attack)]
+    state['players'][attacker]['zones']['battle'].insert(
+        0, copy.deepcopy(attack),
+    )
+    state['players'][owner]['zones']['hand'].append(copy.deepcopy(later))
     no_effect = _st1_001_no_effect_definition()
     engine = AutomaticGameEngine(
         state,
@@ -111911,6 +111924,9 @@ def _run_rfs_at_014_damage_scenario(
                 attack['code']: {
                     **copy.deepcopy(attack), 'effect_definition': no_effect,
                 },
+                later['code']: {
+                    **copy.deepcopy(later), 'effect_definition': no_effect,
+                },
                 opposing['code']: {
                     **copy.deepcopy(opposing), 'effect_definition': no_effect,
                 },
@@ -111918,19 +111934,26 @@ def _run_rfs_at_014_damage_scenario(
         },
         seed=(
             f'power-gauntlet-damage:{owner}:{source_zone}:{event_type}:'
-            f'{character_key}:{body}:{negated}'
+            f'{character_key}:{body}:{negated}:{opponent_event}:'
+            f'{measure_other}'
         ),
         now=datetime(2026, 8, 20, tzinfo=timezone.utc),
     )
     live_attack = engine._find_card(attack['instance_id'])
     engine._fire(event_type, {
-        'controller': owner,
+        'controller': attacker,
         'source_card_instance_id': attack['instance_id'],
         'source_card': live_attack,
         'opponent_card': engine._find_card(opposing['instance_id']),
     })
+    measured = (
+        engine._find_card(later['instance_id']) if measure_other
+        else live_attack
+    )
     return {
-        'damage': engine.card_stat(live_attack, 'damage', owner),
+        'damage': engine.card_stat(
+            measured, 'damage', owner if measure_other else attacker,
+        ),
         'modifier_count': sum(
             modifier.get('op') == 'modify_stat'
             and modifier.get('source') == source['instance_id']
@@ -111961,9 +111984,18 @@ def _review_rfs_at_014_definition(definition, card_snapshot, extra_root):
     damage_effect = {
         'op': 'modify_stat', 'player': {'controller': True},
         'stat': 'damage', 'amount': 100, 'duration': 'battle',
-        'scope': 'player_cards',
-        'where': {'character_key': 'pinp', 'body': '손'},
+        'target_card': 'event_card',
     }
+    damage_condition = {'op': 'all', 'conditions': [
+        {
+            'op': 'equals', 'left': 'context.event_controller',
+            'right': {'controller': True},
+        },
+        {
+            'op': 'card_matches', 'card': {'path': 'context.event_card'},
+            'where': {'character_key': 'pinp', 'body': '손'},
+        },
+    ]}
     valid = bool(
         extra_root == {'zone_limits'} and len(abilities) == 2
         and limit and damage
@@ -111981,7 +112013,7 @@ def _review_rfs_at_014_definition(definition, card_snapshot, extra_root):
         and damage.get('mode') == 'mandatory'
         and damage.get('active_zones') == ['lumen']
         and damage.get('trigger') == {'event': 'before_judgment'}
-        and not damage.get('condition')
+        and damage.get('condition') == damage_condition
         and damage.get('effects') == [damage_effect]
     )
     if not valid:
@@ -112038,9 +112070,15 @@ def _review_rfs_at_014_definition(definition, card_snapshot, extra_root):
         ('owner-p2-pinp-hand-gains-damage', 'p2', {}, 600, True),
         ('different-character-does-not-gain-damage', 'p1', {
             'character_key': 'other',
-        }, 500, True),
+        }, 500, False),
         ('different-body-does-not-gain-damage', 'p2', {
             'body': '발',
+        }, 500, False),
+        ('opponent-pinp-hand-does-not-gain-damage', 'p1', {
+            'opponent_event': True,
+        }, 500, False),
+        ('later-pinp-hand-card-does-not-gain-damage', 'p2', {
+            'measure_other': True,
         }, 500, True),
         ('source-outside-lumen-does-not-activate', 'p1', {
             'source_zone': 'hand',

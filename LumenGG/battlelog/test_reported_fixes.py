@@ -5384,3 +5384,51 @@ class TwilightGuisumPairTests(SimpleTestCase):
             pair[0].startswith('twilight-hand') and pair[1].startswith('guisum')
             for pair in pairs
         ), pairs)
+
+
+class PowerGauntletCatchTests(SimpleTestCase):
+    """R ARM: 파워 건틀릿 ①: 판정 전은 배틀 판정에만 있으므로 캐치에는 +100이 없다."""
+
+    TEXT = (
+        '"R ARM"명을 포함하는 기술은 루멘 존에 1장만 배치할 수 있다.\n'
+        '①판정 전, <[[character:pinp]] 손>판정 기술 데미지+100'
+    )
+
+    def test_catch_card_does_not_gain_before_judgment_bonus(self):
+        from .game.drafts import build_effect_draft
+
+        power = {
+            'instance_id': 'power-gauntlet', 'kind': 'card', 'owner': 'p1',
+            'code': 'RFS-AT-014', 'name': 'R ARM: 파워 건틀릿',
+            'type': '특수', 'frame': None, 'damage': None,
+            'hit': '0', 'guard': '0', 'counter': '0', 'face_up': True,
+        }
+        nemesis = attack('nemesis', 'p1', frame=8, hit='5', damage=500)
+        punch = attack('punch', 'p1', frame=5, hit='1', damage=500)
+        for card in (nemesis, punch):
+            card.update({'character_key': 'pinp', 'body': '손'})
+        guard = defense('guard', 'p2', top=None, mid=None, bottom=None)
+        state = base_state([nemesis, punch], [guard], hp=4000)
+        state['players']['p1']['zones']['lumen'] = [power]
+        rules = ruleset(power, nemesis, punch, guard)
+        rules['cards']['RFS-AT-014']['effect_definition'] = (
+            build_effect_draft('RFS-AT-014', self.TEXT)
+        )
+        engine = AutomaticGameEngine.initialize(
+            state, rules, seed='power-gauntlet-catch', run_startup=False,
+        )
+        act = lambda role, kind, pick=None: engine.submit_action(role, next(
+            a for a in engine.legal_actions(role)
+            if a['type'] == kind and (pick is None or a['payload'].get('card_instance_id') == pick)
+        )['action_id'])
+        act('p1', 'pass_phase'); act('p2', 'pass_phase')
+        act('p1', 'ready_card', 'nemesis'); act('p2', 'ready_card')
+        self.assertEqual(engine.engine_state.get('step'), 'catch')
+        act('p1', 'play_catch_card', 'punch')
+        dealt = [
+            (e['payload'].get('source'), e['payload'].get('amount'))
+            for e in engine.events
+            if e['type'] == 'damage_dealt' and e.get('actor') == 'p1'
+        ]
+        self.assertEqual(dealt[0][1], 600, dealt)
+        self.assertEqual([amount for _, amount in dealt[1:]], [500], dealt)

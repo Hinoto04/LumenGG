@@ -23247,7 +23247,7 @@ class AutomaticEngineTests(SimpleTestCase):
             for ability in result.abilities
         ))
         self.assertEqual(
-            sum(len(ability.scenarios) for ability in result.abilities), 12,
+            sum(len(ability.scenarios) for ability in result.abilities), 14,
         )
         by_id = {ability.ability_id: ability for ability in result.abilities}
         limits = {
@@ -23279,6 +23279,14 @@ class AutomaticEngineTests(SimpleTestCase):
         )
         self.assertFalse(
             damage['numbered-negation-does-not-activate']['resolved'],
+        )
+        # 판정 전은 배틀 판정에만 있다. 같은 배틀 뒤의 캐치 카드나 상대 기술에는
+        # 보너스가 붙지 않는다.
+        self.assertEqual(
+            damage['opponent-pinp-hand-does-not-gain-damage']['damage'], 500,
+        )
+        self.assertEqual(
+            damage['later-pinp-hand-card-does-not-gain-damage']['damage'], 500,
         )
 
         self.assertEqual(definition['token_key'], 'parts')

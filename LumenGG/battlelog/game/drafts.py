@@ -11552,15 +11552,26 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'timing': 'before_judgment',
                 'active_zones': ['lumen'], 'draft_compiled': True,
                 'trigger': {'event': 'before_judgment'},
+                # 판정 전은 배틀 판정에만 있다. 자신의 배틀 기술 한 장에만 걸어
+                # 같은 배틀의 캐치 카드가 보너스를 받지 않게 한다.
+                'condition': {'op': 'all', 'conditions': [
+                    {
+                        'op': 'equals', 'left': 'context.event_controller',
+                        'right': {'controller': True},
+                    },
+                    {
+                        'op': 'card_matches',
+                        'card': {'path': 'context.event_card'},
+                        'where': {'character_key': 'pinp', 'body': '손'},
+                    },
+                ]},
                 'effects': [{
                     'op': 'modify_stat',
                     'player': {'controller': True},
                     'stat': 'damage', 'amount': 100,
-                    'duration': 'battle', 'scope': 'player_cards',
-                    'where': {'character_key': 'pinp', 'body': '손'},
+                    'duration': 'battle', 'target_card': 'event_card',
                 }],
             })
-            damage.pop('condition', None)
     if normalized_code == 'RFS-AT-015':
         by_id = {ability.get('id'): ability for ability in abilities}
         limit = by_id.get('rfs-at-015-function')
