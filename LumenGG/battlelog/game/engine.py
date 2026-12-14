@@ -322,6 +322,13 @@ def _mark_card_rules(value, unguardable):
                 _mark_card_rules(item, unguardable)
 
 
+# 설정 · 편의성 항목(화면의 세부 설정 키)과 그 힌트를 주는 카드
+CONVENIENCE_RULES = {
+    'CB03-AT-034': 'safety_distance',
+    'CRS-AT-020': 'pandora_box',
+}
+
+
 def _guard_result(card, position):
     key = {'상단': 'g_top', '중단': 'g_mid', '하단': 'g_bot'}.get(position)
     value = str((card or {}).get(key) or '') if key else ''
@@ -12390,9 +12397,12 @@ class AutomaticGameEngine:
         """설정 · 편의성: 발동 여부를 묻는 선택에 화면이 대신 고를 답("accept"/"decline").
 
         선택 자체는 그대로 두고 힌트만 준다. 화면은 플레이어가 편의성을 켰을 때만 따른다.
-        - 세이프티 디스턴스(CB03-AT-034): 배틀에서 자신만 히트·카운터하게 되면 발동하지 않는다.
+        - 세이프티 디스턴스(CB03-AT-034): 배틀에서 자신만 히트·카운터하게 되거나 자신이
+          방어·회피에 성공하게 되면 발동하지 않는다.
         - 판도라 박스(CRS-AT-020): 사이드 덱의 효과는 발동한다. 루멘 존의 효과는
           디제스터 원 상태가 아니면 발동하고, 이미 디제스터 원이면 발동하지 않는다.
+        게임 시작 시 효과의 자동 발동은 화면이 선택지의 trigger_event로 직접 처리한다
+        (순서 힌트는 주지 않는다).
         """
         if (decision or {}).get('kind') != 'optional_effect':
             return None
@@ -12409,6 +12419,8 @@ class AutomaticGameEngine:
                 result = self._projected_battle_result() or {}
                 success = {'hit', 'counter'}
                 if result.get(owner) in success and result.get(opponent(owner)) not in success:
+                    return 'decline'
+                if result.get(owner) in {'guard', 'dodge'}:
                     return 'decline'
                 return None
             if code == 'CRS-AT-020':
@@ -12465,6 +12477,12 @@ class AutomaticGameEngine:
                 convenience = self._convenience_choice(decision)
                 if convenience:
                     decision_payload['convenience'] = convenience
+                    # 화면이 항목별로 켜고 끌 수 있게 어떤 편의성 항목의 힌트인지 알려 준다.
+                    rule = CONVENIENCE_RULES.get(
+                        (decision.get('source') or {}).get('card_code'),
+                    )
+                    if rule:
+                        decision_payload['convenience_rule'] = rule
         observation = {
             'state': self._observation_state(role) if include_state else None,
             'legal_actions': self._with_action_ui(role, self.legal_actions(role)),

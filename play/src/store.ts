@@ -21,9 +21,12 @@ interface PlayStore {
   /** 설정 · 빠른 확정: 카드 옮기기 선택에서 옮겨야 할 장 수를 다 옮기면 확정 버튼 없이 바로 보낸다. */
   quickConfirm: boolean;
   setQuickConfirm: (on: boolean) => void;
-  /** 설정 · 편의성: 결과가 뻔한 발동 여부 선택을 서버 힌트(pending_decision.convenience)대로 바로 보낸다. */
+  /** 설정 · 편의성: 일부 효과의 선택을 자동으로 결정한다. 항목별로는 convenienceItems로 켜고 끈다. */
   convenience: boolean;
   setConvenience: (on: boolean) => void;
+  /** 설정 · 편의성 세부: 항목별 사용 여부(편의성이 켜져 있을 때만 적용된다) */
+  convenienceItems: Record<ConvenienceItem, boolean>;
+  setConvenienceItem: (item: ConvenienceItem, on: boolean) => void;
   /** 펼친 더미 패널(ZoneDock)을 가렸는지 */
   dockHidden: boolean;
   setDockHidden: (hidden: boolean) => void;
@@ -47,6 +50,28 @@ interface PlayStore {
 
 const QUICK_CONFIRM_KEY = "lumen-play-quick-confirm";
 const CONVENIENCE_KEY = "lumen-play-convenience";
+const CONVENIENCE_ITEMS_KEY = "lumen-play-convenience-items";
+
+/**
+ * 편의성 세부 항목. safety_distance·pandora_box는 서버가 보내는 pending_decision.convenience_rule과 같다.
+ * game_start는 화면이 선택지의 trigger_event로 직접 처리한다.
+ */
+export const CONVENIENCE_ITEM_KEYS = ["game_start", "safety_distance", "pandora_box"] as const;
+export type ConvenienceItem = (typeof CONVENIENCE_ITEM_KEYS)[number];
+
+/** 저장된 적이 없는 항목은 켜진 것으로 본다. */
+function storedConvenienceItems(): Record<ConvenienceItem, boolean> {
+  let saved: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CONVENIENCE_ITEMS_KEY) || "{}");
+    if (parsed && typeof parsed === "object") saved = parsed as Record<string, unknown>;
+  } catch {
+    /* 읽지 못하면 모두 켠다 */
+  }
+  return Object.fromEntries(
+    CONVENIENCE_ITEM_KEYS.map((key) => [key, saved[key] !== false]),
+  ) as Record<ConvenienceItem, boolean>;
+}
 
 function storedFlag(key: string): boolean {
   try {
@@ -58,7 +83,7 @@ function storedFlag(key: string): boolean {
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-export const usePlay = create<PlayStore>((set) => ({
+export const usePlay = create<PlayStore>((set, get) => ({
   envelope: null,
   inspect: null,
   openZone: null,
@@ -84,6 +109,16 @@ export const usePlay = create<PlayStore>((set) => ({
       /* 저장하지 못해도 이번 접속에는 적용된다 */
     }
     set({ convenience });
+  },
+  convenienceItems: storedConvenienceItems(),
+  setConvenienceItem: (item, on) => {
+    const convenienceItems = { ...get().convenienceItems, [item]: on };
+    try {
+      localStorage.setItem(CONVENIENCE_ITEMS_KEY, JSON.stringify(convenienceItems));
+    } catch {
+      /* 저장하지 못해도 이번 접속에는 적용된다 */
+    }
+    set({ convenienceItems });
   },
   dockHidden: false,
   setDockHidden: (dockHidden) => set({ dockHidden }),

@@ -4,7 +4,7 @@ import { liveUrl } from "../mode";
 import type { Selections } from "../net/live";
 import { reportIssue } from "../net/report";
 import type { LegalAction, PlayEnvelope } from "../protocol";
-import { perspective, usePlay } from "../store";
+import { perspective, usePlay, type ConvenienceItem } from "../store";
 import { seconds, t } from "../i18n";
 
 export type SystemSubmit = (
@@ -135,7 +135,7 @@ export function GameMenu({
   /** 맨 위에 붙는 화면 설정(연결 상태·연출 속도·효과음·기록·나가기) */
   screen?: ReactNode;
 }) {
-  // 편의성 가이드: 메뉴 안에서 넘어가는 페이지. 메뉴를 닫으면 처음 화면으로 돌아간다.
+  // 편의성 세부: 메뉴 안에서 넘어가는 페이지. 메뉴를 닫으면 처음 화면으로 돌아간다.
   const [guide, setGuide] = useState(false);
   useEffect(() => {
     if (!open) setGuide(false);
@@ -163,13 +163,13 @@ export function GameMenu({
             onClick={(event) => event.stopPropagation()}
           >
             <header>
-              <h2>{guide ? t("편의성 가이드") : t("메뉴")}</h2>
+              <h2>{guide ? t("편의성 세부") : t("메뉴")}</h2>
               <button type="button" className="btn-ghost" onClick={close}>
                 {t("닫기")}
               </button>
             </header>
             {guide ? (
-              <ConvenienceGuide onBack={() => setGuide(false)} />
+              <ConvenienceDetail onBack={() => setGuide(false)} />
             ) : (
               <>
                 {screen}
@@ -416,7 +416,7 @@ function QuickConfirmRow() {
   );
 }
 
-/** 설정 · 편의성. 옆의 "가이드"로 켰을 때 무엇이 자동으로 처리되는지 볼 수 있다. */
+/** 설정 · 편의성. 옆의 "세부"에서 항목별로 켜고 끌 수 있다. */
 function ConvenienceRow({ onGuide }: { onGuide: () => void }) {
   const on = usePlay((s) => s.convenience);
   const setOn = usePlay((s) => s.setConvenience);
@@ -426,25 +426,35 @@ function ConvenienceRow({ onGuide }: { onGuide: () => void }) {
         <label className="convenience-label">
           <span>
             {t("편의성")}
-            <small className="muted">{t("결과가 뻔한 발동 여부 선택을 대신 고릅니다.")}</small>
+            <small className="muted">{t("일부 효과가 자동으로 결정됩니다")}</small>
           </span>
           <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
         </label>
         <button type="button" className="btn-secondary convenience-guide-button" onClick={onGuide}>
-          {t("가이드")} ›
+          {t("세부")} ›
         </button>
       </div>
     </section>
   );
 }
 
-/** 편의성을 켰을 때 자동으로 처리되는 것들 */
-const CONVENIENCE_ITEMS: { card: string; rules: string[] }[] = [
+/** 편의성 세부 항목: 켰을 때 자동으로 처리되는 것들 */
+const CONVENIENCE_ITEMS: { key: ConvenienceItem; card: string; rules: string[] }[] = [
   {
-    card: "세이프티 디스턴스",
-    rules: ["배틀 페이즈에 자신만 히트 또는 카운터하게 되면 효과를 \"발동하지 않기\"로 고릅니다."],
+    key: "game_start",
+    card: "게임 시작 시 효과",
+    rules: ["게임 시작 시 유발된 효과들을 순서를 묻지 않고 모두 자동으로 발동합니다."],
   },
   {
+    key: "safety_distance",
+    card: "세이프티 디스턴스",
+    rules: [
+      "배틀 페이즈에 자신만 히트 또는 카운터하게 되면 효과를 \"발동하지 않기\"로 고릅니다.",
+      "자신이 방어나 회피에 성공하게 되어도 효과를 \"발동하지 않기\"로 고릅니다.",
+    ],
+  },
+  {
+    key: "pandora_box",
     card: "판도라 박스",
     rules: [
       "사이드 덱에서의 효과(루멘 존에 배치)를 자동으로 발동합니다.",
@@ -453,21 +463,34 @@ const CONVENIENCE_ITEMS: { card: string; rules: string[] }[] = [
   },
 ];
 
-function ConvenienceGuide({ onBack }: { onBack: () => void }) {
+function ConvenienceDetail({ onBack }: { onBack: () => void }) {
   const on = usePlay((s) => s.convenience);
   const setOn = usePlay((s) => s.setConvenience);
+  const items = usePlay((s) => s.convenienceItems);
+  const setItem = usePlay((s) => s.setConvenienceItem);
   return (
     <section className="convenience-guide">
       <button type="button" className="btn-ghost convenience-back" onClick={onBack}>
         ‹ {t("메뉴로 돌아가기")}
       </button>
+      <label className="menu-row menu-toggle">
+        <span>{t("편의성")}</span>
+        <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
+      </label>
       <p className="muted">
-        {t("편의성을 켜면 아래 선택을 묻지 않고 바로 고릅니다. 다른 선택은 지금처럼 직접 고릅니다.")}
+        {t("편의성을 켜면 체크한 항목의 선택을 묻지 않고 바로 고릅니다. 다른 선택은 지금처럼 직접 고릅니다.")}
       </p>
-      <ul className="convenience-list">
+      <ul className={`convenience-list${on ? "" : " convenience-off"}`}>
         {CONVENIENCE_ITEMS.map((item) => (
-          <li key={item.card}>
-            <strong>{t(item.card)}</strong>
+          <li key={item.key}>
+            <label className="convenience-item">
+              <strong>{t(item.card)}</strong>
+              <input
+                type="checkbox"
+                checked={items[item.key]}
+                onChange={(event) => setItem(item.key, event.target.checked)}
+              />
+            </label>
             <ul>
               {item.rules.map((rule) => (
                 <li key={rule}>{t(rule)}</li>
@@ -476,10 +499,6 @@ function ConvenienceGuide({ onBack }: { onBack: () => void }) {
           </li>
         ))}
       </ul>
-      <label className="menu-row menu-toggle">
-        <span>{t("편의성")}</span>
-        <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
-      </label>
     </section>
   );
 }

@@ -8,18 +8,20 @@ from .test_automatic_engine import attack, base_state, defense, ruleset
 from .test_reported_fixes import SAFETY_DISTANCE_TEXT
 
 
-def safety_distance_engine(my_frame, their_frame):
+def safety_distance_engine(my_frame, their_frame, *, ready='mine', spare_top='방어'):
     mine = attack('mine', 'p1', code='MINE', frame=my_frame)
-    spare = defense('spare', 'p1')
+    spare = defense('spare', 'p1', top=spare_top)
+    # 비용으로 버릴 수비 기술(내가 수비 기술을 내도 패에 하나 남는다)
+    cost = defense('cost', 'p1')
     theirs = attack('theirs', 'p2', code='THEIRS', frame=their_frame)
     theirs['guard'] = '-3'
     distance = {
         'instance_id': 'p1-distance', 'kind': 'card', 'owner': 'p1',
         'code': 'CB03-AT-034', 'name': '세이프티 디스턴스', 'type': '특수', 'face_up': True,
     }
-    state = base_state([mine, spare], [theirs])
+    state = base_state([mine, spare, cost], [theirs])
     state['players']['p1']['zones']['lumen'] = [distance]
-    rules = ruleset(mine, spare, theirs)
+    rules = ruleset(mine, spare, cost, theirs)
     rules['cards']['THEIRS']['guard'] = '-3'
     rules['cards']['CB03-AT-034'] = {
         'code': 'CB03-AT-034', 'name': '세이프티 디스턴스', 'type': '특수',
@@ -33,7 +35,7 @@ def safety_distance_engine(my_frame, their_frame):
             if a['type'] == kind and (pick is None or a['payload'].get('card_instance_id') == pick)
         )['action_id'])
     act('p1', 'pass_phase'); act('p2', 'pass_phase')
-    act('p1', 'ready_card', 'mine'); act('p2', 'ready_card')
+    act('p1', 'ready_card', ready); act('p2', 'ready_card')
     return engine
 
 
@@ -46,6 +48,7 @@ class SafetyDistanceConvenienceTests(SimpleTestCase):
         decision = self.pending(engine)
         self.assertEqual(decision.get('kind'), 'optional_effect')
         self.assertEqual(decision.get('convenience'), 'decline')
+        self.assertEqual(decision.get('convenience_rule'), 'safety_distance')
         # 미리 판정해 본 것이 실제 대전 상태를 바꾸지 않는다.
         self.assertNotIn('result', engine.engine_state['battle'])
 
@@ -56,6 +59,21 @@ class SafetyDistanceConvenienceTests(SimpleTestCase):
 
     def test_trade_hit_leaves_choice(self):
         decision = self.pending(safety_distance_engine(6, 6))
+        self.assertNotIn('convenience', decision)
+
+    def test_own_guard_declines(self):
+        decision = self.pending(safety_distance_engine(5, 6, ready='spare'))
+        self.assertEqual(decision.get('kind'), 'optional_effect')
+        self.assertEqual(decision.get('convenience'), 'decline')
+
+    def test_own_dodge_declines(self):
+        decision = self.pending(safety_distance_engine(5, 6, ready='spare', spare_top='회피'))
+        self.assertEqual(decision.get('kind'), 'optional_effect')
+        self.assertEqual(decision.get('convenience'), 'decline')
+
+    def test_failed_defense_leaves_choice(self):
+        decision = self.pending(safety_distance_engine(5, 6, ready='spare', spare_top=None))
+        self.assertEqual(decision.get('kind'), 'optional_effect')
         self.assertNotIn('convenience', decision)
 
     def test_opponent_never_sees_the_hint(self):
@@ -92,3 +110,85 @@ class PandoraBoxConvenienceTests(SimpleTestCase):
         decision = self.decision('lumen')
         decision['source']['card_code'] = 'OTHER'
         self.assertIsNone(self.engine()._convenience_choice(decision))
+
+
+def game_start_engine(modes, *, event='game_start'):
+    """p1 패시브 존에 ``modes``(mandatory/optional) 순서대로 유발 효과를 가진 카드를 둔다."""
+    cards = []
+    for index in range(len(modes)):
+        card = attack(f'start-{index}', 'p1', code=f'START-{index}')
+        card.update({'type': '패시브', 'frame': None, 'damage': None, 'face_up': True})
+        cards.append(card)
+    state = base_state([], [], p1_fp=0)
+    state['players']['p1']['zones']['passive'] = cards
+    rules = ruleset(*cards)
+    for index, (card, mode) in enumerate(zip(cards, modes)):
+        rules['cards'][card['code']]['effect_definition'] = {
+            'schema_version': 1,
+            'abilities': [{
+                'id': f'start-{index}', 'kind': 'effect', 'mode': mode,
+                'timing': 'function', 'active_zones': ['passive'],
+                'trigger': {'event': event},
+                'effects': [{'op': 'change_fp', 'player': {'controller': True}, 'amount': 1}],
+            }],
+        }
+    engine = AutomaticGameEngine(state, rules, seed='game-start-order')
+    if event == 'game_start':
+        engine._fire('game_start', {'turn': 1})
+    else:
+        engine._fire(event, {'phase': 'lumen'})
+    return engine
+
+
+class GameStartConvenienceTests(SimpleTestCase):
+    """게임 시작 시 효과의 자동 발동은 화면이 trigger_event로 처리한다. 서버는 순서 힌트를 주지 않는다."""
+
+    def pending(self, engine, role='p1'):
+        return engine.observe(role)['pending_decision'] or {}
+
+    def resolve_like_convenience(self, engine):
+        """편의성을 켠 화면처럼: 순서 선택은 첫 번째, 발동 여부는 발동."""
+        while True:
+            decision = self.pending(engine)
+            options = decision.get('options') or []
+            if decision.get('kind') == 'effect_order':
+                self.assertTrue(all(o.get('trigger_event') == 'game_start' for o in options))
+                selected = [str(options[0]['id'])]
+            elif decision.get('kind') == 'optional_effect':
+                accept = next(o for o in options if o['id'] == 'accept')
+                self.assertEqual(accept.get('trigger_event'), 'game_start')
+                selected = ['accept']
+            else:
+                return
+            self.assertNotIn('convenience', decision)
+            engine._submit_decision('p1', engine.engine_state['pending_decision']['id'], selected)
+            engine._continue()
+
+    def test_order_decision_has_no_hint(self):
+        for modes in (['mandatory', 'mandatory'], ['optional', 'mandatory'], ['optional', 'optional']):
+            decision = self.pending(game_start_engine(modes))
+            self.assertEqual(decision.get('kind'), 'effect_order', modes)
+            self.assertNotIn('convenience', decision, modes)
+
+    def test_every_effect_activates_in_any_order(self):
+        for modes in (
+            ['mandatory', 'mandatory', 'mandatory'],
+            ['optional', 'mandatory', 'optional'],
+            ['optional', 'optional'],
+        ):
+            engine = game_start_engine(modes)
+            self.resolve_like_convenience(engine)
+            self.assertIsNone(engine.engine_state.get('pending_decision'), modes)
+            self.assertEqual(engine.state['players']['p1']['fp'], len(modes), modes)
+
+    def test_single_optional_effect_is_marked_game_start(self):
+        engine = game_start_engine(['optional'])
+        decision = self.pending(engine)
+        self.assertEqual(decision.get('kind'), 'optional_effect')
+        self.resolve_like_convenience(engine)
+        self.assertEqual(engine.state['players']['p1']['fp'], 1)
+
+    def test_other_timings_are_not_marked_game_start(self):
+        decision = self.pending(game_start_engine(['mandatory', 'mandatory'], event='phase_start'))
+        self.assertEqual(decision.get('kind'), 'effect_order')
+        self.assertTrue(all(o.get('trigger_event') != 'game_start' for o in decision['options']))

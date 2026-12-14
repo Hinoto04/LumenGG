@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { BoardCard, CardRef, DecisionOption, LegalAction, PlayEnvelope, VisibleCard, ZoneName } from "../protocol";
 import { moveCard } from "../net/optimistic";
 import { triggerLabel, ZONE_LABELS } from "../labels";
-import { actionSeat, perspective, refKey, usePlay } from "../store";
+import { actionSeat, perspective, refKey, usePlay, type ConvenienceItem } from "../store";
 import { Card } from "./Card";
 import { ClockBadge } from "./Clock";
 import { setDecisionHidden, usePanels } from "./PanelToggle";
@@ -280,12 +280,33 @@ export function DecisionPanel({
     onSubmit(action, { selected: autoSelect.map(String) });
   }, [autoSelect, busy, decisionId, action, onSubmit]);
   // 설정 · 편의성: 결과가 뻔한 발동 여부 선택은 서버가 붙인 힌트(convenience)대로 바로 보낸다.
+  // 게임 시작 시 유발된 효과는 순서를 묻지 않고 모두 발동한다(순서가 결과에 거의 영향이 없다).
   const convenienceOn = usePlay((s) => s.convenience);
-  const hinted = decision?.convenience;
-  const autoChoice =
-    convenienceOn && kind === "optional_effect" && hinted && options.some((option) => option.id === hinted)
+  const convenienceItems = usePlay((s) => s.convenienceItems);
+  // 힌트가 속한 세부 항목을 꺼 두었으면 따르지 않는다.
+  const hintRule = decision?.convenience_rule as ConvenienceItem | undefined;
+  const hinted =
+    hintRule && hintRule in convenienceItems && !convenienceItems[hintRule] ? undefined : decision?.convenience;
+  // 발동 여부 선택은 "발동" 선택지에만 유발 이벤트가 붙어 있다.
+  const gameStartOn = convenienceItems.game_start;
+  const gameStartAccept =
+    gameStartOn &&
+    kind === "optional_effect" &&
+    options.some((option) => option.id === "accept" && option.trigger_event === "game_start");
+  const gameStartOrder =
+    gameStartOn &&
+    kind === "effect_order" &&
+    options.length > 0 &&
+    options.every((option) => option.trigger_event === "game_start");
+  const autoChoice = !convenienceOn
+    ? null
+    : kind === "optional_effect" && hinted && options.some((option) => option.id === hinted)
       ? hinted
-      : null;
+      : gameStartAccept
+        ? "accept"
+        : gameStartOrder
+          ? String(options[0].id)
+          : null;
   useEffect(() => {
     if (!autoChoice || busy || autoSent.current === decisionId) return;
     autoSent.current = decisionId;

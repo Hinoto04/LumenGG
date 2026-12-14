@@ -3597,9 +3597,23 @@ button.prep-tile-name {
 
 .convenience-list {
   margin: 0;
-  padding-left: 1.2em;
+  padding: 0;
+  list-style: none;
   display: grid;
-  gap: 0.7em;
+  gap: 0.9em;
+}
+
+/* 편의성을 꺼 두면 세부 항목은 적용되지 않으므로 흐리게 보인다(체크는 그대로 바꿀 수 있다). */
+.convenience-list.convenience-off > li {
+  opacity: 0.55;
+}
+
+.convenience-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8em;
+  cursor: pointer;
 }
 
 .convenience-list ul {
