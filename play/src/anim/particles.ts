@@ -9,10 +9,12 @@
  *   burst("ice", x, y, { scale: 1.6, hue: 195 }) // 크기·색 바꾸기
  *   along("beam", a, b)                          // 선을 따라 뿌린다
  *   const stop = stream(() => points, "ember", 3) // 계속 피어오른다(초당 점마다 3개)
+ *   missile(a, b, { onHit })                     // 연기 꼬리를 끌며 휘어 날아가 터진다
+ *   snowstorm(1800)                              // 화면을 쓸고 지나가는 눈보라
  */
 
 type Rgb = [number, number, number];
-type Shape = "glow" | "spark" | "shard" | "flake" | "ring" | "star" | "feather" | "smoke" | "dot";
+type Shape = "fire" | "glow" | "spark" | "shard" | "flake" | "ring" | "star" | "feather" | "smoke" | "dot";
 
 interface Particle {
   x: number;
@@ -146,6 +148,7 @@ function tick(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   emitStreams(dt);
+  stepMissiles(dt);
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -156,6 +159,7 @@ function tick(now: number) {
       if (p.delay > 0 || isAdditive(p.shape) !== additive) continue;
       draw(g, p);
     }
+    if (additive) drawMissiles(g);
   }
   g.globalCompositeOperation = "source-over";
   g.globalAlpha = 1;
@@ -179,7 +183,8 @@ function tick(now: number) {
     particles[write++] = p;
   }
   particles.length = write;
-  if (particles.length || streams.size) frame = requestAnimationFrame(tick);
+  if (frame) return;
+  if (particles.length || streams.size || missiles.length) frame = requestAnimationFrame(tick);
   else g.clearRect(0, 0, canvas.width, canvas.height);
 }
 
@@ -197,6 +202,12 @@ function draw(g: CanvasRenderingContext2D, p: Particle) {
   const y = p.y;
   g.globalAlpha = alpha;
   switch (p.shape) {
+    case "fire": {
+      // 흰 심 없는 부드러운 빛: 여럿이 겹쳐(더하기) 이어진 불길이 된다
+      const sprite = glowSprite(c, true);
+      g.drawImage(sprite, x - size, y - size, size * 2, size * 2);
+      break;
+    }
     case "glow":
     case "smoke": {
       const sprite = glowSprite(c, p.shape === "smoke");
@@ -410,7 +421,7 @@ const PRESETS: Record<string, Spec[]> = {
     { shape: "smoke", count: 6, speed: [4, 9], life: [0.9, 1.4], size: [2.5, 3.5], sizeEnd: [6, 8], colors: [[SMOKE, [20, 15, 15]]], g: -14, drag: 1.4, jitter: 2, alpha: 0.6 },
     { shape: "glow", count: 10, speed: [10, 30], life: [0.8, 1.4], size: [0.3, 0.55], sizeEnd: [0.05, 0.1], colors: [[FIRE_HOT, FIRE]], g: -18, drag: 1.4, wobble: 0.8 },
   ],
-  /** 대폭발(나찰폭염사왕): 섬광, 이중 충격파, 사방의 불티, 불덩이, 연기, 오래 남는 잔불 */
+  /** 대폭발: 섬광, 이중 충격파, 사방의 불티, 불덩이, 연기, 오래 남는 잔불 */
   explosion: [
     { shape: "glow", count: 1, speed: [0, 0], life: [0.28, 0.3], size: [12, 12], sizeEnd: [34, 36], colors: [[WHITE, FIRE]], alpha: 1 },
     { shape: "ring", count: 2, speed: [0, 0], life: [0.45, 0.65], size: [3, 4], sizeEnd: [28, 38], colors: [[FIRE_HOT, FIRE_DEEP]], alpha: 0.85 },
@@ -496,10 +507,22 @@ const PRESETS: Record<string, Spec[]> = {
     { shape: "glow", count: 10, speed: [10, 30], life: [0.5, 0.9], size: [0.8, 1.4], sizeEnd: [0.1, 0.2], colors: [[WHITE, [255, 150, 190]]], g: -8, drag: 2.4 },
     { shape: "star", count: 6, speed: [16, 36], life: [0.5, 0.8], size: [1, 1.6], sizeEnd: [0.2, 0.3], colors: [[WHITE, [255, 190, 120]]], drag: 2.4, spin: 3 },
   ],
-  /** 화면을 덮는 눈보라 한 송이 */
-  snow: [
-    { shape: "flake", count: 1, speed: [60, 120], life: [0.9, 1.6], size: [0.6, 1.5], colors: [[WHITE, ICE]], g: 10, drag: 0.6, spin: 3, wobble: 1.4, angle: 10, spread: 24, alpha: 0.9 },
-    { shape: "glow", count: 1, speed: [80, 150], life: [0.6, 1.1], size: [0.3, 0.6], colors: [[WHITE, ICE]], drag: 0.6, angle: 10, spread: 16, alpha: 0.8 },
+  /** 불씨 불길(린): 밑에서 솟아 줄어드는 불꽃 덩어리. 계속 뿜어 불꽃 모양을 이룬다 */
+  flame: [
+    { shape: "fire", count: 1, speed: [5, 9], life: [0.3, 0.5], size: [1.7, 2.3], sizeEnd: [0.3, 0.6], colors: [[[255, 220, 120], FIRE_DEEP], [[255, 190, 90], [200, 30, 10]]], g: -40, drag: 2.6, wobble: 0.25, angle: -90, spread: 14, jitter: 0.35, alpha: 1 },
+  ],
+  /** 미사일 분사(핀프): 짧은 불꽃과 오래 남는 회색 연기 */
+  exhaust: [
+    { shape: "glow", count: 1, speed: [2, 8], life: [0.16, 0.3], size: [1, 1.5], sizeEnd: [0.2, 0.4], colors: [[FIRE_HOT, FIRE]], drag: 4 },
+    { shape: "smoke", count: 1, speed: [1, 5], life: [0.45, 0.8], size: [0.7, 1], sizeEnd: [2.2, 3.2], colors: [[[200, 200, 210], [110, 110, 125]]], g: -4, drag: 2, alpha: 0.4, jitter: 0.3 },
+  ],
+  /** 미사일 착탄: 작은 폭발 */
+  blast: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.18, 0.2], size: [5, 5], sizeEnd: [13, 14], colors: [[WHITE, FIRE]], alpha: 1 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.3, 0.34], size: [1.5, 1.5], sizeEnd: [11, 12], colors: [[FIRE_HOT, FIRE_DEEP]], alpha: 0.8 },
+    { shape: "spark", count: 18, speed: [40, 100], life: [0.22, 0.45], size: [0.3, 0.55], colors: [[FIRE_HOT, FIRE], [WHITE, FIRE_HOT]], g: 70, drag: 3.2, trail: 0.04 },
+    { shape: "glow", count: 12, speed: [12, 36], life: [0.35, 0.65], size: [1.4, 2.4], sizeEnd: [0.3, 0.6], colors: [[FIRE_HOT, FIRE_DEEP]], g: -16, drag: 2.8 },
+    { shape: "smoke", count: 6, speed: [6, 16], life: [0.8, 1.2], size: [1.8, 2.4], sizeEnd: [4.5, 6], colors: [[[120, 115, 120], [50, 45, 50]]], g: -8, drag: 2, alpha: 0.5, stagger: 0.08 },
   ],
 };
 
@@ -611,28 +634,165 @@ export function along(
   start();
 }
 
-/** 화면 위쪽 바깥에서 눈보라를 흩뿌린다(ms 동안, ×1) */
+/** 눈보라 층: 멀수록 작고 느리고 옅다 */
+const SNOW_LAYERS: { spec: Spec; share: number }[] = [
+  // 먼 눈: 작은 점
+  { share: 0.34, spec: { shape: "dot", count: 1, speed: [34, 60], life: [1.2, 1.9], size: [0.18, 0.32], colors: [[WHITE, ICE]], g: 6, drag: 0.3, wobble: 0.8, alpha: 0.6 } },
+  // 가운데 눈: 결정
+  { share: 0.3, spec: { shape: "flake", count: 1, speed: [60, 100], life: [1, 1.6], size: [0.55, 1], colors: [[WHITE, ICE]], g: 10, drag: 0.4, spin: 3, wobble: 1.2, alpha: 0.85 } },
+  // 가까운 눈: 크고 빠르며 번진다
+  { share: 0.1, spec: { shape: "flake", count: 1, speed: [110, 170], life: [0.8, 1.2], size: [1.4, 2.4], colors: [[WHITE, [200, 235, 255]]], g: 14, drag: 0.4, spin: 4, wobble: 1.6, alpha: 0.75 } },
+  { share: 0.1, spec: { shape: "glow", count: 1, speed: [110, 170], life: [0.7, 1.1], size: [0.9, 1.6], colors: [[WHITE, ICE]], drag: 0.4, alpha: 0.5 } },
+  // 바람 줄기: 길게 그어지는 하얀 선
+  { share: 0.1, spec: { shape: "spark", count: 1, speed: [170, 240], life: [0.35, 0.6], size: [0.12, 0.22], colors: [[WHITE, [190, 230, 255]]], drag: 0.6, trail: 0.09, alpha: 0.55 } },
+  // 냉기 안개
+  { share: 0.06, spec: { shape: "smoke", count: 1, speed: [40, 70], life: [1.2, 1.8], size: [7, 10], sizeEnd: [12, 16], colors: [[[210, 240, 255], [150, 205, 255]]], drag: 0.5, alpha: 0.32 } },
+];
+
+/**
+ * 눈보라(부쿠키 「설국」): 왼쪽에서 바람이 불어와 화면을 쓸고 지나간다(ms 동안, ×1).
+ * 먼 눈·결정·가까운 눈·바람 줄기·냉기 안개를 겹쳐 깊이감을 낸다.
+ */
 export function snowstorm(ms: number, options: EmitOptions = {}) {
   if (!surface()) return;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const total = Math.round(160 * (options.amount ?? 1) * (reduced() ? 0.3 : 1));
+  const total = Math.round(520 * (options.amount ?? 1) * (reduced() ? 0.3 : 1));
   const ts = Math.max(1, options.speed ?? 1);
   for (let i = 0; i < total; i++) {
-    // 눈보라 그림처럼 왼쪽에서 오른쪽으로 쓸고 지나간다: 늦게 나오는 송이일수록 오른쪽에서 나온다
-    const t = Math.random();
-    const delay = (t * ms * 0.75) / ts;
-    const x = (t * 1.1 - 0.25 + rand(-0.12, 0.12)) * w;
-    const y = rand(-0.05, 1) * h;
-    for (const spec of PRESETS.snow) spawn(spec, x, y, { ...options, delay }, 1);
+    // 바람의 앞머리가 왼쪽에서 오른쪽으로 나아가고, 송이는 그 앞머리 근처에서 생겨 오른쪽으로 날린다
+    const t = Math.pow(Math.random(), 0.8);
+    const delay = (t * ms * 0.7) / ts;
+    const x = (t * 1.05 - 0.2 + rand(-0.2, 0.08)) * w;
+    const y = rand(-0.08, 1.05) * h;
+    let r = Math.random();
+    const layer = SNOW_LAYERS.find((item) => (r -= item.share) < 0) ?? SNOW_LAYERS[0];
+    spawn(layer.spec, x, y, { ...options, delay, spread: 20 }, 1, rand(4, 16));
   }
   start();
+}
+
+// ---------------------------------------------------------------------------- 미사일
+
+interface Missile {
+  a: { x: number; y: number };
+  c: { x: number; y: number };
+  b: { x: number; y: number };
+  dur: number;
+  age: number;
+  delay: number;
+  ts: number;
+  hue?: number;
+  scale: number;
+  last: { x: number; y: number };
+  carry: number;
+  onHit?: () => void;
+}
+
+const missiles: Missile[] = [];
+
+const bezier = (m: Missile, t: number) => ({
+  x: (1 - t) * (1 - t) * m.a.x + 2 * (1 - t) * t * m.c.x + t * t * m.b.x,
+  y: (1 - t) * (1 - t) * m.a.y + 2 * (1 - t) * t * m.c.y + t * t * m.b.y,
+});
+
+/**
+ * 파티클로 그린 미사일: a에서 휘어 날아가며 불꽃·연기 꼬리를 남기고, b에 닿으면 터진다.
+ * arc: 휘는 정도(거리 배율, 부호로 방향). 날아가는 시간(ms ×1)을 돌려준다.
+ */
+export function missile(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  options: EmitOptions & { ms?: number; arc?: number; onHit?: () => void } = {},
+): number {
+  if (!surface()) return 0;
+  const ms = options.ms ?? 520;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const arc = options.arc ?? rand(-0.35, 0.35);
+  // 중간점을 진행 방향의 옆으로 밀어 휘게 한다(조금 위로 솟는다)
+  const c = { x: a.x + dx * 0.45 - (dy / length) * length * arc, y: a.y + dy * 0.45 + (dx / length) * length * arc - length * 0.12 };
+  missiles.push({
+    a, b, c,
+    dur: ms / 1000,
+    age: 0,
+    delay: (options.delay ?? 0) / 1000,
+    ts: Math.max(1, options.speed ?? 1),
+    hue: options.hue,
+    scale: options.scale ?? 1,
+    last: { ...a },
+    carry: 0,
+    onHit: options.onHit,
+  });
+  start();
+  return ms;
+}
+
+function stepMissiles(dt: number) {
+  let write = 0;
+  for (const m of missiles) {
+    const step = dt * m.ts;
+    if (m.delay > 0) {
+      m.delay -= step;
+      missiles[write++] = m;
+      continue;
+    }
+    m.age += step;
+    const t = Math.min(1, m.age / m.dur);
+    // 처음엔 느리게 떠올랐다가 가속한다
+    const head = bezier(m, t * t * (0.4 + 0.6 * t) + t * (1 - t) * 0.6);
+    // 지나온 길을 따라 촘촘히 분사 연기를 남긴다
+    const gap = unit() * 0.7 * m.scale;
+    const dist = Math.hypot(head.x - m.last.x, head.y - m.last.y);
+    m.carry += dist;
+    const n = Math.floor(m.carry / gap);
+    if (n > 0) {
+      m.carry -= n * gap;
+      const back = (Math.atan2(m.last.y - head.y, m.last.x - head.x) * 180) / Math.PI;
+      for (let i = 0; i < n; i++) {
+        const k = (i + 1) / n;
+        const px = mix(m.last.x, head.x, k);
+        const py = mix(m.last.y, head.y, k);
+        for (const spec of PRESETS.exhaust) {
+          if (reduced() && Math.random() > 0.4) continue;
+          spawn(spec, px, py, { scale: m.scale, hue: m.hue, speed: m.ts, angle: back, spread: 60 }, 1);
+        }
+      }
+    }
+    m.last = head;
+    if (t >= 1) {
+      burst("blast", m.b.x, m.b.y, { scale: m.scale, hue: m.hue, speed: m.ts });
+      m.onHit?.();
+      continue;
+    }
+    missiles[write++] = m;
+  }
+  missiles.length = write;
+}
+
+function drawMissiles(g: CanvasRenderingContext2D) {
+  for (const m of missiles) {
+    if (m.delay > 0 || !m.age) continue;
+    const u = unit() * m.scale;
+    const x = m.last.x;
+    const y = m.last.y;
+    const hot = m.hue == null ? FIRE_HOT : hsl(m.hue, 1, 0.85);
+    const deep = m.hue == null ? FIRE : hsl(m.hue, 0.95, 0.55);
+    g.globalAlpha = 1;
+    g.drawImage(glowSprite(deep), x - u * 3, y - u * 3, u * 6, u * 6);
+    g.drawImage(glowSprite(hot), x - u * 1.3, y - u * 1.3, u * 2.6, u * 2.6);
+    g.fillStyle = "#fff";
+    g.beginPath();
+    g.arc(x, y, u * 0.45, 0, Math.PI * 2);
+    g.fill();
+  }
 }
 
 // ---------------------------------------------------------------------------- 계속 뿜기
 
 interface Stream {
-  points: () => { x: number; y: number }[];
+  points: () => { x: number; y: number; scale?: number }[];
   preset: keyof typeof PRESETS;
   rate: number;
   carry: number;
@@ -642,7 +802,7 @@ interface Stream {
 const streams = new Set<Stream>();
 
 /** points가 돌려주는 자리마다 초당 rate개씩 뿜는다. 멈추는 함수를 돌려준다 */
-export function stream(points: () => { x: number; y: number }[], preset: keyof typeof PRESETS, rate: number, options: EmitOptions = {}): () => void {
+export function stream(points: () => { x: number; y: number; scale?: number }[], preset: keyof typeof PRESETS, rate: number, options: EmitOptions = {}): () => void {
   if (reduced() || !surface()) return () => {};
   const item: Stream = { points, preset, rate, carry: 0, options };
   streams.add(item);
@@ -663,7 +823,8 @@ function emitStreams(dt: number) {
     for (let i = 0; i < n; i++) {
       for (const point of points) {
         if (Math.random() > 0.6) continue;
-        for (const spec of PRESETS[item.preset]) spawn(spec, point.x, point.y, item.options, 1);
+        const options = point.scale == null ? item.options : { ...item.options, scale: (item.options.scale ?? 1) * point.scale };
+        for (const spec of PRESETS[item.preset]) spawn(spec, point.x, point.y, options, 1);
       }
     }
   }
@@ -671,5 +832,6 @@ function emitStreams(dt: number) {
 
 export function clearParticles() {
   particles.length = 0;
+  missiles.length = 0;
   if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
 }

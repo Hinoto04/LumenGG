@@ -1,6 +1,7 @@
 import type { BoardCard, PlayEnvelope, Side, VisibleCard } from "../protocol";
 import { later } from "./fx";
-import { cardRectAnywhere, playBurst, playCrawl, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "./boardFx";
+import { cardRectAnywhere, playBurst, playCrawl, playMissile, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "./boardFx";
+import { snowstorm } from "./particles";
 
 /**
  * 캐릭터 카드 연출 2차(이제벨·린·무영·부쿠키·핀프·미녕이·CMYK). 비올라·타오·울프는 cardFx.ts.
@@ -84,8 +85,8 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     } else if (code === MUYOUNG_ULTIMATE && landed) {
       run(() => playScreenStroke("muyoung_slash", ctx.speed, { ms: 1200, angle: 0, height: 0.42 }));
     } else if (code === BUKUKI_ULTIMATE) {
-      // 수비 얼티밋: 막아 내는 순간 눈보라가 화면을 쓸고 지나간다
-      run(() => playScreenStroke("bukuki_snow", ctx.speed, { ms: 1800, sweep: true, angle: 0, height: 1 }));
+      // 수비 얼티밋: 막아 내는 순간 눈보라가 화면을 쓸고 지나간다(그림 없이 파티클로만)
+      run(() => snowstorm(1800, { speed: ctx.speed }));
     }
   }
   return staged;
@@ -103,11 +104,39 @@ export function charHpChanged(ctx: FxContext, side: Side, payload: Record<string
   const field = fieldOf(ctx, side);
   if (code === MUYOUNG_RAIN) return playProjectile("muyoung_feather", sourceId, target, field, ctx.speed, { index: streak.count, sparkHue: 200 });
   if (code === FINF_DRILL) return playProjectile("finf_drill", sourceId, target, field, ctx.speed, { index: streak.count, glow: false, spin: true, sparkHue: 30 });
+  // 핀프의 효과 데미지(복서 건 100×2, 리니어 버스터, 아머 피어서 등): 파츠에서 미사일을 쏴 꽂는다
+  if (found && found.side !== side && payload.source === "effect" && isFinf(ctx.envelope, found.side)) {
+    return playMissile(launcherRect(ctx, found.side, sourceId), target, field, ctx.speed, streak.count);
+  }
   if (code === JEZEBEL_LULLABY && streak.count > 0) {
     // 첫 타격은 기술 자체의 데미지, 그 뒤가 거미 한 마리당 200
     return playBurst("hit_spark", target, field, ctx.speed, { scale: 1, hue: 350, ms: 480 }) ? 380 : 0;
   }
   return 0;
+}
+
+/** 핀프(캐릭터 이름, 또는 루멘 존에 파츠를 둔 플레이어) */
+function isFinf(envelope: PlayEnvelope, side: Side): boolean {
+  const player = envelope.state.players[side];
+  const name = String(player?.character?.name ?? "").trim().toLowerCase();
+  if (name === "핀프" || name === "finf" || name === "フィンフ") return true;
+  return (player?.zones.lumen ?? []).some((card) => !card.hidden && FINF_PART.test(String((card as VisibleCard).name ?? "")));
+}
+
+/** 미사일 발사 자리: 루멘 존의 R ARM(리볼버 런처) → 다른 ARM → 원인 카드 → 핀프 루멘 존 */
+function launcherRect(ctx: FxContext, side: Side, sourceId: string): DOMRect | null {
+  const parts = (ctx.envelope.state.players[side]?.zones.lumen ?? []).filter(
+    (card): card is VisibleCard => !card.hidden && FINF_PART.test(String((card as VisibleCard).name ?? "")),
+  );
+  const order = [/R ARM/i, /ARM/i, /./];
+  for (const pattern of order) {
+    for (const card of parts) {
+      if (!pattern.test(String(card.name ?? ""))) continue;
+      const rect = cardRectAnywhere(card.instance_id);
+      if (rect) return rect;
+    }
+  }
+  return cardRectAnywhere(sourceId) ?? sideZoneRect(side, "lumen", fieldOf(ctx, side));
 }
 
 /** FP 변화: 냉기 방출로 상대가 FP를 잃으면 얼음이 깨진다 */

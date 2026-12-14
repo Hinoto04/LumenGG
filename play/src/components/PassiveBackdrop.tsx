@@ -360,18 +360,20 @@ function EmberLights({ count, dim }: { count: number; dim: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const lit = count > 0 && !dim;
   const many = count > EMBER_SLOTS;
-  // 불꽃마다 잔불이 피어오른다(anim/particles.ts). 많을수록 자주
+  // 불꽃마다 파티클 불길이 계속 타오르고, 그 위로 잔불이 피어오른다(anim/particles.ts). 많을수록 세다
   useEffect(() => {
     if (!lit) return;
-    return stream(
-      () =>
-        Array.from(box.current?.querySelectorAll<SVGElement>(".ember-fire") ?? [], (fire) => {
-          const rect = fire.getBoundingClientRect();
-          return { x: rect.left + rect.width / 2, y: rect.top + rect.height * 0.25 };
-        }),
-      "ember",
-      many ? 2.6 : 1.4,
-    );
+    const fires = (lift: number) => () =>
+      Array.from(box.current?.querySelectorAll<SVGElement>(".ember-fire") ?? [], (fire) => {
+        const rect = fire.getBoundingClientRect();
+        // 불꽃 크기(슬롯마다 다르다)에 맞춰 불길 크기도 바꾼다
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height * lift, scale: Math.max(0.5, rect.height / (Math.min(window.innerWidth, window.innerHeight) * 0.058)) };
+      });
+    const stops = [
+      stream(fires(0.74), "flame", many ? 80 : 64),
+      stream(fires(0.3), "ember", many ? 4 : 2.6),
+    ];
+    return () => stops.forEach((stop) => stop());
   }, [lit, many]);
   const shown = count;
   const sparks = Math.min(EMBER_SPARKS, Math.max(0, shown - EMBER_SLOTS));

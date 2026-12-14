@@ -211,8 +211,13 @@ export function FxPreview() {
       },
     ]);
   /** 상대에게 amount씩 n번 데미지(원인: 내 배틀 카드) */
-  const hits = (code: string, n: number, amount = 100) => {
+  const hits = (code: string, n: number, amount = 100, character?: string) => {
     const next = mineAs(code);
+    if (character) {
+      const player = next.state.players[me]!;
+      player.character = { ...(player.character ?? {}), name: character };
+      usePlay.getState().setEnvelope(next);
+    }
     let hp = Number(next.state.players[rival]?.hp ?? 4000);
     const events = Array.from({ length: n }, () => {
       const before = hp;
@@ -412,7 +417,7 @@ export function FxPreview() {
         불씨 {counterNow("ember")} → {(counterNow("ember") + 1) % 10}
       </button>
       <button type="button" onClick={() => mineAs(undefined, undefined, { ember: { count: 0, value: 0 } })}>
-        불씨 모두 제거(모여서 폭발)
+        불씨 모두 제거
       </button>
       <button type="button" onClick={() => setCounter("ember", 15)}>
         불씨 → 15
@@ -450,6 +455,12 @@ export function FxPreview() {
       </button>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("DFR-AT-040", 3)}>
         스핀 드릴 3연타
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("RFS-AT-025", 2, 100, "핀프")}>
+        효과 데미지 100×2(미사일)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("RFS-AT-025", 6, 100, "핀프")}>
+        효과 데미지 6연타(미사일)
       </button>
       <b className="fx-preview-group">미녕이 · CMYK</b>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => toLumen("CB03-AT-002", "너 내가 찍었어", rival)}>

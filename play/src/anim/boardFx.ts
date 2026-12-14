@@ -8,7 +8,7 @@
  */
 
 import { playFxSound } from "../sound/sfx";
-import { along, burst, clearParticles, snowstorm } from "./particles";
+import { along, burst, clearParticles, missile } from "./particles";
 
 export function effectUrl(name: string): string {
   return `${import.meta.env.BASE_URL}effects/${name}.webp`;
@@ -805,6 +805,35 @@ export function playProjectile(
   return 650;
 }
 
+/** 미사일이 날아가는 시간(ms ×1) */
+export const MISSILE_MS = 520;
+
+/**
+ * 파티클 미사일(핀프 효과 데미지): from에서 연기 꼬리를 끌며 휘어 날아가 맞는 카드에서 터진다.
+ * index: 연달아 쏠 때 몇 번째인지(좌우로 번갈아 휘고 맞는 자리를 조금씩 비낀다). 날아가는 시간(ms ×1), 못 쏘면 0
+ */
+export function playMissile(from: DOMRect | null, toId: string | undefined, fallback: "me" | "opp", speed: number, index = 0): number {
+  const to = cardRect(toId) ?? anyCardRect(toId) ?? zoneRect(fallback);
+  if (!from || !to) return 0;
+  const a = centerOf(from);
+  const c = centerOf(to);
+  const b = { x: c.x + (((index * 53) % 7) - 3) * to.width * 0.07, y: c.y + (((index * 31) % 5) - 2) * to.height * 0.06 };
+  const side = index % 2 ? 1 : -1;
+  const k = 1 / Math.max(speed, 1);
+  const element = cardElement(toId);
+  missile(a, b, {
+    speed,
+    ms: MISSILE_MS,
+    arc: side * (0.22 + (index % 3) * 0.08),
+    scale: Math.max(0.8, Math.min(1.3, to.width / 90)),
+    onHit: () => {
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      jolt(element, Math.cos(angle) * 9, Math.sin(angle) * 9, 260 * k);
+    },
+  });
+  return MISSILE_MS;
+}
+
 /** 화면을 가로지르는 그림(베기·눈보라). sweep이면 왼쪽에서 오른쪽으로 쓸고 지나간다 */
 export function playScreenStroke(name: string, speed: number, options: { ms?: number; sweep?: boolean; angle?: number; height?: number } = {}): boolean {
   const k = 1 / Math.max(speed, 1);
@@ -834,7 +863,6 @@ export function playScreenStroke(name: string, speed: number, options: { ms?: nu
         ],
     { duration: ms * k, easing: sweep ? "linear" : "ease-out", fill: "forwards" },
   );
-  if (name === "bukuki_snow") snowstorm(ms, { speed });
   if (name === "muyoung_slash") {
     // 베기 줄기를 따라 하얀 불티가 그어진다
     const tilt = Math.tan((angle * Math.PI) / 180) * w * 0.5;
