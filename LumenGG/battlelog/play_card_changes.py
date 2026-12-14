@@ -39,9 +39,14 @@ def card_changes(engine, card, owner, zone=None):
     # 캐치 처리에서 더해지므로, 배틀 존의 그 캐치 기술에 따로 더해 보여 준다.
     catch_bonus = 0
     if zone == 'battle':
+        engine_state = getattr(engine, 'engine_state', None) or {}
+        instance_id = str(card.get('instance_id') or '')
         catch_bonus = _number(
-            ((getattr(engine, 'engine_state', None) or {}).get('catch_damage_bonus') or {})
-            .get(str(card.get('instance_id') or ''))
+            (engine_state.get('catch_damage_bonus') or {}).get(instance_id)
+        ) or 0
+        # 콤보로 쓴 기술은 콤보 데미지 보정까지 반영한다(효과로 데미지가 바뀐 뒤에도).
+        catch_bonus += _number(
+            ((engine_state.get('combo') or {}).get('damage_adjustments') or {}).get(instance_id)
         ) or 0
     changes = {}
     # 수비 기술은 속도 비교 대상이 아니므로 FP 보정·속도 변화·고정이 있어도 속도를 내려보내지 않는다.

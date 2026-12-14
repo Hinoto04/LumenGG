@@ -5147,3 +5147,51 @@ class NightmareJeteAsksBreakBeforeCatchTests(SimpleTestCase):
         self.assertEqual(engine._find_location('jute')[1], 'battle')
         actions = self.catch_actions(engine)
         self.assertEqual({a['payload']['card_instance_id'] for a in actions}, {'st6-005'})
+
+
+class ComboDamageDisplayKeepsPenaltyTests(SimpleTestCase):
+    """에어 슬래시 킥 ②「콤보 시, 이 기술의 데미지+300」: 표시 데미지에 콤보 보정이 남아 있어야 한다.
+
+    서버가 보내는 카드 표시(stat_changes)는 card_stat만 보아, 효과로 +300된 뒤 상태가 오면
+    콤보 보정 없이 인쇄값+300으로 표시됐다.
+    """
+
+    def test_stat_changes_include_combo_penalty_after_combo_bonus(self):
+        from .play_card_changes import card_changes
+
+        opener = attack('opener', 'p1', code='OPENER', frame=5, hit='콤보', counter='콤보')
+        first = attack('first', 'p1', code='FIRST', frame=6, damage=300)
+        kick = attack('kick', 'p1', code='KICK', frame=7, damage=600)
+        last = attack('last', 'p1', code='LAST', frame=8, damage=400)
+        foe = attack('foe', 'p2', code='FOE', frame=14)
+        engine = _combo_engine(
+            {'hand': [opener, first, kick, last]}, [foe], [opener, first, kick, last],
+            definitions={'KICK': {'schema_version': 1, 'abilities': [{
+                'id': 'kick-n2', 'kind': 'effect', 'mode': 'mandatory', 'timing': 'combo',
+                'active_zones': ['battle'], 'trigger': {'event': 'combo'},
+                'effects': [{
+                    'op': 'modify_stat', 'player': {'controller': True}, 'stat': 'damage',
+                    'amount': 300, 'duration': 'battle',
+                    'where': {'instance_id': 'kick'},
+                }],
+            }]}},
+        )
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener')
+        _act(engine, 'p2', 'ready_card')
+        _act(engine, 'p1', 'select_combo_first', 'first')
+        _act(engine, 'p1', 'select_combo_followup', 'kick')
+        used = {
+            e['payload']['card_instance_id']: e['payload']['damage']
+            for e in engine.events if e['type'] == 'combo_card_used'
+        }
+        dealt = [
+            e['payload']['amount'] for e in engine.events
+            if e['type'] == 'damage_dealt' and e['payload'].get('source') == 'combo'
+        ]
+        # 3콤보 보정 -200, 효과 +300: 600 → 700
+        self.assertEqual(dealt[-1], 700)
+        self.assertEqual(used['kick'], 400)
+        live = engine._find_card('kick', owner='p1', zone='battle')
+        self.assertEqual(card_changes(engine, live, 'p1', 'battle')['damage'], {'base': 600, 'current': 700})

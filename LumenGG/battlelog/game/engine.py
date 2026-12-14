@@ -4423,10 +4423,22 @@ class AutomaticGameEngine:
             - applied_penalty + damage_bonus,
         )
         self.engine_state['pipeline']['damage'] = damage
+        self._record_combo_damage_adjustment(instance_id, damage_bonus - applied_penalty)
         self.emit('combo_card_used', role, {
             'card_instance_id': instance_id, 'damage': damage,
             # 재생 화면이 보정 무시(아리나 바트망 6콤보 이후 등)를 연출할 수 있게 알려 준다.
         })
+
+    def _record_combo_damage_adjustment(self, instance_id, adjustment):
+        """콤보로 쓴 기술의 데미지 보정(보정·보너스 합). 화면의 카드 데미지 표시(stat_changes)가 쓴다.
+
+        "콤보 시, 이 기술의 데미지+300"처럼 효과가 카드 데미지를 바꾼 뒤에도 표시가 보정을 잃지 않게
+        콤보 상태에 남긴다. 콤보가 끝나면 콤보 상태와 함께 사라진다.
+        """
+        combo = self.engine_state.get('combo')
+        if not combo or not instance_id:
+            return
+        combo.setdefault('damage_adjustments', {})[str(instance_id)] = _number(adjustment)
 
     def _present_combo_cards(self, role, combo, card_ids):
         """Put every Technique of one Combo proposal on the Battle Zone first.
@@ -4576,6 +4588,9 @@ class AutomaticGameEngine:
             )
             pipeline['damage'] = max(
                 0, self.card_stat(card, 'damage', role) - applied_penalty + damage_bonus,
+            )
+            self._record_combo_damage_adjustment(
+                pipeline.get('card_instance_id'), damage_bonus - applied_penalty,
             )
             self.deal_damage(opponent(role), pipeline['damage'], source='combo', context=context)
             self.change_fp(role, _fp_value(card.get('hit')), source='combo', context=context)
