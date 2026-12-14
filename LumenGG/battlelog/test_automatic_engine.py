@@ -31957,6 +31957,37 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(granted['where'], {'instance_id': 'saintess-catch'})
         self.assertEqual(validate_effect_definition(definition, card_has_text=True), [])
 
+    def test_hand_reveal_card_hides_again_when_catch_is_not_made(self):
+        # 게임 800: 상대가 먼저 캐치해 슈팅스타의 캐치가 타이밍을 놓쳤는데, 공개한 슈팅스타가
+        # 패에서 다음 레디까지 공개된 채 남았다. 캐치하지 못하면 배틀 종료 시 다시 비공개다.
+        definition = build_effect_draft(
+            'CB02-AT-035',
+            '[[state:saintess]]: 방어 및 상쇄 시, 패의 이 기술을 공개할 수 있다. '
+            '그 경우, 이 기술로 캐치한다.',
+        )
+        catch_card = attack('saintess-catch', 'p1', code='CB02-AT-035')
+        other = attack('other-hand', 'p1')
+        release = ruleset(catch_card, other)
+        release['cards']['CB02-AT-035']['effect_definition'] = definition
+        engine = AutomaticGameEngine.initialize(
+            base_state([catch_card, other], []), release, seed='hand-catch-hide',
+        )
+        engine.set_passive('p1', 'saintess', value=True)
+        engine.state['phase'] = 'battle'
+        engine.engine_state['step'] = 'battle_pipeline'
+        engine._fire('clash', {'controller': 'p1'})
+        self.act(engine, 'p1', 'submit_decision', {'selected': ['accept']})
+        self.assertTrue(engine._find_card('saintess-catch', owner='p1', zone='hand')['face_up'])
+        engine.engine_state['granted_catches'] = []
+
+        engine._advance_phase('get')
+
+        revealed = engine._find_card('saintess-catch', owner='p1', zone='hand')
+        self.assertFalse(revealed['face_up'])
+        self.assertNotIn('hide_after_battle', revealed)
+        observed = engine.observe('p2')['state']['players']['p1']['zones']['hand']
+        self.assertTrue(all(card.get('hidden') for card in observed))
+
     def test_get_phase_can_shuffle_opponent_list_face_down(self):
         text = (
             '[[state:dark_night]]: 히트/카운터/콤보 시, 이번 턴 겟 페이즈 동안 '

@@ -2496,6 +2496,17 @@ class EffectResolver:
                 where['instance_id'] = selected_ids[0]
             if effect.get('source_only') and context.get('source_card_instance_id'):
                 where['instance_id'] = context.get('source_card_instance_id')
+                _owner, source_zone, _index, source_card = self.engine._find_location(
+                    context.get('source_card_instance_id'),
+                )
+                if (
+                    source_zone == 'hand' and source_card
+                    and source_card.get('face_up')
+                ):
+                    # "패의 이 기술을 공개할 수 있다. 그 경우, 이 기술로 캐치한다"(슈팅스타):
+                    # 캐치하려고 공개한 것이다. 캐치하지 못하고 패에 남으면 이 배틀이 끝날 때
+                    # 다시 비공개로 돌린다(상대가 먼저 캐치해 타이밍을 놓친 경우 등).
+                    source_card['hide_after_battle'] = True
             if effect.get('source_attached') and context.get('source_card_instance_id'):
                 where['attached_to'] = context.get('source_card_instance_id')
             self.state['engine'].setdefault('granted_catches', []).append({

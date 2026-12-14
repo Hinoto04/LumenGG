@@ -1561,6 +1561,11 @@ class AutomaticGameEngine:
                 return
         self._expire_modifiers('phase')
         self._reset_usage('phase')
+        if current == 'battle':
+            for side in PLAYER_SIDES:
+                for card in self._zone(side, 'hand'):
+                    if card.pop('hide_after_battle', False) and card.get('face_up'):
+                        self.set_card_visibility(card.get('instance_id'), False)
         if current == 'get':
             engine.pop('get_skipped_players', None)
             for side in PLAYER_SIDES:
@@ -8629,6 +8634,7 @@ class AutomaticGameEngine:
             card.pop('hide_after_get', None)
         if to_zone != 'hand':
             card.pop('hide_after_get', None)
+        card.pop('hide_after_battle', None)
         if known_publicly and not card.get('face_up'):
             card['publicly_known'] = True
         else:
@@ -10789,7 +10795,7 @@ class AutomaticGameEngine:
                     card['face_up'] = True
                     for transient in (
                         'attached_to', 'attachment_expires', 'publicly_known',
-                        'hide_after_get', 'set_order',
+                        'hide_after_get', 'hide_after_battle', 'set_order',
                     ):
                         card.pop(transient, None)
             # 대기분은 항상 사이드 존 끝에 둬서 보이는 카드의 위치(index)가 밀리지 않게 한다.
