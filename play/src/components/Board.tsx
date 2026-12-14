@@ -1,5 +1,5 @@
 import { AnimatePresence, animate as animateValue, motion, useAnimate } from "motion/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type Side, type ZoneName } from "../protocol";
 import { PHASE_LABELS, PHASE_ORDER, PILE_ZONES, SINGLE_ZONES, ZONE_LABELS } from "../labels";
 import { cardActions, indexActions, perspective, refKey, showCardInfo, usePlay, type ActionIndex } from "../store";
@@ -27,6 +27,8 @@ import { traitsNegated } from "../backdrops";
 import { effectUrl } from "../anim/boardFx";
 import { playFxSound } from "../sound/sfx";
 import { ZoneDock } from "./ZoneDock";
+import { UsableTray } from "./UsableTray";
+import { BattlePeek, toggleBattlePeek } from "./BattlePeek";
 import { passiveItems } from "../passives";
 import { setDecisionHidden } from "./PanelToggle";
 import { t, cardCount } from "../i18n";
@@ -40,6 +42,7 @@ interface BoardProps {
 
 export function Board({ envelope, onAction, busy }: BoardProps) {
   const { me, opp } = perspective(envelope);
+  const compact = useCompact();
   const actions = useMemo(() => indexActions(envelope.legal_actions), [envelope.legal_actions]);
   const state = envelope.state;
   return (
@@ -55,8 +58,15 @@ export function Board({ envelope, onAction, busy }: BoardProps) {
       <Field side={opp} player={state.players[opp]} actions={actions} envelope={envelope} onAction={onAction} />
       <MidLine envelope={envelope} me={me} actions={actions} />
       <Field side={me} player={state.players[me]} actions={actions} envelope={envelope} onAction={onAction} mine />
-      <MyHand side={me} player={state.players[me]} actions={actions} onAction={onAction} />
+      <MyHand
+        side={me}
+        player={state.players[me]}
+        actions={actions}
+        onAction={onAction}
+        tray={compact ? <UsableTray envelope={envelope} actions={actions} onAction={onAction} /> : null}
+      />
       <ZoneDock envelope={envelope} actions={actions} onAction={onAction} />
+      {compact && <BattlePeek envelope={envelope} actions={actions} onAction={onAction} />}
       {envelope.practice?.enabled && <PracticeDock envelope={envelope} />}
       {isManual(envelope) ? (
         envelope.practice?.enabled ? null : <ManualDock envelope={envelope} />
@@ -371,7 +381,21 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
         {!compact && <LumenStrip side={side} player={player} actions={actions} onAction={onAction} />}
         {!compact && <Piles {...pileProps} zones={SINGLE_ZONES} className="field-singles" />}
       </div>
-      <div className="battle-zone" data-drop-owner={side} data-drop-zone="battle" aria-label={t("배틀존")}>
+      <div
+        className="battle-zone"
+        data-drop-owner={side}
+        data-drop-zone="battle"
+        aria-label={t("배틀존")}
+        style={{ "--n": player.zones.battle.length } as CSSProperties}
+        // 모바일: 여러 장이 겹쳐 놓인 배틀 존의 빈 곳을 누르면 반대편 리스트 위에 크게 펼친다(BattlePeek).
+        onClick={
+          compact && player.zones.battle.length >= 2
+            ? (event) => {
+                if (!(event.target as HTMLElement).closest(".card")) toggleBattlePeek(side);
+              }
+            : undefined
+        }
+      >
         <AnimatePresence>
           {player.zones.battle.map((card, index) => (
             <Card
@@ -383,6 +407,12 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
           ))}
         </AnimatePresence>
         {!player.zones.battle.length && <span className="zone-hint">{t("배틀존")}</span>}
+        {compact && player.zones.battle.length >= 2 && (
+          // 누름은 배틀 존의 onClick이 받는다(여기서 또 열고 닫으면 두 번 토글된다).
+          <button type="button" className="battle-peek-btn">
+            {t("펼치기")}
+          </button>
+        )}
       </div>
       <div className="field-side">
         <div className="list-zone" data-drop-owner={side} data-drop-zone="list" aria-label={t("리스트")}>
@@ -490,10 +520,12 @@ function Piles({
         const cards = player.zones[zone];
         // 거미처럼 무한히 쌓이는 토큰은 초상의 플레이어 상태에 개수로 보이므로 더미 장 수에서 뺀다.
         const shown = cards.filter((card) => !isStateCounterToken(card));
-        const playable = cards.some((card, index) => {
+        // 이 더미 안에서 지금 쓸 수 있는 카드 수. 더미는 장 수만 보이므로 배지로 알린다.
+        const usable = cards.filter((card, index) => {
           const ref = { owner: side, zone, index };
           return cardActions(actions, ref, card).length > 0 || (!!candidates && !!optionForCard(candidates, ref, card));
-        });
+        }).length;
+        const playable = usable > 0;
         const hasStaged = cards.some((card) => !card.hidden && staged.has(String(card.instance_id)));
         const top = shown[shown.length - 1];
         // 얼티밋·패시브는 1장뿐이라 장 수 대신 카드 자체를 앞면으로 보여 주고, 바로 끌어 쓰거나 볼 수 있게 한다.
@@ -530,6 +562,11 @@ function Piles({
           >
             <span className={`pile-thumb ${top && !top.hidden ? "is-face" : ""}`}>
               {zone === "ultimate" ? (cards.length ? cards.length : "—") : shown.length}
+              {playable && (
+                <span className="pile-usable" aria-label={t("쓸 수 있는 카드 {n}장", { n: usable })}>
+                  {usable}
+                </span>
+              )}
             </span>
             <span className="pile-label">{ZONE_LABELS[zone]}</span>
           </button>
@@ -587,17 +624,21 @@ function MyHand({
   player,
   actions,
   onAction,
+  tray,
 }: {
   side: Side;
   player: PlayerState;
   actions: ActionIndex;
   onAction: (action: LegalAction) => void;
+  /** 모바일: 손패 바로 위에 띄우는 '쓸 수 있는 카드' 패널 */
+  tray?: ReactNode;
 }) {
   const handlers = useCardHandlers(side, "hand", actions, onAction);
   const cards = player.zones.hand;
   const limit = player.character?.hand_limit;
   return (
     <div className="my-hand" data-drop-owner={side} data-drop-zone="hand" aria-label={t("내 손패")}>
+      {tray}
       <div className="hand-cards" style={{ "--n": cards.length } as CSSProperties}>
         <AnimatePresence>
           {cards.map((card, index) => {

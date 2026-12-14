@@ -7563,3 +7563,241 @@ a.record-row:focus-visible {
   left: auto;
   right: var(--gutter);
 }
+
+/*
+ * 모바일 '쓸 수 있는 카드' 패널(UsableTray.tsx): 손패 바로 위에 떠서, 손패가 아닌 영역(배틀 존·루멘·브레이크 등)에
+ * 있는 쓸 수 있는 카드를 모아 보여 준다. 손패 영역(.my-hand) 상자 밖에 그려져 손패 놓을 자리와 겹치지 않는다.
+ */
+.usable-tray {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 0.2em);
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.25em 0.45em;
+  border: 1px solid rgba(255, 210, 110, 0.55);
+  border-radius: 0.7em;
+  background: rgba(20, 18, 14, 0.88);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+}
+
+.usable-tray-title {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 0.25em;
+  padding: 0.2em 0.1em;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.66em;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #ffd76e;
+  cursor: pointer;
+}
+
+/* 펼친 동안은 "사용"을 세로로 써서 카드 줄 높이를 늘리지 않는다. */
+.usable-tray:not(.is-collapsed) .usable-tray-title > span {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+}
+
+.usable-tray-title b {
+  min-width: 1.5em;
+  padding: 0.05em 0.3em;
+  border-radius: 999px;
+  background: #ffd76e;
+  color: #1a1206;
+  text-align: center;
+}
+
+/* 접으면 이름표와 장 수만 남는다. */
+.usable-tray.is-collapsed .usable-tray-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+.usable-tray-cards {
+  display: flex;
+  gap: 0.4em;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.usable-tray-item {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 0.1em;
+}
+
+.usable-tray-item > .card {
+  width: calc(var(--cw) * 0.52);
+  font-size: calc(var(--cw) * 0.52 * 0.12);
+}
+
+.usable-tray-zone {
+  font-size: 0.58em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* 더미 안에 지금 쓸 수 있는 카드가 있으면 장 수 옆에 그 수를 배지로 띄운다. */
+.pile-thumb {
+  position: relative;
+}
+
+.pile-usable {
+  position: absolute;
+  top: -0.55em;
+  right: -0.55em;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding: 0 0.3em;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 0.7em;
+  font-weight: 900;
+  color: #1a1206;
+  background: #ffd76e;
+  box-shadow: 0 0 0 2px rgba(20, 18, 14, 0.9), 0 0 10px rgba(255, 215, 110, 0.8);
+  animation: pile-usable-pulse 1.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.pile.is-playable .pile-label {
+  color: #ffd76e;
+  font-weight: 700;
+}
+
+@keyframes pile-usable-pulse {
+  0%,
+  100% {
+    scale: 1;
+  }
+  50% {
+    scale: 1.18;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pile-usable {
+    animation: none;
+  }
+}
+
+/*
+ * 모바일 배틀 존: 기본은 카드 1장 폭이라 콤보·세트 카드로 여러 장이 놓이면 양옆으로 넘쳐 잘렸다.
+ * 2장 이상이면 배틀 존 칸을 조금 넓히고(리스트가 그만큼 줄어든다), 남는 폭 안에서 카드를 겹쳐 모두 보이게 한다.
+ * 나중에 놓인 카드가 위에 오고, 앞 카드는 왼쪽 가장자리(속도·이름)가 보인다.
+ */
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
+  .field:has(.battle-zone > .card:nth-child(2)) {
+    --battle-w: calc(var(--cw) * 1.95);
+  }
+
+  .field:has(.battle-zone > .card:nth-child(3)) {
+    --battle-w: calc(var(--cw) * 2.2);
+  }
+
+  .battle-zone {
+    container-type: inline-size;
+    gap: 0;
+  }
+
+  .battle-zone > .card + .card {
+    margin-left: min(0.3em, calc((100cqw - var(--n) * var(--cw)) / max(var(--n) - 1, 1)));
+  }
+}
+
+/* 모바일 배틀 존 임시 영역(BattlePeek.tsx): 반대편 리스트 자리 위에 배틀 존 카드를 크게 펼친다. */
+.battle-peek {
+  position: fixed;
+  z-index: 13;
+  display: grid;
+  gap: 0.25em;
+  padding: 0.3em 0.5em 0.5em;
+  border: 1px solid rgba(255, 210, 110, 0.55);
+  border-radius: 0.7em;
+  background: rgba(20, 18, 14, 0.92);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+  transform-origin: left center;
+}
+
+.battle-peek.is-theirs {
+  border-color: rgba(255, 120, 130, 0.55);
+}
+
+.battle-peek-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.66em;
+  font-weight: 700;
+  color: #ffd76e;
+}
+
+.battle-peek.is-theirs .battle-peek-head {
+  color: #ff9aa3;
+}
+
+.battle-peek-close {
+  width: 1.8em;
+  height: 1.8em;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+  font-size: 1.1em;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.battle-peek-cards {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.battle-peek-cards > .card {
+  width: var(--peek-w);
+  font-size: calc(var(--peek-w) * 0.12);
+  border-radius: calc(var(--peek-w) * 0.08);
+}
+
+/* 겹쳐 놓인 배틀 존 아래쪽의 "펼치기" 단추 */
+.battle-peek-btn {
+  position: absolute;
+  left: 50%;
+  bottom: -0.2em;
+  translate: -50% 50%;
+  z-index: 3;
+  padding: 0.1em 0.6em;
+  border: 1px solid rgba(255, 210, 110, 0.55);
+  border-radius: 999px;
+  background: rgba(20, 18, 14, 0.9);
+  color: #ffd76e;
+  font: inherit;
+  font-size: 0.6em;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.battle-zone {
+  position: relative;
+}
