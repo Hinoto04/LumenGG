@@ -9747,6 +9747,22 @@ class AutomaticGameEngine:
         self._track_temporary_judgment(
             instance_id, field, before, value, duration,
         )
+        battle = self.engine_state.get('battle') or {}
+        side_result = (battle.get('result') or {}).get(side)
+        judged_field = 'hit' if side_result == 'clash' else side_result
+        if (
+            not pipeline_target
+            and field == judged_field
+            and str(before or '') == '콤보' and str(value or '') != '콤보'
+            and side in (battle.get('combo_judged') or [])
+        ):
+            # 판정 결과 효과가 그 결과의 <콤보> 판정을 다른 판정으로 바꾸면 콤보 타임이 열리지
+            # 않는다(프렌즈 실드: "상쇄 시, 상대 공격의 히트 판정이 <콤보>일 경우 <+6>으로").
+            battle['combo_judged'] = [
+                item for item in battle['combo_judged'] if item != side
+            ]
+            if not battle['combo_judged']:
+                self.engine_state.pop('combo_time', None)
         self.emit('judgment_modified', side, {
             'card_instance_id': instance_id, 'field': field,
             'before': before, 'after': value, 'source': source, 'mode': mode,

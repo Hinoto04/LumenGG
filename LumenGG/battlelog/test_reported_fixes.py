@@ -5195,3 +5195,52 @@ class ComboDamageDisplayKeepsPenaltyTests(SimpleTestCase):
         self.assertEqual(used['kick'], 400)
         live = engine._find_card('kick', owner='p1', zone='battle')
         self.assertEqual(card_changes(engine, live, 'p1', 'battle')['damage'], {'base': 600, 'current': 700})
+
+
+class FriendsShieldClashEndsComboJudgmentTests(SimpleTestCase):
+    """프렌즈 실드 ②「상쇄 시, 상대 공격의 히트 판정이 <콤보>일 경우 그 판정을 <+6>으로」.
+
+    게임 823: 판정은 <+6>으로 바뀌고 6FP도 얻었는데, 판정 때 기록한 콤보 판정이 남아
+    콤보 타임이 시작됐다.
+    """
+
+    def test_changed_combo_judgment_does_not_open_combo_time(self):
+        opener = attack('opener', 'p1', code='OPENER', frame=5, hit='콤보', counter='콤보')
+        first = attack('first', 'p1', code='FIRST', frame=6)
+        second = attack('second', 'p1', code='SECOND', frame=7)
+        shield = defense('shield', 'p2', top='상쇄')
+        shield['code'] = 'CB02-AT-012'
+        engine = _combo_engine(
+            {'hand': [opener, first, second]}, [shield], [opener, first, second],
+            definitions={'CB02-AT-012': {'schema_version': 1, 'abilities': [{
+                'id': 'cb02-at-012-n2', 'kind': 'effect', 'mode': 'mandatory',
+                'timing': 'clash', 'active_zones': ['battle'],
+                'trigger': {'event': 'clash'},
+                'condition': {
+                    'op': 'equals', 'left': 'context.opponent_card.hit',
+                    'right': '콤보',
+                },
+                'effects': [{
+                    'op': 'modify_judgment', 'player': {'opponent': True},
+                    'field': 'hit', 'value': '+6',
+                }],
+            }]}},
+        )
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener')
+        _act(engine, 'p2', 'ready_card')
+
+        types = [e['type'] for e in engine.events]
+        self.assertIn('judgment_modified', types)
+        self.assertNotIn('combo_started', types)
+        self.assertFalse(engine.engine_state.get('combo_time'))
+        self.assertFalse(any(
+            a['type'] == 'select_combo_first' for a in engine.legal_actions('p1')
+        ))
+        fp = [
+            e['payload']['amount'] for e in engine.events
+            if e['type'] == 'fp_changed' and e['payload'].get('source') == 'judgment'
+            and e['actor'] == 'p1'
+        ]
+        self.assertEqual(fp, [6])
