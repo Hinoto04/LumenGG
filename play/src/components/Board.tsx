@@ -340,6 +340,12 @@ function useCharmSound(negated: boolean, mine: boolean) {
   }, [negated, mine, cardFx]);
 }
 
+/** 부쿠키가 건 서리 상태(상대에게 거는 상태): 그 쪽 배틀 존 카드 가장자리에 성에가 낀다 */
+function isFrosted(player: PlayerState): boolean {
+  const entry = player.passive_state?.frost as { value?: unknown } | undefined;
+  return entry?.value === true || entry?.value === "true" || entry?.value === "on";
+}
+
 function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) {
   const battleHandlers = useCardHandlers(side, "battle", actions, onAction);
   const listHandlers = useCardHandlers(side, "list", actions, onAction);
@@ -350,7 +356,7 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
   const pileProps = { side, player, actions, onAction, negated };
   return (
     <section
-      className={`field ${mine ? "field-me" : "field-opp"} ${negated ? "is-traits-negated" : ""}`}
+      className={`field ${mine ? "field-me" : "field-opp"} ${negated ? "is-traits-negated" : ""} ${isFrosted(player) ? "is-frosted" : ""}`}
       aria-label={mine ? t("내 필드") : t("상대 필드")}
     >
       <PassiveBackdrop player={player} side={side} turn={envelope.state.turn} mine={mine} negated={negated} />

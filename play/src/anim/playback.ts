@@ -26,6 +26,7 @@ import {
   wolfJudged,
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
+import { charCardAttached, charCardMoved, charFpChanged, charGuess, charHpChanged, charJudged, niaCannon, niaComboCannon, type FxContext } from "./charFx";
 import { BEAM_MS, CLAW_MS, DART_MS, NEEDLE_MS, playBeam, playClaw, playDart, playFootGuard, playNeedles, playPawStamp, playRibbonToReady, RIBBON_MS } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
@@ -482,6 +483,30 @@ function statSource(envelope: PlayEnvelope, payload: Record<string, unknown>) {
   return { sourceId: String(id), sourceZone: found ? { owner: found.side, zone: String(found.zone) } : null };
 }
 
+/** 연타 숫자 사이 간격(ms ×1). 여섯 번째, 열두 번째부터 더 촘촘하게 */
+const HIT_STEP_MS = 160;
+const HIT_STEP_FAST_MS = 100;
+const HIT_STEP_RUSH_MS = 60;
+/** 연타 중인 쪽과 몇 번째인지(숫자 시작 자리를 흩는 데 쓴다) */
+let hpRun: { side: string; index: number } = { side: "", index: 0 };
+
+/** 재생기가 연출하는 이벤트. 나머지(damage_dealt 같은 기록)는 시간이 들지 않으므로 연타 판단에서 건너뛴다 */
+const ANIMATED_EVENTS = new Set([
+  "phase_started", "card_moved", "private_event", "card_visibility_changed", "battle_revealed", "battle_judged",
+  "hp_changed", "fp_changed", "modifier_added", "speed_fixed", "judgment_modified", "effect_resolved", "signal",
+  "judge_action", "judge_ready_warning", "log_note", "combo_started", "combo_card_used", "combo_ended",
+  "game_finished", "catch_started", "card_broken", "card_inspected", "card_attached", "card_guess_resolved",
+]);
+
+/** 대기열에서 다음으로 보일 이벤트가 match인지(같은 연출이 곧바로 이어지는지) */
+function nextIsRepeat(match: (event: GameEvent) => boolean): boolean {
+  for (const event of queue.slice(0, 12)) {
+    if (match(event)) return true;
+    if (ANIMATED_EVENTS.has(event.type)) return false;
+  }
+  return false;
+}
+
 function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { envelope: PlayEnvelope; ms: number } {
   const event = base.mode === "manual" ? adaptManual(rawEvent, base) : rawEvent;
   const envelope = clone(base, event.seq);
@@ -492,6 +517,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
   const dur = (ms: number) => ms / Math.max(speed, 1);
   // 카드 전용 연출: 메뉴에서 껐거나 따라잡는 중(4배속)이면 하지 않는다.
   const cardFx = speed < 4 && useFx.getState().cardFx;
+  const fxContext: FxContext = { envelope, me, speed, dur };
   // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
   if (speed < 4) soundForEvent(event, base, me);
 
@@ -598,7 +624,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
           if (!moved.hidden) moved = { ...moved, state_counter_token: counterKey };
         }
         players[to].zones[toZone].push(moved);
-        return { envelope, ms: 200 };
+        if (cardFx) charCardMoved(fxContext, { from, to, fromZone, toZone, card: moved, counterKey }, 0);
+        // 토큰을 여럿 한꺼번에 옮길 때(거미 30마리 등)는 짧게 이어 붙인다.
+        const more = nextIsRepeat((next) => next.type === "card_moved" && next.payload?.counter_token === counterKey);
+        return { envelope, ms: more ? 70 : 200 };
       }
       // 어느 카드가 어디로 갔는지 보이도록 영역 사이를 날아가 도착 영역 위에서 커졌다 작아진다(anim/moves.ts).
       // 4배속으로 밀린 이벤트를 따라잡을 때는 건너뛴다.
@@ -613,6 +642,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         });
       }
       players[to].zones[toZone].push(moved);
+      // 거미가 기어 오고, 핀프 파츠가 장착되고, 미녕이가 상대 루멘 존에 도장을 찍는다(카드가 도착할 무렵)
+      if (cardFx) charCardMoved(fxContext, { from, to, fromZone, toZone, card: moved, counterKey }, 650);
       // 다음 이동은 앞 카드가 커진 채로 머무는 동안 보이고 나서 시작한다(겹쳐도 작아지는 동안만).
       return { envelope, ms: getCard ? 1250 : 1000 };
     }
@@ -708,6 +739,12 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         pierceMs = BEAM_MS;
         later(dur(shownPause), () => playBeam(beam.own, beam.other, fieldOf(otherOf(beam.side)), speed));
       }
+      // 니아: 라이! 레피! 캐논!·블래스트!가 들어가면 같은 방식으로 포격
+      const cannon = plan && cardFx && !beam && !pierce ? niaCannon(payload) : null;
+      if (cannon) {
+        pierceMs = BEAM_MS;
+        later(dur(shownPause), () => playBeam(cannon.own, cannon.other, fieldOf(otherOf(cannon.side)), speed, "nia_cannon"));
+      }
       const pause = shownPause + pierceMs;
       if (plan) {
         const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
@@ -723,6 +760,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         if (item.kind === "paw") later(dur(impact), () => playPawStamp(item.other, fieldOf(otherOf(item.side)), speed));
         if (item.kind === "foot") later(dur(impact), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
       }
+      if (plan && cardFx) charJudged(fxContext, payload, impact);
       // 울프: 제트 라이징이 들어가면 부딪히는 순간 상대 카드를 아래에서 긁어 올린다.
       for (const claw of plan && cardFx ? wolfJudged(payload) : []) {
         later(dur(impact), () => playClaw(claw.other, fieldOf(otherOf(claw.side)), speed, claw.pattern));
@@ -749,9 +787,16 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
           cardDamage.set(key, (cardDamage.get(key) ?? 0) + lost);
         }
       }
+      // 폭우참 깃털·스핀 드릴 같은 연타는 한 대마다 날아와 꽂힌다(anim/charFx.ts)
+      const hitFx = cardFx ? charHpChanged(fxContext, actor, payload) : 0;
+      // 연타(양극 유성연섬권 100×12, 럴러바이 거미 수만큼 등): 다음 숫자를 기다리지 않고 겹쳐 띄운다.
+      const spread = hpRun.side === actor ? hpRun.index + 1 : 0;
+      const repeat = amount < 0 && nextIsRepeat((next) => next.type === "hp_changed" && next.actor === actor && Number(next.payload?.amount ?? 0) < 0);
+      hpRun = repeat ? { side: actor, index: spread } : { side: "", index: 0 };
       // 원인 카드 자리에서 숫자를 크게 띄워 체력으로 날려 보낸다(anim/stats.ts). 원인을 모르면 초상 위에 띄운다.
-      const arrive = flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, ...statSource(envelope, payload), speed });
-      if (arrive) return { envelope, ms: arrive + 350 };
+      const arrive = flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, ...statSource(envelope, payload), speed, spread });
+      if (arrive && repeat) return { envelope, ms: spread >= 12 ? HIT_STEP_RUSH_MS : spread >= 6 ? HIT_STEP_FAST_MS : HIT_STEP_MS };
+      if (arrive) return { envelope, ms: Math.max(arrive + 350, hitFx) };
       addFloat({ side: actor, text: String(Math.abs(amount)), tone: amount < 0 ? "damage" : "heal" });
       if (amount < 0) shake(actor);
       return { envelope, ms: 650 };
@@ -764,8 +809,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       players[actor].fp = Number(payload.after ?? players[actor].fp);
       // 콤보 타임에 얻은 FP는 콤보 타임이 끝나면 초기화되므로 얻을 때도, 초기화될 때도 연출하지 않는다.
       if (COMBO_FP_SOURCES.has(String(payload.source ?? ""))) return { envelope, ms: 0 };
+      const chillFx = cardFx ? charFpChanged(fxContext, actor, payload) : 0;
       const arrive = flyStat({ side: actor, kind: "fp", before, after: players[actor].fp, ...statSource(envelope, payload), speed });
-      if (arrive) return { envelope, ms: arrive + 150 };
+      if (arrive) return { envelope, ms: Math.max(arrive + 150, chillFx) };
       addFloat({ side: actor, text: `FP ${amount > 0 ? "+" : ""}${amount}`, tone: "fp" });
       return { envelope, ms: 380 };
     }
@@ -856,6 +902,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (comboBeam && playBeam(comboBeam.own, comboBeam.other, actor === me ? "opp" : "me", speed)) {
         return { envelope, ms: Math.max(base, BEAM_MS + 200) };
       }
+      // 블래스트를 콤보로 이으면 포격
+      const comboCannon = cardFx ? niaComboCannon(fxContext, actor, payload.card_instance_id) : null;
+      if (comboCannon && playBeam(comboCannon.own, comboCannon.other, actor === me ? "opp" : "me", speed, "nia_cannon")) {
+        return { envelope, ms: Math.max(base, BEAM_MS + 200) };
+      }
       // 제트 라이징을 콤보로 쓰면 긁어 올린다
       const comboClaw = cardFx ? wolfComboCard(envelope, actor, payload.card_instance_id) : null;
       if (comboClaw && playClaw(comboClaw.other, actor === me ? "opp" : "me", speed, comboClaw.pattern)) {
@@ -912,12 +963,17 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       return { envelope, ms: 1200 };
     }
 
+    // CMYK 세트: 세트된 기술 위로 음표
+    case "card_attached":
+      return { envelope, ms: cardFx && (actor === "p1" || actor === "p2") ? charCardAttached(fxContext, actor, payload) : 0 };
+
     case "card_guess_resolved": {
       const card = payload.card as VisibleCard | undefined;
       if (!card || card.hidden) return { envelope, ms: 0 };
       const guess = GUESS_LABELS[String(payload.guess ?? "")] ?? String(payload.guess ?? "");
       const correct = !!(payload.correct ?? payload.guess_correct);
       const mine = actor === me;
+      if (cardFx) charGuess(fxContext, correct);
       showBanner(
         {
           kind: "card",

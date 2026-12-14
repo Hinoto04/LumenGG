@@ -208,7 +208,7 @@ export const BEAM_MS = 1050;
  * 패왕포효권 -동-: 카드가 상대 반대쪽으로 살짝 물러났다가, 상대 카드(없으면 상대 배틀 존) 쪽으로 빔을 쏜다.
  * 빔은 상대 카드를 지나 화면 끝까지 뻗는다. 했으면 true.
  */
-export function playBeam(fromId: string | undefined, toId: string | undefined, fallback: "me" | "opp", speed: number): boolean {
+export function playBeam(fromId: string | undefined, toId: string | undefined, fallback: "me" | "opp", speed: number, name = "tao_beam"): boolean {
   const from = cardRect(fromId);
   const to = cardRect(toId) ?? zoneRect(fallback);
   if (!from || !to) return false;
@@ -237,7 +237,7 @@ export function playBeam(fromId: string | undefined, toId: string | undefined, f
   // 2) 빔: 카드 앞 가장자리에서 그 방향의 화면 끝까지(조금 넘게)
   const start = { x: a.x + ux * (from.height * 0.3 - back), y: a.y + uy * (from.height * 0.3 - back) };
   const length = toScreenEdge(start, ux, uy) + from.width * 0.5;
-  const beam = sprite({ name: "tao_beam", x: start.x, y: start.y, width: length, height: from.width * 1.35, originX: 0, angle, glow: true });
+  const beam = sprite({ name, x: start.x, y: start.y, width: length, height: from.width * 1.35, originX: 0, angle, glow: true });
   const fireAt = 380 * k;
   at(fireAt, () => {
     beam.animate(
@@ -612,5 +612,196 @@ export function playClaw(targetId: string | undefined, fallback: "me" | "opp", s
     });
     remove(claw, start + total + 60);
   });
+  return true;
+}
+
+// ---------------------------------------------------------------------------- 공용(여러 캐릭터)
+
+/** 흰 그림을 한 색으로 물들이는 filter(밝은 부분이 하얗게 남지 않도록 한 단계 어둡게 한 뒤 색을 입힌다) */
+export function tintFilter(hue: number | null): string {
+  if (hue == null) return "";
+  return `brightness(0.55) sepia(1) saturate(9) hue-rotate(${hue - 38}deg) brightness(1.6)`;
+}
+
+/** 어느 플레이어의 영역 자리(보드에 보이는 것). 없으면 그 쪽 배틀 존 */
+export function sideZoneRect(owner: string, zone: string, field: "me" | "opp"): DOMRect | null {
+  for (const element of document.querySelectorAll<HTMLElement>(`.field [data-drop-owner="${owner}"][data-drop-zone="${zone}"]`)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 4 && rect.height > 4) return rect;
+  }
+  return zoneRect(field);
+}
+
+/** 카드 자리(배틀 존 밖 카드도 찾는다) */
+function anyCardRect(instanceId: string | undefined): DOMRect | null {
+  if (!instanceId) return null;
+  for (const element of document.querySelectorAll<HTMLElement>(`.field [data-instance-id="${CSS.escape(instanceId)}"]`)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) return rect;
+  }
+  return null;
+}
+
+interface BurstOptions {
+  /** 그림 크기(카드 너비 대비 배율, 기본 1.6) */
+  scale?: number;
+  /** 흰 그림을 물들일 색상각(도) */
+  hue?: number | null;
+  /** 길이(ms, ×1) */
+  ms?: number;
+  /** 돌면서 커질지 */
+  spin?: boolean;
+  /** 맞은 카드를 흔들지 */
+  shake?: boolean;
+  glow?: boolean;
+  className?: string;
+}
+
+/** 카드(없으면 영역) 위에서 그림이 터지듯 커졌다 사라진다. rect를 직접 줄 수도 있다. 했으면 true */
+export function playBurst(name: string, target: string | DOMRect | undefined, fallback: "me" | "opp", speed: number, options: BurstOptions = {}): boolean {
+  const rect = typeof target === "string" || target === undefined ? anyCardRect(target) ?? zoneRect(fallback) : target;
+  if (!rect) return false;
+  const k = 1 / Math.max(speed, 1);
+  const { scale = 1.6, hue = null, ms = 900, spin = false, shake = true, glow = true } = options;
+  const c = centerOf(rect);
+  const size = Math.min(rect.width, rect.height * 0.75) * scale;
+  const tint = tintFilter(hue);
+  const node = sprite({ name, x: c.x, y: c.y, width: size, height: size, angle: spin ? Math.random() * 360 : 0, glow, className: options.className });
+  node.animate(
+    [
+      { opacity: 0, scale: "0.3", rotate: "0deg", filter: `${tint} brightness(1.8)` },
+      { opacity: 1, scale: "1.05", rotate: spin ? "40deg" : "0deg", filter: `${tint} brightness(1.4)`, offset: 0.25 },
+      { opacity: 0.85, scale: "1.15", rotate: spin ? "70deg" : "0deg", filter: `${tint} brightness(1)`, offset: 0.6 },
+      { opacity: 0, scale: "1.3", rotate: spin ? "100deg" : "0deg", filter: `${tint} brightness(0.8)` },
+    ],
+    { duration: ms * k, easing: "ease-out", fill: "forwards" },
+  );
+  if (shake && typeof target === "string") at(120 * k, () => jolt(cardElement(target), 0, 8, 320 * k));
+  remove(node, ms * k + 60);
+  return true;
+}
+
+/** 도장: 위에서 꾹 찍히고 잠깐 남는다(초록을 지운 그림). 했으면 true */
+export function playStamp(name: string, target: DOMRect | null, speed: number, className = ""): boolean {
+  if (!target) return false;
+  const k = 1 / Math.max(speed, 1);
+  const c = centerOf(target);
+  const size = Math.min(target.width, target.height) * 0.9;
+  const stamp = sprite({ name, x: c.x, y: c.y, width: size, height: size, angle: -14 + Math.random() * 10, className });
+  stamp.animate(
+    [
+      { opacity: 0, scale: "2" },
+      { opacity: 1, scale: "0.88", offset: 0.18 },
+      { opacity: 1, scale: "1.04", offset: 0.28 },
+      { opacity: 1, scale: "1", offset: 0.36 },
+      { opacity: 1, scale: "1", offset: 0.8 },
+      { opacity: 0, scale: "1" },
+    ],
+    { duration: 1500 * k, easing: "ease-out", fill: "forwards" },
+  );
+  remove(stamp, 1550 * k);
+  return true;
+}
+
+/**
+ * 날아가는 그림(오른쪽을 향한 가로 그림): from에서 to 카드로 날아가 꽂히고 불꽃이 튄다.
+ * 여러 번 맞히는 기술은 index로 조금씩 비껴 쏜다. 길이(ms, ×1)를 돌려준다(못 했으면 0).
+ */
+export function playProjectile(
+  name: string,
+  fromId: string | undefined,
+  toId: string | undefined,
+  fallback: "me" | "opp",
+  speed: number,
+  options: { index?: number; hue?: number | null; spin?: boolean; glow?: boolean; sparkHue?: number | null } = {},
+): number {
+  const to = cardRect(toId) ?? anyCardRect(toId) ?? zoneRect(fallback);
+  if (!to) return 0;
+  const from = anyCardRect(fromId);
+  const k = 1 / Math.max(speed, 1);
+  const { index = 0, hue = null, spin = false, glow = true, sparkHue = hue } = options;
+  const b = centerOf(to);
+  const spread = (index % 2 ? 1 : -1) * Math.ceil(index / 2) * to.width * 0.22;
+  const end = { x: b.x + spread, y: b.y + ((index * 37) % 5 - 2) * to.height * 0.05 };
+  // 출발점: 원인 카드, 없으면 맞는 카드의 반대편 화면 끝 쪽
+  const start = from ? centerOf(from) : { x: end.x - to.width * 3, y: end.y + (fallback === "opp" ? to.height * 2.2 : -to.height * 2.2) };
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const length = to.width * 1.5;
+  const tint = tintFilter(hue);
+  const node = sprite({ name, x: start.x, y: start.y, width: length, height: length * 0.42, originX: 0.9, angle, glow, className: spin ? "is-spin" : "" });
+  const fly = 260 * k;
+  node.animate(
+    [
+      { opacity: 0, translate: "0px 0px", filter: tint || "none" },
+      { opacity: 1, translate: `${dx * 0.15}px ${dy * 0.15}px`, offset: 0.15, filter: tint || "none" },
+      { opacity: 1, translate: `${dx}px ${dy}px`, filter: tint || "none" },
+    ],
+    { duration: fly, easing: "cubic-bezier(.5,0,.9,.6)", fill: "forwards" },
+  );
+  at(fly, () => {
+    node.animate(
+      [
+        { opacity: 1, translate: `${dx}px ${dy}px`, filter: `${tint} brightness(1.6)` },
+        { opacity: 0, translate: `${dx * 1.03}px ${dy * 1.03}px`, filter: `${tint} brightness(1)` },
+      ],
+      { duration: 380 * k, easing: "ease-out", fill: "forwards" },
+    );
+    playBurst("hit_spark", new DOMRect(end.x - to.width / 2, end.y - to.height / 2, to.width, to.height), fallback, speed, { scale: 0.9, hue: sparkHue, ms: 420, shake: false });
+    jolt(cardElement(toId), Math.cos((angle * Math.PI) / 180) * 9, Math.sin((angle * Math.PI) / 180) * 9, 260 * k);
+  });
+  remove(node, fly + 420 * k);
+  return 650;
+}
+
+/** 화면을 가로지르는 그림(베기·눈보라). sweep이면 왼쪽에서 오른쪽으로 쓸고 지나간다 */
+export function playScreenStroke(name: string, speed: number, options: { ms?: number; sweep?: boolean; angle?: number; height?: number } = {}): boolean {
+  const k = 1 / Math.max(speed, 1);
+  const { ms = 1100, sweep = false, angle = -6, height = 0.32 } = options;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const node = sprite({ name, x: w / 2, y: h / 2, width: w * (sweep ? 1.6 : 1.15), height: h * height, angle, glow: true });
+  node.animate(
+    sweep
+      ? [
+          { opacity: 0, translate: `${-w * 0.5}px 0` },
+          { opacity: 1, translate: `${-w * 0.15}px 0`, offset: 0.3 },
+          { opacity: 0.9, translate: `${w * 0.15}px 0`, offset: 0.7 },
+          { opacity: 0, translate: `${w * 0.5}px 0` },
+        ]
+      : [
+          { opacity: 1, clipPath: "inset(0 100% 0 0)", filter: "brightness(2.2)" },
+          { opacity: 1, clipPath: "inset(0 0% 0 0)", filter: "brightness(1.6)", offset: 0.2 },
+          { opacity: 0.8, clipPath: "inset(0 0% 0 0)", filter: "brightness(1)", offset: 0.6 },
+          { opacity: 0, clipPath: "inset(0 0% 0 0)", filter: "brightness(0.8)" },
+        ],
+    { duration: ms * k, easing: sweep ? "linear" : "ease-out", fill: "forwards" },
+  );
+  remove(node, ms * k + 60);
+  return true;
+}
+
+/** 거미가 한 영역에서 다른 영역으로 기어간다(초록을 지운 그림) */
+export function playCrawl(name: string, from: DOMRect | null, to: DOMRect | null, speed: number, delay = 0): boolean {
+  if (!from || !to) return false;
+  const k = 1 / Math.max(speed, 1);
+  const a = centerOf(from);
+  const b = centerOf(to);
+  const size = Math.min(to.width, to.height, 90) * 0.6;
+  const node = sprite({ name, x: a.x, y: a.y, width: size, height: size, className: "is-crawl" });
+  at(delay * k, () => {
+    node.animate(
+      [
+        { opacity: 0, translate: "0 0", rotate: "0deg" },
+        { opacity: 1, translate: `${(b.x - a.x) * 0.1}px ${(b.y - a.y) * 0.1}px`, rotate: "-10deg", offset: 0.12 },
+        { opacity: 1, translate: `${(b.x - a.x) * 0.55}px ${(b.y - a.y) * 0.55 - 20}px`, rotate: "10deg", offset: 0.55 },
+        { opacity: 1, translate: `${b.x - a.x}px ${b.y - a.y}px`, rotate: "0deg", offset: 0.9 },
+        { opacity: 0, translate: `${b.x - a.x}px ${b.y - a.y}px`, rotate: "0deg" },
+      ],
+      { duration: 850 * k, easing: "ease-in-out", fill: "forwards" },
+    );
+  });
+  remove(node, (delay + 900) * k);
   return true;
 }

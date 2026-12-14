@@ -105,6 +105,15 @@ function bump(element: HTMLElement | null, kind: StatKind) {
  * HP·FP 변화 하나를 연출한다. 숫자가 초상에 닿기까지 걸리는 시간(ms, 배속 반영 전)을 돌려준다.
  * 연출하지 않으면 0.
  */
+/** 연타 숫자의 시작 자리: 가운데, 왼쪽, 오른쪽, 더 왼쪽… 으로 번갈아 흩고 위아래로 조금 엇갈린다(px) */
+function spreadOffset(index: number): [number, number] {
+  if (!index) return [0, 0];
+  const unit = Math.min(window.innerWidth, window.innerHeight) / 100;
+  const step = Math.ceil(index / 2) % 4 || 4;
+  const side = index % 2 ? -1 : 1;
+  return [side * step * 4.4 * unit, (index % 3 - 1) * 3.4 * unit];
+}
+
 export function flyStat(change: {
   side: Side;
   kind: StatKind;
@@ -114,6 +123,8 @@ export function flyStat(change: {
   /** 원인 카드가 지금 있는 영역(보드에 카드가 그려지지 않는 더미일 때 쓴다) */
   sourceZone?: { owner: Side; zone: string } | null;
   speed: number;
+  /** 연타 중 몇 번째 숫자인지. 겹쳐 뜨므로 시작 자리를 부채꼴로 흩는다 */
+  spread?: number;
 }): number {
   const { side, kind, before, after, speed } = change;
   const amount = after - before;
@@ -130,8 +141,9 @@ export function flyStat(change: {
   number.className = `stat-fly tone-${tone}`;
   // HP는 부호 없이 색으로 구분한다(회복 초록, 피해 빨강). FP는 늘었는지 줄었는지 부호로 보여 준다.
   number.textContent = kind === "fp" ? `FP ${amount > 0 ? "+" : ""}${amount}` : String(Math.abs(amount));
-  const startX = from.left + from.width / 2;
-  const startY = from.top + from.height / 2;
+  const [offsetX, offsetY] = spreadOffset(change.spread ?? 0);
+  const startX = from.left + from.width / 2 + offsetX;
+  const startY = from.top + from.height / 2 + offsetY;
   Object.assign(number.style, { left: `${startX}px`, top: `${startY}px` });
   statLayer().appendChild(number);
 

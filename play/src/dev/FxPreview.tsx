@@ -185,6 +185,93 @@ export function FxPreview() {
     play(next, events as unknown as Omit<GameEvent, "seq">[]);
   const executionOn = nights[me] === envelope.state.turn;
 
+  // ---------------------------------------------------------------- 2차(요한·이제벨·린·무영·부쿠키·핀프·미녕이·CMYK·니아)
+  /** 내 배틀 카드를 그 카드로 바꾸고(코드·이름), 내 패시브 상태를 덧붙인다. 바꾼 상태를 돌려준다 */
+  const mineAs = (code?: string, name?: string, passive?: Record<string, unknown>, rivalPassive?: Record<string, unknown>) => {
+    const next = structuredClone(envelope);
+    const player = next.state.players[me]!;
+    const card = player.zones.battle?.[0] as Record<string, unknown> | undefined;
+    if (card && code) card.code = code;
+    if (card && name) card.name = name;
+    if (passive) player.passive_state = { ...(player.passive_state ?? {}), ...passive } as typeof player.passive_state;
+    if (rivalPassive) {
+      const target = next.state.players[rival]!;
+      target.passive_state = { ...(target.passive_state ?? {}), ...rivalPassive } as typeof target.passive_state;
+    }
+    usePlay.getState().setEnvelope(next);
+    return next;
+  };
+  const send = (next: PlayEnvelope, events: Record<string, unknown>[]) => play(next, events as unknown as Omit<GameEvent, "seq">[]);
+  const judged = (code: string, result: [string, string] = ["hit", "failed_defense"]) =>
+    send(mineAs(code), [
+      {
+        type: "battle_judged",
+        actor: "system",
+        payload: { cards: { [me]: { card_code: code, card_instance_id: mine }, [rival]: { card_code: "", card_instance_id: theirs } }, result: { [me]: result[0], [rival]: result[1] } },
+      },
+    ]);
+  /** 상대에게 amount씩 n번 데미지(원인: 내 배틀 카드) */
+  const hits = (code: string, n: number, amount = 100) => {
+    const next = mineAs(code);
+    let hp = Number(next.state.players[rival]?.hp ?? 4000);
+    const events = Array.from({ length: n }, () => {
+      const before = hp;
+      hp -= amount;
+      return { type: "hp_changed", actor: rival, payload: { before, after: hp, amount: -amount, source: "effect", source_card_instance_id: mine } };
+    });
+    send(next, events);
+  };
+  const counterNow = (key: string) => Number((envelope.state.players[me]?.passive_state?.[key] as { count?: number } | undefined)?.count ?? 0);
+  const frostOn = (envelope.state.players[rival]?.passive_state?.frost as { value?: unknown } | undefined)?.value === true;
+
+  const guess = (correct: boolean) => {
+    const card = envelope.state.players[rival]?.zones.battle?.[0];
+    send(mineAs(), [
+      { type: "card_guess_resolved", actor: me, payload: { guess: "odd", correct, guess_correct: correct, card: { ...card, face_up: true, hidden: false }, card_instance_id: theirs } },
+    ]);
+  };
+  /** 연타 n번. 실제 엔진처럼 사이사이 기록용 damage_dealt가 끼어 있다 */
+  const barrage = (code: string, n: number, amount: number) => {
+    const next = mineAs(code);
+    let hp = Number(next.state.players[rival]?.hp ?? 4000);
+    const events = Array.from({ length: n }, () => {
+      const before = hp;
+      hp = Math.max(0, hp - amount);
+      return [
+        { type: "hp_changed", actor: rival, payload: { before, after: hp, amount: hp - before, source: "effect", source_card_instance_id: mine } },
+        { type: "damage_dealt", actor: me, payload: { player: rival, amount } },
+      ];
+    }).flat();
+    send(next, events);
+  };
+  const setCounter = (key: string, count: number) => mineAs(undefined, undefined, { [key]: { count, value: count } });
+  const lullaby = (spiders = 3) => {
+    const next = mineAs("CB04-AT-027", undefined, { spider_token: { count: 0, value: 0 } });
+    const moves = Array.from({ length: spiders }, (_, index) => ({
+      type: "card_moved",
+      actor: me,
+      payload: { from_player: rival, to_player: me, from_zone: "list", to_zone: "lumen", counter_token: "spider_token", card_instance_id: `preview-spider-${index}`, card_label: "거미" },
+    }));
+    let hp = Number(next.state.players[rival]?.hp ?? 4000);
+    const damage = Array.from({ length: spiders + 1 }, (_, index) => {
+      const amount = index === 0 ? 400 : 200;
+      const before = hp;
+      hp -= amount;
+      return { type: "hp_changed", actor: rival, payload: { before, after: hp, amount: -amount, source: "effect", source_card_instance_id: mine } };
+    });
+    send(next, [...moves, ...damage]);
+  };
+  const chill = () => {
+    const next = mineAs("CB04-AT-013");
+    const fp = Number(next.state.players[rival]?.fp ?? 10);
+    send(next, [{ type: "fp_changed", actor: rival, payload: { before: fp, after: fp - 8, amount: -8, source: "effect", source_card_instance_id: mine } }]);
+  };
+  /** 내 배틀 카드를 그 카드로 바꿔 owner의 루멘 존으로 옮긴다 */
+  const toLumen = (code: string, name: string, owner: Side) => {
+    const next = mineAs(code, name);
+    send(next, [{ type: "card_moved", actor: me, payload: { from_player: me, to_player: owner, from_zone: "battle", to_zone: "lumen", card_instance_id: mine, card_label: name } }]);
+  };
+
   if (!open) {
     return (
       <button type="button" className="fx-preview-toggle" onClick={() => setOpen(true)}>
@@ -296,6 +383,86 @@ export function FxPreview() {
         onClick={() => wolfEvents(asWolf(), [{ type: "game_finished", actor: "system", payload: { winner: me, reason: "card_effect:dfr-at-019" } }])}
       >
         처형의 밤 특수 승리
+      </button>
+      <b className="fx-preview-group">요한</b>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => guess(true)}>
+        홀짝 선언 적중
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => guess(false)}>
+        홀짝 선언 빗나감
+      </button>
+      <b className="fx-preview-group">이제벨</b>
+      <button type="button" onClick={() => mineAs(undefined, undefined, { spider_token: { count: (counterNow("spider_token") + 1) % 9, value: (counterNow("spider_token") + 1) % 9 } })}>
+        거미 {counterNow("spider_token")} → {(counterNow("spider_token") + 1) % 9}
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB03-AT-024")}>
+        스파이더링 브루드 히트(거미줄)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => lullaby()}>
+        머시풀 럴러바이(거미 3마리)
+      </button>
+      <button type="button" onClick={() => setCounter("spider_token", counterNow("spider_token") >= 30 ? 0 : 30)}>
+        거미 {counterNow("spider_token") >= 30 ? "30 → 0" : "→ 30"}
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => lullaby(30)}>
+        머시풀 럴러바이(거미 30마리)
+      </button>
+      <b className="fx-preview-group">린</b>
+      <button type="button" onClick={() => mineAs(undefined, undefined, { ember: { count: (counterNow("ember") + 1) % 10, value: (counterNow("ember") + 1) % 10 } })}>
+        불씨 {counterNow("ember")} → {(counterNow("ember") + 1) % 10}
+      </button>
+      <button type="button" onClick={() => mineAs(undefined, undefined, { ember: { count: 0, value: 0 } })}>
+        불씨 모두 제거(모여서 폭발)
+      </button>
+      <button type="button" onClick={() => setCounter("ember", 15)}>
+        불씨 → 15
+      </button>
+      <button type="button" onClick={() => setCounter("ember", 30)}>
+        불씨 → 30
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB01-AT-031")}>
+        나찰폭염사왕 히트
+      </button>
+      <b className="fx-preview-group">연타</b>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => barrage("PMP-AT-037", 12, 100)}>
+        양극 유성연섬권(100 × 12)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => barrage("DFR-AT-037", 8, 150)}>
+        폭우참 8연타(깃털 겹침)
+      </button>
+      <b className="fx-preview-group">무영</b>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("DFR-AT-037", 3)}>
+        폭우참 3연타(깃털)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("RFS-AT-001")}>
+        극검 -무영참- 히트
+      </button>
+      <b className="fx-preview-group">부쿠키</b>
+      <button type="button" className={frostOn ? "is-on" : ""} onClick={() => mineAs(undefined, undefined, undefined, { frost: { value: !frostOn } })}>
+        상대 서리 {frostOn ? "끄기" : "켜기"}
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={chill}>
+        냉기 방출(상대 FP -8)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB04-AT-001", ["guard", "guarded"])}>
+        설국 방어(눈보라)
+      </button>
+      <b className="fx-preview-group">핀프</b>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => toLumen("RFS-AT-030", "R ARM: 리볼버 런처", me)}>
+        파츠 장착(배틀 카드 → 루멘)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("DFR-AT-040", 3)}>
+        스핀 드릴 3연타
+      </button>
+      <b className="fx-preview-group">미녕이 · CMYK · 니아</b>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => toLumen("CB03-AT-002", "너 내가 찍었어", rival)}>
+        너 내가 찍었어(상대 루멘에 도장)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => send(mineAs(), [{ type: "card_attached", actor: me, payload: { host_instance_id: mine, card_label: "세트" } }])}>
+        CMYK 세트(음표)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("AWL-AT-015")}>
+        라이! 레피! 캐논! 히트
       </button>
       {!canBattle && <small>{battleHint}</small>}
     </div>

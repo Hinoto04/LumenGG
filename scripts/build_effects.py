@@ -37,6 +37,21 @@ TARGETS = {
     'wolf_moon': (720, False),
     'wolf_scar': (360, True),
     'wolf_claw': (1200, True),
+    'yohan_oracle_circle': (720, False),
+    'jezebel_spiderling': (360, True),
+    'jezebel_web': (640, False),
+    'rin_flame_burst': (720, False),
+    'muyoung_feather': (900, True),
+    'muyoung_slash': (1600, True),
+    'bukuki_ice_burst': (640, False),
+    'bukuki_snow': (1600, False),
+    'bukuki_frost_edge': (480, False),
+    'finf_assemble': (640, False),
+    'finf_drill': (900, True),
+    'minyeong_mark': (480, True),
+    'cmyk_notes': (640, False),
+    'nia_cannon': (1400, True),
+    'hit_spark': (480, False),
 }
 
 # 좌우를 뒤집을 그림(코드는 그림의 왼쪽 끝이 출발점이라고 본다).

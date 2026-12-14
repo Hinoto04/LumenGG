@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { effectUrl } from "../anim/boardFx";
 import {
   backdropFor,
@@ -47,15 +47,25 @@ export function PassiveBackdrop({ player, side, turn, mine, negated }: { player:
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  const spiders = enabled && player.passive_state?.spider_token != null;
   return (
-    <div ref={ref} className={`passive-backdrop ${mine ? "is-me" : "is-opp"}`} aria-hidden="true">
-      <AnimatePresence>
-        {backdrop && <BackdropImage key={`${backdrop.id}-${tall}`} backdrop={backdrop} tall={tall} />}
-      </AnimatePresence>
-      {enabled && <TaoMarks mode={taoMode(player)} dim={!!negated} />}
-      {wolf && <WolfScene wolf={wolf} side={side} dim={!!negated} />}
-      {enabled && Number.isFinite(bondCount) && <BondLights count={Math.max(0, Math.min(BOND_SLOTS, bondCount))} due={bondDue(player)} dim={!!negated} />}
-    </div>
+    <>
+      <div ref={ref} className={`passive-backdrop ${mine ? "is-me" : "is-opp"}`} aria-hidden="true">
+        <AnimatePresence>
+          {backdrop && <BackdropImage key={`${backdrop.id}-${tall}`} backdrop={backdrop} tall={tall} />}
+        </AnimatePresence>
+        {enabled && <TaoMarks mode={taoMode(player)} dim={!!negated} />}
+        {wolf && <WolfScene wolf={wolf} side={side} dim={!!negated} />}
+        {enabled && player.passive_state?.ember != null && <EmberLights count={counterOf(player, "ember", COUNTER_LIMIT)} dim={!!negated} />}
+        {enabled && Number.isFinite(bondCount) && <BondLights count={Math.max(0, Math.min(BOND_SLOTS, bondCount))} due={bondDue(player)} dim={!!negated} />}
+      </div>
+      {/* 거미처럼 어두운(불투명) 그림은 screen 합성이면 사라지므로 따로 보통 합성 층에 둔다 */}
+      {spiders && (
+        <div className="passive-overlay" aria-hidden="true">
+          <SpiderThreads count={counterOf(player, "spider_token", COUNTER_LIMIT)} dim={!!negated} />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -243,6 +253,203 @@ function FxImage({ name, fallback }: { name: string; fallback: string }) {
   const [missing, setMissing] = useState(false);
   if (missing) return <i className={fallback} />;
   return <img src={effectUrl(name)} alt="" draggable={false} onError={() => setMissing(true)} />;
+}
+
+function counterOf(player: PlayerState, key: string, max: number): number {
+  const entry = player.passive_state?.[key] as { count?: unknown; value?: unknown } | undefined;
+  const value = Number(entry?.count ?? entry?.value);
+  return Number.isFinite(value) ? Math.max(0, Math.min(max, value)) : 0;
+}
+
+/** 카운터 표시에서 셀 수 있는 최대값(그 이상은 같은 모양) */
+const COUNTER_LIMIT = 999;
+
+/** 많을 때 붙는 정확한 개수 표시 */
+function CountTag({ count, className }: { count: number; className: string }) {
+  return (
+    <AnimatePresence>
+      {count > 0 && (
+        <motion.b
+          key="tag"
+          className={`counter-tag ${className}`}
+          initial={{ opacity: 0, scale: 0.6 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.6 }}
+        >
+          <motion.span key={count} initial={{ scale: 1.5 }} animate={{ scale: 1 }} transition={{ duration: 0.25 }}>
+            ×{count}
+          </motion.span>
+        </motion.b>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** 0~1 사이 고정 난수(자리마다 같은 값) */
+function seeded(index: number, salt: number): number {
+  const value = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+/** 린 불씨: 큰 불씨 칸 수. 넘는 만큼은 작은 불티가 피어오르고(최대 EMBER_SPARKS) 개수 표시가 붙는다 */
+const EMBER_SLOTS = 9;
+const EMBER_SPARKS = 24;
+
+/**
+ * 린: 불씨 카운터 개수만큼 필드 오른쪽에 불씨가 켜진다.
+ * 한꺼번에 여럿을 없애면(나찰폭염사왕) 불씨가 가운데로 모여 터진다.
+ */
+function EmberLights({ count, dim }: { count: number; dim: boolean }) {
+  const previous = useRef(count);
+  const [burst, setBurst] = useState(0);
+  const [gather, setGather] = useState(0);
+  const [power, setPower] = useState(1);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = count;
+    if (before - count >= 3) {
+      setGather(before);
+      // 없앤 개수가 많을수록 폭발이 크다(3개 1배 ~ 30개 이상 2.2배)
+      setPower(1 + Math.min(1.2, (before - count - 3) / 22));
+      setBurst((value) => value + 1);
+      const timer = setTimeout(() => setGather(0), 700);
+      return () => clearTimeout(timer);
+    }
+  }, [count]);
+  const shown = gather || count;
+  const sparks = Math.min(EMBER_SPARKS, Math.max(0, shown - EMBER_SLOTS));
+  const blaze = shown >= 15 ? "is-blaze" : shown > EMBER_SLOTS ? "is-many" : "";
+  return (
+    <div className={`ember-lights ${dim ? "is-dim" : ""} ${gather ? "is-gathering" : ""} ${blaze}`}>
+      <span className="ember-sparks">
+        {Array.from({ length: EMBER_SPARKS }, (_, index) => (
+          <i
+            key={index}
+            className={`ember-spark ${index < sparks ? "is-on" : ""}`}
+            style={
+              {
+                "--x": `${(seeded(index, 1) * 100).toFixed(1)}%`,
+                "--rise": `${(5 + seeded(index, 2) * 9).toFixed(1)}vmin`,
+                "--delay": `${(-seeded(index, 3) * 2.4).toFixed(2)}s`,
+                "--size": `${(0.6 + seeded(index, 4) * 0.7).toFixed(2)}vmin`,
+              } as CSSProperties
+            }
+          />
+        ))}
+      </span>
+      {Array.from({ length: EMBER_SLOTS }, (_, index) => (
+        <span
+          key={index}
+          className="ember-slot"
+          style={
+            {
+              "--i": index,
+              "--lift": `${(index - 4) ** 2 * 0.25}vmin`,
+            } as CSSProperties
+          }
+        >
+          <AnimatePresence>
+            {index < shown && (
+              <motion.i
+                className="ember-flame"
+                initial={{ opacity: 0, scale: 0.2, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.2, transition: { duration: 0.3 } }}
+                transition={{ duration: 0.4, ease: "easeOut" }}
+              />
+            )}
+          </AnimatePresence>
+        </span>
+      ))}
+      <AnimatePresence>
+        {burst > 0 && (
+          <motion.span
+            key={burst}
+            className="ember-burst"
+            initial={{ opacity: 0, scale: 0.3 }}
+            style={{ width: `${26 * power}vmin` }}
+            animate={{ opacity: [0, 1, 0], scale: [0.3, 1.3, 1.6] }}
+            transition={{ duration: 1.3, delay: 0.55, times: [0, 0.3, 1] }}
+            onAnimationComplete={() => setBurst(0)}
+          >
+            <FxImage name="rin_flame_burst" fallback="ember-burst-disc" />
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <CountTag count={!gather && count > EMBER_SLOTS ? count : 0} className="ember-tag" />
+    </div>
+  );
+}
+
+/** 이제벨 거미: 실에 매달린 큰 거미 수. 넘는 만큼은 거미줄 위에 작은 거미가 모이고(최대 SPIDER_SWARM) 개수 표시가 붙는다 */
+const SPIDER_SLOTS = 8;
+const SPIDER_SWARM = 22;
+/** 거미가 매달린 실 길이(필드 높이 대비 %) */
+const SPIDER_DROPS = [38, 62, 30, 54, 70, 42, 58, 34];
+
+/** 이제벨: 거미 토큰 개수만큼 필드 오른쪽 위에서 거미가 실을 타고 내려온다. 줄면 위로 올라간다 */
+function SpiderThreads({ count, dim }: { count: number; dim: boolean }) {
+  const swarm = Math.min(SPIDER_SWARM, Math.max(0, count - SPIDER_SLOTS));
+  return (
+    <div className={`spider-threads ${dim ? "is-dim" : ""}`}>
+      <span className="spider-swarm">
+        <AnimatePresence>
+          {Array.from({ length: swarm }, (_, index) => (
+            <motion.span
+              key={index}
+              className="spider-crawler"
+              style={
+                {
+                  left: `${(seeded(index, 5) * 92).toFixed(1)}%`,
+                  top: `${(seeded(index, 6) * 88).toFixed(1)}%`,
+                  rotate: `${Math.round(seeded(index, 7) * 360)}deg`,
+                  "--delay": `${(-seeded(index, 8) * 3).toFixed(2)}s`,
+                } as CSSProperties
+              }
+              initial={{ opacity: 0, scale: 0.2 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.2 }}
+              transition={{ duration: 0.3 }}
+            >
+              <FxImage name="jezebel_spiderling" fallback="spider-fallback" />
+            </motion.span>
+          ))}
+        </AnimatePresence>
+      </span>
+      {Array.from({ length: SPIDER_SLOTS }, (_, index) => (
+        <span
+          key={index}
+          className="spider-slot"
+          style={
+            {
+              "--i": index,
+              "--drop": `${SPIDER_DROPS[index]}%`,
+            } as CSSProperties
+          }
+        >
+          <AnimatePresence>
+            {index < count && (
+              <motion.span
+                className="spider-hang"
+                initial={{ y: "-110%", opacity: 0 }}
+                animate={{ y: "0%", opacity: 1 }}
+                exit={{ y: "-110%", opacity: 0 }}
+                transition={{
+                  type: "spring",
+                  stiffness: 140,
+                  damping: 11,
+                  delay: 0.05,
+                }}
+              >
+                <FxImage name="jezebel_spiderling" fallback="spider-fallback" />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </span>
+      ))}
+      <CountTag count={count > SPIDER_SLOTS ? count : 0} className="spider-tag" />
+    </div>
+  );
 }
 
 /** 매튜드 은연 카운터 상한 */

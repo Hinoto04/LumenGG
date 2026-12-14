@@ -27,6 +27,18 @@
 | 펜리르 스틱스 | 콤보로 이어지면(카운터·캐치 히트) 상대 배틀 존을 X자로 베어 긁고 푸른 상흔이 남는다 | `wolf_claw` |
 | 제트 라이징 | 히트·카운터 때 상대 카드를 아래에서 위로 긁어 올리고 푸른 상흔이 남는다 | `wolf_claw` |
 
+| 요한 홀짝 선언 | 선언 결과 때 화면 가운데 예언 마법진이 돌며 나타나고, 맞히면 금빛, 틀리면 붉은 균열 | `yohan_oracle_circle`·`viola_dart_crack` |
+| 이제벨 거미 | 거미 토큰 수만큼 필드 오른쪽 위에서 거미가 실을 타고 내려온다. 스파이더링 브루드 적중 때 거미줄, 머시풀 럴러바이 때 거미가 상대 리스트에서 기어 오고 한 마리당 타격 | `jezebel_spiderling`·`jezebel_web`·`hit_spark` |
+| 린 불씨 | 불씨 카운터 수만큼 필드 오른쪽에 불씨(CSS). 한꺼번에 셋 이상 없어지면 가운데로 모여 폭발. 나찰폭염사왕 적중 때 큰 불꽃 폭발 | `rin_flame_burst` |
+| 무영 | 폭우참 연타마다 깃털 칼날이 날아와 꽂힌다. 극검 -무영참- 적중 때 화면을 가르는 푸른 불꽃 베기 | `muyoung_feather`·`muyoung_slash` |
+| 부쿠키 | 서리가 걸린 쪽 배틀 존 카드에 성에 테두리. 냉기 방출로 상대가 FP를 잃으면 얼음이 깨진다. 설국으로 막으면 눈보라가 화면을 쓸고 지나간다 | `bukuki_frost_edge`·`bukuki_ice_burst`·`bukuki_snow` |
+| 핀프 | ARM·LEG·OPTION 파츠가 루멘 존에 붙으면 조준·조립 표시. 스핀 드릴 연타마다 드릴이 꽂힌다 | `finf_assemble`·`finf_drill` |
+| 미녕이 너 내가 찍었어 | 상대 루멘 존으로 보내면 그 자리에 도장이 꾹 | `minyeong_mark` |
+| CMYK 세트 | 세트된 기술 위로 음표가 터진다(시안·마젠타·노랑·흰색 순서로 색이 바뀐다) | `cmyk_notes` |
+| 니아 캐논·블래스트 | 적중(블래스트는 콤보 포함) 때 카드가 물러났다가 화면 끝까지 포격(타오 빔과 같은 방식) | `nia_cannon` |
+
+2차 그림 15장은 제미나이에 [`docs/gemini/CARD_EFFECT_IMAGES_BATCH2.md`](gemini/CARD_EFFECT_IMAGES_BATCH2.md) 하나만 넣어 만든다. 받은 그림은 모두 `play/effects-src/`에.
+
 - 하지 않기로 한 것: 아리나 바트망·씬 녹턴 연출, 캐릭터가 들어간 컷인 그림·영상, 매혹 자물쇠, 은연 문장 그림.
   (`viola_charm_lock`·`viola_bond_crest`는 만들었지만 쓰지 않는다.)
 - 변환: `.venv\Scripts\python.exe scripts\build_effects.py` → `play/public/effects/`. 쓰는 그림 목록은 스크립트의 `TARGETS`.
