@@ -190,6 +190,8 @@ def ai_deck_rows(language):
 def create_play_session(user, body):
     """Validate a JSON request and create a session (automatic by default). Returns (payload, status)."""
     opponent = body.get('opponent', 'ai')
+    if opponent == 'practice':
+        return create_practice_session(user, body)
     if opponent not in ('ai', 'human'):
         return {'ok': False, 'error': '상대 종류가 올바르지 않습니다.'}, 400
     mode = body.get('mode', LumenSimulatorSession.MODE_AUTOMATIC)
@@ -221,6 +223,27 @@ def create_play_session(user, body):
         links['legacy'] = True
         links['urls'] = {role: _legacy_url(session, role) for role in links['urls']}
     return {'ok': True, 'mode': session.mode, **links}, 201
+
+
+def create_practice_session(user, body):
+    """연습장(play_practice): 내 덱(p1_deck)과 상대 덱(p2_deck)으로 한 사람이 양쪽을 조작하는 세션."""
+    from .play_practice import start_practice_session
+
+    if not getattr(user, 'is_authenticated', False):
+        return {'ok': False, 'error': '연습장은 로그인한 뒤 이용할 수 있습니다.'}, 403
+    try:
+        session = start_practice_session(
+            user, player1_deck_id=body.get('p1_deck'), player2_deck_id=body.get('p2_deck'),
+        )
+    except PermissionError as exc:
+        return {'ok': False, 'error': ' '.join(exc.args[0])}, 403
+    except ValueError as exc:
+        return {'ok': False, 'error': str(exc)}, 400
+    links = session_links(session)
+    # 한 사람이 p1 자리에서 양쪽을 조작한다. p2 자리 주소는 주지 않는다.
+    links['seats'].pop('p2', None)
+    links['urls'].pop('p2', None)
+    return {'ok': True, 'mode': session.mode, 'practice': True, **links}, 201
 
 
 def _legacy_url(session, role):

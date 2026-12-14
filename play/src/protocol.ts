@@ -232,6 +232,8 @@ export interface LegalAction {
   minimum?: number;
   maximum?: number;
   choice_speed?: number;
+  /** 연습장: 이 행동을 낼 자리. 한 화면이 양쪽 행동을 함께 받으며 명령에 act_as로 적어 보낸다. */
+  seat?: Side;
   [extra: string]: unknown;
 }
 
@@ -480,7 +482,20 @@ export interface PlayEnvelope {
   automation_failure?: { report_id?: string; message?: string } | null;
   /** 튜토리얼 세션의 안내(p1에게만 내용). docs/TUTORIAL.md */
   tutorial?: TutorialView | null;
+  /** 연습장(한 사람이 양쪽을 조작). 연습장 자리에만 있다. */
+  practice?: PracticeView | null;
   [extra: string]: unknown;
+}
+
+/** 연습장 상태. arrange = 수동 배치, battle = 자동 판정 중 */
+export interface PracticeView {
+  enabled: boolean;
+  stage: "arrange" | "battle";
+  /** 양쪽 배틀 존에 기술이 1장씩 있어 판정을 시작할 수 있다 */
+  can_start: boolean;
+  start_issues: string[];
+  /** 판정 직전 배치로 되돌릴 수 있다 */
+  has_arrangement: boolean;
 }
 
 /** 튜토리얼 안내가 가리키는 곳 */
@@ -525,6 +540,8 @@ export interface PlayCommand {
   selections?: { selected?: string[]; reason?: string };
   seat?: Side;
   seat_token?: string;
+  /** 연습장: 이 자리의 행동으로 낸다(LegalAction.seat) */
+  act_as?: Side;
 }
 
 // ---------------------------------------------------------------------------
@@ -538,7 +555,11 @@ export type ClientMessage =
   | { type: "clock_seen"; clock_id: string }
   | { type: "command"; request_id?: string; payload: PlayCommand }
   /** 수동 모드 행동. payload.action은 move_card, hp, set_phase 등 */
-  | { type: "action"; request_id?: string; payload: { action: string; payload: Record<string, unknown> } };
+  | { type: "action"; request_id?: string; payload: { action: string; payload: Record<string, unknown> } }
+  /** 연습장: 배치에서 자동 판정 시작 */
+  | { type: "practice_start"; request_id?: string; payload: { priority_player: Side } }
+  /** 연습장: 판정에서 배치로(restore면 판정 직전 배치로) */
+  | { type: "practice_arrange"; request_id?: string; payload: { restore: boolean } };
 
 export type ErrorCode = "stale_state" | "illegal_action" | "automatic_fallback";
 
@@ -551,6 +572,7 @@ export type ServerMessage =
   | { type: "log_events"; events: GameEvent[]; event_count: number; reset?: boolean; [extra: string]: unknown }
   | { type: "command_ack"; request_id?: string; ok: true }
   | { type: "action_ack"; request_id?: string; ok: true }
+  | { type: "practice_start_ack" | "practice_arrange_ack"; request_id?: string; ok: true }
   | {
       type: "error";
       request_id?: string | null;

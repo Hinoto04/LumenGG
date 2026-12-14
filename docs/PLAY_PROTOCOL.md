@@ -608,9 +608,30 @@ PC 웹 ↔ 휴대폰 웹 ↔ 앱 어디서 시작했든 이어받는다. 한 자
 | `GET /api/mobile/v1/simulator/active` | 앱(JWT). 같은 형태이고 `url`이 WebView로 여는 절대 주소다 |
 
 한 줄: `view_token, seat, seat_token, url, status(playing·preparing), kind(ai·pvp), me{name, character},
-opponent{name, character, controller}, turn, phase, game_number, updated_at`. 끝난 게임, 만료된 세션, 튜토리얼·시나리오는 빠진다.
+opponent{name, character, controller}, turn, phase, game_number, updated_at`. 끝난 게임, 만료된 세션, 튜토리얼·시나리오·연습장은 빠진다.
 
 화면: 웹 로비 맨 위 "진행 중인 대전"(`components/Resume.tsx`), 앱 대전 화면 맨 위. 계정 목록이 비었으면 이 기기에 남은 자리만 보인다.
+
+## 연습장
+
+서버 `battlelog/play_practice.py`, 화면 `components/Practice.tsx`. 한 사람이 양쪽 카드를 모두 조작해 자동 판정을 시험한다.
+전적에 남지 않고 이어하기 목록에도 나오지 않는다.
+
+- 만들기: `POST /battlelog/play/api/new/` `{opponent: "practice", p1_deck, p2_deck}`(로그인 필요, 두 덱 모두 볼 수 있어야 한다).
+  수동 모드 세션이 만들어지고 덱 준비는 기본 배치로 건너뛴다. 양쪽 자리 계정이 모두 만든 사람이고, 응답에는 p1 자리만 있다.
+- 연습장 자리는 모든 카드를 공개로 본다(카드 공개 운영자와 같은 시점). envelope에 `practice`가 붙는다(필드 추가):
+  `{enabled, stage: "arrange"|"battle", can_start, start_issues: [..], has_arrangement}`. 다른 대전은 `null`이다.
+- 배치(`stage: "arrange"`): 수동 모드 행동(`move_card`, `hp`, `fp` …)으로 양쪽 카드의 영역·HP·FP를 정한다. 수동 행동은 원래
+  어느 자리에서든 양쪽 카드를 옮길 수 있다. 화면은 상대 카드 끌어 옮기기와 "카드 배치" 표(카드마다 영역 선택)를 연다.
+- 판정 시작: WebSocket `{type: "practice_start", payload: {priority_player}}` → `practice_start_ack`. 양쪽 배틀 존에 세트 카드가
+  아닌 기술이 정확히 1장씩 있어야 한다(`start_issues`). 같은 세션을 자동 모드로 바꿔 배틀 페이즈부터 판정한다
+  (`initialize_automatic_scenario_document`, 되감기는 끈다). 시작 직전 배치는 `document.practice.arrangement`에 남는다.
+- 판정 중(`stage: "battle"`): 한 자리의 `legal_actions`에 양쪽 행동이 함께 오고 행동마다 `seat`가 붙는다. 상대 자리가 고르는
+  선택이면 `pending_decision`도 그 자리의 것이다(선택지 포함). 기권·일시 정지·되감기는 조작하는 자리의 것만 온다.
+  상대 자리의 행동은 명령에 `act_as: "<seat>"`를 붙여 보낸다(연습장이 아니면 무시된다). 단계 넘기기처럼 양쪽이 같은 행동은
+  `action_id`도 같을 수 있으므로 클라이언트는 `seat`와 함께 구분한다. 화면은 상대 자리의 행동·선택 이름 앞에 "상대 ·"를 붙인다.
+- 배치로: `{type: "practice_arrange", payload: {restore}}` → `practice_arrange_ack`. `restore: false`는 지금 상태 그대로,
+  `true`는 판정 직전 배치로 수동 모드에 돌아간다. 이벤트 순번(seq)은 이어진다.
 
 ## 픽스처
 

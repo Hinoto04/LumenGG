@@ -327,12 +327,13 @@ export function DeckPicker({
   );
 }
 
-type LobbyTab = "ai" | "room" | "quick";
+type LobbyTab = "ai" | "room" | "quick" | "practice";
 
 const TABS: [LobbyTab, string][] = [
   ["ai", t("AI와 대전")],
   ["room", t("방")],
   ["quick", t("퀵 매치")],
+  ["practice", t("연습장")],
 ];
 
 interface TutorialRow {
@@ -499,6 +500,46 @@ function TutorialPanel() {
   );
 }
 
+/**
+ * 연습장: 내 덱과 상대 덱을 골라 한 사람이 양쪽을 조작하는 대전을 만든다(battlelog/play_practice.py).
+ * 양쪽 카드의 영역을 정하고, 배틀 존에 1장씩 놓은 채로 자동 판정을 시험한다.
+ */
+function PracticePanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired: boolean }) {
+  const [p1, setP1] = useState<DeckRow | null>(null);
+  const [p2, setP2] = useState<DeckRow | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    if (!p1 || !p2) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const data = await postJson<NewGame>("/battlelog/play/api/new/", { p1_deck: p1.id, p2_deck: p2.id, opponent: "practice" });
+      location.assign(liveUrl({ view: data.view_token, seat: "p1", token: data.seats.p1 }));
+    } catch (exception) {
+      setError((exception as Error).message);
+      setCreating(false);
+    }
+  };
+  return (
+    <section className="lobby-card lobby-split">
+      <div className="lobby-pane">
+        <DeckPicker label={t("내 덱")} value={p1} onChange={setP1} mine={mine} loginRequired={loginRequired} />
+      </div>
+      <div className="lobby-pane">
+        <DeckPicker label={t("상대 덱")} value={p2} onChange={setP2} mine={mine} loginRequired={loginRequired} />
+        <p className="muted">
+          {t("양쪽 카드를 모두 직접 조작합니다. 카드의 영역을 정하고, 양쪽 배틀 존에 기술을 1장씩 놓으면 자동 판정을 시작할 수 있습니다.")}
+        </p>
+        <button type="button" className="btn-primary lobby-start" disabled={creating || loginRequired || !p1 || !p2} onClick={start}>
+          {creating ? t("만드는 중…") : t("연습장 열기")}
+        </button>
+        {error && <p className="lobby-error">{error}</p>}
+      </div>
+    </section>
+  );
+}
+
 function initialTab(): LobbyTab {
   if (new URLSearchParams(location.search).get("room") || rememberedRoom("room")) return "room";
   if (rememberedRoom("quick")) return "quick";
@@ -602,6 +643,7 @@ export function Lobby() {
           </div>
           {tab === "room" && <RoomPanel mine={mine} loginRequired={loginRequired} />}
           {tab === "quick" && <QuickPanel mine={mine} loginRequired={loginRequired} onRoom={() => setTab("room")} />}
+          {tab === "practice" && <PracticePanel mine={mine} loginRequired={loginRequired} />}
           {tab === "ai" && (
             <section className="lobby-card lobby-split">
               <div className="lobby-pane">

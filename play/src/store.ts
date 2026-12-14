@@ -111,6 +111,11 @@ export function perspective(envelope: PlayEnvelope): { me: Side; opp: Side } {
   return { me, opp: me === "p1" ? "p2" : "p1" };
 }
 
+/** 이 행동을 낼 자리. 연습장은 한 화면이 양쪽 행동을 받으므로 상대 자리의 행동이 있다(LegalAction.seat). */
+export function actionSeat(envelope: PlayEnvelope, action: LegalAction): Side {
+  return action.seat ?? perspective(envelope).me;
+}
+
 export function refKey(ref: Pick<CardRef, "owner" | "zone" | "index">): string {
   return `${ref.owner}:${ref.zone}:${ref.index}`;
 }

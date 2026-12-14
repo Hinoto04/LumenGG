@@ -6907,3 +6907,109 @@ a.record-row:focus-visible {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   연습장(components/Practice.tsx): 대전판 가운데 위의 조작 줄과 카드 배치 표 */
+
+.practice-dock {
+  position: absolute;
+  top: calc(var(--gutter, 12px) + 0.2em);
+  /* 가운데 위는 상대 손패 자리다. 왼쪽 위에 둔다. */
+  left: var(--gutter, 12px);
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.5em;
+  align-items: center;
+  max-width: min(26em, 34%);
+  padding: 0.4em 0.6em;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bg-1) 88%, transparent);
+  font-size: 0.85em;
+}
+
+.practice-tag {
+  color: var(--accent-2);
+  font-weight: 700;
+}
+
+.practice-priority {
+  display: inline-flex;
+  gap: 0.4em;
+  align-items: center;
+  color: var(--muted);
+}
+
+.practice-priority select,
+.practice-row select {
+  padding: 0.25em 0.4em;
+  border: 1px solid var(--line);
+  border-radius: 0.4em;
+  background: var(--bg-2);
+  color: inherit;
+  font: inherit;
+}
+
+.practice-issues {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.practice-sheet {
+  max-height: 80dvh;
+}
+
+.practice-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18em, 1fr));
+  gap: 1.2em;
+}
+
+.practice-side h3 {
+  margin: 0 0 0.5em;
+  font-size: 1em;
+}
+
+.practice-zone {
+  padding: 0.4em 0;
+  border-top: 1px solid var(--line);
+}
+
+.practice-zone h4 {
+  margin: 0 0 0.3em;
+  font-size: 0.85em;
+  color: var(--accent);
+}
+
+.practice-row {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.15em 0;
+  font-size: 0.85em;
+}
+
+.practice-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 연습장: 상대 손패도 직접 쓰므로 화면 위로 덜 숨긴다. */
+.board.is-practice .opp-hand {
+  margin-top: calc(var(--cw) * -0.05);
+}

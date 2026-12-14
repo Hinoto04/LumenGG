@@ -488,7 +488,10 @@ def _role_for_command(session, body):
     expected = session.player1_token if seat == 'p1' else session.player2_token if seat == 'p2' else ''
     if not expected or not token or not secrets.compare_digest(token, expected):
         raise PermissionDenied()
-    return seat
+    from .play_practice import command_role
+
+    # 연습장: 한 사람이 양쪽 자리를 조작한다(play_practice).
+    return command_role(session, seat, body)
 
 
 @lru_cache(maxsize=8)
@@ -526,6 +529,7 @@ def _command_fingerprint(body):
         'seat': body.get('seat'),
         'action_id': body.get('action_id'),
         'selections': body.get('selections') or {},
+        'act_as': body.get('act_as') or '',
     }
     raw = json.dumps(allowed, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(raw.encode()).hexdigest()

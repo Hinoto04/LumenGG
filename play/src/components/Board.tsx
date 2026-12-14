@@ -10,6 +10,7 @@ import { dragPlan, insideSource, targetAt } from "../dragMoves";
 import { isManual, submitAction, useLive } from "../net/live";
 import { ClockBadge } from "./Clock";
 import { ManualDock, manualStatusText } from "./Manual";
+import { PracticeDock } from "./Practice";
 import { useCompact } from "./Selection";
 import {
   comboCancelAction,
@@ -43,20 +44,25 @@ export function Board({ envelope, onAction, busy }: BoardProps) {
   const state = envelope.state;
   return (
     <div
-      className={`board role-${envelope.role} ${busy ? "is-busy" : ""}`}
+      className={`board role-${envelope.role} ${busy ? "is-busy" : ""} ${envelope.practice?.enabled ? "is-practice" : ""}`}
       aria-busy={busy || undefined}
       onPointerDown={(event) => {
         // 빈 곳을 누르면 카드 선택을 푼다.
         if (!(event.target as HTMLElement).closest(".card, button")) usePlay.getState().setSelected(null);
       }}
     >
-      <OpponentHand player={state.players[opp]} side={opp} />
+      <OpponentHand player={state.players[opp]} side={opp} actions={actions} onAction={onAction} practice={!!envelope.practice?.enabled} />
       <Field side={opp} player={state.players[opp]} actions={actions} envelope={envelope} onAction={onAction} />
       <MidLine envelope={envelope} me={me} actions={actions} />
       <Field side={me} player={state.players[me]} actions={actions} envelope={envelope} onAction={onAction} mine />
       <MyHand side={me} player={state.players[me]} actions={actions} onAction={onAction} />
       <ZoneDock envelope={envelope} actions={actions} onAction={onAction} />
-      {isManual(envelope) ? <ManualDock envelope={envelope} /> : <ActionDock envelope={envelope} actions={actions} onAction={onAction} />}
+      {envelope.practice?.enabled && <PracticeDock envelope={envelope} />}
+      {isManual(envelope) ? (
+        envelope.practice?.enabled ? null : <ManualDock envelope={envelope} />
+      ) : (
+        <ActionDock envelope={envelope} actions={actions} onAction={onAction} />
+      )}
     </div>
   );
 }
@@ -137,7 +143,21 @@ export function useCardHandlers(side: Side, zone: ZoneName, actions: ActionIndex
   };
 }
 
-function OpponentHand({ player, side }: { player: PlayerState; side: Side }) {
+function OpponentHand({
+  player,
+  side,
+  actions,
+  onAction,
+  practice,
+}: {
+  player: PlayerState;
+  side: Side;
+  actions: ActionIndex;
+  onAction: (action: LegalAction) => void;
+  /** 연습장: 상대 손패도 내 손패처럼 눌러 쓰고 끌어 옮긴다. */
+  practice: boolean;
+}) {
+  const handlers = useCardHandlers(side, "hand", actions, onAction);
   const cards = player.zones.hand;
   return (
     <div className="opp-hand" data-drop-owner={side} data-drop-zone="hand" aria-label={t("상대 손패 {n}장", { n: cards.length })}>
@@ -148,8 +168,12 @@ function OpponentHand({ player, side }: { player: PlayerState; side: Side }) {
           size="mini"
           style={{ rotate: (index - (cards.length - 1) / 2) * -4 }}
           // 공개된 상대 손패(시작 패 확인, 예지)는 눌러서도 정보를 본다. onClick이 없으면 버튼이 비활성이 된다.
-          onClick={card.hidden ? undefined : () => showCardInfo({ card, ref: { owner: side, zone: "hand", index, instance_id: card.instance_id } })}
-          selectKey={`${side}:hand:${index}`}
+          {...(practice
+            ? handlers(card, index)
+            : {
+                onClick: card.hidden ? undefined : () => showCardInfo({ card, ref: { owner: side, zone: "hand", index, instance_id: card.instance_id } }),
+                selectKey: `${side}:hand:${index}`,
+              })}
         />
       ))}
       <span className="count-badge">{cards.length}</span>
@@ -537,7 +561,7 @@ function statusText(envelope: PlayEnvelope, me: Side, actions: ActionIndex): str
     return envelope.role === "viewer" ? t("{who} 승리", { who: status.winner.toUpperCase() }) : status.winner === me ? t("승리!") : t("패배");
   }
   if (envelope.role === "viewer") return t("관전 중");
-  if (envelope.pending_decision && envelope.pending_decision.owner !== me) return t("상대가 선택 중입니다");
+  if (envelope.pending_decision && envelope.pending_decision.owner !== me && !envelope.practice?.enabled) return t("상대가 선택 중입니다");
   if (actions.decision) return t("효과를 선택하세요");
   if (actions.byCard.size) {
     const step = status.step;
@@ -616,7 +640,7 @@ function ActionDock({
   return (
     <div className="action-dock">
       {actions.secondary.map((action) => (
-        <button key={action.action_id} type="button" className="btn-secondary" onClick={() => onAction(action)}>
+        <button key={`${action.seat ?? ""}:${action.action_id}`} type="button" className="btn-secondary" onClick={() => onAction(action)}>
           {action.label}
         </button>
       ))}

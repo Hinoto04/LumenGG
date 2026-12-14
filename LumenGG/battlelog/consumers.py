@@ -319,6 +319,10 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
                     broadcast_simulator_session(session)
             return
 
+        if message_type in {'practice_start', 'practice_arrange'}:
+            self.handle_practice(message_type, content, request_id)
+            return
+
         if message_type not in {'action', 'command'}:
             self.send_error('알 수 없는 요청입니다.', request_id=request_id)
             return
@@ -381,6 +385,34 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
         broadcast_simulator_session(session)
         if kick_after_ack:
             kick_ai(session)
+
+    def handle_practice(self, message_type, content, request_id):
+        """연습장: 배치에서 자동 판정 시작(practice_start), 판정에서 배치로 돌아가기(practice_arrange)."""
+        from .play_practice import return_to_arrangement, start_practice_battle
+
+        body = dict(content.get('payload') or {})
+        try:
+            session = simulator_queryset().get(view_token=self.view_token)
+            if message_type == 'practice_start':
+                session = start_practice_battle(
+                    session, self.seat, self.seat_token,
+                    priority_player=str(body.get('priority_player') or 'p1'),
+                )
+            else:
+                session = return_to_arrangement(
+                    session, self.seat, self.seat_token, restore=bool(body.get('restore')),
+                )
+        except LumenSimulatorSession.DoesNotExist:
+            self.send_error('시뮬레이터 세션을 찾을 수 없습니다.', request_id=request_id)
+            return
+        except PermissionDenied:
+            self.send_error('조작 권한이 없습니다.', request_id=request_id)
+            return
+        except (TypeError, ValueError) as exc:
+            self.send_error(str(exc), request_id=request_id)
+            return
+        self.send_json({'type': f'{message_type}_ack', 'request_id': request_id, 'ok': True})
+        broadcast_simulator_session(session)
 
     def simulator_changed(self, event):
         signal = event.get('signal')

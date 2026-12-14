@@ -64,6 +64,8 @@ def _recordable(session):
     document = session.document or {}
     if document.get('tutorial') or (document.get('scenario') or {}).get('enabled'):
         return False
+    if (document.get('practice') or {}).get('enabled'):
+        return False
     if (document.get('preparation') or {}).get('status') != 'playing':
         return False
     seat_users = document.get('seat_users') or {}

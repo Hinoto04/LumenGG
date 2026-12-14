@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { BoardCard, CardRef, DecisionOption, LegalAction, PlayEnvelope, VisibleCard, ZoneName } from "../protocol";
 import { moveCard } from "../net/optimistic";
 import { triggerLabel, ZONE_LABELS } from "../labels";
-import { perspective, refKey, usePlay } from "../store";
+import { actionSeat, perspective, refKey, usePlay } from "../store";
 import { Card } from "./Card";
 import { ClockBadge } from "./Clock";
 import { setDecisionHidden, usePanels } from "./PanelToggle";
@@ -80,7 +80,8 @@ export function comboCancelAction(envelope: PlayEnvelope | null): LegalAction | 
 export function stageCombo(envelope: PlayEnvelope): PlayEnvelope {
   const id = comboFirstId(envelope);
   if (!id) return envelope;
-  const { me } = perspective(envelope);
+  const followup = envelope.legal_actions.find((item) => item.type === "select_combo_followup");
+  const me = followup ? actionSeat(envelope, followup) : perspective(envelope).me;
   if (envelope.state.players[me].zones.battle.some((card) => !card.hidden && card.instance_id === id)) return envelope;
   const copy = structuredClone(envelope);
   moveCard(copy, { instanceId: id }, { owner: me, zone: "battle" }, true);
@@ -119,7 +120,7 @@ export function decisionCandidates(envelope: PlayEnvelope): DecisionCandidates {
   const result: DecisionCandidates = { byRef: new Map(), options: new Map(), byInstance: new Map(), minimum: 1, maximum: 1, action: null };
   const action = envelope.legal_actions.find((item) => item.ui.kind === "decision");
   const decision = envelope.pending_decision;
-  if (!action || (decision && decision.owner !== perspective(envelope).me)) return result;
+  if (!action || (decision && decision.owner !== actionSeat(envelope, action))) return result;
   for (const option of action.options ?? decision?.options ?? []) {
     if (!option.ui?.card) continue;
     result.byRef.set(refKey(option.ui.card), option.id);

@@ -65,7 +65,7 @@ def active_games(user, limit=ACTIVE_LIMIT):
     rows = []
     for session in sessions:
         document = session.document or {}
-        if document.get('tutorial') or (document.get('scenario') or {}).get('enabled'):
+        if document.get('tutorial') or (document.get('scenario') or {}).get('enabled') or (document.get('practice') or {}).get('enabled'):
             continue
         if game_finished(document.get('state')) and (document.get('preparation') or {}).get('status', 'playing') == 'playing':
             continue

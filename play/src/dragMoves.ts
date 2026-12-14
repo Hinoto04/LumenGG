@@ -8,9 +8,9 @@ import {
   toggleDecisionPick,
 } from "./components/Decision";
 import { ZONE_LABELS } from "./labels";
-import { isManual, sendManual, submitAction } from "./net/live";
+import { isManual, isPractice, sendManual, submitAction } from "./net/live";
 import type { BoardCard, CardRef, LegalAction, PlayEnvelope, Side, VisibleCard, ZoneName } from "./protocol";
-import { cardActions, indexActions, perspective, usePlay } from "./store";
+import { actionSeat, cardActions, indexActions, perspective, usePlay } from "./store";
 import { t } from "./i18n";
 
 /**
@@ -89,7 +89,7 @@ function targetsFor(
   // 고른 1콤보 카드(2콤보를 고르기 전): 손패로 끌면 첫 카드 선택을 취소한다.
   const cancelCombo = !card.hidden && (card as VisibleCard).instance_id === comboFirstId(envelope) ? comboCancelAction(envelope) : null;
   if (cancelCombo) {
-    const home = { owner: me, zone: "hand" as ZoneName };
+    const home = { owner: actionSeat(envelope, cancelCombo), zone: "hand" as ZoneName };
     return [{ ...home, label: t("되돌리기 · {target}", { target: targetLabel(home, me) }), shortLabel: shortLabel(home, me), run: () => onAction(cancelCombo) }];
   }
 
@@ -137,12 +137,14 @@ function targetsFor(
   if (isManual(envelope)) {
     if (!envelope.can_control || card.hidden) return [];
     const owner = ((card as VisibleCard).owner ?? ref.owner) as Side;
-    if (owner !== me || card.kind === "character" || ref.zone === "passive") return [];
+    // 연습장: 상대 카드도 그 주인의 존으로 옮길 수 있다.
+    const side = isPractice(envelope) ? owner : me;
+    if (owner !== side || card.kind === "character" || ref.zone === "passive") return [];
     const move = (target: ZoneRef) => () =>
       sendManual("move_card", { card_instance_id: (card as VisibleCard).instance_id, to_zone: target.zone, to_player: target.owner });
-    const opp: Side = me === "p1" ? "p2" : "p1";
+    const opp: Side = side === "p1" ? "p2" : "p1";
     return [
-      ...MANUAL_ZONES.filter((zone) => zone !== ref.zone || ref.owner !== me).map((zone) => ({ owner: me, zone })),
+      ...MANUAL_ZONES.filter((zone) => zone !== ref.zone || ref.owner !== side).map((zone) => ({ owner: side, zone })),
       ...MANUAL_CROSS.map((zone) => ({ owner: opp, zone })),
     ].map((target) => ({ ...target, label: targetLabel(target, me), shortLabel: shortLabel(target, me), run: move(target) }));
   }
@@ -151,7 +153,7 @@ function targetsFor(
   const bound = cardActions(indexActions(envelope.legal_actions), ref, card);
   const groups = new Map<string, { target: ZoneRef; actions: LegalAction[] }>();
   for (const action of bound) {
-    const target = actionTarget(action, me);
+    const target = actionTarget(action, actionSeat(envelope, action));
     if (!target || (target.zone === ref.zone && target.owner === ref.owner)) continue;
     const group = groups.get(zoneKey(target)) ?? { target, actions: [] };
     group.actions.push(action);

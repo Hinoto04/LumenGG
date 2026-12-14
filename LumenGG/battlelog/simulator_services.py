@@ -502,7 +502,10 @@ def view_side_for_token(session, seat='', token=''):
     """카드·이벤트를 거르는 시점. 플레이어는 자기 자리, 카드 공개 운영자는 JUDGE_VIEW, 그 밖은 'viewer'."""
     role = role_for_token(session, seat, token)
     if role in PLAYER_SIDES:
-        return role
+        from .play_practice import is_practice_session
+
+        # 연습장은 한 사람이 양쪽을 조작하므로 모든 카드를 공개로 본다.
+        return JUDGE_VIEW if is_practice_session(session) else role
     return JUDGE_VIEW if judge_watch_mode(session, seat, token) == 'reveal' else role
 
 
@@ -2477,6 +2480,12 @@ def _filtered_event_with_seq(event, state, viewer_side, language, seq):
     return filtered
 
 
+def _practice_view(session, document, role):
+    from .play_practice import practice_view
+
+    return practice_view(session, document, role)
+
+
 def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LANGUAGE, include_events=True, event_limit=SIMULATOR_DEFAULT_EVENT_LIMIT):
     language = normalize_language(language)
     role = role_for_token(session, seat, token)
@@ -2537,6 +2546,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
             if (document.get('scenario') or {}).get('enabled') else None
         ),
         'ruleset_version': None,
+        'practice': _practice_view(session, document, role),
         'presence': simulator_presence_counts(session.view_token),
         'role': role,
         'can_control': (
@@ -2592,6 +2602,10 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
             session, role, include_state=False, include_card_changes=True,
         )
         card_changes = observation.pop('card_changes', None)
+        if role in PLAYER_SIDES and (document.get('practice') or {}).get('enabled'):
+            from .play_practice import merge_practice_observation
+
+            merge_practice_observation(session, observation, role)
         if (
             role in PLAYER_SIDES
             and (

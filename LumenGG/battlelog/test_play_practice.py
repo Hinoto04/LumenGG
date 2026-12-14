@@ -1,0 +1,256 @@
+"""연습장(play_practice): 한 사람이 양쪽 카드를 배치하고 자동 판정에서 양쪽 행동을 모두 낸다."""
+
+import json
+import uuid
+
+from django.core.exceptions import PermissionDenied
+from django.test import TestCase
+from django.urls import reverse
+
+from .game.catalog import _json_hash
+from .automatic_services import _cached_ruleset, perform_automatic_command
+from .models import LumenSimulatorSession, RulesetRelease
+from .play_practice import return_to_arrangement, start_practice_battle
+from .play_protocol import validate_play_envelope
+from .simulator_services import perform_simulator_action, serialize_simulator_session
+from . import test_automatic_engine as engine_tests
+
+
+class PracticeTests(TestCase):
+    # A validated full-card release, an active AI policy and two schema-1 decks.
+    setUp = engine_tests.SimulatorAIHTTPTests.setUp
+
+    def create(self, **body):
+        self.client.force_login(self.user)
+        payload = {'p1_deck': self.decks[0].id, 'p2_deck': self.decks[1].id, 'opponent': 'practice', **body}
+        response = self.client.post(
+            reverse('battlelog:playNew'), data=json.dumps(payload), content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        data = response.json()
+        return LumenSimulatorSession.objects.get(view_token=data['view_token']), data
+
+    def envelope(self, session, seat='p1'):
+        session.refresh_from_db()
+        token = session.player1_token if seat == 'p1' else session.player2_token
+        return serialize_simulator_session(session, seat, token)
+
+    def move(self, session, instance_id, zone):
+        perform_simulator_action(session, {
+            'action': 'move_card', 'seat': 'p1', 'seat_token': session.player1_token,
+            'payload': {'card_instance_id': instance_id, 'to_zone': zone},
+        })
+
+    def put_attacks_in_battle(self, session):
+        state = session.document['state']
+        for side in ('p1', 'p2'):
+            card = next(
+                card for card in state['players'][side]['zones']['hand']
+                if '공격' in str(card.get('type'))
+            )
+            self.move(session, card['instance_id'], 'battle')
+        session.refresh_from_db()
+
+    def test_practice_session_opens_in_arrangement_with_both_sides_revealed(self):
+        session, data = self.create()
+
+        self.assertEqual(session.mode, LumenSimulatorSession.MODE_MANUAL)
+        self.assertTrue(data['practice'])
+        self.assertNotIn('p2', data['seats'])
+        self.assertEqual(session.document['seat_users'], {'p1': self.user.id, 'p2': self.user.id})
+        envelope = self.envelope(session)
+        self.assertEqual(envelope['practice']['stage'], 'arrange')
+        self.assertFalse(envelope['practice']['can_start'])
+        self.assertEqual(len(envelope['practice']['start_issues']), 2)
+        rival_hand = envelope['state']['players']['p2']['zones']['hand']
+        self.assertTrue(rival_hand)
+        self.assertTrue(all(not card['hidden'] and card.get('card_id') for card in rival_hand))
+        # 일반 대전 envelope에는 연습장 정보가 없다.
+        other = LumenSimulatorSession.objects.create(view_token='not-practice', player1_token='a', player2_token='b')
+        self.assertIsNone(serialize_simulator_session(other, 'p1', 'a')['practice'])
+
+    def test_practice_needs_login(self):
+        payload = {'p1_deck': self.decks[0].id, 'p2_deck': self.decks[1].id, 'opponent': 'practice'}
+        response = self.client.post(
+            reverse('battlelog:playNew'), data=json.dumps(payload), content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_battle_starts_only_with_one_technique_in_each_battle_zone(self):
+        session, _ = self.create()
+        with self.assertRaisesMessage(ValueError, '배틀 존에 기술이 1장'):
+            start_practice_battle(session, 'p1', session.player1_token)
+
+        self.put_attacks_in_battle(session)
+        self.assertTrue(self.envelope(session)['practice']['can_start'])
+        with self.assertRaises(PermissionDenied):
+            start_practice_battle(session, 'p1', 'wrong-token')
+        session = start_practice_battle(session, 'p1', session.player1_token, priority_player='p2')
+
+        self.assertEqual(session.mode, LumenSimulatorSession.MODE_AUTOMATIC)
+        self.assertEqual(session.document['practice']['stage'], 'battle')
+        self.assertEqual(session.document['practice']['priority_player'], 'p2')
+        envelope = self.envelope(session)
+        self.assertEqual(validate_play_envelope(envelope), [])
+        self.assertEqual(envelope['practice']['stage'], 'battle')
+        self.assertFalse(envelope['practice']['can_start'])
+
+    def play_until_both_sides_act(self, session, limit=60):
+        """판정이 끝나 다음 턴 레디처럼 양쪽이 함께 행동할 수 있을 때까지 한 자리(p1)의 화면에서 진행한다.
+
+        단계 넘기기처럼 양쪽이 같은 행동은 action_id도 같으므로, 상대에게만 있는 행동(레디할 카드 등)이
+        생길 때까지 간다.
+        """
+        for _ in range(limit):
+            envelope = self.envelope(session)
+            own = {a['action_id'] for a in envelope['legal_actions'] if a['seat'] == 'p1'}
+            if any(a['seat'] == 'p2' and a['action_id'] not in own for a in envelope['legal_actions']) and own:
+                return envelope
+            self.assertNotIn('p2', {a['seat'] for a in envelope['legal_actions'] if a['type'] == 'concede'})
+            self.assertTrue(envelope['legal_actions'], envelope['engine_status'])
+            action = next(a for a in envelope['legal_actions'] if a['type'] != 'concede')
+            session = self.submit(session, envelope, action)
+        self.fail('양쪽이 함께 행동하는 상황에 이르지 못했습니다.')
+
+    def submit(self, session, envelope, action, selections=None):
+        decision = envelope.get('pending_decision') or {}
+        if selections is None and action['ui']['kind'] == 'decision':
+            options = action.get('options') or decision.get('options') or []
+            selections = {'selected': [option['id'] for option in options[:max(1, int(decision.get('minimum') or 1))]]}
+        return perform_automatic_command(session, {
+            'command_id': str(uuid.uuid4()), 'action_id': action['action_id'],
+            'expected_version': envelope['version'], 'selections': selections or {},
+            'seat': 'p1', 'seat_token': session.player1_token, 'act_as': action['seat'],
+        })
+
+    def test_one_seat_sees_and_submits_both_sides_actions(self):
+        session, _ = self.create()
+        self.put_attacks_in_battle(session)
+        session = start_practice_battle(session, 'p1', session.player1_token)
+
+        envelope = self.play_until_both_sides_act(session)
+
+        self.assertEqual(validate_play_envelope(envelope), [])
+        own = {action['action_id'] for action in envelope['legal_actions'] if action['seat'] == 'p1'}
+        rival_action = next(
+            action for action in envelope['legal_actions']
+            if action['seat'] == 'p2' and action['action_id'] not in own
+        )
+        session = self.submit(session, envelope, rival_action)
+        last = session.document['command_log'][-1]
+        self.assertEqual(last['actor'], 'p2')
+        self.assertEqual(last['action_id'], rival_action['action_id'])
+
+    def test_act_as_is_ignored_outside_practice(self):
+        session, _ = self.create()
+        self.put_attacks_in_battle(session)
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        envelope = self.play_until_both_sides_act(session)
+        own = {action['action_id'] for action in envelope['legal_actions'] if action['seat'] == 'p1'}
+        # 단계 넘기기처럼 양쪽이 같은 행동은 action_id도 같다. 상대에게만 있는 행동(레디할 카드)을 고른다.
+        rival_action = next(
+            action for action in envelope['legal_actions']
+            if action['seat'] == 'p2' and action['action_id'] not in own
+        )
+        document = dict(session.document)
+        document['practice'] = {**document['practice'], 'enabled': False}
+        LumenSimulatorSession.objects.filter(pk=session.pk).update(document=document)
+        session.refresh_from_db()
+        plain = serialize_simulator_session(session, 'p1', session.player1_token)
+        self.assertNotIn('seat', plain['legal_actions'][0])
+        self.assertNotIn(rival_action['action_id'], {action['action_id'] for action in plain['legal_actions']})
+        from .game.engine import IllegalAction
+
+        with self.assertRaises(IllegalAction):
+            self.submit(session, envelope, rival_action)
+
+    def test_return_to_arrangement_keeps_the_board_or_restores_the_start(self):
+        session, _ = self.create()
+        self.put_attacks_in_battle(session)
+        before = {
+            side: [card['instance_id'] for card in session.document['state']['players'][side]['zones']['battle']]
+            for side in ('p1', 'p2')
+        }
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        events_before = self.envelope(session)['event_count']
+
+        session = return_to_arrangement(session, 'p1', session.player1_token)
+        self.assertEqual(session.mode, LumenSimulatorSession.MODE_MANUAL)
+        envelope = self.envelope(session)
+        self.assertEqual(envelope['practice']['stage'], 'arrange')
+        self.assertTrue(envelope['practice']['has_arrangement'])
+        self.assertGreaterEqual(envelope['event_count'], events_before)
+        self.assertNotIn('engine', session.document['state'])
+        with self.assertRaisesMessage(ValueError, '이미 배치 중'):
+            return_to_arrangement(session, 'p1', session.player1_token)
+
+        # 배치 중에 카드를 옮겨도 판정 전 배치로 되돌릴 수 있다.
+        self.move(session, before['p1'][0], 'break')
+        session = return_to_arrangement(session, 'p1', session.player1_token, restore=True)
+        restored = {
+            side: [card['instance_id'] for card in session.document['state']['players'][side]['zones']['battle']]
+            for side in ('p1', 'p2')
+        }
+        self.assertEqual(restored, before)
+        # 되돌린 배치로 다시 판정할 수 있다.
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        self.assertEqual(session.mode, LumenSimulatorSession.MODE_AUTOMATIC)
+
+    def test_practice_is_not_recorded_or_listed_as_an_active_game(self):
+        from .play_active import active_games
+        from .play_records import _recordable
+
+        session, _ = self.create()
+        self.put_attacks_in_battle(session)
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        self.assertFalse(_recordable(session))
+        self.assertEqual(active_games(self.user), [])
+
+    def test_rival_triggered_effect_is_offered_to_the_practicing_seat(self):
+        snapshot = self.release.snapshot
+        snapshot['cards']['AIH-001']['effect_definition'] = {
+            'schema_version': 1, 'reviewed': True,
+            'abilities': [{
+                'id': 'practice-optional-damage', 'kind': 'effect', 'mode': 'optional', 'visibility': 'public',
+                'trigger': {'event': 'use'}, 'timing': 'use', 'source_refs': {'rulebook_pages': [36]},
+                'effects': [{'op': 'change_hp', 'player': {'opponent': True}, 'amount': -200}],
+            }],
+        }
+        # 게시된 릴리스는 save()로 바꿀 수 없으므로 테스트에서만 직접 고친다.
+        RulesetRelease.objects.filter(pk=self.release.pk).update(snapshot=snapshot, content_hash=_json_hash(snapshot))
+        _cached_ruleset.cache_clear()
+        session, _ = self.create()
+        hands = {side: session.document['state']['players'][side]['zones']['hand'] for side in ('p1', 'p2')}
+        by_code = {
+            side: {card.get('code') or card.get('card_id'): card['instance_id'] for card in cards}
+            for side, cards in hands.items()
+        }
+        codes = {card.id: card.code for card in self.cards}
+
+        def instance(side, code):
+            return next(
+                card['instance_id'] for card in hands[side]
+                if card.get('code') == code or codes.get(card.get('card_id')) == code
+            )
+
+        self.assertTrue(by_code['p1'])
+        self.move(session, instance('p1', 'AIH-002'), 'battle')
+        self.move(session, instance('p2', 'AIH-001'), 'battle')
+        session.refresh_from_db()
+        session = start_practice_battle(session, 'p1', session.player1_token)
+
+        envelope = self.envelope(session)
+        self.assertEqual(validate_play_envelope(envelope), [])
+        decision = envelope['pending_decision']
+        self.assertEqual(decision['owner'], 'p2')
+        self.assertIn('accept', {option['id'] for option in decision['options']})
+        action = next(a for a in envelope['legal_actions'] if a['ui']['kind'] == 'decision')
+        self.assertEqual(action['seat'], 'p2')
+        hp_before = envelope['state']['players']['p1']['hp']
+
+        session = self.submit(session, envelope, action, {'selected': ['accept']})
+
+        # 효과 200 다음에 판정에서 p2의 공격(AIH-001, 210)도 맞는다.
+        self.assertEqual(session.document['state']['players']['p1']['hp'], hp_before - 200 - 210)
+        self.assertIn('practice-optional-damage', json.dumps(session.document['events'], ensure_ascii=False))
+        self.assertEqual(session.document['command_log'][-1]['actor'], 'p2')

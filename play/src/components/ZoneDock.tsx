@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, type CSSProperties } from "react";
 import { ZONE_LABELS } from "../labels";
 import { isStateCounterToken, type LegalAction, type PlayEnvelope, type Side, type ZoneName } from "../protocol";
-import { cardActions, perspective, usePlay, type ActionIndex } from "../store";
+import { actionSeat, cardActions, perspective, usePlay, type ActionIndex } from "../store";
 import { zoneEntries } from "../counterTokens";
 import { Card } from "./Card";
 import { useCardHandlers } from "./Board";
@@ -71,14 +71,14 @@ export function ZoneDock({
     // 그 더미를 출발 패널로 펼쳐 끌어 쓸 수 있게 한다.
     for (const action of envelope.legal_actions) {
       if (action.ui.kind !== "card") continue;
-      for (const ref of action.ui.cards) if (ref.owner === me && ref.zone !== "ultimate") add(ref.owner, ref.zone, "from");
+      for (const ref of action.ui.cards) if (ref.owner === actionSeat(envelope, action) && ref.zone !== "ultimate") add(ref.owner, ref.zone, "from");
     }
     if (drag?.active) {
       const piles = drag.targets.filter((target) => DOCK_ZONES.has(target.zone));
       if (piles.length <= MAX_DRAG_DOCKS) piles.forEach((target) => add(target.owner, target.zone, "to"));
     }
     return [...found.values()];
-  }, [decision, drag, envelope.legal_actions, me]);
+  }, [decision, drag, envelope, me]);
 
   // 카드 정보 패널이 더미 패널과 겹치지 않게 펼친 더미가 있는지 알린다.
   const present = zones.length > 0;

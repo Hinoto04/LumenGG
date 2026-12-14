@@ -707,4 +707,17 @@ export const EN: Record<string, string> = {
   "공개 방은 로비의 공개 방 목록과 퀵 매치로 누구나 들어올 수 있습니다.": "Anyone can join a public room from the lobby's public room list or through quick match.",
   "비공개 방은 초대 링크나 코드로만 들어올 수 있습니다.": "A private room can only be joined with the invite link or code.",
   "기다리는 상대가 없으면 공개 방의 빈자리에 들어가고, 공개 방도 없으면 새로 기다립니다.": "If no one is waiting, you take an open seat in a public room; if there's none, you wait for an opponent.",
+  // 연습장
+  "연습장": "Practice",
+  "연습장 · 배치": "Practice · Arrange",
+  "연습장 · 자동 판정": "Practice · Auto judging",
+  "카드 배치": "Arrange cards",
+  "판정 전 배치로": "Back to pre-battle setup",
+  "자동 판정 시작": "Start auto judging",
+  "지금 상태로 배치": "Arrange from here",
+  "카드마다 놓을 영역을 고르세요. 양쪽 배틀 존에 기술이 1장씩 있으면 자동 판정을 시작할 수 있습니다.": "Choose a zone for each card. Auto judging can start when each Battle Zone holds exactly one technique.",
+  "{card} 영역": "{card} zone",
+  "상대 덱": "Opponent deck",
+  "양쪽 카드를 모두 직접 조작합니다. 카드의 영역을 정하고, 양쪽 배틀 존에 기술을 1장씩 놓으면 자동 판정을 시작할 수 있습니다.": "You control both sides. Place the cards where you want, put one technique in each Battle Zone, then start auto judging.",
+  "연습장 열기": "Open practice",
 };

@@ -4,7 +4,7 @@ import { syncCatalog } from "../catalog";
 import { installErrorReporter } from "./report";
 import { abandonPredictions, acknowledge, predict, predictCommand, predictManual, reject, resetPredictions } from "./optimistic";
 import type { LiveTarget } from "../mode";
-import type { ClientMessage, GameEvent, LegalAction, PlayEnvelope, Role, ServerMessage } from "../protocol";
+import type { ClientMessage, GameEvent, LegalAction, PlayEnvelope, Role, ServerMessage, Side } from "../protocol";
 import { usePlay } from "../store";
 import { LANGUAGE, t } from "../i18n";
 
@@ -85,6 +85,7 @@ interface Connection {
   submit: (action: LegalAction, selections?: Selections) => void;
   apply: (envelope: PlayEnvelope) => void;
   seen: (clockId: string) => void;
+  practice: (message: Parameters<typeof sendPractice>[0]) => void;
   close: () => void;
 }
 
@@ -105,7 +106,7 @@ export function applyEnvelope(envelope: PlayEnvelope): void {
  */
 export function normalizeEnvelope(envelope: PlayEnvelope): PlayEnvelope {
   const preparing = envelope.preparation?.status === "editing";
-  if (!preparing && envelope.mode === "automatic") return envelope;
+  if (!preparing && envelope.mode === "automatic") return labelPracticeActions(envelope);
   // 덱 준비 중이거나 수동 모드: 엔진이 없으므로 행동 목록·타이머·엔진 상태를 비워 둔다.
   return {
     ...envelope,
@@ -114,6 +115,34 @@ export function normalizeEnvelope(envelope: PlayEnvelope): PlayEnvelope {
     clocks: null,
     engine_status: { status: preparing ? "preparing" : "running", step: null, winner: null, reason: "" },
   };
+}
+
+/**
+ * 연습장: 한 화면이 양쪽 자리의 행동을 함께 받는다(LegalAction.seat). 상대 자리의 행동은 이름 앞에
+ * "상대 ·"를 붙여 구분한다(양쪽에 같은 "단계 넘기기"가 있을 수 있다).
+ */
+function labelPracticeActions(envelope: PlayEnvelope): PlayEnvelope {
+  if (!envelope.practice?.enabled) return envelope;
+  const me = envelope.role === "p2" ? "p2" : "p1";
+  const decision = envelope.pending_decision;
+  return {
+    ...envelope,
+    pending_decision:
+      decision && decision.owner !== me ? { ...decision, prompt: `${t("상대")} · ${decision.prompt}` } : decision,
+    legal_actions: envelope.legal_actions.map((action) =>
+      action.seat && action.seat !== me ? { ...action, label: `${t("상대")} · ${action.label}` } : action,
+    ),
+  };
+}
+
+/** 연습장 화면인지 */
+export function isPractice(envelope: PlayEnvelope | null): boolean {
+  return !!envelope?.practice?.enabled;
+}
+
+/** 연습장: 자동 판정 시작(practice_start) · 배치로 돌아가기(practice_arrange) */
+export function sendPractice(message: { type: "practice_start"; priority_player: Side } | { type: "practice_arrange"; restore: boolean }): void {
+  current?.practice(message);
 }
 
 export function isManual(envelope: PlayEnvelope | null): boolean {
@@ -261,6 +290,10 @@ export function connectLive(target: LiveTarget): () => void {
       case "action_ack":
         acknowledge(message.request_id);
         return;
+      case "practice_start_ack":
+      case "practice_arrange_ack":
+        // 새 상태는 곧 state_dirty로 온다.
+        return;
       case "error": {
         // 거절된 행동의 예측은 버린다(수동 모드 행동도 여기로 온다).
         reject(message.request_id);
@@ -350,6 +383,17 @@ export function connectLive(target: LiveTarget): () => void {
       send({ type: "action", request_id: requestId, payload: { action, payload } });
     },
     apply: (envelope) => applyEnvelope(envelope),
+    practice(message) {
+      if (socket?.readyState !== WebSocket.OPEN) {
+        usePlay.getState().flash(t("연결이 끊겨 있습니다. 다시 연결되면 시도해 주세요."));
+        return;
+      }
+      if (message.type === "practice_start") {
+        send({ type: "practice_start", request_id: uid(), payload: { priority_player: message.priority_player } });
+      } else {
+        send({ type: "practice_arrange", request_id: uid(), payload: { restore: message.restore } });
+      }
+    },
     seen(clockId) {
       if (seenClocks.has(clockId)) return;
       // 끊긴 동안에는 보내지 못한다. 기록해 두면 다시 연결된 뒤에도 알리지 않아 타이머가 멈춰 보인다.
@@ -370,7 +414,7 @@ export function connectLive(target: LiveTarget): () => void {
         // 연출 재생 중이라 화면이 최신 상태보다 뒤처져 있다. 예전에는 여기서 행동을 조용히 버려
         // 짧은 레디 제한 시간 안에 레디할 수 없는 일이 생겼다. 연출을 건너뛰고 최신 상태의 같은 행동을 보낸다.
         const latest: PlayEnvelope = latestEnvelope;
-        const key = (item: LegalAction) => `${item.type}:${JSON.stringify(item.payload ?? {})}`;
+        const key = (item: LegalAction) => `${item.seat ?? ""}:${item.type}:${JSON.stringify(item.payload ?? {})}`;
         const match = latest.legal_actions.find((item) => key(item) === key(action));
         resetPlayback(latest);
         if (!match) {
@@ -400,6 +444,8 @@ export function connectLive(target: LiveTarget): () => void {
           action_id: action.action_id,
           expected_version: envelope.version,
           selections: selections ?? {},
+          // 연습장: 상대 자리의 행동은 그 자리로 낸다.
+          ...(action.seat ? { act_as: action.seat } : {}),
         },
       });
     },

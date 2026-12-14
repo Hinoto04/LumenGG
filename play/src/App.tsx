@@ -21,7 +21,7 @@ import { Lobby } from "./Lobby";
 import type { AppMode } from "./mode";
 import { connectLive, isPreparing, submitAction, useLive } from "./net/live";
 import { PreparationScreen } from "./prep/PreparationScreen";
-import { indexActions, perspective, usePlay } from "./store";
+import { actionSeat, indexActions, perspective, usePlay } from "./store";
 import { t } from "./i18n";
 
 export function App({ mode }: { mode: AppMode }) {
@@ -91,7 +91,7 @@ function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
     if (!envelope) return null;
     const action = indexActions(envelope.legal_actions).decision;
     const pending = envelope.pending_decision;
-    return action && (!pending || pending.owner === perspective(envelope).me) ? action : null;
+    return action && (!pending || pending.owner === actionSeat(envelope, action)) ? action : null;
   }, [envelope]);
 
   return (
