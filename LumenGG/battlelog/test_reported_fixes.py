@@ -5244,3 +5244,62 @@ class FriendsShieldClashEndsComboJudgmentTests(SimpleTestCase):
             and e['actor'] == 'p1'
         ]
         self.assertEqual(fp, [6])
+
+
+class GlacialBloomOpponentCatchHitTests(SimpleTestCase):
+    """글레이셜 블룸 ②「상대 히트 시, 루멘 존의 이 기술을 브레이크할 수 있다」.
+
+    상대가 캐치한 기술로 히트했을 때 유발되지 않았다. 캐치 히트는 캐치한 쪽의 "히트 시"만
+    열고 맞은 쪽의 "상대 히트 시"는 열지 않았다.
+    """
+
+    BLOOM = (
+        '이 기술은 <8속도 이하> 기술만 상쇄한다. \n'
+        '①상쇄 시, 상대 기술의 히트 판정을 <-2>로 변경한다. \n'
+        '②상대 히트 시, 루멘 존의 이 기술을 브레이크할 수 있다. 그 경우, 보호막 400을 얻고 3FP를 얻는다.'
+    )
+
+    def make_engine(self):
+        from .game.drafts import build_effect_draft
+
+        bloom = attack('bloom', 'p2', code='CB04-AT-006', frame=8)
+        bloom['face_up'] = True
+        caught = attack('caught', 'p1', code='CAUGHT', frame=5, damage=300, hit='2')
+        caught['face_up'] = True
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['list'] = [caught]
+        state['players']['p2']['zones']['lumen'] = [bloom]
+        release = ruleset(bloom, caught)
+        release['cards']['CB04-AT-006']['effect_definition'] = build_effect_draft(
+            'CB04-AT-006', self.BLOOM,
+        )
+        engine = AutomaticGameEngine(state, release, seed='bloom-catch-hit')
+        engine.engine_state.update({
+            'step': 'catch',
+            'catch': {'owner': 'p1', 'source': 'fp', 'allow_zones': ['list'], 'max_speed': 8},
+        })
+        return engine
+
+    def test_opponent_catch_hit_offers_lumen_bloom(self):
+        engine = self.make_engine()
+        engine._play_catch('p1', 'caught')
+        engine._continue()
+
+        decision = engine.engine_state.get('pending_decision') or {}
+        self.assertEqual(decision.get('owner'), 'p2')
+        self.assertEqual(decision.get('kind'), 'optional_effect')
+        self.assertEqual(
+            decision['continuation']['item']['ability']['id'], 'cb04-at-006-n2',
+        )
+        # 데미지는 상대 히트 시 효과 처리 뒤에 들어간다.
+        self.assertFalse(any(e['type'] == 'damage_dealt' for e in engine.events))
+        action = next(
+            item for item in engine.legal_actions('p2') if item['type'] == 'submit_decision'
+        )
+        engine.submit_action('p2', action['action_id'], {
+            'selected': engine._decision_public_ids(decision, ['accept']),
+        })
+        self.assertIsNotNone(engine._find_card('bloom', owner='p2', zone='break'))
+        self.assertTrue(any(e['type'] == 'shield_gained' for e in engine.events))
+        self.assertEqual(engine.state['players']['p2']['hp'], 5000)

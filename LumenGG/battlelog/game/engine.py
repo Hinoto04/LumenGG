@@ -6629,7 +6629,20 @@ class AutomaticGameEngine:
                 # 8.7.2: 캐치 공격의 히트 판정이 콤보면 콤보 타임에 진입한다.
                 self.engine_state['combo_time'] = True
             self._fire('hit', context)
+            pipeline['stage'] = 'opponent_hit'
+            return not self.is_waiting
+        if stage == 'opponent_hit':
             pipeline['stage'] = 'damage'
+            # 캐치한 기술의 히트는 맞은 쪽에게 "상대 히트 시"다(글레이셜 블룸: 루멘 존의 이 기술).
+            # 자신의 히트 시 효과 뒤에 처리한다(Q&A 574/577). 배틀 판정 때 이미 유발된 배틀 존
+            # 기술이 다시 유발되지 않도록 원천 기술 없이 루멘·특성·얼티밋 존의 반응만 연다.
+            self._fire('opponent_hit', {
+                'controller': opponent(role),
+                'opponent_card': card,
+                'opponent_card_instance_id': pipeline['card_instance_id'],
+                'catch': True, 'opponent_catch': True,
+                'source_battle_card_only': True,
+            })
             return not self.is_waiting
         if stage == 'damage':
             if str(card.get('hit') or '') == '콤보':
