@@ -124,7 +124,8 @@ export function useCardHandlers(side: Side, zone: ZoneName, actions: ActionIndex
             const drag = usePlay.getState().drag;
             usePlay.getState().setDrag(null);
             if (!drag || useLive.getState().busy) return;
-            targetAt(drag, point)?.run();
+            // 끄는 동안 합법 행동이 바뀌었을 수 있으므로 시작할 때의 계획이 아니라 지금 계획으로 찾는다.
+            targetAt(plan, point)?.run();
           },
         }
       : undefined;

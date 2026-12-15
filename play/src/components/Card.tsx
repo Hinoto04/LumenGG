@@ -1,7 +1,7 @@
 import { animate, motion, useIsPresent, useMotionValue, type MotionStyle } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { BoardCard, CardRef, Side, VisibleCard, ZoneName } from "../protocol";
-import { showCardInfo } from "../store";
+import { showCardInfo, usePlay } from "../store";
 import { cardImage, isImageLoaded, loadedFallbackImage, preloadImage, useCardView, type CardView, type ImageSize } from "../catalog";
 import { cardTypeClass } from "../labels";
 import { t } from "../i18n";
@@ -115,6 +115,19 @@ export function Card({
   const dragHandlers = present ? liveDragHandlers : undefined;
   // 끌었다 놓은 직후에 click이 한 번 더 오는 것을 막는다.
   const dragged = useRef(false);
+  // 끄는 동안 상대 선택이 열리는 등으로 이 카드를 더는 옮길 수 없게 되어도(dragHandlers가 사라져도)
+  // 놓을 때까지 끌기를 유지하고, 놓을 때 보드의 끌기 상태(DragMask)를 반드시 지운다.
+  // 그러지 않으면 화면이 어두운 끌기 상태로 남는다.
+  const [dragging, setDragging] = useState(false);
+  const draggingRef = useRef(false);
+  const handlersRef = useRef(dragHandlers);
+  handlersRef.current = dragHandlers;
+  useEffect(
+    () => () => {
+      if (draggingRef.current) usePlay.getState().setDrag(null);
+    },
+    [],
+  );
   // 끈 거리. 놓은 뒤에는 항상 0으로 되돌린다: 놓아도 상태가 바뀌지 않으면(거절, 픽스처 모드)
   // dragSnapToOrigin만으로는 놓은 자리에 남는 경우가 있었다. 상태가 바뀌면 layout 애니메이션이 새 자리로 옮긴다.
   const dragX = useMotionValue(0);
@@ -180,18 +193,24 @@ export function Card({
         }
         onClick?.();
       }}
-      drag={!!dragHandlers}
+      drag={!!dragHandlers || dragging}
       dragSnapToOrigin
       dragElastic={0.9}
       dragMomentum={false}
       whileDrag={{ scale: 1.08, zIndex: 60, boxShadow: "0 1.2em 2.4em rgba(0,0,0,0.6)" }}
       onDragStart={() => {
         dragged.current = true;
-        dragHandlers?.start();
+        draggingRef.current = true;
+        setDragging(true);
+        handlersRef.current?.start();
       }}
-      onDrag={(event, info) => dragHandlers?.move(client(event, info.point))}
+      onDrag={(event, info) => handlersRef.current?.move(client(event, info.point))}
       onDragEnd={(event, info) => {
-        dragHandlers?.end(client(event, info.point));
+        draggingRef.current = false;
+        setDragging(false);
+        const handlers = handlersRef.current;
+        if (handlers) handlers.end(client(event, info.point));
+        else usePlay.getState().setDrag(null);
         const spring = { type: "spring", stiffness: 420, damping: 34 } as const;
         void animate(dragX, 0, spring);
         void animate(dragY, 0, spring);
