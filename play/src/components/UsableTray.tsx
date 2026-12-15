@@ -15,8 +15,8 @@ import { decisionCandidates, movesOnBoard } from "./Decision";
  * 여기 카드는 보드의 카드와 같은 동작(누르면 크게 보기·사용, 끌어 놓기)을 한다.
  */
 
-/** 패널에 모을 영역. 손패는 이미 보이고, 패시브·얼티밋은 카드 자체가 보드에 앞면으로 놓인다. */
-const TRAY_ZONES = new Set<ZoneName>(["battle", "lumen", "break", "side", "list"]);
+/** 패널에 모을 영역. 손패·리스트는 이미 보드에서 끌어 쓸 수 있고, 패시브·얼티밋은 카드 자체가 보드에 앞면으로 놓인다. */
+const TRAY_ZONES = new Set<ZoneName>(["battle", "lumen", "break", "side"]);
 
 interface TrayEntry {
   key: string;
