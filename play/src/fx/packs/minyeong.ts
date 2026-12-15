@@ -7,6 +7,12 @@ export default definePack({
   character: "미녕이",
   theme: { hue: 330 },
   presets: {
+    /** 콩콩러시: 분홍 하트가 통통 튄다 */
+    heartPop: [
+      { shape: "heart", count: 12, speed: [30, 70], life: [0.6, 1], size: [1, 1.6], sizeEnd: [0.4, 0.6], colors: [[[255, 220, 240], [255, 90, 170]], [[255, 240, 200], [255, 170, 80]]], g: 40, drag: 2, wobble: 0.5 },
+      { shape: "star", count: 8, speed: [30, 70], life: [0.4, 0.7], size: [0.7, 1.1], sizeEnd: [0.2, 0.3], colors: [[WHITE, [255, 180, 220]]], drag: 2.6, spin: 3 },
+      { shape: "glow", count: 1, speed: [0, 0], life: [0.16, 0.18], size: [4, 4], sizeEnd: [10, 11], colors: [[WHITE, [255, 130, 200]]], alpha: 0.8 },
+    ],
     /** 하이텐션(미녕이): 분홍·금빛 반짝임이 깜박인다(계속 뿜는다) */
     tension: [
       { shape: "star", count: 1, speed: [2, 8], life: [0.5, 0.9], size: [0.7, 1.3], sizeEnd: [0.1, 0.2], colors: [[WHITE, [255, 120, 190]], [WHITE, [255, 210, 110]]], g: -8, drag: 2, spin: 2 },
@@ -30,6 +36,18 @@ export default definePack({
     ],
   },
   cards: {
+    "CB03-AT-009": {
+      name: "콩콩러시",
+      judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "heartPop" }, { do: "burst", at: "target", preset: "heartPop", scale: 0.7, t: 140 }] },
+    },
+    "CB03-AT-007": {
+      name: "네메시스",
+      judged: { when: "landed", replaceClash: true, steps: [{ do: "missile", from: "sky", to: "target", skew: 0.2, ms: 420, arc: 0.04, lift: 0, hue: 215, scale: 1.4, head: 0.9, trail: "moonTrail", impact: "moonHit" }] },
+    },
+    "CB03-AT-011": {
+      name: "달빛밟기",
+      judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "moonHit", scale: 1.2 }, { do: "burst", at: "target", preset: "heartPop", scale: 0.6, t: 100 }] },
+    },
     "CB03-AT-006": {
       name: "달빛화살",
       judged: {

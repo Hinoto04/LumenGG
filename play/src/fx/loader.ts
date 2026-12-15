@@ -24,6 +24,8 @@ const PACK_OF: Record<string, string> = {
   "키스": "kiss",
   "요한": "yohan",
   "울프": "wolf",
+  "린": "rin",
+  "비올라": "viola",
 };
 
 const LOADERS = import.meta.glob<{ default: FxPack }>("./packs/*.ts");

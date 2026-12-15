@@ -14,6 +14,14 @@ export default definePack({
     ],
   },
   cards: {
+    "ST2-005": {
+      name: "차징 스매시",
+      judged: { when: "landed", steps: [{ do: "bolt", from: "sky", to: "target", scale: 1.4, ms: 380, branches: 3 }, { do: "burst", at: "target", preset: "blast", t: 20 }] },
+    },
+    "CRS-AT-024": {
+      name: "루트아스트라",
+      judged: { when: "landed", steps: [{ do: "along", at: "target", preset: "volt", y: 0.5, reach: 1.3, tilt: -0.1, density: 3, sweep: 200 }] },
+    },
     "CB01-AT-010": {
       name: "하이 볼티지",
       judged: { when: "landed", replaceClash: true, steps: [{ do: "bolt", from: "sky", to: "target", scale: 1.2, ms: 460 }] },

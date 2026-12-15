@@ -46,6 +46,18 @@ export default definePack({
     ],
   },
   cards: {
+    "LMI-AT-004": {
+      name: "블레이드 오브 상투스",
+      judged: { when: "landed", steps: [{ do: "along", at: "target", preset: "starlight", y: 0.5, reach: 1.3, tilt: -0.3, density: 1.4, sweep: 200 }] },
+    },
+    "LMI-AT-009": {
+      name: "강철의 신앙",
+      judged: { when: "landed", steps: [{ do: "burst", at: "self", preset: "legionGuardian", scale: 0.9 }] },
+    },
+    "LMI-AT-007": {
+      name: "흔들리지 않는 충성",
+      judged: { when: "landed", steps: [{ do: "burst", at: "self", preset: "legionPaladin", scale: 0.8 }] },
+    },
     "CB01-AT-028": {
       name: "별의 심판",
       judged: {

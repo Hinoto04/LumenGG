@@ -18,6 +18,16 @@ export default definePack({
       { shape: "shard", count: 14, speed: [30, 80], life: [0.5, 0.9], size: [0.6, 1.1], colors: [[[220, 255, 255], [60, 200, 255]]], drag: 2, spin: 10 },
     ],
   },
+  cards: {
+    "ST1-008": {
+      name: "레피! 파이어!",
+      judged: { when: "landed", steps: [{ do: "missile", from: "self", to: "target", count: 3, gap: 80, ms: 300, arc: 0.08, lift: 0.03, hue: 185, scale: 0.8, head: 0.6, trail: "overload", impact: "overloadBurst" }] },
+    },
+    "ST1-003": {
+      name: "라이! 바운스!",
+      judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "overloadBurst", scale: 0.6 }] },
+    },
+  },
   states: {
     over_limit: {
       name: "오버 리밋",

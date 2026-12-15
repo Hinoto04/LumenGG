@@ -20,6 +20,18 @@ export default definePack({
     ],
   },
   cards: {
+    "DFR-AT-041": {
+      name: "리니어 버스터",
+      judged: { when: "landed", replaceClash: true, steps: [{ do: "missile", from: "self", to: "target", ms: 220, arc: 0, lift: 0, hue: 25, head: 1.1, trail: "exhaust", impact: "explosion", scale: 0.8 }] },
+    },
+    "DFR-AT-042": {
+      name: "그라인드 프레스",
+      judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "metal", scale: 1.3 }, { do: "burst", at: "target", preset: "scrap", scale: 1.2, t: 60 }] },
+    },
+    "RFS-AT-024": {
+      name: "아머 피어서",
+      judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "metal" }] },
+    },
     "DFR-AT-040": {
       name: "스핀 드릴",
       hit: { steps: [{ do: "projectile", name: "finf_drill", spin: true, glow: false, sparkHue: 30 }] },

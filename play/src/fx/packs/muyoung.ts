@@ -7,6 +7,11 @@ export default definePack({
   character: "무영",
   theme: { hue: 205 },
   presets: {
+    /** 해넘이: 저무는 해처럼 붉은 주황 불티가 비스듬히 스친다 */
+    sunset: [
+      { shape: "spark", count: 2, speed: [30, 80], life: [0.3, 0.55], size: [0.3, 0.5], colors: [[WHITE, [255, 150, 60]], [[255, 230, 180], [230, 60, 40]]], drag: 3, trail: 0.05, spread: 60 },
+      { shape: "glow", count: 1, speed: [4, 12], life: [0.4, 0.7], size: [0.8, 1.3], sizeEnd: [0.1, 0.2], colors: [[[255, 220, 160], [230, 70, 40]]], drag: 2, g: -10 },
+    ],
     /** 청염(무영): 차가운 푸른 도깨비불이 피어오른다(계속 뿜는다) */
     blueFlame: [
       { shape: "fire", count: 1, speed: [5, 10], life: [0.45, 0.8], size: [1.8, 2.6], sizeEnd: [0.3, 0.5], colors: [[[220, 250, 255], [40, 120, 255]], [[170, 230, 255], [20, 70, 200]]], g: -36, drag: 2.4, wobble: 0.4, angle: -90, spread: 16, jitter: 0.4 },
@@ -20,6 +25,18 @@ export default definePack({
     ],
   },
   cards: {
+    "CB03-AT-028": {
+      name: "벽귀난무",
+      judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "feather", scale: 1.4 }, { do: "burst", at: "target", preset: "blueFlameBurst", scale: 0.7, t: 80 }] },
+    },
+    "RFS-AT-010": {
+      name: "해넘이",
+      judged: { when: "landed", steps: [{ do: "along", at: "target", preset: "sunset", y: 0.45, reach: 1.4, tilt: -0.25, density: 2.2, sweep: 220 }] },
+    },
+    "RFS-AT-006": {
+      name: "신출귀몰",
+      judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "feather" }] },
+    },
     "DFR-AT-037": {
       name: "폭우참",
       hit: { steps: [{ do: "projectile", name: "muyoung_feather", sparkHue: 200 }] },
