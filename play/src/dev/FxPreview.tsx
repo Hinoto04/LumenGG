@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { pushEnvelope, pushEvents } from "../anim/playback";
 import { perspective, usePlay } from "../store";
 import { BALLARE_RIBBON_ENABLED } from "../anim/cardFx";
 import { useExecutionNight } from "../backdrops";
+import { loadAllFxPacks } from "../fx/loader";
+import type { FxPack } from "../fx/types";
 import type { BoardCard, GameEvent, PlayEnvelope, Side } from "../protocol";
 
 /**
@@ -42,6 +44,11 @@ function battleIds(envelope: PlayEnvelope, me: Side) {
 export function FxPreview() {
   const envelope = usePlay((state) => state.envelope);
   const [open, setOpen] = useState(true);
+  // 캐릭터 연출 묶음(fx/packs)을 모두 받아 카드·상태마다 버튼을 자동으로 만든다
+  const [packs, setPacks] = useState<FxPack[]>([]);
+  useEffect(() => {
+    void loadAllFxPacks().then(setPacks);
+  }, []);
   const nights = useExecutionNight((state) => state.nights);
   if (!envelope?.state?.players) return null;
   const { me } = perspective(envelope);
@@ -502,16 +509,22 @@ export function FxPreview() {
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("RFS-AT-025", 6, 100, "핀프")}>
         효과 데미지 6연타(미사일)
       </button>
-      <b className="fx-preview-group">리타 · 루트 · 레브 · 미녕이 · 이오몽</b>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB01-AT-028")}>
-        별의 심판(별똥별 비)
-      </button>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB02-AT-035")}>
-        슈팅스타
-      </button>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("LMI-AT-006")}>
-        스타라이트
-      </button>
+      {packs.map((pack) => (
+        <span key={pack.character} style={{ display: "contents" }}>
+          <b className="fx-preview-group">{pack.character} (연출 묶음)</b>
+          {Object.entries(pack.cards).map(([code, fx]) => (
+            <button key={code} type="button" disabled={!canBattle} title={battleHint ?? code} onClick={() => judged(code)}>
+              {fx.name}
+            </button>
+          ))}
+          {Object.entries(pack.states ?? {}).map(([key, fx]) => (
+            <button key={key} type="button" className={flagOn(key) ? "is-on" : ""} title={key} onClick={() => toggleFlag(key)}>
+              {fx.name}
+            </button>
+          ))}
+        </span>
+      ))}
+      <b className="fx-preview-group">루트 · 레브 · 미녕이 · 이오몽</b>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB01-AT-010", ["hit", "grabbed"])}>
         하이 볼티지(번개)
       </button>
@@ -542,9 +555,6 @@ export function FxPreview() {
           ["zero_suit", "핀프 제로 슈트"],
           ["advance_notice", "키스 예고"],
           ["disaster_one", "요한 디제스터 원"],
-          ["guardian", "리타 가디언"],
-          ["assassin", "리타 어쌔신"],
-          ["paladin", "리타 팔라딘"],
         ] as const
       ).map(([key, label]) => (
         <button key={key} type="button" className={flagOn(key) ? "is-on" : ""} onClick={() => toggleFlag(key)}>

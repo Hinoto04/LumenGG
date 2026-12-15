@@ -396,7 +396,7 @@ function draw(g: CanvasRenderingContext2D, p: Particle) {
 
 // ---------------------------------------------------------------------------- 뿌리기
 
-interface Spec {
+export interface Spec {
   shape: Shape;
   count: number;
   /** 속도(vmin/s) 범위 */
@@ -670,23 +670,6 @@ const PRESETS: Record<string, Spec[]> = {
     { shape: "star", count: 1, speed: [0, 3], life: [0.5, 1], size: [0.4, 0.8], sizeEnd: [0.1, 0.2], colors: [[WHITE, ICE]], spin: 1, alpha: 0.9 },
     { shape: "smoke", count: 1, speed: [2, 6], life: [1.2, 1.8], size: [1.2, 1.8], sizeEnd: [3, 4], colors: [[[200, 240, 255], [120, 190, 255]]], g: 6, drag: 1.2, alpha: 0.22 },
   ],
-  /** 별똥별 꼬리(리타): 금빛 별가루 */
-  stardust: [
-    { shape: "glow", count: 1, speed: [2, 8], life: [0.25, 0.45], size: [1.2, 1.8], sizeEnd: [0.2, 0.4], colors: [[WHITE, GOLD]], drag: 3 },
-    { shape: "star", count: 1, speed: [4, 14], life: [0.4, 0.8], size: [0.5, 0.9], sizeEnd: [0.1, 0.2], colors: [[WHITE, GOLD], [WHITE, [200, 220, 255]]], g: 10, drag: 2, spin: 3 },
-  ],
-  /** 별똥별이 떨어진 자리 */
-  starHit: [
-    { shape: "glow", count: 1, speed: [0, 0], life: [0.2, 0.22], size: [6, 7], sizeEnd: [16, 18], colors: [[WHITE, GOLD]], alpha: 0.95 },
-    { shape: "ring", count: 1, speed: [0, 0], life: [0.35, 0.4], size: [2, 2], sizeEnd: [16, 18], colors: [[WHITE, GOLD]], alpha: 0.8 },
-    { shape: "star", count: 12, speed: [30, 80], life: [0.4, 0.8], size: [0.8, 1.5], sizeEnd: [0.2, 0.3], colors: [[WHITE, GOLD], [WHITE, [190, 215, 255]]], drag: 2.6, spin: 4 },
-    { shape: "spark", count: 16, speed: [50, 120], life: [0.2, 0.4], size: [0.25, 0.45], colors: [[WHITE, GOLD]], g: 50, drag: 3, trail: 0.04 },
-  ],
-  /** 별빛 반짝임(스타라이트) */
-  starlight: [
-    { shape: "star", count: 16, speed: [16, 50], life: [0.6, 1.1], size: [1, 2], sizeEnd: [0.2, 0.3], colors: [[WHITE, GOLD], [WHITE, [190, 215, 255]]], drag: 2.4, spin: 3, jitter: 2 },
-    { shape: "glow", count: 12, speed: [6, 24], life: [0.6, 1.1], size: [0.5, 1], sizeEnd: [0.1, 0.2], colors: [[[255, 250, 220], GOLD]], g: -12, drag: 2, wobble: 0.6, jitter: 3 },
-  ],
   /** 달빛 화살 꼬리(미녕이) */
   moonTrail: [
     { shape: "glow", count: 1, speed: [1, 5], life: [0.2, 0.35], size: [1, 1.5], sizeEnd: [0.2, 0.4], colors: [[WHITE, [140, 190, 255]]], drag: 3 },
@@ -766,24 +749,6 @@ const PRESETS: Record<string, Spec[]> = {
     { shape: "ring", count: 1, speed: [0, 0], life: [0.5, 0.55], size: [3, 3], sizeEnd: [24, 26], colors: [[[255, 240, 190], [150, 80, 220]]], alpha: 0.8 },
     { shape: "spark", count: 26, speed: [60, 140], life: [0.3, 0.6], size: [0.25, 0.4], colors: [[[255, 240, 190], [150, 80, 220]]], drag: 2.4, trail: 0.08 },
     { shape: "glow", count: 8, speed: [10, 30], life: [0.8, 1.2], size: [2, 3], sizeEnd: [4, 5], colors: [[[160, 90, 230], [60, 20, 100]]], drag: 2, alpha: 0.4 },
-  ],
-  /** 레기온 축복(리타)이 켜짐: 가디언 금빛 방패 고리 */
-  legionGuardian: [
-    { shape: "ring", count: 2, speed: [0, 0], life: [0.5, 0.6], size: [3, 4], sizeEnd: [18, 22], colors: [[WHITE, GOLD]], alpha: 0.85, stagger: 0.15 },
-    { shape: "glow", count: 18, speed: [14, 40], life: [0.6, 1], size: [0.5, 0.9], sizeEnd: [0.1, 0.2], colors: [[WHITE, GOLD]], drag: 2, implode: true },
-    { shape: "star", count: 8, speed: [20, 50], life: [0.5, 0.8], size: [1, 1.6], sizeEnd: [0.2, 0.3], colors: [[WHITE, GOLD]], drag: 2.4, spin: 3 },
-  ],
-  /** 어쌔신: 붉은 낫날 자국과 검은 연기 */
-  legionAssassin: [
-    { shape: "spark", count: 16, speed: [90, 170], life: [0.15, 0.3], size: [0.35, 0.55], colors: [[WHITE, [255, 60, 80]]], drag: 4, trail: 0.12, angle: 35, spread: 10 },
-    { shape: "spark", count: 16, speed: [90, 170], life: [0.15, 0.3], size: [0.35, 0.55], colors: [[WHITE, [255, 60, 80]]], drag: 4, trail: 0.12, angle: 145, spread: 10 },
-    { shape: "smoke", count: 8, speed: [8, 20], life: [0.8, 1.2], size: [2.4, 3], sizeEnd: [5, 6], colors: [[[60, 20, 30], [15, 5, 10]]], drag: 1.6, alpha: 0.5 },
-  ],
-  /** 팔라딘: 위로 솟는 성스러운 빛과 깃털 */
-  legionPaladin: [
-    { shape: "glow", count: 22, speed: [30, 70], life: [0.5, 0.9], size: [0.6, 1.1], sizeEnd: [0.1, 0.2], colors: [[WHITE, [255, 240, 180]]], drag: 1.6, angle: -90, spread: 20, jitter: 3 },
-    { shape: "feather", count: 8, speed: [12, 30], life: [1.2, 1.8], size: [1, 1.5], colors: [[WHITE, [255, 236, 190]]], g: 10, drag: 2, spin: 2, wobble: 0.8 },
-    { shape: "ring", count: 1, speed: [0, 0], life: [0.45, 0.5], size: [3, 3], sizeEnd: [18, 20], colors: [[WHITE, [255, 236, 170]]], alpha: 0.8 },
   ],
   /** 승리: 금빛·여러 색 꽃가루가 쏟아진다(위에서 뿌린다) */
   confetti: [
@@ -874,6 +839,23 @@ function countOf(spec: Spec, options: EmitOptions): number {
   const n = spec.count * amount;
   // 고리·섬광(1~2개)은 줄이지 않는다
   return spec.count <= 2 ? spec.count : Math.max(1, Math.round(n));
+}
+
+/**
+ * 캐릭터 연출 묶음(fx/packs)이 가진 프리셋을 더한다. 이미 있는 이름은 덮어쓰지 않는다(공통 프리셋 보호).
+ * 더하지 못한 이름을 돌려준다.
+ */
+export function registerPresets(presets: Record<string, Spec[]>): string[] {
+  const skipped: string[] = [];
+  for (const [name, specs] of Object.entries(presets)) {
+    if (name in PRESETS) skipped.push(name);
+    else PRESETS[name] = specs;
+  }
+  return skipped;
+}
+
+export function hasPreset(name: string): boolean {
+  return name in PRESETS;
 }
 
 /** 한 점에서 터뜨린다 */
@@ -1052,7 +1034,7 @@ function stepMissiles(dt: number) {
         const k = (i + 1) / n;
         const px = mix(m.last.x, head.x, k);
         const py = mix(m.last.y, head.y, k);
-        for (const spec of PRESETS[m.trail]) {
+        for (const spec of PRESETS[m.trail] ?? []) {
           if (reduced() && Math.random() > 0.4) continue;
           spawn(spec, px, py, { scale: m.scale, hue: m.hue, speed: m.ts, angle: back, spread: 60 }, 1);
         }
@@ -1241,7 +1223,7 @@ function emitStreams(dt: number) {
       for (const point of points) {
         if (Math.random() > 0.6) continue;
         const options = point.scale == null ? item.options : { ...item.options, scale: (item.options.scale ?? 1) * point.scale };
-        for (const spec of PRESETS[item.preset]) spawn(spec, point.x, point.y, options, 1);
+        for (const spec of PRESETS[item.preset] ?? []) spawn(spec, point.x, point.y, options, 1);
       }
     }
   }

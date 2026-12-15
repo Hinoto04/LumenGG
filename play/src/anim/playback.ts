@@ -26,6 +26,7 @@ import {
   wolfJudged,
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
+import { ensureFxPacks } from "../fx/loader";
 import { charCardAttached, charCardMoved, charFpChanged, charHpChanged, charJudged, type FxContext } from "./charFx";
 import {
   BEAM_MS,
@@ -539,6 +540,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
   // 카드 전용 연출: 메뉴에서 껐거나 따라잡는 중(4배속)이면 하지 않는다.
   const cardFx = speed < 4 && useFx.getState().cardFx;
   const fxContext: FxContext = { envelope, me, speed, dur };
+  // 판에 나온 캐릭터의 연출 묶음(fx/packs)을 받아 둔다. 이미 받았으면 아무것도 하지 않는다.
+  ensureFxPacks(envelope);
   // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
   if (speed < 4) soundForEvent(event, base, me);
 

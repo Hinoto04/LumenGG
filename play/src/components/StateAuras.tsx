@@ -1,6 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { bolt, burst, stream } from "../anim/particles";
 import { stateOn } from "../backdrops";
+import { packStateFx } from "../fx/loader";
+import { runSteps } from "../fx/recipe";
 import type { PlayerState } from "../protocol";
 
 /**
@@ -16,8 +18,8 @@ import type { PlayerState } from "../protocol";
  * 제로 슈트(핀프)   배틀 존 카드에 붉은 경고 빛이 맥박치고 불티가 떨어진다
  * 예고(키스)        필드 위쪽에서 빈 카드 조각이 팔랑이며 내려앉는다
  * 디제스터 원(요한) 필드 위로 보랏빛 별똥이 비스듬히 떨어진다
- * 레기온(리타)      켜질 때만 한 번(가디언 금빛 고리, 어쌔신 붉은 낫날, 팔라딘 솟는 빛). 평소에는 배경 그림이 맡는다
  *
+ * 캐릭터 연출 묶음(fx/packs)의 states에 켜질 때(onset) 연출이 있으면 그것도 낸다(예: 리타 레기온).
  * 켜지는 순간(처음 그릴 때는 빼고) 한 번 크게 터진다. 특성 무효(매혹)면 멈춘다.
  */
 
@@ -68,7 +70,6 @@ const onsetBurst = (preset: Parameters<typeof burst>[0]) => (field: "me" | "opp"
   const c = center(rect);
   burst(preset, c.x, c.y, { scale: fit(rect) });
 };
-const nothing = () => () => {};
 
 interface AuraSpec {
   key: string;
@@ -211,9 +212,6 @@ const AURAS: AuraSpec[] = [
     run: (_field, box) => stream(() => inside(box.current?.getBoundingClientRect(), 0, 0.35), "omen", 3),
     onset: onsetBurst("omenBurst"),
   },
-  { key: "guardian", run: nothing, onset: onsetBurst("legionGuardian") },
-  { key: "assassin", run: nothing, onset: onsetBurst("legionAssassin") },
-  { key: "paladin", run: nothing, onset: onsetBurst("legionPaladin") },
 ];
 
 function Aura({ spec, field, box }: { spec: AuraSpec; field: "me" | "opp"; box: RefObject<HTMLElement | null> }) {
@@ -225,7 +223,11 @@ export function StateAuras({ player, mine, dim, box }: { player: PlayerState; mi
   const field = mine ? "me" : "opp";
   const on = AURAS.filter((spec) => stateOn(player, spec.key));
   const active = dim ? [] : on;
-  const onKeys = on.map((spec) => spec.key).join(",");
+  // 켜진 상태 키 전부(연출 묶음의 상태 연출도 여기서 찾는다)
+  const onKeys = Object.keys(player.passive_state ?? {})
+    .filter((key) => stateOn(player, key))
+    .sort()
+    .join(",");
   // 켜지는 순간 한 번 터진다. 처음 그릴 때 이미 켜져 있던 것과, 매혹이 풀려 다시 보이는 것은 빼고
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -233,7 +235,12 @@ export function StateAuras({ player, mine, dim, box }: { player: PlayerState; mi
     const before = seen.current;
     seen.current = now;
     if (!before || dim) return;
-    for (const spec of AURAS) if (now.has(spec.key) && !before.has(spec.key)) spec.onset(field, box);
+    for (const key of now) {
+      if (before.has(key)) continue;
+      const packed = packStateFx(key)?.onset;
+      if (packed) runSteps(packed, { field }, 0, 1, (ms) => ms);
+      else AURAS.find((spec) => spec.key === key)?.onset(field, box);
+    }
     // dim은 일부러 의존성에서 뺀다(풀릴 때 다시 터지지 않게)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onKeys, field, box]);
