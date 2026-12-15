@@ -3,10 +3,9 @@ import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } fro
 import { create } from "zustand";
 import { useFx } from "../anim/fx";
 import { t } from "../i18n";
-import { liveUrl } from "../mode";
-import { postJson } from "../net/http";
 import type { AnatomyPart, BoardCard, CardDesign, CardRef, LegalAction, PlayEnvelope, TutorialFocus, TutorialView } from "../protocol";
 import { usePlay } from "../store";
+import { rememberCompleted, startTutorial } from "../tutorialProgress";
 import { Card } from "./Card";
 import { useCompact } from "./Selection";
 
@@ -20,7 +19,6 @@ import { useCompact } from "./Selection";
  */
 
 const SYSTEM_ACTIONS = new Set(["concede", "pause_clock", "resume_clock"]);
-const PROGRESS_KEY = "lumen-play-tutorial";
 const PAD = 10;
 
 interface TutorialStore {
@@ -33,29 +31,6 @@ export const useTutorial = create<TutorialStore>((set) => ({
   finishSeen: false,
   setFinishSeen: (finishSeen) => set({ finishSeen }),
 }));
-
-/** 이 기기에서 마친 단원(로비의 "다시 하기" 표시용) */
-export function completedLessons(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
-
-function rememberCompleted(lesson: string) {
-  try {
-    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ ...completedLessons(), [lesson]: new Date().toISOString() }));
-  } catch {
-    // 저장소를 못 쓰면 기록만 남기지 않는다.
-  }
-}
-
-/** 튜토리얼 단원을 새로 만들고 그 대전으로 옮겨 간다. 실패하면 서버 메시지를 던진다. */
-export async function startTutorial(lesson: string): Promise<void> {
-  const data = await postJson<{ view_token: string; seats: { p1: string } }>("/battlelog/play/api/tutorial/", { lesson });
-  location.assign(liveUrl({ view: data.view_token, seat: "p1", token: data.seats.p1 }));
-}
 
 type PartBox = { left: number; top: number; width: number; height: number };
 

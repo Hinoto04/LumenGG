@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import { PHASE_LABELS } from "../labels";
 import { liveUrl } from "../mode";
 import { getJson } from "../net/http";
-import { lastGame } from "../net/live";
+import { lastGame } from "../net/lastGame";
 import type { Side } from "../protocol";
 
 /** GET /battlelog/play/api/active-games/ (서버 battlelog/play_active.py) */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DeckPicker, TimerSelect, type DeckRow } from "./Lobby";
+import { DeckPicker, type DeckRow } from "./DeckPicker";
+import { TimerSelect } from "./Lobby";
 import { getJson, postJson } from "./net/http";
 import { LANGUAGE, plural, seconds as formatSeconds, t } from "./i18n";
 import { playSound } from "./sound/sfx";

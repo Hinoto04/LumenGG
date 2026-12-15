@@ -43,8 +43,9 @@ const backend = process.env.LUMEN_PLAY_SERVER ?? "http://127.0.0.1:8874";
 
 /**
  * vite build --mode django: Django가 /battlelog/play/에서 제공할 번들을 LumenGG/static/play/에 만든다.
- * 템플릿(templates/battlelog/play.html)이 이름으로 참조하므로 파일 이름에 해시를 붙이지 않는다.
- * 캐시 무효화는 Django의 정적 파일 저장소(collectstatic)가 맡는다.
+ * 템플릿(templates/battlelog/play.html)이 이름으로 참조하므로 play.js·play.css에는 해시를 붙이지 않고,
+ * 템플릿이 파일 수정 시각(?v=)으로 캐시를 무효화한다. 따로 받는 조각(chunks/: 로비, 대전 화면, 언어 사전 등)은
+ * play.js가 상대 경로로 불러와 ?v=가 닿지 않으므로 이름에 내용 해시를 붙인다(lazyChunk.ts가 예전 조각을 못 찾으면 새로 고친다).
  */
 const djangoBuild = {
   base: "/static/play/",
@@ -56,7 +57,10 @@ const djangoBuild = {
       input: path.resolve(__dirname, "src/main.tsx"),
       output: {
         entryFileNames: "play.js",
-        chunkFileNames: "chunks/[name].js",
+        chunkFileNames: "chunks/[name]-[hash].js",
+        // Vite가 동적 import마다 넣는 도우미는 시작 파일(play.js)이 아닌 조각에 둔다. 조각이 play.js에서
+        // 가져오면 ?v= 없는 주소로 play.js가 한 번 더 실행된다(src/main.tsx).
+        manualChunks: (id: string) => (id.includes("vite/preload-helper") ? "preload" : undefined),
         assetFileNames: (asset: { names?: string[] }) =>
           (asset.names ?? []).some((name) => name.endsWith(".css")) ? "play.css" : "assets/[name][extname]",
       },

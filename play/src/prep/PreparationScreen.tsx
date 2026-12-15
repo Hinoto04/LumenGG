@@ -21,7 +21,7 @@ import {
   type ValidationReport,
 } from "./model";
 import { cardCount, t } from "../i18n";
-import { DeckPicker, type DeckRow } from "../Lobby";
+import { DeckPicker, type DeckRow } from "../DeckPicker";
 import { matchScoreText } from "../matchFormat";
 
 const ZONE_LABELS: Record<PrepZone, string> = {

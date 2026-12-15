@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { LANGUAGE, t } from "../i18n";
 import { replayUrl } from "../mode";
 import { getJson } from "../net/http";
-import { RESULT_LABELS, type RecordRow } from "./Replay";
+import { RESULT_LABELS } from "./recordResult";
+import type { RecordRow } from "./Replay";
 
 interface RecordsResponse {
   records: RecordRow[];

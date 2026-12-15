@@ -8,6 +8,7 @@ import { replayUrl, type ReplayTarget } from "../mode";
 import { getJson, postJson } from "../net/http";
 import type { PlayEnvelope, Side } from "../protocol";
 import { usePlay } from "../store";
+import { RESULT_LABELS } from "./recordResult";
 
 /** GET /battlelog/play/api/replays/<token>/ (서버 battlelog/play_records.py) */
 export interface RecordRow {
@@ -49,14 +50,6 @@ interface ReplayData {
   can_publish?: boolean;
   saved?: SavedInfo | null;
 }
-
-export const RESULT_LABELS: Record<RecordRow["result"], string> = {
-  win: t("승리"),
-  loss: t("패배"),
-  draw: t("무승부"),
-  abandoned: t("중단"),
-  playing: t("진행 중"),
-};
 
 /** 자동 재생: 장면 연출이 끝난 뒤 다음 장면까지 쉬는 시간 */
 const AUTOPLAY_PAUSE_MS = 900;
@@ -327,6 +320,3 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /** 리플레이 중에는 보드 조작을 받지 않는다. */
-export function replaySubmit() {
-  usePlay.getState().flash(t("리플레이에서는 행동할 수 없습니다"));
-}
