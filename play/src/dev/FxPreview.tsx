@@ -288,6 +288,29 @@ export function FxPreview() {
     after.state.players[rival]!.fp = 0;
     send(after, [{ type: "fp_changed", actor: rival, payload: { before: fp, after: 0, amount: -fp, source: "effect", source_card_instance_id: mine } }]);
   };
+  /** side의 체력을 amount만큼 바꾼다(회복 +, 피해 -) */
+  const hpChange = (side: Side, amount: number) => {
+    const next = mineAs();
+    const before = Math.max(2000, Number(next.state.players[side]?.hp ?? 0));
+    next.state.players[side]!.hp = before;
+    usePlay.getState().setEnvelope(next);
+    const after = structuredClone(next);
+    after.state.players[side]!.hp = before + amount;
+    send(after, [{ type: "hp_changed", actor: side, payload: { before, after: before + amount, amount, source: "effect", source_card_instance_id: mine } }]);
+  };
+  const flagOn = (key: string) => (envelope.state.players[me]?.passive_state?.[key] as { value?: unknown } | undefined)?.value === true;
+  const toggleFlag = (key: string) => mineAs(undefined, undefined, { [key]: { value: !flagOn(key) } });
+  /** 루멘 존에 핀프 파츠(리볼버 런처)를 하나 둔 판에서 그 파츠를 사이드로 떨어뜨린다 */
+  const partFall = () => {
+    const next = structuredClone(envelope);
+    const player = next.state.players[me]!;
+    const base = (player.zones.battle?.[0] ?? lumen[0]) as Record<string, unknown> | undefined;
+    if (!base) return;
+    const part = { ...base, instance_id: "fx-preview-part", code: "RFS-AT-030", name: "R ARM: 리볼버 런처" } as unknown as (typeof lumen)[number];
+    player.zones.lumen = [...(player.zones.lumen ?? []).filter((card) => card.instance_id !== part.instance_id), part];
+    usePlay.getState().setEnvelope(next);
+    send(next, [{ type: "card_moved", actor: me, payload: { from_player: me, to_player: me, from_zone: "lumen", to_zone: "side", card_instance_id: part.instance_id, card_label: "R ARM: 리볼버 런처" } }]);
+  };
   /** 내 배틀 카드를 그 카드로 바꿔 owner의 루멘 존으로 옮긴다 */
   const toLumen = (code: string, name: string, owner: Side) => {
     const next = mineAs(code, name);
@@ -479,7 +502,65 @@ export function FxPreview() {
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("RFS-AT-025", 6, 100, "핀프")}>
         효과 데미지 6연타(미사일)
       </button>
+      <b className="fx-preview-group">리타 · 루트 · 레브 · 미녕이 · 이오몽</b>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB01-AT-028")}>
+        별의 심판(별똥별 비)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB02-AT-035")}>
+        슈팅스타
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("LMI-AT-006")}>
+        스타라이트
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB01-AT-010", ["hit", "grabbed"])}>
+        하이 볼티지(번개)
+      </button>
+      <button type="button" className={flagOn("charge") ? "is-on" : ""} onClick={() => toggleFlag("charge")}>
+        차지 상태
+      </button>
+      <button type="button" className={flagOn("dark_night") ? "is-on" : ""} onClick={() => toggleFlag("dark_night")}>
+        암야 상태
+      </button>
+      <button type="button" className={flagOn("high_tension") ? "is-on" : ""} onClick={() => toggleFlag("high_tension")}>
+        하이텐션 상태
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB03-AT-006")}>
+        달빛화살
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB02-AT-007")}>
+        설풍비무(눈바람)
+      </button>
+      <button type="button" onClick={partFall}>
+        핀프 파츠 떨어짐
+      </button>
+      <b className="fx-preview-group">상태(켜고 끄기)</b>
+      {(
+        [
+          ["blue_flame", "무영 청염"],
+          ["over_limit", "니아 오버 리밋"],
+          ["down_stance", "델피 다운 스탠스"],
+          ["zero_suit", "핀프 제로 슈트"],
+          ["advance_notice", "키스 예고"],
+          ["disaster_one", "요한 디제스터 원"],
+          ["guardian", "리타 가디언"],
+          ["assassin", "리타 어쌔신"],
+          ["paladin", "리타 팔라딘"],
+        ] as const
+      ).map(([key, label]) => (
+        <button key={key} type="button" className={flagOn(key) ? "is-on" : ""} onClick={() => toggleFlag(key)}>
+          {label}
+        </button>
+      ))}
       <b className="fx-preview-group">공통</b>
+      <button type="button" onClick={() => hpChange(me, 500)}>
+        체력 회복
+      </button>
+      <button type="button" onClick={() => hpChange(rival, -1200)}>
+        큰 한 방(1200)
+      </button>
+      <button type="button" onClick={() => send(mineAs(), [{ type: "game_finished", actor: "system", payload: { winner: me, reason: "hp" } }])}>
+        승리(꽃가루)
+      </button>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => breakMine()}>
         브레이크(조각)
       </button>

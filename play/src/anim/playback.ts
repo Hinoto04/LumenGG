@@ -35,6 +35,9 @@ import {
   cardSpot,
   playBeam,
   playCatchRush,
+  playConfetti,
+  playHeal,
+  playHeavyHit,
   playCinder,
   playClaw,
   playDart,
@@ -816,6 +819,12 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       hpRun = repeat ? { side: actor, index: spread } : { side: "", index: 0 };
       // 원인 카드 자리에서 숫자를 크게 띄워 체력으로 날려 보낸다(anim/stats.ts). 원인을 모르면 초상 위에 띄운다.
       const arrive = flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, ...statSource(envelope, payload), speed, spread });
+      // 숫자가 체력에 닿는 순간: 회복이면 게이지에서 빛이 피어오르고, 1000 이상 한 방이면 초상에서 충격파
+      if (speed < 4 && !repeat && spread === 0) {
+        const delay = arrive * Math.max(speed, 1);
+        if (players[actor].hp > before) playHeal(actor, speed, delay);
+        else if (lost >= 1000) playHeavyHit(actor, speed, delay);
+      }
       if (arrive && repeat) return { envelope, ms: spread >= 12 ? HIT_STEP_RUSH_MS : spread >= 6 ? HIT_STEP_FAST_MS : HIT_STEP_MS };
       if (arrive) return { envelope, ms: Math.max(arrive + 350, hitFx) };
       addFloat({ side: actor, text: String(Math.abs(amount)), tone: amount < 0 ? "damage" : "heal" });
@@ -944,6 +953,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     // 처형의 밤으로 특수 승리: 달이 타오르고, 상대 필드 전체를 붉은 X자로 벤 뒤 컷인
     case "game_finished": {
       const winner = payload.winner;
+      // 보통 승리: 내가 이겼거나(관전이면 누가 이기든) 꽃가루가 쏟아진다
+      if (payload.reason !== WOLF_EXECUTION_REASON && (winner === "p1" || winner === "p2") && speed < 4 && (winner === me || envelope.role === "viewer")) {
+        playConfetti();
+      }
       if (payload.reason !== WOLF_EXECUTION_REASON || (winner !== "p1" && winner !== "p2")) return { envelope, ms: 0 };
       const night = useExecutionNight.getState();
       night.mark(winner, envelope.state.turn);

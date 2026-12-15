@@ -8,7 +8,7 @@
  */
 
 import { playFxSound } from "../sound/sfx";
-import { along, burst, clearParticles, missile } from "./particles";
+import { along, burst, stream, clearParticles, missile } from "./particles";
 
 export function effectUrl(name: string): string {
   return `${import.meta.env.BASE_URL}effects/${name}.webp`;
@@ -158,17 +158,9 @@ export function playFootGuard(ownId: string | undefined, attackerId: string | un
   // 상대 카드 쪽 가장자리에 세운다(상대가 없으면 화면 위·아래 중 상대 필드 쪽)
   const towardY = attacker ? Math.sign(centerOf(attacker).y - a.y) || -1 : fallback === "me" ? -1 : 1;
   const front = { x: a.x, y: a.y + towardY * own.height * 0.32 };
-  const ripple = sprite({ name: "tao_guard_ripple", x: front.x, y: front.y, width: own.width * 2.6, height: own.width * 2.6, glow: true });
-  ripple.animate(
-    [
-      { opacity: 0, scale: "0.25", rotate: "0deg" },
-      { opacity: 1, scale: "0.8", rotate: "70deg", offset: 0.3 },
-      { opacity: 0.8, scale: "1.15", rotate: "120deg", offset: 0.6 },
-      { opacity: 0, scale: "1.45", rotate: "170deg" },
-    ],
-    { duration: 1100 * k, easing: "ease-out", fill: "forwards" },
-  );
-  remove(ripple, 1150 * k);
+  // 푸른 물결: 고리가 겹겹이 퍼지고 빛 알갱이가 소용돌이친다(파티클)
+  const vmin = Math.min(window.innerWidth, window.innerHeight) / 100;
+  burst("ripple", front.x, front.y, { speed, scale: Math.max(0.6, Math.min(1.5, own.width / (vmin * 9))) });
   at(200 * k, () => burst("guard", front.x, front.y, { speed, scale: 1.2 }));
   const size = own.width * 0.72;
   for (const dir of [-1, 1]) {
@@ -696,6 +688,9 @@ const BURST_PARTICLES: Record<string, string> = {
   viola_dart_crack: "curse",
 };
 
+/** 그림 없이 파티클로만 그리는 것(그림 파일은 남아 있어도 쓰지 않는다) */
+const PARTICLE_ONLY = new Set(["hit_spark", "finf_assemble", "cmyk_notes"]);
+
 /** 카드(없으면 영역) 위에서 그림이 터지듯 커졌다 사라진다. rect를 직접 줄 수도 있다. 했으면 true */
 export function playBurst(name: string, target: string | DOMRect | undefined, fallback: "me" | "opp", speed: number, options: BurstOptions = {}): boolean {
   const rect = typeof target === "string" || target === undefined ? anyCardRect(target) ?? zoneRect(fallback) : target;
@@ -705,8 +700,9 @@ export function playBurst(name: string, target: string | DOMRect | undefined, fa
   const c = centerOf(rect);
   const size = Math.min(rect.width, rect.height * 0.75) * scale;
   const tint = tintFilter(hue);
-  const node = sprite({ name, x: c.x, y: c.y, width: size, height: size, angle: spin ? Math.random() * 360 : 0, glow, className: options.className });
-  node.animate(
+  const imageless = PARTICLE_ONLY.has(name);
+  const node = imageless ? null : sprite({ name, x: c.x, y: c.y, width: size, height: size, angle: spin ? Math.random() * 360 : 0, glow, className: options.className });
+  node?.animate(
     [
       { opacity: 0, scale: "0.3", rotate: "0deg", filter: `${tint} brightness(1.8)` },
       { opacity: 1, scale: "1.05", rotate: spin ? "40deg" : "0deg", filter: `${tint} brightness(1.4)`, offset: 0.25 },
@@ -722,9 +718,10 @@ export function playBurst(name: string, target: string | DOMRect | undefined, fa
     const unit = Math.min(window.innerWidth, window.innerHeight) / 100;
     const scaleBy = Math.max(0.6, Math.min(1.7, size / (unit * 22)));
     const hued = preset === "notes" || preset === "impact" || preset === "holy" ? hue ?? undefined : undefined;
-    at(ms * k * 0.12, () => burst(preset, c.x, c.y, { speed, scale: scaleBy, hue: hued }));
+    // 그림이 없으면 파티클이 그 몫까지 한다(바로, 조금 더 많이)
+    at(imageless ? 0 : ms * k * 0.12, () => burst(preset, c.x, c.y, { speed, scale: scaleBy, hue: hued, amount: imageless ? 1.4 : 1 }));
   }
-  remove(node, ms * k + 60);
+  if (node) remove(node, ms * k + 60);
   return true;
 }
 
@@ -912,6 +909,35 @@ export function playFpScatter(side: string, speed: number, delayMs = 0) {
   if (!element) return;
   const c = centerOf(element.getBoundingClientRect());
   burst("fpScatter", c.x, c.y, { speed, delay: delayMs });
+}
+
+function portraitSpot(side: string, selector: string): DOMRect | null {
+  const element = [...document.querySelectorAll<HTMLElement>(`.portrait.side-${side} ${selector}`)].find(
+    (node) => node.getBoundingClientRect().width > 0 && !node.closest(".move-layer, .fx-layer"),
+  );
+  return element?.getBoundingClientRect() ?? null;
+}
+
+/** 체력 회복: 체력 게이지에서 초록·금빛 알갱이가 피어오른다 */
+export function playHeal(side: string, speed: number, delayMs = 0) {
+  const rect = portraitSpot(side, ".hp-bar");
+  if (!rect) return;
+  for (const k of [0.25, 0.5, 0.75]) burst("heal", rect.left + rect.width * k, rect.top + rect.height / 2, { speed, delay: delayMs, scale: 0.8, amount: 0.6 });
+}
+
+/** 큰 한 방(1000 이상): 초상 얼굴에서 충격파와 파편 */
+export function playHeavyHit(side: string, speed: number, delayMs = 0) {
+  const rect = portraitSpot(side, ".portrait-face");
+  if (!rect) return;
+  const c = centerOf(rect);
+  burst("heavyHit", c.x, c.y, { speed, delay: delayMs });
+}
+
+/** 승리: 화면 위에서 꽃가루가 몇 초 동안 쏟아진다 */
+export function playConfetti(ms = 2600) {
+  const w = window.innerWidth;
+  const stop = stream(() => [{ x: Math.random() * w, y: -10 }, { x: Math.random() * w, y: -10 }], "confetti", 30);
+  window.setTimeout(stop, ms);
 }
 
 /** 화면을 가로지르는 그림(베기·눈보라). sweep이면 왼쪽에서 오른쪽으로 쓸고 지나간다 */

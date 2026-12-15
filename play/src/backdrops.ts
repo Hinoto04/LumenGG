@@ -151,6 +151,11 @@ function entryOf(player: PlayerState, key: string): Record<string, unknown> | un
   return entry && typeof entry === "object" ? (entry as Record<string, unknown>) : undefined;
 }
 
+/** 켜고 꺼지는 패시브 상태가 켜져 있는가 */
+export function stateOn(player: PlayerState, key: string): boolean {
+  return ON.has(entryOf(player, key)?.value);
+}
+
 function countOf(entry: Record<string, unknown>): number {
   const raw = typeof entry.count === "number" ? entry.count : entry.value;
   const value = Number(raw);

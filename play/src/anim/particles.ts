@@ -11,10 +11,11 @@
  *   const stop = stream(() => points, "ember", 3) // 계속 피어오른다(초당 점마다 3개)
  *   missile(a, b, { onHit })                     // 연기 꼬리를 끌며 휘어 날아가 터진다
  *   snowstorm(1800)                              // 화면을 쓸고 지나가는 눈보라
+ *   bolt(a, b)                                   // 번개가 내리꽂힌다
  */
 
 type Rgb = [number, number, number];
-type Shape = "fire" | "glow" | "spark" | "shard" | "flake" | "ring" | "star" | "feather" | "smoke" | "dot";
+type Shape = "fire" | "glow" | "spark" | "shard" | "flake" | "ring" | "star" | "feather" | "smoke" | "dot" | "note" | "heart" | "card";
 
 interface Particle {
   x: number;
@@ -149,6 +150,7 @@ function tick(now: number) {
   last = now;
   emitStreams(dt);
   stepMissiles(dt);
+  stepBolts(dt);
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -159,7 +161,10 @@ function tick(now: number) {
       if (p.delay > 0 || isAdditive(p.shape) !== additive) continue;
       draw(g, p);
     }
-    if (additive) drawMissiles(g);
+    if (additive) {
+      drawMissiles(g);
+      drawBolts(g);
+    }
   }
   g.globalCompositeOperation = "source-over";
   g.globalAlpha = 1;
@@ -184,7 +189,7 @@ function tick(now: number) {
   }
   particles.length = write;
   if (frame) return;
-  if (particles.length || streams.size || missiles.length) frame = requestAnimationFrame(tick);
+  if (particles.length || streams.size || missiles.length || bolts.length) frame = requestAnimationFrame(tick);
   else g.clearRect(0, 0, canvas.width, canvas.height);
 }
 
@@ -314,7 +319,8 @@ function draw(g: CanvasRenderingContext2D, p: Particle) {
       g.beginPath();
       g.ellipse(0, 0, size, size * 0.28, 0, 0, Math.PI * 2);
       g.fill();
-      g.strokeStyle = "rgba(255,255,255,0.8)";
+      // 깃대: 밝은 깃털은 흰 줄, 검은 깃털은 은빛 줄
+      g.strokeStyle = c[0] + c[1] + c[2] < 200 ? "rgba(170,160,200,0.7)" : "rgba(255,255,255,0.8)";
       g.lineWidth = Math.max(0.5, size * 0.06);
       g.beginPath();
       g.moveTo(-size * 1.15, 0);
@@ -328,6 +334,61 @@ function draw(g: CanvasRenderingContext2D, p: Particle) {
       g.beginPath();
       g.arc(x, y, size, 0, Math.PI * 2);
       g.fill();
+      break;
+    }
+    case "note": {
+      // 음표(♪): 기울어진 동그란 머리, 기둥, 깃발. 살짝 흔들리며 떠오른다
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.sin(p.phase + p.age * 4) * 0.25);
+      g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+      g.strokeStyle = g.fillStyle;
+      g.beginPath();
+      g.ellipse(0, size * 0.55, size * 0.42, size * 0.3, -0.45, 0, Math.PI * 2);
+      g.fill();
+      g.lineWidth = Math.max(0.8, size * 0.13);
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(size * 0.36, size * 0.5);
+      g.lineTo(size * 0.36, -size * 0.85);
+      g.quadraticCurveTo(size * 0.9, -size * 0.55, size * 0.75, -size * 0.1);
+      g.stroke();
+      g.restore();
+      const sprite = glowSprite(c);
+      g.globalAlpha = alpha * 0.5;
+      g.drawImage(sprite, x - size, y - size, size * 2, size * 2);
+      break;
+    }
+    case "card": {
+      // 빈 카드 조각(키스 예고장): 뒤집히듯 가로로 줄었다 늘며 팔랑인다
+      g.save();
+      g.translate(x, y);
+      g.rotate(p.rot);
+      g.scale(Math.cos(p.phase + p.age * 5), 1);
+      g.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},0.35)`;
+      g.strokeStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+      g.lineWidth = Math.max(0.6, size * 0.1);
+      g.beginPath();
+      g.roundRect(-size * 0.5, -size * 0.72, size, size * 1.44, size * 0.12);
+      g.fill();
+      g.stroke();
+      g.restore();
+      break;
+    }
+    case "heart": {
+      g.save();
+      g.translate(x, y);
+      g.rotate(Math.sin(p.phase + p.age * 2.5) * 0.3);
+      g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+      g.beginPath();
+      g.moveTo(0, size * 0.75);
+      g.bezierCurveTo(-size * 1.1, 0, -size * 0.55, -size * 0.85, 0, -size * 0.3);
+      g.bezierCurveTo(size * 0.55, -size * 0.85, size * 1.1, 0, 0, size * 0.75);
+      g.fill();
+      g.restore();
+      const sprite = glowSprite(c);
+      g.globalAlpha = alpha * 0.45;
+      g.drawImage(sprite, x - size, y - size, size * 2, size * 2);
       break;
     }
   }
@@ -494,7 +555,9 @@ const PRESETS: Record<string, Spec[]> = {
   ],
   /** 음표·색(CMYK): 색 별빛이 흩어진다(hue로 물든다) */
   notes: [
-    { shape: "star", count: 14, speed: [14, 44], life: [0.6, 1.1], size: [0.9, 1.7], sizeEnd: [0.2, 0.3], colors: [[WHITE, [255, 120, 220]]], g: -6, drag: 2.2, spin: 3 },
+    { shape: "note", count: 12, speed: [14, 40], life: [0.8, 1.3], size: [1.4, 2.4], sizeEnd: [0.9, 1.4], colors: [[WHITE, [255, 120, 220]]], g: -18, drag: 2.2, wobble: 0.6 },
+    { shape: "star", count: 6, speed: [14, 44], life: [0.5, 0.9], size: [0.8, 1.3], sizeEnd: [0.2, 0.3], colors: [[WHITE, [255, 120, 220]]], drag: 2.4, spin: 3 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.4, 0.45], size: [2, 2], sizeEnd: [16, 18], colors: [[WHITE, [255, 120, 220]]], alpha: 0.7 },
     { shape: "glow", count: 14, speed: [8, 30], life: [0.6, 1.2], size: [0.6, 1.1], sizeEnd: [0.1, 0.2], colors: [[WHITE, [255, 120, 220]]], g: -10, drag: 2, wobble: 0.8 },
   ],
   /** 도장(미녕이): 잉크 방울이 튀고 분홍 별 */
@@ -552,6 +615,186 @@ const PRESETS: Record<string, Spec[]> = {
   kindle: [
     { shape: "glow", count: 1, speed: [0, 0], life: [0.2, 0.22], size: [3, 3], sizeEnd: [7, 8], colors: [[FIRE_HOT, FIRE]], alpha: 0.9 },
     { shape: "glow", count: 8, speed: [8, 22], life: [0.4, 0.8], size: [0.3, 0.6], sizeEnd: [0.05, 0.1], colors: [[FIRE_HOT, FIRE]], g: -20, drag: 2 },
+  ],
+  /** CMYK 흰색(K) 음표: 색을 입히지 않은 은빛 */
+  notesMono: [
+    { shape: "note", count: 12, speed: [14, 40], life: [0.8, 1.3], size: [1.4, 2.4], sizeEnd: [0.9, 1.4], colors: [[WHITE, [200, 210, 230]]], g: -18, drag: 2.2, wobble: 0.6 },
+    { shape: "star", count: 6, speed: [14, 44], life: [0.5, 0.9], size: [0.8, 1.3], sizeEnd: [0.2, 0.3], colors: [[WHITE, [210, 220, 240]]], drag: 2.4, spin: 3 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.4, 0.45], size: [2, 2], sizeEnd: [16, 18], colors: [[WHITE, [190, 200, 220]]], alpha: 0.6 },
+  ],
+  /** 타오 방어 물결: 푸른 고리가 겹겹이 퍼지고 물방울 같은 빛이 소용돌이친다 */
+  ripple: [
+    { shape: "ring", count: 3, speed: [0, 0], life: [0.55, 0.7], size: [3, 4], sizeEnd: [20, 26], colors: [[[220, 245, 255], [80, 170, 255]]], alpha: 0.85, stagger: 0.3 },
+    { shape: "glow", count: 22, speed: [14, 34], life: [0.5, 0.9], size: [0.5, 0.9], sizeEnd: [0.1, 0.2], colors: [[WHITE, [90, 180, 255]]], drag: 1.6, wobble: 1.2, jitter: 3 },
+    { shape: "spark", count: 12, speed: [30, 60], life: [0.3, 0.5], size: [0.25, 0.4], colors: [[WHITE, [140, 210, 255]]], drag: 3, trail: 0.05 },
+  ],
+  /** 매혹(비올라): 분홍 연기와 하트가 피어오른다(계속 뿜는다) */
+  charm: [
+    { shape: "smoke", count: 1, speed: [3, 8], life: [1.2, 1.9], size: [1.6, 2.4], sizeEnd: [4, 5.5], colors: [[[255, 150, 210], [160, 60, 150]]], g: -9, drag: 1.2, wobble: 0.8, jitter: 1.6, alpha: 0.5 },
+    { shape: "heart", count: 1, speed: [3, 8], life: [1, 1.6], size: [0.8, 1.3], sizeEnd: [0.3, 0.5], colors: [[[255, 220, 240], [255, 90, 170]]], g: -12, drag: 1.4, wobble: 0.7, jitter: 1.2, alpha: 0.9 },
+  ],
+  /** 차지(루트): 카드 둘레에 튀는 전기 불티(계속 뿜는다) */
+  volt: [
+    { shape: "spark", count: 1, speed: [25, 70], life: [0.08, 0.18], size: [0.18, 0.32], colors: [[WHITE, [120, 220, 255]], [WHITE, [255, 240, 140]]], drag: 6, trail: 0.06 },
+    { shape: "glow", count: 1, speed: [0, 4], life: [0.12, 0.2], size: [0.6, 1.1], sizeEnd: [0.2, 0.3], colors: [[WHITE, [90, 190, 255]]], alpha: 0.7 },
+  ],
+  /** 번개가 닿은 자리 */
+  voltHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.16, 0.18], size: [7, 8], sizeEnd: [16, 18], colors: [[WHITE, [120, 210, 255]]], alpha: 0.95 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.3, 0.34], size: [2, 2], sizeEnd: [16, 18], colors: [[WHITE, [120, 210, 255]]], alpha: 0.8 },
+    { shape: "spark", count: 30, speed: [50, 140], life: [0.15, 0.35], size: [0.25, 0.45], colors: [[WHITE, [130, 220, 255]], [WHITE, [255, 240, 150]]], drag: 4, trail: 0.05 },
+  ],
+  /** 암야(레브): 검은 깃털이 내려앉고 보랏빛 그림자가 피어오른다(계속 뿜는다) */
+  night: [
+    { shape: "feather", count: 1, speed: [4, 10], life: [2.2, 3.4], size: [0.9, 1.5], colors: [[[110, 90, 150], [45, 34, 70]]], g: 6, drag: 1.4, spin: 1.2, wobble: 1.2, alpha: 0.9, jitter: 1 },
+    { shape: "smoke", count: 1, speed: [2, 6], life: [1.6, 2.4], size: [3, 4], sizeEnd: [7, 9], colors: [[[60, 30, 90], [15, 8, 25]]], g: -5, drag: 1, wobble: 1, alpha: 0.35 },
+  ],
+  /** 암야가 켜짐: 검은 깃털이 확 흩어지고 보랏빛 고리 */
+  nightBurst: [
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.45, 0.5], size: [3, 3], sizeEnd: [24, 28], colors: [[[200, 160, 255], [90, 40, 160]]], alpha: 0.7 },
+    { shape: "feather", count: 26, speed: [20, 60], life: [1, 1.8], size: [1, 1.8], colors: [[[120, 98, 165], [40, 30, 64]]], g: 24, drag: 2, spin: 4, wobble: 0.8, alpha: 0.95 },
+    { shape: "smoke", count: 10, speed: [8, 22], life: [1, 1.6], size: [3, 4], sizeEnd: [8, 10], colors: [[[70, 35, 110], [15, 8, 25]]], drag: 1.6, alpha: 0.5 },
+  ],
+  /** 하이텐션(미녕이): 분홍·금빛 반짝임이 깜박인다(계속 뿜는다) */
+  tension: [
+    { shape: "star", count: 1, speed: [2, 8], life: [0.5, 0.9], size: [0.7, 1.3], sizeEnd: [0.1, 0.2], colors: [[WHITE, [255, 120, 190]], [WHITE, [255, 210, 110]]], g: -8, drag: 2, spin: 2 },
+  ],
+  /** 하이텐션이 켜짐 */
+  tensionBurst: [
+    { shape: "star", count: 22, speed: [20, 60], life: [0.6, 1.1], size: [1, 1.9], sizeEnd: [0.2, 0.3], colors: [[WHITE, [255, 120, 190]], [WHITE, [255, 210, 110]]], drag: 2.4, spin: 3 },
+    { shape: "heart", count: 8, speed: [12, 32], life: [0.8, 1.3], size: [0.8, 1.3], sizeEnd: [0.4, 0.6], colors: [[[255, 230, 245], [255, 90, 170]]], g: -14, drag: 2, wobble: 0.6 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.4, 0.45], size: [2, 2], sizeEnd: [20, 22], colors: [[WHITE, [255, 130, 200]]], alpha: 0.7 },
+  ],
+  /** 서리(부쿠키): 카드 둘레에 반짝이는 얼음 알갱이와 냉기(계속 뿜는다) */
+  frost: [
+    { shape: "star", count: 1, speed: [0, 3], life: [0.5, 1], size: [0.4, 0.8], sizeEnd: [0.1, 0.2], colors: [[WHITE, ICE]], spin: 1, alpha: 0.9 },
+    { shape: "smoke", count: 1, speed: [2, 6], life: [1.2, 1.8], size: [1.2, 1.8], sizeEnd: [3, 4], colors: [[[200, 240, 255], [120, 190, 255]]], g: 6, drag: 1.2, alpha: 0.22 },
+  ],
+  /** 별똥별 꼬리(리타): 금빛 별가루 */
+  stardust: [
+    { shape: "glow", count: 1, speed: [2, 8], life: [0.25, 0.45], size: [1.2, 1.8], sizeEnd: [0.2, 0.4], colors: [[WHITE, GOLD]], drag: 3 },
+    { shape: "star", count: 1, speed: [4, 14], life: [0.4, 0.8], size: [0.5, 0.9], sizeEnd: [0.1, 0.2], colors: [[WHITE, GOLD], [WHITE, [200, 220, 255]]], g: 10, drag: 2, spin: 3 },
+  ],
+  /** 별똥별이 떨어진 자리 */
+  starHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.2, 0.22], size: [6, 7], sizeEnd: [16, 18], colors: [[WHITE, GOLD]], alpha: 0.95 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.35, 0.4], size: [2, 2], sizeEnd: [16, 18], colors: [[WHITE, GOLD]], alpha: 0.8 },
+    { shape: "star", count: 12, speed: [30, 80], life: [0.4, 0.8], size: [0.8, 1.5], sizeEnd: [0.2, 0.3], colors: [[WHITE, GOLD], [WHITE, [190, 215, 255]]], drag: 2.6, spin: 4 },
+    { shape: "spark", count: 16, speed: [50, 120], life: [0.2, 0.4], size: [0.25, 0.45], colors: [[WHITE, GOLD]], g: 50, drag: 3, trail: 0.04 },
+  ],
+  /** 별빛 반짝임(스타라이트) */
+  starlight: [
+    { shape: "star", count: 16, speed: [16, 50], life: [0.6, 1.1], size: [1, 2], sizeEnd: [0.2, 0.3], colors: [[WHITE, GOLD], [WHITE, [190, 215, 255]]], drag: 2.4, spin: 3, jitter: 2 },
+    { shape: "glow", count: 12, speed: [6, 24], life: [0.6, 1.1], size: [0.5, 1], sizeEnd: [0.1, 0.2], colors: [[[255, 250, 220], GOLD]], g: -12, drag: 2, wobble: 0.6, jitter: 3 },
+  ],
+  /** 달빛 화살 꼬리(미녕이) */
+  moonTrail: [
+    { shape: "glow", count: 1, speed: [1, 5], life: [0.2, 0.35], size: [1, 1.5], sizeEnd: [0.2, 0.4], colors: [[WHITE, [140, 190, 255]]], drag: 3 },
+    { shape: "spark", count: 1, speed: [6, 18], life: [0.25, 0.45], size: [0.15, 0.28], colors: [[WHITE, [170, 210, 255]]], drag: 2.5, trail: 0.05, alpha: 0.8 },
+  ],
+  /** 달빛 화살이 꽂힌 자리 */
+  moonHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.18, 0.2], size: [5, 6], sizeEnd: [13, 14], colors: [[WHITE, [140, 190, 255]]], alpha: 0.95 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.32, 0.36], size: [2, 2], sizeEnd: [13, 14], colors: [[WHITE, [150, 200, 255]]], alpha: 0.8 },
+    { shape: "star", count: 8, speed: [24, 60], life: [0.4, 0.7], size: [0.7, 1.2], sizeEnd: [0.1, 0.2], colors: [[WHITE, [170, 205, 255]], [WHITE, [255, 200, 225]]], drag: 2.6, spin: 3 },
+  ],
+  /** 설풍비무(이오몽): 눈바람 한 줄기(along으로 뿌린다) */
+  gust: [
+    { shape: "flake", count: 1, speed: [40, 90], life: [0.5, 0.9], size: [0.5, 1], colors: [[WHITE, ICE]], drag: 1.6, spin: 4, wobble: 0.6, spread: 24, jitter: 3 },
+    { shape: "spark", count: 1, speed: [70, 130], life: [0.2, 0.4], size: [0.2, 0.32], colors: [[WHITE, [180, 230, 255]]], drag: 2.4, trail: 0.08, spread: 10, jitter: 3, alpha: 0.85 },
+    { shape: "smoke", count: 1, speed: [20, 40], life: [0.5, 0.8], size: [1.6, 2.4], sizeEnd: [4, 5], colors: [[[230, 245, 255], [160, 200, 240]]], drag: 2, jitter: 3, alpha: 0.2 },
+  ],
+  /** 파츠가 떨어짐(핀프): 쇳조각과 불티 */
+  scrap: [
+    { shape: "shard", count: 14, speed: [20, 60], life: [0.6, 1], size: [0.6, 1.3], colors: [[[200, 210, 225], [90, 100, 115]], [[160, 170, 185], [60, 66, 80]]], g: 140, drag: 1.2, spin: 10, jitter: 2 },
+    { shape: "spark", count: 18, speed: [50, 130], life: [0.25, 0.55], size: [0.25, 0.45], colors: [[WHITE, [255, 200, 80]]], g: 150, drag: 1.6, trail: 0.05 },
+    { shape: "smoke", count: 5, speed: [4, 12], life: [0.8, 1.2], size: [1.8, 2.4], sizeEnd: [4, 5.5], colors: [[[140, 140, 150], [60, 60, 66]]], g: -6, drag: 1.6, alpha: 0.4, stagger: 0.06 },
+  ],
+  /** 청염(무영): 차가운 푸른 도깨비불이 피어오른다(계속 뿜는다) */
+  blueFlame: [
+    { shape: "fire", count: 1, speed: [5, 10], life: [0.45, 0.8], size: [1.8, 2.6], sizeEnd: [0.3, 0.5], colors: [[[220, 250, 255], [40, 120, 255]], [[170, 230, 255], [20, 70, 200]]], g: -36, drag: 2.4, wobble: 0.4, angle: -90, spread: 16, jitter: 0.4 },
+    { shape: "glow", count: 1, speed: [4, 10], life: [0.8, 1.4], size: [0.3, 0.5], sizeEnd: [0.1, 0.15], colors: [[WHITE, [90, 190, 255]]], g: -14, drag: 1.4, wobble: 0.8, alpha: 0.8 },
+  ],
+  /** 청염이 켜짐: 푸른 불길이 확 일고 까치 깃털이 흩어진다 */
+  blueFlameBurst: [
+    { shape: "fire", count: 26, speed: [16, 44], life: [0.4, 0.8], size: [1.6, 2.6], sizeEnd: [0.3, 0.5], colors: [[[220, 250, 255], [40, 120, 255]]], g: -40, drag: 2.4, angle: -90, spread: 70, jitter: 2 },
+    { shape: "feather", count: 6, speed: [14, 34], life: [1.2, 1.8], size: [1, 1.5], colors: [[[235, 245, 255], [120, 170, 230]], [[60, 70, 95], [30, 34, 50]]], g: 14, drag: 2, spin: 3, wobble: 0.8 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.45, 0.5], size: [3, 3], sizeEnd: [20, 22], colors: [[WHITE, [70, 160, 255]]], alpha: 0.7 },
+  ],
+  /** 오버 리밋(니아): 넘치는 힘이 청록·분홍 조각과 불티로 터져 나온다(계속 뿜는다) */
+  overload: [
+    { shape: "spark", count: 1, speed: [40, 90], life: [0.2, 0.4], size: [0.2, 0.35], colors: [[WHITE, [80, 240, 255]], [WHITE, [255, 120, 210]]], drag: 3, trail: 0.06 },
+    { shape: "shard", count: 1, speed: [16, 40], life: [0.4, 0.7], size: [0.4, 0.7], colors: [[[200, 255, 255], [60, 200, 255]]], drag: 2, spin: 8, alpha: 0.8 },
+  ],
+  overloadBurst: [
+    { shape: "ring", count: 3, speed: [0, 0], life: [0.4, 0.55], size: [2, 3], sizeEnd: [20, 26], colors: [[WHITE, [80, 240, 255]], [WHITE, [255, 120, 210]]], alpha: 0.8, stagger: 0.18 },
+    { shape: "spark", count: 36, speed: [60, 150], life: [0.25, 0.5], size: [0.25, 0.45], colors: [[WHITE, [80, 240, 255]], [WHITE, [255, 120, 210]]], drag: 3, trail: 0.06 },
+    { shape: "shard", count: 14, speed: [30, 80], life: [0.5, 0.9], size: [0.6, 1.1], colors: [[[220, 255, 255], [60, 200, 255]]], drag: 2, spin: 10 },
+  ],
+  /** 다운 스탠스(델피): 바닥을 스치는 주황 먼지(계속 뿜는다, 좌우로) */
+  dust: [
+    { shape: "smoke", count: 1, speed: [10, 26], life: [0.8, 1.3], size: [1.4, 2], sizeEnd: [3.5, 5], colors: [[[255, 190, 110], [150, 80, 30]]], g: -3, drag: 1.6, angle: 180, spread: 12, alpha: 0.42 },
+    { shape: "smoke", count: 1, speed: [10, 26], life: [0.8, 1.3], size: [1.4, 2], sizeEnd: [3.5, 5], colors: [[[255, 190, 110], [150, 80, 30]]], g: -3, drag: 1.6, angle: 0, spread: 12, alpha: 0.42 },
+    { shape: "glow", count: 1, speed: [16, 40], life: [0.5, 0.9], size: [0.25, 0.45], sizeEnd: [0.1, 0.15], colors: [[[255, 230, 170], [255, 140, 40]]], g: -10, drag: 2, alpha: 0.9 },
+  ],
+  /** 다운 스탠스가 켜짐: 낮은 충격파가 양옆으로 바닥을 쓸고 간다 */
+  stanceBurst: [
+    { shape: "spark", count: 18, speed: [80, 160], life: [0.25, 0.45], size: [0.3, 0.5], colors: [[WHITE, [255, 160, 60]]], drag: 3, trail: 0.1, angle: 0, spread: 8 },
+    { shape: "spark", count: 18, speed: [80, 160], life: [0.25, 0.45], size: [0.3, 0.5], colors: [[WHITE, [255, 160, 60]]], drag: 3, trail: 0.1, angle: 180, spread: 8 },
+    { shape: "smoke", count: 12, speed: [20, 60], life: [0.7, 1.1], size: [2, 3], sizeEnd: [5, 7], colors: [[[255, 190, 110], [150, 80, 30]]], drag: 2.2, angle: -90, spread: 80, alpha: 0.4 },
+  ],
+  /** 제로 슈트(핀프): 장갑이 벗겨진 기체에서 붉은 경고 빛과 불티(계속 뿜는다) */
+  exposed: [
+    { shape: "glow", count: 1, speed: [0, 3], life: [0.4, 0.7], size: [2, 3], sizeEnd: [3.5, 4.5], colors: [[[255, 90, 80], [160, 20, 20]]], alpha: 0.6 },
+    { shape: "spark", count: 1, speed: [30, 70], life: [0.2, 0.4], size: [0.2, 0.32], colors: [[WHITE, [120, 230, 255]], [WHITE, [255, 200, 80]]], g: 120, drag: 1.6, trail: 0.05 },
+  ],
+  /** 예고(키스): 빈 카드 조각이 꽃잎처럼 팔랑이며 내려앉는다(계속 뿜는다) */
+  notice: [
+    { shape: "card", count: 1, speed: [4, 10], life: [2, 3], size: [1.2, 1.8], colors: [[[255, 140, 230], [200, 60, 180]], [[235, 240, 255], [170, 180, 210]]], g: 6, drag: 1.4, spin: 1.2, wobble: 1.4 },
+    { shape: "glow", count: 1, speed: [2, 6], life: [0.6, 1], size: [0.3, 0.5], sizeEnd: [0.1, 0.15], colors: [[WHITE, [255, 150, 230]]], g: 4, drag: 2, alpha: 0.8 },
+  ],
+  noticeBurst: [
+    { shape: "card", count: 16, speed: [20, 60], life: [1.2, 2], size: [1.4, 2.2], colors: [[[255, 140, 230], [200, 60, 180]], [[235, 240, 255], [170, 180, 210]]], g: 18, drag: 2, spin: 3, wobble: 0.8 },
+    { shape: "star", count: 12, speed: [20, 60], life: [0.5, 0.9], size: [0.8, 1.4], sizeEnd: [0.2, 0.3], colors: [[WHITE, [255, 150, 230]], [WHITE, [210, 220, 255]]], drag: 2.4, spin: 3 },
+  ],
+  /** 디제스터 원(요한): 보랏빛 불길한 별똥이 비스듬히 떨어진다(계속 뿜는다) */
+  omen: [
+    { shape: "spark", count: 1, speed: [40, 70], life: [0.5, 0.9], size: [0.18, 0.3], colors: [[[255, 240, 190], [150, 80, 220]]], drag: 0.4, trail: 0.12, angle: 115, spread: 6, alpha: 0.9 },
+    { shape: "glow", count: 1, speed: [1, 4], life: [1, 1.6], size: [1.6, 2.4], sizeEnd: [3, 4], colors: [[[150, 80, 220], [60, 20, 100]]], g: -4, drag: 1, alpha: 0.25 },
+  ],
+  omenBurst: [
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.5, 0.55], size: [3, 3], sizeEnd: [24, 26], colors: [[[255, 240, 190], [150, 80, 220]]], alpha: 0.8 },
+    { shape: "spark", count: 26, speed: [60, 140], life: [0.3, 0.6], size: [0.25, 0.4], colors: [[[255, 240, 190], [150, 80, 220]]], drag: 2.4, trail: 0.08 },
+    { shape: "glow", count: 8, speed: [10, 30], life: [0.8, 1.2], size: [2, 3], sizeEnd: [4, 5], colors: [[[160, 90, 230], [60, 20, 100]]], drag: 2, alpha: 0.4 },
+  ],
+  /** 레기온 축복(리타)이 켜짐: 가디언 금빛 방패 고리 */
+  legionGuardian: [
+    { shape: "ring", count: 2, speed: [0, 0], life: [0.5, 0.6], size: [3, 4], sizeEnd: [18, 22], colors: [[WHITE, GOLD]], alpha: 0.85, stagger: 0.15 },
+    { shape: "glow", count: 18, speed: [14, 40], life: [0.6, 1], size: [0.5, 0.9], sizeEnd: [0.1, 0.2], colors: [[WHITE, GOLD]], drag: 2, implode: true },
+    { shape: "star", count: 8, speed: [20, 50], life: [0.5, 0.8], size: [1, 1.6], sizeEnd: [0.2, 0.3], colors: [[WHITE, GOLD]], drag: 2.4, spin: 3 },
+  ],
+  /** 어쌔신: 붉은 낫날 자국과 검은 연기 */
+  legionAssassin: [
+    { shape: "spark", count: 16, speed: [90, 170], life: [0.15, 0.3], size: [0.35, 0.55], colors: [[WHITE, [255, 60, 80]]], drag: 4, trail: 0.12, angle: 35, spread: 10 },
+    { shape: "spark", count: 16, speed: [90, 170], life: [0.15, 0.3], size: [0.35, 0.55], colors: [[WHITE, [255, 60, 80]]], drag: 4, trail: 0.12, angle: 145, spread: 10 },
+    { shape: "smoke", count: 8, speed: [8, 20], life: [0.8, 1.2], size: [2.4, 3], sizeEnd: [5, 6], colors: [[[60, 20, 30], [15, 5, 10]]], drag: 1.6, alpha: 0.5 },
+  ],
+  /** 팔라딘: 위로 솟는 성스러운 빛과 깃털 */
+  legionPaladin: [
+    { shape: "glow", count: 22, speed: [30, 70], life: [0.5, 0.9], size: [0.6, 1.1], sizeEnd: [0.1, 0.2], colors: [[WHITE, [255, 240, 180]]], drag: 1.6, angle: -90, spread: 20, jitter: 3 },
+    { shape: "feather", count: 8, speed: [12, 30], life: [1.2, 1.8], size: [1, 1.5], colors: [[WHITE, [255, 236, 190]]], g: 10, drag: 2, spin: 2, wobble: 0.8 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.45, 0.5], size: [3, 3], sizeEnd: [18, 20], colors: [[WHITE, [255, 236, 170]]], alpha: 0.8 },
+  ],
+  /** 승리: 금빛·여러 색 꽃가루가 쏟아진다(위에서 뿌린다) */
+  confetti: [
+    { shape: "card", count: 1, speed: [10, 40], life: [2.2, 3.2], size: [0.6, 1], colors: [[[255, 220, 110], GOLD], [[255, 130, 190], [220, 60, 140]], [[130, 220, 255], [60, 140, 230]], [[180, 255, 170], [70, 190, 90]]], g: 30, drag: 1.4, spin: 6, wobble: 1.2, angle: 90, spread: 50 },
+    { shape: "star", count: 1, speed: [10, 30], life: [1, 1.6], size: [0.8, 1.4], sizeEnd: [0.2, 0.3], colors: [[WHITE, GOLD]], g: 20, drag: 2, spin: 3, angle: 90, spread: 60 },
+  ],
+  /** 큰 한 방(1000 이상): 초상에서 충격파와 파편 */
+  heavyHit: [
+    { shape: "ring", count: 2, speed: [0, 0], life: [0.35, 0.45], size: [2, 2], sizeEnd: [18, 24], colors: [[WHITE, [255, 120, 80]]], alpha: 0.85, stagger: 0.08 },
+    { shape: "shard", count: 14, speed: [40, 100], life: [0.4, 0.7], size: [0.6, 1.1], colors: [[[255, 230, 210], [200, 70, 50]]], g: 80, drag: 1.8, spin: 10 },
+    { shape: "spark", count: 20, speed: [70, 150], life: [0.2, 0.4], size: [0.25, 0.45], colors: [[WHITE, [255, 160, 90]]], drag: 3, trail: 0.05 },
   ],
   /** 미사일 착탄: 작은 폭발 */
   blast: [
@@ -844,6 +1087,125 @@ function drawMissiles(g: CanvasRenderingContext2D) {
   }
 }
 
+// ---------------------------------------------------------------------------- 번개
+
+interface Bolt {
+  paths: { x: number; y: number }[][];
+  life: number;
+  age: number;
+  delay: number;
+  ts: number;
+  width: number;
+  glow: Rgb;
+  b: { x: number; y: number };
+  hit: boolean;
+  onHit?: () => void;
+}
+
+const bolts: Bolt[] = [];
+
+/** a→b를 가운데 점 밀기로 꺾은 번개 줄기 */
+function jagged(a: { x: number; y: number }, b: { x: number; y: number }, roughness: number, depth: number) {
+  let points = [a, b];
+  let spread = Math.hypot(b.x - a.x, b.y - a.y) * roughness;
+  for (let d = 0; d < depth; d++) {
+    const next = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i - 1];
+      const q = points[i];
+      const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const off = rand(-spread, spread);
+      next.push({ x: (p.x + q.x) / 2 - ((q.y - p.y) / len) * off, y: (p.y + q.y) / 2 + ((q.x - p.x) / len) * off }, q);
+    }
+    points = next;
+    spread *= 0.5;
+  }
+  return points;
+}
+
+/**
+ * 번개: a에서 b로 꺾이며 내리꽂혀 두 번 번쩍이고, 닿은 자리에서 전기 불티가 튄다. 길이(ms ×1)를 돌려준다.
+ */
+export function bolt(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  options: EmitOptions & { ms?: number; onHit?: () => void; branches?: number } = {},
+): number {
+  if (!surface()) return 0;
+  const ms = options.ms ?? 420;
+  const main = jagged(a, b, 0.22, 6);
+  const paths = [main];
+  // 줄기 중간에서 갈라지는 잔가지
+  for (let i = 0; i < (options.branches ?? 3); i++) {
+    const from = main[Math.floor(rand(0.2, 0.75) * main.length)];
+    const angle = Math.atan2(b.y - a.y, b.x - a.x) + rand(-0.9, 0.9);
+    const len = Math.hypot(b.x - a.x, b.y - a.y) * rand(0.15, 0.35);
+    paths.push(jagged(from, { x: from.x + Math.cos(angle) * len, y: from.y + Math.sin(angle) * len }, 0.3, 4));
+  }
+  bolts.push({
+    paths,
+    life: ms / 1000,
+    age: 0,
+    delay: (options.delay ?? 0) / 1000,
+    ts: Math.max(1, options.speed ?? 1),
+    width: unit() * 0.55 * (options.scale ?? 1),
+    glow: options.hue == null ? [120, 200, 255] : hsl(options.hue, 1, 0.65),
+    b,
+    hit: false,
+    onHit: options.onHit,
+  });
+  start();
+  return ms;
+}
+
+function stepBolts(dt: number) {
+  let write = 0;
+  for (const item of bolts) {
+    const step = dt * item.ts;
+    if (item.delay > 0) {
+      item.delay -= step;
+      bolts[write++] = item;
+      continue;
+    }
+    item.age += step;
+    if (!item.hit) {
+      item.hit = true;
+      burst("voltHit", item.b.x, item.b.y, { speed: item.ts, scale: item.width / (unit() * 0.55) });
+      item.onHit?.();
+    }
+    if (item.age < item.life) bolts[write++] = item;
+  }
+  bolts.length = write;
+}
+
+function drawBolts(g: CanvasRenderingContext2D) {
+  for (const item of bolts) {
+    if (item.delay > 0) continue;
+    const t = item.age / item.life;
+    // 번쩍 → 잠깐 꺼짐 → 다시 번쩍 → 사그라짐
+    const flash = t < 0.18 ? 1 : t < 0.3 ? 0.25 : t < 0.45 ? 0.95 : Math.max(0, 1 - (t - 0.45) / 0.55);
+    const flicker = flash * (0.75 + Math.random() * 0.25);
+    const [r, gg, bb] = item.glow;
+    item.paths.forEach((path, index) => {
+      const thin = index ? 0.5 : 1;
+      for (const [width, color, a] of [
+        [item.width * 7 * thin, `rgb(${r},${gg},${bb})`, 0.18],
+        [item.width * 2.6 * thin, `rgb(${r},${gg},${bb})`, 0.6],
+        [item.width * thin, "#ffffff", 1],
+      ] as const) {
+        g.globalAlpha = flicker * a;
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.lineJoin = "round";
+        g.lineCap = "round";
+        g.beginPath();
+        path.forEach((point, i) => (i ? g.lineTo(point.x, point.y) : g.moveTo(point.x, point.y)));
+        g.stroke();
+      }
+    });
+  }
+}
+
 // ---------------------------------------------------------------------------- 계속 뿜기
 
 interface Stream {
@@ -886,6 +1248,7 @@ function emitStreams(dt: number) {
 }
 
 export function clearParticles() {
+  bolts.length = 0;
   particles.length = 0;
   missiles.length = 0;
   if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);

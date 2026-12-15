@@ -9,6 +9,7 @@ import { Card } from "./Card";
 import { dragPlan, insideSource, targetAt } from "../dragMoves";
 import { isManual, submitAction, useLive } from "../net/live";
 import { ClockBadge } from "./Clock";
+import { CharmSmoke } from "./CharmSmoke";
 import { ManualDock, manualStatusText } from "./Manual";
 import { PracticeDock } from "./Practice";
 import { useCompact } from "./Selection";
@@ -24,7 +25,6 @@ import {
 import { Floats } from "./FxLayer";
 import { PassiveBackdrop } from "./PassiveBackdrop";
 import { traitsNegated } from "../backdrops";
-import { effectUrl } from "../anim/boardFx";
 import { playFxSound } from "../sound/sfx";
 import { ZoneDock, pileMovable } from "./ZoneDock";
 import { UsableTray } from "./UsableTray";
@@ -547,9 +547,7 @@ function Piles({
               <Card card={shown[0]} size="mini" {...handlers(shown[0], index)} />
               {/* 매혹: 서로의 특성이 무효인 동안 카드는 흑백, 위로 하트 연기가 피어오른다 */}
               {zone === "passive" && negated && cardFx && (
-                <span className="pile-charm" role="img" aria-label={t("특성 무효")}>
-                  <img src={effectUrl("viola_charm_smoke")} alt="" draggable={false} />
-                </span>
+                <CharmSmoke />
               )}
               <span className="pile-label">{ZONE_LABELS[zone]}</span>
             </div>

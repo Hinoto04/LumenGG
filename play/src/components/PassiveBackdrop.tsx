@@ -18,6 +18,7 @@ import {
 } from "../backdrops";
 import type { PlayerState, Side } from "../protocol";
 import { playFxSound } from "../sound/sfx";
+import { StateAuras } from "./StateAuras";
 
 /**
  * 필드가 이 비율(가로/세로)보다 좁으면 「세로 화면」으로 본다. 휴대폰 세로는 약 1.3, 가로·PC는 5 이상.
@@ -58,6 +59,7 @@ export function PassiveBackdrop({ player, side, turn, mine, negated }: { player:
         {enabled && <TaoMarks mode={taoMode(player)} dim={!!negated} />}
         {wolf && <WolfScene wolf={wolf} side={side} dim={!!negated} />}
         {enabled && player.passive_state?.ember != null && <EmberLights count={counterOf(player, "ember", COUNTER_LIMIT)} dim={!!negated} />}
+        {enabled && <StateAuras player={player} mine={!!mine} dim={!!negated} box={ref} />}
         {enabled && Number.isFinite(bondCount) && <BondLights count={Math.max(0, Math.min(BOND_SLOTS, bondCount))} due={bondDue(player)} dim={!!negated} />}
       </div>
       {/* 거미처럼 어두운(불투명) 그림은 screen 합성이면 사라지므로 따로 보통 합성 층에 둔다 */}

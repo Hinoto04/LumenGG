@@ -1,10 +1,12 @@
 import type { BoardCard, PlayEnvelope, Side, VisibleCard } from "../protocol";
 import { later } from "./fx";
 import { cardRectAnywhere, playBurst, playCrawl, playMissile, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "./boardFx";
-import { snowstorm } from "./particles";
+import { along, bolt, burst, missile, snowstorm } from "./particles";
 
 /**
- * 캐릭터 카드 연출 2차(이제벨·린·무영·부쿠키·핀프·미녕이·CMYK). 비올라·타오·울프는 cardFx.ts.
+ * 캐릭터 카드 연출 2차(이제벨·린·무영·부쿠키·핀프·미녕이·CMYK·리타·루트·이오몽). 비올라·타오·울프는 cardFx.ts.
+ * 리타·루트·미녕이 달빛화살·이오몽·핀프 파츠 낙하는 그림 없이 파티클(anim/particles.ts)로만 그린다.
+ * 차지·암야·하이텐션·서리처럼 켜져 있는 동안의 연출은 components/StateAuras.tsx.
  * 요한 홀짝 적중은 공개 배너의 카드 뒤 배경(playback.ts card_guess_resolved)으로만 보인다.
  * 재생기(playback.ts)가 이벤트마다 부르고, 보드 위 그림 연출(boardFx.ts)을 예약한다.
  * 그림은 play/public/effects/(원본·프롬프트: docs/gemini/CARD_EFFECT_IMAGES_BATCH2.md). 없으면 보이지 않을 뿐 진행은 같다.
@@ -34,6 +36,15 @@ const FINF_DRILL = "DFR-AT-040"; // 스핀 드릴: 100을 2~3번
 const FINF_PART = /(^|\s)(R ARM|L ARM|ARM|LEG|OPTION)\s*:/i;
 /** 미녕이 */
 const MINYEONG_MARK = "CB03-AT-002"; // 너 내가 찍었어: 상대 루멘 존으로
+const MINYEONG_ARROW = "CB03-AT-006"; // 달빛화살
+/** 리타 */
+const RITA_JUDGMENT = "CB01-AT-028"; // 별의 심판(얼티밋)
+const RITA_SHOOTING_STAR = "CB02-AT-035"; // 슈팅스타
+const RITA_STARLIGHT = "LMI-AT-006"; // 스타라이트
+/** 루트 */
+const ROOT_HIGH_VOLTAGE = "CB01-AT-010"; // 하이 볼티지
+/** 이오몽 */
+const IOMONG_SNOW_DANCE = "CB02-AT-007"; // 설풍비무
 /** 니아 */
 
 /** CMYK 세트 음표 색: 시안 → 마젠타 → 노랑 → 흰색(K) 순서로 돈다 */
@@ -76,10 +87,12 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     const landed = LANDED.has(String(result[side] ?? ""));
     const target = cards[other(side)]?.card_instance_id;
     const targetField = fieldOf(ctx, other(side));
-    const run = (fn: () => void) => {
-      staged = true;
-      later(ctx.dur(impact), fn);
+    // ahead: 날아가는 시간만큼 먼저 쏜다(ms ×1). replace면 카드끼리 부딪히는 돌진 대신 이 연출로 맞힌다
+    const run = (fn: () => void, ahead = 0, replace = true) => {
+      if (replace) staged = true;
+      later(ctx.dur(Math.max(0, impact - ahead)), fn);
     };
+    const source = cards[side]?.card_instance_id;
     if (code === JEZEBEL_BROOD && landed) {
       run(() => playBurst("jezebel_web", target, targetField, ctx.speed, { scale: 1.9, ms: 1500 }));
     } else if (code === MUYOUNG_ULTIMATE && landed) {
@@ -87,9 +100,127 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     } else if (code === BUKUKI_ULTIMATE) {
       // 수비 얼티밋: 막아 내는 순간 눈보라가 화면을 쓸고 지나간다(그림 없이 파티클로만)
       run(() => snowstorm(1800, { speed: ctx.speed }));
+    } else if (code === RITA_JUDGMENT && landed) {
+      run(() => meteorShower(target, targetField, ctx.speed), SHOWER_AHEAD);
+    } else if (code === RITA_SHOOTING_STAR && landed) {
+      run(() => shootingStar(target, targetField, ctx.speed), METEOR_MS);
+    } else if (code === RITA_STARLIGHT && landed) {
+      run(() => starlight(target, targetField, ctx.speed));
+    } else if (code === ROOT_HIGH_VOLTAGE && landed) {
+      run(() => highVoltage(target, targetField, ctx.speed));
+    } else if (code === MINYEONG_ARROW && landed) {
+      run(() => moonArrow(source, target, targetField, ctx.speed), ARROW_MS);
+    } else if (code === IOMONG_SNOW_DANCE && landed) {
+      // 발로 쓸어 차는 기술이라 돌진은 그대로 두고 눈바람만 함께 스친다
+      run(() => snowGust(target, targetField, ctx.speed), 120, false);
     }
   }
   return staged;
+}
+
+// ---------------------------------------------------------------------------- 리타·루트·미녕이·이오몽(파티클)
+
+const METEOR_MS = 420;
+const SHOWER_COUNT = 7;
+const SHOWER_GAP = 85;
+/** 마지막(가장 큰) 별똥별이 부딪히는 순간에 닿도록 먼저 쏘기 시작하는 시간 */
+const SHOWER_AHEAD = METEOR_MS + (SHOWER_COUNT - 1) * SHOWER_GAP;
+const ARROW_MS = 340;
+
+const vmin = () => Math.min(window.innerWidth, window.innerHeight) / 100;
+const centerOf = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+/** 맞는 카드(없으면 그쪽 배틀 존) */
+const targetRect = (id: string | undefined, field: "me" | "opp") =>
+  cardRectAnywhere(id) ?? document.querySelector<HTMLElement>(`.field-${field} .battle-zone`)?.getBoundingClientRect() ?? null;
+const cardScale = (rect: DOMRect) => Math.max(0.6, Math.min(1.4, rect.height / (vmin() * 12)));
+
+/** 별의 심판: 별똥별이 위에서 연달아 쏟아져 상대 카드에 떨어진다 */
+function meteorShower(targetId: string | undefined, field: "me" | "opp", speed: number) {
+  const rect = targetRect(targetId, field);
+  if (!rect) return;
+  const c = centerOf(rect);
+  const scale = cardScale(rect);
+  const count = SHOWER_COUNT;
+  for (let i = 0; i < count; i++) {
+    const last = i === count - 1;
+    const to = last ? c : { x: c.x + (Math.random() - 0.5) * rect.width * 1.6, y: c.y + (Math.random() - 0.5) * rect.height * 0.9 };
+    const from = { x: to.x + window.innerWidth * (0.18 + Math.random() * 0.12), y: -vmin() * 8 };
+    missile(from, to, {
+      speed,
+      ms: METEOR_MS,
+      delay: i * SHOWER_GAP,
+      arc: 0.04,
+      lift: 0,
+      hue: 46,
+      scale: scale * (last ? 1.5 : 0.8 + Math.random() * 0.3),
+      head: 0.8,
+      trail: "stardust",
+      impact: "starHit",
+    });
+  }
+}
+
+/** 슈팅스타: 별똥별 하나가 꼬리를 끌며 떨어진다 */
+function shootingStar(targetId: string | undefined, field: "me" | "opp", speed: number) {
+  const rect = targetRect(targetId, field);
+  if (!rect) return;
+  const c = centerOf(rect);
+  missile({ x: c.x - window.innerWidth * 0.3, y: -vmin() * 6 }, c, {
+    speed,
+    ms: METEOR_MS,
+    arc: -0.05,
+    lift: 0,
+    hue: 46,
+    scale: cardScale(rect) * 1.2,
+    head: 0.8,
+    trail: "stardust",
+    impact: "starHit",
+  });
+}
+
+/** 스타라이트: 맞은 카드에서 별빛이 흩어진다 */
+function starlight(targetId: string | undefined, field: "me" | "opp", speed: number) {
+  const rect = targetRect(targetId, field);
+  if (!rect) return;
+  const c = centerOf(rect);
+  burst("starHit", c.x, c.y, { speed, scale: cardScale(rect) * 0.8 });
+  burst("starlight", c.x, c.y, { speed, scale: cardScale(rect) });
+}
+
+/** 하이 볼티지: 상대 카드 위로 번개가 내리꽂힌다 */
+function highVoltage(targetId: string | undefined, field: "me" | "opp", speed: number) {
+  const rect = targetRect(targetId, field);
+  if (!rect) return;
+  const c = centerOf(rect);
+  const scale = cardScale(rect);
+  bolt({ x: c.x + (Math.random() - 0.5) * rect.width * 0.8, y: Math.max(-vmin() * 4, c.y - rect.height * 2.6) }, c, { speed, scale: scale * 1.2, ms: 460 });
+}
+
+/** 달빛화살: 미녕이 카드에서 푸른 달빛 화살이 곧게 날아가 꽂힌다 */
+function moonArrow(sourceId: string | undefined, targetId: string | undefined, field: "me" | "opp", speed: number) {
+  const rect = targetRect(targetId, field);
+  const from = cardRectAnywhere(sourceId);
+  if (!rect || !from) return;
+  missile(centerOf(from), centerOf(rect), {
+    speed,
+    ms: ARROW_MS,
+    arc: 0.06,
+    lift: 0.04,
+    hue: 215,
+    scale: cardScale(rect),
+    head: 0.65,
+    trail: "moonTrail",
+    impact: "moonHit",
+  });
+}
+
+/** 설풍비무: 상대 카드 아랫단을 눈바람이 옆으로 쓸고 지나간다 */
+function snowGust(targetId: string | undefined, field: "me" | "opp", speed: number) {
+  const rect = targetRect(targetId, field);
+  if (!rect) return;
+  const y = rect.top + rect.height * 0.72;
+  const scale = cardScale(rect);
+  along("gust", { x: rect.left - rect.width * 1.2, y }, { x: rect.right + rect.width * 1.2, y: y - rect.height * 0.12 }, { speed, scale, density: 1.6, delayMs: 260 });
 }
 
 /** 체력 변화: 폭우참 깃털, 스핀 드릴, 머시풀 럴러바이 거미 한 마리당 타격. 연출 길이(ms ×1), 없으면 0 */
@@ -165,6 +296,16 @@ export function charCardMoved(
     playCrawl("jezebel_spiderling", sideZoneRect(from, "list", fieldOf(ctx, from)), sideZoneRect(to, "lumen", fieldOf(ctx, to)), ctx.speed, 0);
     return;
   }
+  // 핀프 파츠가 떨어져 나간다(특성 ①·부스터 펀치·라스트 워드 등): 카드가 떠나기 전 자리에서 쇳조각이 튄다
+  if (!card.hidden && fromZone === "lumen" && toZone !== "lumen" && FINF_PART.test(String((card as VisibleCard).name ?? ""))) {
+    // 카드를 못 찾으면(루멘 존이 더미로 접혀 있으면) 루멘 존 가운데
+    const rect = cardRectAnywhere(card.instance_id) ?? sideZoneRect(from, "lumen", fieldOf(ctx, from));
+    if (rect) {
+      const c = centerOf(rect);
+      burst("scrap", c.x, c.y, { speed: ctx.speed, scale: cardScale(rect) });
+    }
+    return;
+  }
   if (card.hidden || toZone !== "lumen") return;
   const name = String((card as VisibleCard).name ?? "");
   const code = codeOf(card);
@@ -186,5 +327,6 @@ export function charCardMoved(
 export function charCardAttached(ctx: FxContext, side: Side, payload: Record<string, unknown>): number {
   const hue = CMYK_HUES[cmykIndex++ % CMYK_HUES.length];
   const host = payload.host_instance_id ? String(payload.host_instance_id) : undefined;
-  return playBurst("cmyk_notes", host, fieldOf(ctx, side), ctx.speed, { scale: 2, hue, ms: 1100, shake: false }) ? 500 : 0;
+  // 흰색(K)은 색을 입히지 않은 은빛 음표
+  return playBurst("cmyk_notes", host, fieldOf(ctx, side), ctx.speed, { scale: 2, hue, ms: 1100, shake: false, particles: hue == null ? "notesMono" : undefined }) ? 500 : 0;
 }
