@@ -120,6 +120,7 @@ export default definePack({
 | `projectile` | 원인 카드에서 대상에게 날아가는 그림(연타면 조금씩 비껴) | `name`, `spin`, `glow`, `sparkHue` |
 | `crawl` | 한 자리에서 다른 자리로 기어가는 그림 | `name`, `from`, `to` |
 | `claw` | 대상 카드에 발톱 자국 | `pattern`(`x`/`up`) |
+| `clip` | 그림 하나를 키프레임으로 움직인다(연출 편집기에서 만든다). 키마다 `x`·`y`(자리 배율)·`travel`(at→to 비율)·`scale`·`rotate`·`opacity`·`ease`, 빠진 값은 앞 키에서 잇는다 | `name`, `at`, `to`, `size`, `aspect`, `glow`, `flip`, `keys`, `bursts` |
 
 - `scale`은 기준 카드 크기(카드 높이 12vmin = 1)에 곱한다. 화면과 카드 크기가 달라도 비율이 같다.
 - 시간 기준은 **맞는 순간**(판정) 또는 **켜지는 순간**(상태)이다. `t`(ms, ×1)로 앞뒤로 옮긴다. 날아가는 단계는 엔진이 날아가는 시간만큼 먼저 쏴서 그 순간에 닿게 한다.

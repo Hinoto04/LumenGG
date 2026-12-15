@@ -79,6 +79,8 @@ export const samePath = (a: TrackPath | null, b: TrackPath | null) => JSON.strin
 interface Saved {
   pack: FxPack;
   path: TrackPath | null;
+  /** 직접 넣은 그림: 이름 → data URL(webp) */
+  assets?: Record<string, string>;
 }
 
 function restore(): Saved {
@@ -91,13 +93,18 @@ function restore(): Saved {
   } catch {
     // 망가진 저장본은 버리고 새로 시작한다
   }
-  return { pack: emptyPack(), path: null };
+  return { pack: emptyPack(), path: null, assets: {} };
 }
 
 interface StudioState {
   pack: FxPack;
   path: TrackPath | null;
   selected: number | null;
+  /** 고른 클립 키프레임(번호) */
+  selectedKey: number | null;
+  assets: Record<string, string>;
+  setAsset: (name: string, url: string | null) => void;
+  selectKey: (index: number | null) => void;
   past: string[];
   future: string[];
   /** 묶음 전체를 바꾼다(되돌리기에 남는다) */
@@ -135,6 +142,15 @@ export const useStudio = create<StudioState>((set, get) => {
     pack: saved.pack,
     path: saved.path,
     selected: null,
+    selectedKey: null,
+    assets: saved.assets ?? {},
+    setAsset: (name, url) => {
+      const assets = { ...get().assets };
+      if (url) assets[name] = url;
+      else delete assets[name];
+      set({ assets });
+    },
+    selectKey: (selectedKey) => set({ selectedKey }),
     past: [],
     future: [],
     setPack: (pack, path = null) => commit(pack, { path, selected: null }),
@@ -144,7 +160,7 @@ export const useStudio = create<StudioState>((set, get) => {
       commit(draft);
     },
     open: (path) => set({ path, selected: null }),
-    select: (selected) => set({ selected }),
+    select: (selected) => set(selected === get().selected ? { selected } : { selected, selectedKey: null }),
     setSteps: (next) => writeSteps(next),
     patchStep: (index, patch) => {
       const list = steps().slice();
@@ -202,9 +218,10 @@ useStudio.subscribe((state) => {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ pack: state.pack, path: state.path } satisfies Saved));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ pack: state.pack, path: state.path, assets: state.assets } satisfies Saved));
     } catch {
-      // 저장소가 가득 차도 편집은 계속한다
+      // 저장소가 가득 차도 편집은 계속한다(그림이 너무 많을 때). 내보내기로 따로 저장해야 한다
+      console.warn("[fx-studio] 자동 저장 실패: 브라우저 저장 공간이 모자랍니다. 내보내기로 저장하세요");
     }
   }, 300);
 });
@@ -212,13 +229,32 @@ useStudio.subscribe((state) => {
 /** 새 카드 연출 */
 export const newCard = (name: string): CardFx => ({ name, judged: { when: "landed", steps: [] } });
 
-/** 내보낼 파일 내용 */
-export const exportFile = (pack: FxPack) => JSON.stringify({ format: FILE_FORMAT, version: 1, pack }, null, 2);
+/** 묶음 단계들이 이름으로 부르는 그림 */
+export function imageNames(pack: FxPack): Set<string> {
+  const names = new Set<string>();
+  const visit = (steps: FxStep[] | undefined) => {
+    for (const step of steps ?? []) if ("name" in step && typeof step.name === "string") names.add(step.name);
+  };
+  for (const card of Object.values(pack.cards ?? {})) {
+    for (const hook of HOOKS) visit(card[hook.hook]?.steps);
+  }
+  for (const state of Object.values(pack.states ?? {})) visit(state.onset);
+  visit(pack.attached?.steps);
+  for (const rule of pack.moves ?? []) visit(rule.steps);
+  return names;
+}
 
-/** 불러온 파일에서 묶음을 꺼낸다. 묶음 자체(JSON)도 받는다 */
-export function parseFile(text: string): FxPack {
-  const data = JSON.parse(text) as { format?: string; pack?: FxPack } & Partial<FxPack>;
+/** 내보낼 파일 내용. 직접 넣은 그림 중 묶음이 쓰는 것만 담는다 */
+export function exportFile(pack: FxPack, assets: Record<string, string> = {}) {
+  const used = imageNames(pack);
+  const images = Object.fromEntries(Object.entries(assets).filter(([name]) => used.has(name)));
+  return JSON.stringify({ format: FILE_FORMAT, version: 2, pack, ...(Object.keys(images).length ? { assets: images } : {}) }, null, 2);
+}
+
+/** 불러온 파일에서 묶음(과 그림)을 꺼낸다. 묶음 자체(JSON)도 받는다 */
+export function parseFile(text: string): { pack: FxPack; assets: Record<string, string> } {
+  const data = JSON.parse(text) as { format?: string; pack?: FxPack; assets?: Record<string, string> } & Partial<FxPack>;
   const pack = data.format === FILE_FORMAT ? data.pack : (data as FxPack);
   if (!pack || typeof pack.character !== "string") throw new Error("연출 묶음 파일이 아닙니다");
-  return pack;
+  return { pack, assets: data.format === FILE_FORMAT ? (data.assets ?? {}) : {} };
 }

@@ -146,7 +146,48 @@ export interface ClawStep extends StepBase {
   pattern: "x" | "up";
 }
 
+/** 키프레임 사이를 잇는 움직임 */
+export type ClipEase = "linear" | "in" | "out" | "inOut" | "backOut" | "backIn" | "elastic" | "hold";
+
+/**
+ * 클립 키프레임 하나. 값을 빼면 앞 키의 값을 이어 쓴다(첫 키는 x·y 0, travel 0, scale 1, rotate 0, opacity 1).
+ * x·y: 기준 자리 가운데에서 기준 너비·높이 배율만큼 옮긴다. travel: at(0)에서 to(1)까지 얼마나 갔나.
+ */
+export interface ClipKey {
+  /** 클립 시작에서 몇 ms(×1) */
+  at: number;
+  x?: number;
+  y?: number;
+  travel?: number;
+  scale?: number;
+  /** 도 */
+  rotate?: number;
+  opacity?: number;
+  /** 이 키에서 다음 키로 가는 움직임(기본 inOut) */
+  ease?: ClipEase;
+}
+
+/**
+ * 그림 하나를 키프레임으로 움직인다(연출 편집기에서 만든다). 크기는 기준 자리 높이 × size가 1배다.
+ * to를 주면 travel 값으로 at → to 사이를 날아간다. glow: 검은 바탕 그림(screen 합성)
+ */
+export interface ClipStep extends StepBase {
+  do: "clip";
+  name: string;
+  at: FxAnchor;
+  to?: FxAnchor;
+  size?: number;
+  /** 그림 가로세로 비(너비/높이, 기본 1) */
+  aspect?: number;
+  glow?: boolean;
+  flip?: boolean;
+  keys: ClipKey[];
+  /** 클립 시작에서 at ms에 파티클을 터뜨린다(그 순간 그림 자리에서) */
+  bursts?: { at: number; preset: string; scale?: number; hue?: number }[];
+}
+
 export type FxStep =
+  | ClipStep
   | BurstStep
   | MissileStep
   | BoltStep

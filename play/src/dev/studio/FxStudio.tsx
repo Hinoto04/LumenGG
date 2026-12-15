@@ -3,8 +3,10 @@ import { presetNames } from "../../anim/particles";
 import { PACK_SLUGS, fxPacksVersion, loadAllFxPacks, setStudioPack, subscribeFxPacks } from "../../fx/loader";
 import type { FxPack, FxStep } from "../../fx/types";
 import { usePlay } from "../../store";
-import { HOOKS, emptyPack, exportFile, parseFile, stepsAt, useStudio, type TrackPath } from "./doc";
+import { HOOKS, emptyPack, exportFile, imageNames, parseFile, stepsAt, useStudio, type TrackPath } from "./doc";
 import { hueColor } from "./fields";
+import { setEffectImageOverrides } from "../../anim/boardFx";
+import { assetName, isImageFile, sizeKb, toWebp } from "./assets";
 import { StepInspector, TargetSettings, Tree } from "./Inspector";
 import { board, playHits, playJudged, playSteps, spanOf, stateOn, stopAll, toggleState, type PreviewSetup } from "./preview";
 import { KINDS, leadMs, summary, tailMs } from "./schema";
@@ -15,7 +17,7 @@ import "./studio.css";
  * 결과는 연출 묶음 파일(.fxpack.json)로 내보내 Claude에게 넘기면 play/src/fx/packs/에 반영된다. 설명: docs/PLAY_FX_STUDIO.md
  */
 
-const SPEEDS = [0.25, 0.5, 1, 1.5, 2];
+const SPEEDS = [0.1, 0.25, 0.5, 1, 1.5, 2];
 
 function slugOf(character: string) {
   return Object.entries(PACK_SLUGS).find(([name]) => name === character)?.[1] ?? (character.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "pack");
@@ -53,6 +55,10 @@ export function FxStudio() {
   const packsVersion = useSyncExternalStore(subscribeFxPacks, fxPacksVersion);
   const [packs, setPacks] = useState<FxPack[]>([]);
   const [images, setImages] = useState<string[]>([]);
+  const assets = useStudio((s) => s.assets);
+  const allImages = useMemo(() => [...Object.keys(assets).sort(), ...images.filter((name) => !(name in assets))], [assets, images]);
+  // 직접 넣은 그림을 실제 그리기 경로(effectUrl)에서 쓰게 한다
+  useEffect(() => setEffectImageOverrides(assets), [assets]);
   const [message, setMessage] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -65,6 +71,7 @@ export function FxStudio() {
       .catch(() => setImages([]));
     return () => {
       document.body.classList.remove("fx-studio-on", "fx-studio-collapsed");
+      setEffectImageOverrides({});
       setStudioPack(null);
     };
   }, []);
@@ -91,11 +98,29 @@ export function FxStudio() {
   const importText = (text: string) => {
     try {
       const next = parseFile(text);
-      setPack(next);
-      setMessage(`불러왔습니다: ${next.character}`);
+      setPack(next.pack);
+      for (const [name, url] of Object.entries(next.assets)) useStudio.getState().setAsset(name, url);
+      const count = Object.keys(next.assets).length;
+      setMessage(`불러왔습니다: ${next.pack.character}${count ? ` (그림 ${count}개)` : ""}`);
     } catch (error) {
       setMessage(`불러오지 못했습니다: ${(error as Error).message}`);
     }
+  };
+
+  /** 그림 파일들을 webp로 바꿔 넣는다 */
+  const addImages = async (files: File[]) => {
+    const added: string[] = [];
+    for (const file of files.filter(isImageFile)) {
+      const taken = new Set([...images, ...Object.keys(useStudio.getState().assets)]);
+      const name = assetName(file.name, taken);
+      try {
+        useStudio.getState().setAsset(name, await toWebp(file));
+        added.push(name);
+      } catch {
+        setMessage(`${file.name}을(를) 읽지 못했습니다`);
+      }
+    }
+    if (added.length) setMessage(`그림을 넣었습니다: ${added.join(", ")}`);
   };
 
   const fileInput = useRef<HTMLInputElement>(null);
@@ -105,10 +130,11 @@ export function FxStudio() {
       className={`fxs ${collapsed ? "is-collapsed" : ""}`}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
-        const file = event.dataTransfer.files[0];
-        if (!file) return;
+        const files = [...event.dataTransfer.files];
+        if (!files.length) return;
         event.preventDefault();
-        void file.text().then(importText);
+        if (files.some(isImageFile)) void addImages(files);
+        else void files[0].text().then(importText);
       }}
     >
       <aside className="fxs-side" aria-label="연출 편집기">
@@ -146,14 +172,14 @@ export function FxStudio() {
                 <button type="button" onClick={() => fileInput.current?.click()}>
                   파일 열기
                 </button>
-                <button type="button" className="is-primary" onClick={() => download(`${slugOf(pack.character)}.fxpack.json`, exportFile(pack))}>
+                <button type="button" className="is-primary" onClick={() => download(`${slugOf(pack.character)}.fxpack.json`, exportFile(pack, assets))}>
                   내보내기
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     void navigator.clipboard
-                      .writeText(exportFile(pack))
+                      .writeText(exportFile(pack, assets))
                       .then(() => setMessage("클립보드에 복사했습니다"))
                       .catch(() => setMessage("복사하지 못했습니다"))
                   }
@@ -201,9 +227,10 @@ export function FxStudio() {
               </label>
               {message && <p className="fxs-message">{message}</p>}
             </section>
+            <AssetPanel images={images} onAdd={(files) => void addImages(files)} />
             <Tree />
             <TargetSettings />
-            <StepInspector presets={presets} images={images} />
+            <StepInspector presets={presets} images={allImages} />
           </div>
         )}
       </aside>
@@ -221,6 +248,67 @@ export function FxStudio() {
         setMessage={setMessage}
       />
     </div>
+  );
+}
+
+/** 직접 넣은 그림 목록 */
+function AssetPanel({ images, onAdd }: { images: string[]; onAdd: (files: File[]) => void }) {
+  const assets = useStudio((s) => s.assets);
+  const pack = useStudio((s) => s.pack);
+  const input = useRef<HTMLInputElement>(null);
+  const used = useMemo(() => imageNames(pack), [pack]);
+  const entries = Object.entries(assets);
+  return (
+    <section className="fxs-section">
+      <div className="fxs-card-head">
+        <b className="fxs-group">내 그림</b>
+        <button type="button" onClick={() => input.current?.click()}>
+          그림 넣기
+        </button>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/webp,image/jpeg,image/gif"
+        multiple
+        hidden
+        onChange={(event) => {
+          onAdd([...(event.target.files ?? [])]);
+          event.target.value = "";
+        }}
+      />
+      {!entries.length && <p className="fxs-note">PNG·WebP를 여기로 끌어 놓거나 ‘그림 넣기’로 고른다. 투명 배경 그림이 좋고, 검은 바탕 빛 그림은 클립의 ‘검은 바탕 빛 그림’을 켠다.</p>}
+      <div className="fxs-assets">
+        {entries.map(([name, url]) => (
+          <figure key={name} className={`fxs-asset ${used.has(name) ? "" : "is-unused"}`} title={`${name} · ${sizeKb(url)}KB${used.has(name) ? "" : " · 아직 안 씀(내보내기에 빠진다)"}`}>
+            <img src={url} alt="" />
+            <figcaption>{name}</figcaption>
+            <button
+              type="button"
+              className="fxs-mini"
+              onClick={() => {
+                const next = prompt("새 이름(영문 소문자·숫자·_)", name)?.trim();
+                if (!next || next === name || !/^[a-z0-9_]+$/.test(next) || next in assets || images.includes(next)) return;
+                const store = useStudio.getState();
+                store.setAsset(next, url);
+                store.setAsset(name, null);
+                // 이 그림을 부르던 단계도 새 이름으로
+                store.edit((draft) => {
+                  const text = JSON.stringify(draft).split(`"name":"${name}"`).join(`"name":"${next}"`);
+                  Object.assign(draft, JSON.parse(text));
+                });
+              }}
+              title="이름 바꾸기"
+            >
+              ✎
+            </button>
+            <button type="button" className="fxs-mini" onClick={() => confirm(`${name} 그림을 지울까요?`) && useStudio.getState().setAsset(name, null)} title="지우기">
+              ×
+            </button>
+          </figure>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -251,10 +339,17 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
   const [hitCount, setHitCount] = useState(3);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ index: number; startX: number; t0: number; t: number } | null>(null);
+  const [keyDrag, setKeyDrag] = useState<{ index: number; key: number; startX: number; at0: number; at: number } | null>(null);
+  const selectedKey = useStudio((s) => s.selectedKey);
   const playToken = useRef(0);
   const [, rerender] = useState(0);
 
-  const shown = drag ? steps.map((step, i) => (i === drag.index ? ({ ...step, t: drag.t } as FxStep) : step)) : steps;
+  let shown = drag ? steps.map((step, i) => (i === drag.index ? ({ ...step, t: drag.t } as FxStep) : step)) : steps;
+  if (keyDrag) {
+    shown = shown.map((step, i) =>
+      i === keyDrag.index && step.do === "clip" ? { ...step, keys: step.keys.map((key, j) => (j === keyDrag.key ? { ...key, at: keyDrag.at } : key)) } : step,
+    );
+  }
   const span = spanOf(shown);
   const origin = Math.floor((span.start - 200) / 100) * 100;
   const end = Math.ceil((span.end + 400) / 100) * 100;
@@ -371,6 +466,29 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
     if (!drag) return;
     if (drag.t !== drag.t0) useStudio.getState().patchStep(drag.index, { t: drag.t === 0 ? undefined : drag.t });
     setDrag(null);
+  };
+
+  const startKeyDrag = (event: ReactPointerEvent, index: number, key: number, at: number) => {
+    event.preventDefault();
+    event.stopPropagation();
+    (event.target as HTMLElement).setPointerCapture(event.pointerId);
+    onSelect(index);
+    useStudio.getState().selectKey(key);
+    setKeyDrag({ index, key, startX: event.clientX, at0: at, at });
+  };
+  const moveKeyDrag = (event: ReactPointerEvent) => {
+    if (!keyDrag) return;
+    const snap = event.shiftKey ? 50 : event.altKey ? 1 : 10;
+    const at = Math.max(0, Math.round((keyDrag.at0 + (event.clientX - keyDrag.startX) / zoom) / snap) * snap);
+    if (at !== keyDrag.at) setKeyDrag({ ...keyDrag, at });
+  };
+  const endKeyDrag = () => {
+    if (!keyDrag) return;
+    const step = steps[keyDrag.index];
+    if (keyDrag.at !== keyDrag.at0 && step?.do === "clip") {
+      useStudio.getState().patchStep(keyDrag.index, { keys: step.keys.map((key, j) => (j === keyDrag.key ? { ...key, at: keyDrag.at } : key)) });
+    }
+    setKeyDrag(null);
   };
 
   const ticks = [];
@@ -499,10 +617,25 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
                     title={`t=${t}ms${lead ? ` · ${lead}ms 먼저 출발` : ""}${step.hold ? ` · 대기 ${step.hold}ms` : ""}\n끌어서 시점 이동(Shift 50ms, Alt 1ms)`}
                   >
                     {lead > 0 && <span className="fxs-bar-lead" style={{ width: lead * zoom }} />}
-                    <span className="fxs-bar-text">{drag?.index === index ? `${t}ms` : step.do}</span>
+                    <span className="fxs-bar-text">{drag?.index === index ? `${t}ms` : keyDrag?.index === index ? `${keyDrag.at}ms` : step.do}</span>
                   </span>
                   {lead > 0 && <span className="fxs-impact" style={{ left: x(t) }} />}
                   {!!step.hold && <span className="fxs-hold" style={{ left: x(t), width: step.hold * zoom }} />}
+                  {step.do === "clip" &&
+                    step.keys.map((key, k) => (
+                      <span
+                        key={k}
+                        className={`fxs-key ${selected === index && selectedKey === k ? "is-on" : ""}`}
+                        style={{ left: x(t + key.at) }}
+                        title={`키 ${k + 1} · ${key.at}ms\n끌어서 시점 이동`}
+                        onPointerDown={(event) => startKeyDrag(event, index, k, key.at)}
+                        onPointerMove={moveKeyDrag}
+                        onPointerUp={endKeyDrag}
+                        onPointerCancel={endKeyDrag}
+                      />
+                    ))}
+                  {step.do === "clip" &&
+                    (step.bursts ?? []).map((pop, k) => <span key={`b${k}`} className="fxs-pop" style={{ left: x(t + pop.at) }} title={`파티클 ${pop.preset} · ${pop.at}ms`} />)}
                 </span>
               </div>
             );

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { effectUrl } from "../../anim/boardFx";
 import { ANCHORS, type Field } from "./schema";
 
 /** 연출 편집기 입력 칸들. 값을 비우면(기본값) 키가 단계에서 빠진다 */
@@ -103,8 +104,9 @@ export function FieldInput({ field, value, onChange, presets, images }: { field:
       );
     case "anchor":
       return (
-        <Row label={field.label} hint={field.hint}>
-          <select value={String(value ?? "")} onChange={(event) => onChange(event.target.value)}>
+        <Row label={field.label} hint={field.hint} onClear={field.optional ? clear : undefined}>
+          <select value={String(value ?? "")} onChange={(event) => onChange(event.target.value || undefined)}>
+            {field.optional && <option value="">(없음)</option>}
             {ANCHORS.filter((anchor) => field.sky || anchor.value !== "sky").map((anchor) => (
               <option key={anchor.value} value={anchor.value}>
                 {anchor.label}
@@ -143,7 +145,7 @@ export function FieldInput({ field, value, onChange, presets, images }: { field:
               </option>
             ))}
           </select>
-          {current && images.includes(current) && <img className="fxs-thumb" src={`${import.meta.env.BASE_URL}effects/${current}.webp`} alt="" />}
+          {current && images.includes(current) && <img className="fxs-thumb" src={effectUrl(current)} alt="" />}
         </Row>
       );
     }

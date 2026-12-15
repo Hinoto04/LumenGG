@@ -1,5 +1,8 @@
 import { useState } from "react";
-import type { CardFx, FxPack, FxStep, MoveMatch } from "../../fx/types";
+import type { CardFx, ClipStep, FxPack, FxStep, MoveMatch } from "../../fx/types";
+import { aspectOf } from "./assets";
+import { effectUrl } from "../../anim/boardFx";
+import { ClipEditor } from "./ClipEditor";
 import { HOOKS, newCard, samePath, stepsAt, useStudio, type CardHook, type TrackPath } from "./doc";
 import { FieldInput, JsonBox, Row, TextInput } from "./fields";
 import { fieldsOf, kindOf } from "./schema";
@@ -366,8 +369,24 @@ export function StepInspector({ presets, images }: { presets: string[]; images: 
         {selected + 1}. {kindOf(step.do).label}
       </h4>
       {fieldsOf(step).map((field) => (
-        <FieldInput key={field.key} field={field} value={values[field.key]} presets={presets} images={images} onChange={(value) => patchStep(selected, { [field.key]: value })} />
+        <FieldInput
+          key={field.key}
+          field={field}
+          value={values[field.key]}
+          presets={presets}
+          images={images}
+          onChange={(value) => {
+            patchStep(selected, { [field.key]: value });
+            // 클립 그림을 바꾸면 가로세로 비를 그림에 맞춘다
+            if (step.do === "clip" && field.key === "name" && typeof value === "string") {
+              void aspectOf(effectUrl(value))
+                .then((aspect) => patchStep(selected, { aspect: Math.abs(aspect - 1) < 0.02 ? undefined : Math.round(aspect * 100) / 100 }))
+                .catch(() => undefined);
+            }
+          }}
+        />
       ))}
+      {step.do === "clip" && <ClipEditor index={selected} step={step as ClipStep} presets={presets} />}
       <details className="fxs-raw">
         <summary>JSON</summary>
         <JsonBox

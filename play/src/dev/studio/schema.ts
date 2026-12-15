@@ -14,7 +14,7 @@ export type Field =
   | { key: string; label: string; type: "pair"; min: number; max: number; step: number; hint?: string }
   | { key: string; label: string; type: "hue"; hint?: string }
   | { key: string; label: string; type: "bool"; hint?: string }
-  | { key: string; label: string; type: "anchor"; sky?: boolean; hint?: string }
+  | { key: string; label: string; type: "anchor"; sky?: boolean; optional?: boolean; hint?: string }
   | { key: string; label: string; type: "preset"; optional?: boolean; nullable?: boolean; hint?: string }
   | { key: string; label: string; type: "image"; hint?: string }
   | { key: string; label: string; type: "select"; options: { value: string; label: string }[]; hint?: string };
@@ -36,6 +36,31 @@ const COMMON: Field[] = [
 ];
 
 export const KINDS: { kind: StepKind; label: string; fields: Field[]; make: () => FxStep }[] = [
+  {
+    kind: "clip",
+    label: "그림 클립(키프레임)",
+    make: () => ({
+      do: "clip",
+      name: "hit_spark",
+      at: "target",
+      size: 1.2,
+      keys: [
+        { at: 0, scale: 0.3, opacity: 0, ease: "backOut" },
+        { at: 200, scale: 1, opacity: 1 },
+        { at: 600, scale: 1.2, opacity: 0 },
+      ],
+    }),
+    fields: [
+      { key: "name", label: "그림", type: "image" },
+      { key: "at", label: "기준 자리", type: "anchor" },
+      { key: "to", label: "날아갈 자리", type: "anchor", optional: true, hint: "주면 키의 이동(travel) 0→1로 기준 자리에서 여기까지 간다" },
+      { key: "size", label: "크기(자리 높이 배율)", type: "number", min: 0.1, max: 6, step: 0.05 },
+      { key: "aspect", label: "가로세로 비", type: "number", min: 0.1, max: 6, step: 0.05, hint: "너비/높이. 그림을 넣으면 자동으로 맞춘다" },
+      { key: "glow", label: "검은 바탕 빛 그림", type: "bool", hint: "screen 합성: 검은색이 투명해진다" },
+      { key: "flip", label: "좌우 뒤집기", type: "bool" },
+      { key: "hue", label: "색상", type: "hue" },
+    ],
+  },
   {
     kind: "burst",
     label: "파티클 터뜨리기",
@@ -218,6 +243,8 @@ export function tailMs(step: FxStep): number {
       return 1200;
     case "claw":
       return 500;
+    case "clip":
+      return Math.max(100, ...step.keys.map((key) => key.at));
   }
 }
 

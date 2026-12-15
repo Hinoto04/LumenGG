@@ -10,8 +10,16 @@
 import { playFxSound } from "../sound/sfx";
 import { along, burst, stream, clearParticles, missile } from "./particles";
 
+/** 개발용(연출 편집기): 아직 effects/에 없는 그림을 이름 → 주소(data URL 등)로 대신 쓴다 */
+const imageOverrides = new Map<string, string>();
+
+export function setEffectImageOverrides(images: Record<string, string>) {
+  imageOverrides.clear();
+  for (const [name, url] of Object.entries(images)) imageOverrides.set(name, url);
+}
+
 export function effectUrl(name: string): string {
-  return `${import.meta.env.BASE_URL}effects/${name}.webp`;
+  return imageOverrides.get(name) ?? `${import.meta.env.BASE_URL}effects/${name}.webp`;
 }
 
 /** 검은 바탕 그림은 층 전체를 screen으로 합성한다(층이 쌓임 맥락이라 그림마다 걸면 보드와 섞이지 않는다). */
@@ -1000,4 +1008,120 @@ export function playCrawl(name: string, from: DOMRect | null, to: DOMRect | null
   });
   remove(node, (delay + 900) * k);
   return true;
+}
+
+// ---------------------------------------------------------------- 키프레임 클립(fx 단계 clip)
+
+const CLIP_EASE: Record<string, string> = {
+  linear: "linear",
+  in: "cubic-bezier(0.55, 0, 1, 0.45)",
+  out: "cubic-bezier(0, 0.55, 0.45, 1)",
+  inOut: "cubic-bezier(0.65, 0, 0.35, 1)",
+  backOut: "cubic-bezier(0.34, 1.56, 0.64, 1)",
+  backIn: "cubic-bezier(0.36, 0, 0.66, -0.56)",
+  elastic: "cubic-bezier(0.5, 1.8, 0.5, 0.8)",
+  hold: "steps(1, end)",
+};
+
+export interface ClipFrame {
+  at: number;
+  x?: number;
+  y?: number;
+  travel?: number;
+  scale?: number;
+  rotate?: number;
+  opacity?: number;
+  ease?: string;
+}
+
+/** 빠진 값을 앞 키에서 이어 채운 키 목록(시간 순) */
+export function resolveClipKeys(keys: ClipFrame[]): Required<ClipFrame>[] {
+  let last: Required<ClipFrame> = { at: 0, x: 0, y: 0, travel: 0, scale: 1, rotate: 0, opacity: 1, ease: "inOut" };
+  return [...keys]
+    .sort((a, b) => a.at - b.at)
+    .map((key) => {
+      last = {
+        at: key.at,
+        x: key.x ?? last.x,
+        y: key.y ?? last.y,
+        travel: key.travel ?? last.travel,
+        scale: key.scale ?? last.scale,
+        rotate: key.rotate ?? last.rotate,
+        opacity: key.opacity ?? last.opacity,
+        ease: key.ease ?? "inOut",
+      };
+      return last;
+    });
+}
+
+export interface ClipOptions {
+  name: string;
+  from: DOMRect;
+  to?: DOMRect | null;
+  size?: number;
+  aspect?: number;
+  glow?: boolean;
+  flip?: boolean;
+  hue?: number | null;
+  keys: ClipFrame[];
+  bursts?: { at: number; preset: string; scale?: number; hue?: number }[];
+}
+
+/** 그림 하나를 키프레임대로 움직인다. 걸리는 시간(ms, ×1)을 돌려준다 */
+export function playClip(options: ClipOptions, speed: number): number {
+  const keys = resolveClipKeys(options.keys);
+  if (!keys.length) return 0;
+  const k = 1 / Math.max(speed, 0.05);
+  const from = options.from;
+  const to = options.to ?? from;
+  const a = centerOf(from);
+  const b = centerOf(to);
+  const height = from.height * (options.size ?? 1);
+  const width = height * (options.aspect ?? 1);
+  const node = sprite({ name: options.name, x: a.x, y: a.y, width, height, glow: options.glow });
+  node.style.objectFit = "contain";
+  const tint = tintFilter(options.hue ?? null);
+  if (tint) node.style.filter = tint;
+  const start = keys[0].at;
+  const total = Math.max(1, keys[keys.length - 1].at - start);
+  const place = (key: Required<ClipFrame>) => ({
+    x: a.x + (b.x - a.x) * key.travel + key.x * from.width - a.x,
+    y: a.y + (b.y - a.y) * key.travel + key.y * from.height - a.y,
+  });
+  const frames: Keyframe[] = keys.map((key) => {
+    const p = place(key);
+    return {
+      offset: keys.length === 1 ? 0 : (key.at - start) / total,
+      translate: `${p.x}px ${p.y}px`,
+      scale: options.flip ? `${-key.scale} ${key.scale}` : `${key.scale}`,
+      rotate: `${key.rotate}deg`,
+      opacity: key.opacity,
+      easing: CLIP_EASE[key.ease] ?? CLIP_EASE.inOut,
+    };
+  });
+  const run = () => {
+    node.animate(frames, { duration: total * k, fill: "forwards" });
+    for (const pop of options.bursts ?? []) {
+      at(Math.max(0, pop.at - start) * k, () => {
+        // 그 순간 그림이 있는 자리(키 사이를 직선으로 어림)
+        const after = keys.findIndex((key) => key.at >= pop.at);
+        const key = after <= 0 ? keys[Math.max(0, after)] : keys[after];
+        const prev = after <= 0 ? key : keys[after - 1];
+        const span = Math.max(1, key.at - prev.at);
+        const f = after <= 0 ? 0 : Math.min(1, Math.max(0, (pop.at - prev.at) / span));
+        const p0 = place(prev);
+        const p1 = place(key);
+        const unit = Math.min(window.innerWidth, window.innerHeight) / 100;
+        burst(pop.preset, a.x + p0.x + (p1.x - p0.x) * f, a.y + p0.y + (p1.y - p0.y) * f, {
+          speed,
+          hue: pop.hue,
+          scale: (pop.scale ?? 1) * Math.max(0.6, Math.min(1.6, height / (unit * 14))),
+        });
+      });
+    }
+  };
+  if (start > 0) at(start * k, run);
+  else run();
+  remove(node, (start + total) * k + 80);
+  return start + total;
 }

@@ -1,5 +1,5 @@
 import { later } from "../anim/fx";
-import { cardRectAnywhere, playBurst, playClaw, playCrawl, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
+import { cardRectAnywhere, playBurst, playClip, playClaw, playCrawl, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
 import type { Side } from "../protocol";
 import type { FxAnchor, FxStep, Range } from "./types";
@@ -177,6 +177,26 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
       return playCrawl(step.name, rectOf(step.from, place), rectOf(step.to, place), speed, 0) ? hold : 0;
     case "claw":
       return playClaw(place.target, rival(place.field), speed, step.pattern) ? hold : 0;
+    case "clip": {
+      const from = rectOf(step.at, place);
+      if (!from) return 0;
+      playClip(
+        {
+          name: step.name,
+          from,
+          to: step.to ? rectOf(step.to, place) : null,
+          size: step.size,
+          aspect: step.aspect,
+          glow: step.glow,
+          flip: step.flip,
+          hue: place.hue ?? step.hue,
+          keys: step.keys,
+          bursts: step.bursts,
+        },
+        speed,
+      );
+      return hold;
+    }
   }
 }
 

@@ -485,6 +485,7 @@ body.fx-studio-on .fx-preview-toggle {
 .fxs-bar.is-projectile { --bar: #e06a5a; }
 .fxs-bar.is-crawl { --bar: #7a9a5a; }
 .fxs-bar.is-claw { --bar: #b0b0b0; }
+.fxs-bar.is-clip { --bar: #e0a0c8; }
 
 .fxs-bar-lead {
   position: absolute;
@@ -537,4 +538,118 @@ body.fx-studio-on .fx-preview-toggle {
   box-shadow: 0 0 6px #ff5a5a;
   pointer-events: none;
   z-index: 3;
+}
+
+/* 클립 키프레임 */
+.fxs-key {
+  position: absolute;
+  top: 7px;
+  width: 11px;
+  height: 11px;
+  margin-left: -6px;
+  rotate: 45deg;
+  background: #fff3b0;
+  border: 1px solid #5a4a10;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.fxs-key.is-on {
+  background: #ffcf3a;
+  box-shadow: 0 0 0 2px #fff, 0 0 8px #ffcf3a;
+}
+
+.fxs-pop {
+  position: absolute;
+  top: 1px;
+  width: 0;
+  height: 0;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: #ff8a4a;
+  pointer-events: none;
+}
+
+.fxs-keys {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 6px;
+}
+
+.fxs-keys th {
+  color: #9a93ab;
+  font-weight: 500;
+  text-align: left;
+  padding: 0 2px;
+}
+
+.fxs-keys td {
+  padding: 1px 2px;
+}
+
+.fxs-keys tr.is-on td {
+  background: rgba(255, 207, 58, 0.15);
+}
+
+.fxs-keys input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 2px 3px !important;
+}
+
+.fxs-keys select {
+  max-width: 86px;
+  padding: 2px !important;
+}
+
+.fxs-burst .fxs-row-input input[type="number"] {
+  width: 52px;
+}
+
+.fxs-assets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.fxs-asset {
+  position: relative;
+  margin: 0;
+  padding: 4px;
+  border-radius: 6px;
+  background: repeating-conic-gradient(#2a2535 0 25%, #1e1a28 0 50%) 0 0 / 12px 12px;
+  border: 1px solid var(--fxs-line);
+}
+
+.fxs-asset.is-unused {
+  opacity: 0.6;
+}
+
+.fxs-asset img {
+  display: block;
+  width: 100%;
+  height: 64px;
+  object-fit: contain;
+}
+
+.fxs-asset figcaption {
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fxs-asset button {
+  position: absolute;
+  top: 2px;
+}
+
+.fxs-asset button:last-of-type {
+  right: 2px;
+}
+
+.fxs-asset button:first-of-type {
+  right: 26px;
 }

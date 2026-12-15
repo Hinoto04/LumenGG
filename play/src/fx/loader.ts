@@ -66,6 +66,8 @@ function presetsOf(step: FxStep): (string | null | undefined)[] {
       return [step.trail, step.impact];
     case "sprite":
       return [step.particles];
+    case "clip":
+      return (step.bursts ?? []).map((pop) => pop.preset);
     default:
       return [];
   }
