@@ -26,7 +26,8 @@ import {
 } from "../../src/ui";
 import { CardStats } from "../../src/card-stats";
 import { CardImageViewer } from "../../src/card-image-viewer";
-import { cardPrintings } from "../../src/collection-data";
+import { cardEditions, cardPrintings } from "../../src/collection-data";
+import { BottomSheet } from "../../src/character-picker";
 
 export default function CardDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,6 +35,9 @@ export default function CardDetail() {
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const [viewing, setViewing] = useState(false);
+  // 고른 판본(이미지 주소). 비어 있으면 처음 판본(카드 기본 이미지)을 보인다.
+  const [editionImage, setEditionImage] = useState("");
+  const [choosingEdition, setChoosingEdition] = useState(false);
   const card = catalog?.cards.find((c) => c.id === Number(id));
   if (!card)
     return (
@@ -58,7 +62,13 @@ export default function CardDetail() {
   const imageWidth = landscape
     ? Math.min(width * 0.38, (height - 140) / 1.4, 360)
     : Math.min(width - space.lg * 2, 360);
-  const image = card.img || card.img_mid || card.img_sm;
+  const editions = catalog ? cardEditions(card, catalog, today) : [];
+  const edition =
+    editions.find((item) => item.image === editionImage) ??
+    editions.find((item) => item.initial);
+  const editionLabel = (item: (typeof editions)[number]) =>
+    item.pack ? localized(item.pack, language) : t("기본 판본");
+  const image = edition?.image || card.img || card.img_mid || card.img_sm;
   const tags = [card.pos, card.body, card.special].filter(Boolean);
   return (
     <ScrollView
@@ -71,6 +81,52 @@ export default function CardDetail() {
         title={name}
         onClose={() => setViewing(false)}
       />
+      <BottomSheet
+        visible={choosingEdition}
+        title="판본 선택"
+        onClose={() => setChoosingEdition(false)}
+      >
+        {() =>
+          editions.map((item) => {
+            const selected = item === edition;
+            return (
+              <Pressable
+                key={item.image}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                accessibilityLabel={editionLabel(item)}
+                onPress={() => {
+                  setEditionImage(item.image);
+                  setChoosingEdition(false);
+                }}
+                style={({ pressed }) => [
+                  detailStyles.editionOption,
+                  selected && detailStyles.editionSelected,
+                  pressed && { backgroundColor: colors.surface2 },
+                ]}
+              >
+                <CachedImage url={item.thumb} height={84} />
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={text.heading} numberOfLines={2}>
+                    {editionLabel(item)}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {item.code + (item.rare ? " / " + item.rare : "")}
+                  </Text>
+                  {!item.released && <Badge label="미발매" tone="danger" />}
+                </View>
+                {selected && (
+                  <Icon
+                    name="checkmark-circle"
+                    size={22}
+                    color={colors.accent}
+                  />
+                )}
+              </Pressable>
+            );
+          })
+        }
+      </BottomSheet>
       <View style={landscape ? detailStyles.split : undefined}>
         <View style={landscape ? { width: imageWidth } : undefined}>
           <Pressable
@@ -84,7 +140,7 @@ export default function CardDetail() {
             ]}
           >
             <CachedImage
-              url={card.img || card.img_mid}
+              url={edition?.image || card.img || card.img_mid}
               large
               height={imageWidth * 1.4}
             />
@@ -92,6 +148,29 @@ export default function CardDetail() {
               <Icon name="expand-outline" size={16} color={colors.text} />
             </View>
           </Pressable>
+          {editions.length > 1 && edition && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("판본 선택")}
+              accessibilityHint={editionLabel(edition)}
+              onPress={() => setChoosingEdition(true)}
+              style={({ pressed }) => [
+                detailStyles.editionButton,
+                { width: imageWidth },
+                pressed && { backgroundColor: colors.surface2 },
+              ]}
+            >
+              <Icon name="images-outline" size={16} color={colors.accent} />
+              <Text style={detailStyles.editionLabel} numberOfLines={1}>
+                {editionLabel(edition) +
+                  (edition.rare ? " · " + edition.rare : "")}
+              </Text>
+              <Text style={styles.muted}>
+                {editions.indexOf(edition) + 1 + "/" + editions.length}
+              </Text>
+              <Icon name="chevron-down" size={16} color={colors.muted} />
+            </Pressable>
+          )}
         </View>
         <View style={landscape ? { flex: 1 } : undefined}>
           <Text style={[text.display, { marginTop: landscape ? 0 : space.lg }]}>
@@ -238,5 +317,38 @@ const detailStyles = StyleSheet.create({
     marginLeft: space.xs,
   },
   print: { flexDirection: "row", gap: space.md, alignItems: "flex-start" },
+  editionButton: {
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    marginTop: space.sm,
+    paddingHorizontal: space.md,
+    minHeight: 40,
+    borderRadius: radius.md,
+    backgroundColor: colors.panel,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  editionLabel: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  editionOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    padding: space.sm,
+    marginBottom: space.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  editionSelected: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
   split: { flexDirection: "row", gap: space.xl, alignItems: "flex-start" },
 });

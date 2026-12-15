@@ -184,3 +184,112 @@ export function sortCollectionRows(
     return a.id - b.id;
   });
 }
+
+/** 카드 판본(같은 카드의 다른 그림). 웹 카드 상세의 '판본 선택'(card/views/views.py _card_printing_context)과 같다. */
+export interface CardEdition {
+  /** 판본 이미지 주소(카탈로그에서는 앱 이미지 경로). 판본을 구별하는 값이기도 하다. */
+  image: string;
+  /** 목록에 보일 작은 그림. 없으면 image를 쓴다. */
+  thumb: string;
+  pack?: Pack;
+  code: string;
+  rare: string;
+  released: boolean;
+  /** 카드 기본 이미지와 같은 판본(처음 보일 판본) */
+  initial: boolean;
+}
+
+/** 판본을 합칠 때 쓰는 레어도 순서(웹 CARD_RARE_ORDER). 같은 그림이면 가장 낮은 레어도의 정보로 보인다. */
+const EDITION_RARE_ORDER = [
+  "N",
+  "SR",
+  "EXR",
+  "AN",
+  "AEX",
+  "SAR",
+  "SAEX",
+  "SKR",
+  "SP",
+];
+function editionRareRank(rare: string): number {
+  const index = EDITION_RARE_ORDER.indexOf(rare || "");
+  return index < 0 ? EDITION_RARE_ORDER.length : index;
+}
+
+/**
+ * 카드의 판본 목록. 웹처럼 수집 항목을 발매일 → 수록번호 → 레어도 순으로 보고, 같은 그림은 하나로 합친다.
+ * 수집 항목에 그림이 없으면 카드 기본 이미지 하나를 '기본 판본'으로 둔다.
+ * today는 "YYYY-MM-DD"(한국 날짜)로, 그날까지 발매된 팩이면 발매된 판본이다.
+ */
+export function cardEditions(
+  card: { id: number; img: string; code: string | null },
+  catalog: Pick<Catalog, "collection" | "packs">,
+  today: string,
+): CardEdition[] {
+  const packs = new Map(catalog.packs.map((pack) => [pack.id, pack]));
+  const packOf = (item: CollectionItem) =>
+    item.pack_id === null ? undefined : packs.get(item.pack_id);
+  const isReleased = (pack?: Pack) =>
+    !!pack?.released && pack.released <= today;
+  const order = new Intl.Collator("ko", { numeric: true });
+  const items = catalog.collection
+    .filter((item) => item.card_id === card.id)
+    .sort(
+      (a, b) =>
+        compareNullable(packOf(a)?.released, packOf(b)?.released, (x, y) =>
+          x.localeCompare(y),
+        ) ||
+        order.compare(a.code, b.code) ||
+        rareOrder(a.rare) - rareOrder(b.rare) ||
+        a.id - b.id,
+    );
+  const editions: CardEdition[] = [];
+  const byImage = new Map<string, CardEdition>();
+  let firstReleased: boolean | null = null;
+  for (const item of items) {
+    if (firstReleased === null) firstReleased = isReleased(packOf(item));
+    if (!item.image) continue;
+    const pack = packOf(item);
+    const existing = byImage.get(item.image);
+    if (existing) {
+      if (editionRareRank(item.rare) < editionRareRank(existing.rare)) {
+        Object.assign(existing, {
+          pack,
+          code: item.code,
+          rare: item.rare,
+          released: isReleased(pack),
+        });
+        if (item.img_sm) existing.thumb = item.img_sm;
+      }
+      continue;
+    }
+    const edition: CardEdition = {
+      image: item.image,
+      thumb: item.img_sm || item.image,
+      pack,
+      code: item.code,
+      rare: item.rare,
+      released: isReleased(pack),
+      initial: false,
+    };
+    byImage.set(item.image, edition);
+    editions.push(edition);
+  }
+  if (!editions.length) {
+    if (!card.img) return [];
+    return [
+      {
+        image: card.img,
+        thumb: card.img,
+        code: card.code || "",
+        rare: "",
+        released: firstReleased ?? true,
+        initial: true,
+      },
+    ];
+  }
+  const initial =
+    editions.find((edition) => edition.image === card.img) ?? editions[0]!;
+  initial.initial = true;
+  return editions;
+}
