@@ -1,1 +1,0 @@
-import{d as e}from"./types-CeP1O-t6.js";const t=e({character:"울프",theme:{hue:0},cards:{"AWL-AT-038":{name:"제트 라이징",judged:{when:"landed",replaceClash:!0,steps:[{do:"claw",pattern:"up"}]},combo:{steps:[{do:"claw",pattern:"up",hold:900}]}},"ST5-004":{name:"펜리르 스틱스",comboOpen:{steps:[{do:"claw",pattern:"x"}]}}}});export{t as default};
