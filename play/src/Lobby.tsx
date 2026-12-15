@@ -5,6 +5,7 @@ import { QuickPanel, RoomPanel, rememberedRoom } from "./RoomLobby";
 import { completedLessons, startTutorial } from "./tutorialProgress";
 import { RecordsPanel } from "./components/Records";
 import { ResumePanel } from "./components/Resume";
+import { WatchPanel } from "./components/WatchPanel";
 import { seconds as formatSeconds, t } from "./i18n";
 import { DeckPicker, type DeckRow } from "./DeckPicker";
 
@@ -439,6 +440,7 @@ export function Lobby() {
         {/* 넓은 화면은 오른쪽 옆 열에 늘 붙어 있고, 좁은 화면은 대전 설정 아래에 온다. */}
         {!rivalUrl && (
           <aside className="lobby-aside" aria-label={t("튜토리얼과 전적")}>
+            <WatchPanel />
             <TutorialPanel />
             <RecordsPanel />
           </aside>

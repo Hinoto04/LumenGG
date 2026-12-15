@@ -1,0 +1,97 @@
+"""랜덤 관전: 지금 진행 중인 자동 판정 대전 하나를 골라 관전자 주소를 준다.
+
+관전자 주소(``?game=<view_token>``)는 자리 토큰이 없으므로 ``view_side_for_token``이 'viewer' 시점으로
+카드·이벤트를 거른다. 손패·덱 등 비공개 카드는 어느 쪽 것도 보이지 않는다.
+
+후보는 전적(``SimulatorGameRecord``)이 "진행 중"인 게임, 즉 로그인한 플레이어가 앉아 덱 준비를 마친
+AI·방·퀵 매치 대전이다. 훈련장·튜토리얼·시나리오는 전적이 남지 않으므로 처음부터 빠진다.
+"""
+
+import random
+from datetime import timedelta
+
+from django.db.models import Q
+from django.utils import timezone
+
+from .play_active import _character
+from .play_match import game_finished
+from .play_start import play_url
+
+# 이 시간 안에 움직임이 있던 게임만 "진행 중"으로 본다(자리를 비운 채 멈춘 게임은 뺀다).
+LIVE_WINDOW = timedelta(minutes=10)
+CANDIDATE_LIMIT = 60
+
+
+def _candidates(user=None, now=None):
+    from .models import LumenSimulatorSession, SimulatorGameRecord
+
+    now = now or timezone.now()
+    records = (
+        SimulatorGameRecord.objects.filter(status=SimulatorGameRecord.STATUS_PLAYING, session__isnull=False)
+        .filter(session__mode=LumenSimulatorSession.MODE_AUTOMATIC, session__updated_at__gte=now - LIVE_WINDOW)
+        .filter(Q(session__expires_at__isnull=True) | Q(session__expires_at__gt=now))
+        .select_related('session')
+        .order_by('-session__updated_at')
+    )
+    if user is not None and getattr(user, 'is_authenticated', False):
+        # 내가 앉은 게임은 관전 대상이 아니다(이어하기는 진행 중인 대전 목록이 맡는다).
+        records = records.exclude(player1_user=user).exclude(player2_user=user)
+    seen = set()
+    rows = []
+    for record in records[:CANDIDATE_LIMIT]:
+        session = record.session
+        if session.id in seen:
+            continue
+        seen.add(session.id)
+        document = session.document or {}
+        if (document.get('practice') or {}).get('enabled') or document.get('tutorial'):
+            continue
+        if (document.get('preparation') or {}).get('status', 'playing') != 'playing':
+            continue
+        if game_finished(document.get('state')):
+            continue
+        rows.append(session)
+    return rows
+
+
+def live_count(user=None):
+    return len(_candidates(user))
+
+
+def _player(session, document, side):
+    players = (document.get('state') or {}).get('players') or {}
+    names = {'p1': session.player1_name, 'p2': session.player2_name}
+    controllers = {'p1': session.player1_controller, 'p2': session.player2_controller}
+    player = players.get(side) or {}
+    return {
+        'name': player.get('name') or names[side],
+        'character': _character(player),
+        'controller': controllers[side],
+    }
+
+
+def watch_row(session):
+    document = session.document or {}
+    state = document.get('state') or {}
+    return {
+        'view_token': session.view_token,
+        'url': play_url(session.view_token),
+        'p1': _player(session, document, 'p1'),
+        'p2': _player(session, document, 'p2'),
+        'turn': int(state.get('turn') or 0),
+        'game_number': int((document.get('preparation') or {}).get('game_number') or 1),
+    }
+
+
+def random_live_game(user=None, exclude=''):
+    """진행 중인 게임 하나. 사람끼리의 대전을 먼저 고른다. ``exclude``(지금 보던 게임)는 고르지 않는다."""
+    from .models import LumenSimulatorSession
+
+    sessions = _candidates(user)
+    if exclude:
+        sessions = [session for session in sessions if session.view_token != exclude]
+    if not sessions:
+        return None
+    human = LumenSimulatorSession.CONTROLLER_HUMAN
+    pvp = [s for s in sessions if s.player1_controller == human and s.player2_controller == human]
+    return watch_row(random.choice(pvp or sessions))

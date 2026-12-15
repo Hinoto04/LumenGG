@@ -7862,3 +7862,31 @@ a.record-row:focus-visible {
   border: 1px solid var(--line);
   border-radius: 999px;
 }
+
+/* 로비의 랜덤 관전 */
+.lobby-watch {
+  display: grid;
+  gap: 0.5em;
+}
+
+.lobby-watch p {
+  margin: 0;
+}
+
+.lobby-watch .btn-secondary {
+  justify-self: start;
+}
+
+.lobby-watch-note {
+  font-size: 0.82em;
+}
+
+/* 관전자 메뉴: 다른 진행 중인 게임으로 옮기기 */
+.menu-watch {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6em;
+  font-size: 0.9em;
+}

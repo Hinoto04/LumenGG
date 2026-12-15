@@ -438,7 +438,26 @@ def play_quick_status(req):
     from .play_rooms import quick_waiting_count, quick_waiting_counts
 
     # 여러 방식을 받아들이는 사람은 방식별 인원에 각각 들어가므로 전체 인원은 따로 센다.
-    return JsonResponse({'ok': True, 'waiting': quick_waiting_count(), 'formats': quick_waiting_counts()})
+    from .play_watch import live_count
+
+    return JsonResponse({
+        'ok': True, 'waiting': quick_waiting_count(), 'formats': quick_waiting_counts(),
+        # 랜덤 관전으로 볼 수 있는 진행 중인 게임 수
+        'live': live_count(req.user),
+    })
+
+
+@require_GET
+def play_watch_random(req):
+    """랜덤 관전: 진행 중인 게임 하나의 관전자 주소. 비공개 카드는 관전자 시점에서 가려진다."""
+    from .play_watch import random_live_game
+
+    exclude = req.GET.get('exclude', '')
+    game = random_live_game(req.user, exclude=exclude)
+    if game is None:
+        message = '다른 진행 중인 게임이 없습니다.' if exclude else '지금 진행 중인 게임이 없습니다.'
+        return JsonResponse({'ok': False, 'error': message}, status=404)
+    return JsonResponse({'ok': True, **game})
 
 
 @_room_endpoint

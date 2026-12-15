@@ -7,6 +7,7 @@ import { SoundSettings } from "./SoundSettings";
 import { useBackdropSettings } from "../backdrops";
 import { FINISH_REASONS } from "../labels";
 import { currentTarget, useLive } from "../net/live";
+import { watchRandomGame } from "../net/watch";
 import type { PlayEnvelope } from "../protocol";
 import { perspective } from "../store";
 import { GameMenu, type SystemSubmit } from "./SystemUi";
@@ -133,6 +134,34 @@ function opponentAway(envelope: PlayEnvelope | null, presence: Partial<Record<st
   return envelope.controllers?.[opp] === "human" && (presence[opp] ?? 0) === 0;
 }
 
+/** 대회 운영자 관전이 아닌 일반 관전자: 다른 진행 중인 게임으로 바로 옮길 수 있다. */
+function randomWatching(envelope: PlayEnvelope): boolean {
+  return envelope.role === "viewer" && !envelope.tournament;
+}
+
+function NextWatchButton() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const next = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await watchRandomGame(currentTarget()?.view ?? "");
+    } catch (exception) {
+      setError((exception as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="menu-watch">
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void next()}>
+        {busy ? t("찾는 중…") : t("다른 게임 관전")}
+      </button>
+      {error && <span className="muted" role="status">{error}</span>}
+    </div>
+  );
+}
+
 /** 메뉴 맨 위: 연결 상태, 연출 속도, 효과음, 기록, 나가기 */
 function ScreenSection({ envelope, onLog }: { envelope: PlayEnvelope | null; onLog: () => void }) {
   const status = useLive((s) => s.status);
@@ -156,6 +185,7 @@ function ScreenSection({ envelope, onLog }: { envelope: PlayEnvelope | null; onL
             {t("나가기")}
           </a>
         </div>
+        {envelope && randomWatching(envelope) && <NextWatchButton />}
       </section>
       <section>
         <div className="menu-row menu-toggle is-static">

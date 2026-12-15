@@ -739,4 +739,13 @@ export const EN: Record<string, string> = {
   "찾는 기록이 없습니다.": "No matching entries.",
   "이 장면으로 이동": "Jump to this scene",
   "{zone} 접기": "Collapse {zone}",
+  "랜덤 관전": "Random spectate",
+  "지금 진행 중인 게임 하나에 관전자로 들어갑니다.": "Join a game in progress as a spectator.",
+  "지금 진행 중인 게임 {n}개": "{n} games in progress",
+  "지금 진행 중인 게임이 없습니다.": "No games in progress right now.",
+  "아무 게임 관전하기": "Watch a random game",
+  "양쪽 모두 공개된 카드만 보입니다.": "Only public cards of both players are shown.",
+  "진행 중인 게임을 불러오지 못했습니다.": "Couldn't load games in progress.",
+  "다른 게임 관전": "Watch another game",
+  "다른 진행 중인 게임이 없습니다.": "No other games in progress.",
 };
