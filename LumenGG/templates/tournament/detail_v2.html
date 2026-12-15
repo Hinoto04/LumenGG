@@ -24,7 +24,7 @@
         {% if tournament.format == "hybrid" and tournament.top_cut_count %}<span class="v2-chip">TOP {{ tournament.top_cut_count }}</span>{% endif %}
         {% if tournament.format != "swiss" %}<span class="v2-chip">{{ tournament.get_elimination_mode_display|ui:current_language }}</span>{% endif %}
         <span class="v2-chip">{% tr "동률" %} {{ tournament.get_tiebreaker_display|ui:current_language }}</span>
-        <span class="v2-chip">{{ tournament.round_set_count }} {% tr "세트" %} / {{ tournament.win_points }}-{{ tournament.draw_points }}-{{ tournament.loss_points }}{% tr "점" %}</span>
+        <span class="v2-chip">{{ tournament.round_set_count }} {% tr "세트" %} / {{ tournament.win_points }}-{{ tournament.draw_points }}-{{ tournament.loss_points }}{% tr "점" %}</span>{% if tournament.later_round_from %}<span class="v2-chip">{{ tournament.later_round_label|ui:current_language }} Bo{{ tournament.later_round_set_count }}</span>{% endif %}
         {% if elimination_winner %}<span class="v2-chip">{% tr "우승" %} {{ elimination_winner.name }}</span>{% endif %}
         {% if is_operator and tournament.visibility == "unlisted" %}
         <span class="v2-chip">{% tr "참가 코드" %} {{ tournament.join_code }}</span>

@@ -632,12 +632,17 @@ def _create_round_unlocked(
             raise ValueError('온라인 대전을 시작할 수 없습니다: ' + '; '.join(issues))
     lock_submitted_decks(tournament)
 
+    number = _next_round_number(tournament)
     round_obj = TournamentRound.objects.create(
         tournament=tournament,
-        number=_next_round_number(tournament),
+        number=number,
         stage=stage,
         duration_minutes=duration_minutes or tournament.round_duration_minutes,
-        set_count=set_count or tournament.round_set_count,
+        # 대회 설정에 따라 정해진 라운드부터 Bo3/Bo5(later_round_from).
+        # 음수 설정은 토너먼트 끝에서 세므로 이번 라운드 인원(BYE 포함)을 넘긴다.
+        set_count=set_count or tournament.set_count_for_round(
+            number, stage=stage, players=len(pairs) * 2 + (1 if bye_player else 0),
+        ),
         win_points=tournament.win_points if win_points is None else win_points,
         draw_points=tournament.draw_points if draw_points is None else draw_points,
         loss_points=tournament.loss_points if loss_points is None else loss_points,

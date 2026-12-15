@@ -76,6 +76,17 @@
             {{ form.round_set_count }}
         </div>
         <div class="v2-admin-field">
+            <label for="{{ form.later_round_from.id_for_label }}">{{ form.later_round_from.label|ui:current_language }}</label>
+            {{ form.later_round_from.errors }}
+            {{ form.later_round_from }}
+            <p class="v2-tournament-note">{% tr "이 라운드부터 아래 세트 수로 진행합니다(예: 4라운드부터 Bo3). 음수는 토너먼트 끝에서 셉니다: -1 결승, -2 준결승, -3 8강부터. 0이면 사용하지 않습니다." %}</p>
+        </div>
+        <div class="v2-admin-field">
+            <label for="{{ form.later_round_set_count.id_for_label }}">{{ form.later_round_set_count.label|ui:current_language }}</label>
+            {{ form.later_round_set_count.errors }}
+            {{ form.later_round_set_count }}
+        </div>
+        <div class="v2-admin-field">
             <label for="{{ form.swiss_round_count.id_for_label }}">{{ form.swiss_round_count.label|ui:current_language }}</label>
             {{ form.swiss_round_count.errors }}
             {{ form.swiss_round_count }}

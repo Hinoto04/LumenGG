@@ -45,6 +45,8 @@ class TournamentForm(forms.ModelForm):
             'decklist_required_count',
             'round_duration_minutes',
             'round_set_count',
+            'later_round_from',
+            'later_round_set_count',
             'swiss_round_count',
             'top_cut_count',
             'tiebreaker',
@@ -66,6 +68,8 @@ class TournamentForm(forms.ModelForm):
             'decklist_required_count': '요구 덱 리스트 수',
             'round_duration_minutes': '라운드 시간',
             'round_set_count': '라운드 세트 수',
+            'later_round_from': '세트 수 변경 라운드',
+            'later_round_set_count': '변경 후 세트 수',
             'swiss_round_count': '스위스 라운드 수',
             'top_cut_count': '토너먼트 진출자 수',
             'tiebreaker': '동률 처리 기준',
@@ -81,6 +85,7 @@ class TournamentForm(forms.ModelForm):
             'decklist_required_count': forms.NumberInput(attrs={'min': 0, 'max': 10}),
             'round_duration_minutes': forms.NumberInput(attrs={'min': 1, 'max': 240}),
             'round_set_count': forms.NumberInput(attrs={'min': 1, 'max': 15}),
+            'later_round_from': forms.NumberInput(attrs={'min': -6, 'max': 30, 'placeholder': '0이면 사용 안 함'}),
             'swiss_round_count': forms.NumberInput(attrs={'min': 0, 'max': 20, 'placeholder': '0이면 제한 없음'}),
             'top_cut_count': forms.NumberInput(attrs={'min': 0, 'max': 256, 'placeholder': '하이브리드 대회에서 사용'}),
             'win_points': forms.NumberInput(attrs={'min': 0, 'max': 99}),
@@ -113,7 +118,7 @@ class TournamentForm(forms.ModelForm):
             field.widget.attrs.setdefault('class', 'v2-tournament-input')
             if 'placeholder' in field.widget.attrs:
                 field.widget.attrs['placeholder'] = ui_text(field.widget.attrs['placeholder'], language)
-            if field_name in ['join_code', 'swiss_round_count', 'top_cut_count', 'max_players']:
+            if field_name in ['join_code', 'swiss_round_count', 'top_cut_count', 'max_players', 'later_round_from']:
                 field.required = False
             if getattr(field, 'choices', None):
                 field.choices = _translated_choices(field.choices, language)
@@ -151,6 +156,14 @@ class TournamentForm(forms.ModelForm):
 
     def clean_swiss_round_count(self):
         return self.cleaned_data.get('swiss_round_count') or 0
+
+    def clean_later_round_from(self):
+        value = self.cleaned_data.get('later_round_from') or 0
+        if value == 1:
+            raise forms.ValidationError(ui_text('1라운드부터 바꾸려면 라운드 세트 수를 직접 정해주세요.', self.language))
+        if value < -6:
+            raise forms.ValidationError(ui_text('음수는 -6(64강)까지 지정할 수 있습니다.', self.language))
+        return value
 
     def clean_top_cut_count(self):
         return self.cleaned_data.get('top_cut_count') or 0
@@ -338,7 +351,15 @@ class RoundStartForm(forms.Form):
         self.tournament = tournament
         if tournament:
             self.fields['duration_minutes'].initial = tournament.round_duration_minutes
-            self.fields['set_count'].initial = tournament.round_set_count
+            from .services import _next_round_number
+
+            if tournament.later_round_from < 0:
+                # 결승·준결승 기준(음수)은 매칭해 봐야 알 수 있다. 비워 두면 라운드를 만들 때 대회 설정으로 정한다.
+                self.fields['set_count'].initial = None
+                self.fields['set_count'].widget.attrs['placeholder'] = ui_text('비우면 대회 설정', language)
+            else:
+                # 대회 설정상 다음 라운드의 세트 수(정해진 라운드부터 Bo3/Bo5).
+                self.fields['set_count'].initial = tournament.set_count_for_round(_next_round_number(tournament))
             self.fields['win_points'].initial = tournament.win_points
             self.fields['draw_points'].initial = tournament.draw_points
             self.fields['loss_points'].initial = tournament.loss_points

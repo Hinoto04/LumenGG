@@ -72,6 +72,14 @@ class Tournament(models.Model):
     decklist_required_count = models.PositiveSmallIntegerField(default=1)
     round_duration_minutes = models.PositiveSmallIntegerField(default=30)
     round_set_count = models.PositiveSmallIntegerField(default=1)
+    # 이 라운드부터 세트 수를 later_round_set_count로 바꾼다(예: 4라운드부터 Bo3). 0이면 쓰지 않는다.
+    # 음수는 토너먼트(엘리미네이션) 끝에서 센다: -1 결승, -2 준결승부터(set_count_for_round).
+    LATER_SET_COUNT_CHOICES = [
+        (3, 'Bo3 (3판 2선승)'),
+        (5, 'Bo5 (5판 3선승)'),
+    ]
+    later_round_from = models.SmallIntegerField(default=0)
+    later_round_set_count = models.PositiveSmallIntegerField(choices=LATER_SET_COUNT_CHOICES, default=3)
     swiss_round_count = models.PositiveSmallIntegerField(default=0)
     top_cut_count = models.PositiveSmallIntegerField(default=0)
     tiebreaker = models.CharField(max_length=16, choices=TIEBREAKER_CHOICES, default=TIEBREAKER_BUCHHOLZ)
@@ -129,6 +137,34 @@ class Tournament(models.Model):
     @property
     def is_online(self):
         return self.play_mode == self.PLAY_ONLINE
+
+    def set_count_for_round(self, number, *, stage=None, players=None):
+        """``number`` 라운드의 기본 세트 수. 라운드를 시작할 때 운영자가 따로 정하면 그 값을 쓴다.
+
+        ``later_round_from``이 음수면 토너먼트 라운드를 끝에서 센다. -k는 그 라운드에 남은 인원이 2**k명 이하일 때
+        (-1 결승: 2명, -2 준결승: 4명 이하)부터다. 참가 인원이 적어 라운드 수가 줄어도 같은 단계부터 바뀐다.
+        ``players``는 그 라운드에 배정된 인원(BYE 포함)이다.
+        """
+        start = self.later_round_from
+        if start > 0 and number >= start:
+            return self.later_round_set_count
+        if start < 0 and stage == 'elimination' and players and players <= 2 ** (-start):
+            return self.later_round_set_count
+        return self.round_set_count
+
+    @property
+    def later_round_label(self):
+        """화면에 보일 세트 수 변경 시점(예: 'R4~', '결승~', '준결승~', '8강~')."""
+        start = self.later_round_from
+        if start > 0:
+            return f'R{start}~'
+        if start == -1:
+            return '결승~'
+        if start == -2:
+            return '준결승~'
+        if start < 0:
+            return f'{2 ** (-start)}강~'
+        return ''
 
 
 class TournamentParticipant(models.Model):
