@@ -12,7 +12,8 @@ import { useCardHandlers } from "./Board";
  * 반대편 필드(더미 줄~배틀 존·리스트 줄) 위에 그 배틀 존 카드를 잠시 크게 펼쳐 보여 준다(내 배틀 존은 상대 필드 위).
  * - 배틀 존에 카드가 더해져 2장 이상이 되면 잠깐 펼쳤다가 저절로 닫는다(패널을 만지면 닫지 않는다).
  * - 배틀 존의 빈 곳이나 "펼치기"를 누르면 닫을 때까지 펼쳐 둔다.
- * - 콤보 타임에 내가 카드를 써야 할 때는 누르지 않아도 펼쳐 두고, 콤보 타임이 끝나면 닫는다.
+ * - 콤보 타임에 내가 카드를 써야 할 때, CMYK가 레디할 때(배틀 존의 기술에 세트)는 누르지 않아도 펼쳐 두고,
+ *   그 단계가 끝나면 닫는다.
  *   그 선택 중에 닫으면 다음 선택이 올 때까지 다시 펼치지 않는다.
  * 펼친 카드도 보드의 카드처럼 누르면 크게 보기·사용, 끌어서 옮길 수 있다.
  */
@@ -23,7 +24,7 @@ interface PeekState {
   side: Side | null;
   /** 저절로 닫히는 잠깐 보기인지 */
   auto: boolean;
-  /** 콤보 타임이라 펼친 것인지(콤보 타임이 끝나면 닫는다) */
+  /** 콤보 타임·CMYK 레디라 펼친 것인지(그 단계가 끝나면 닫는다) */
   combo: boolean;
   open: (side: Side, auto?: boolean, combo?: boolean) => void;
   close: () => void;
@@ -81,20 +82,23 @@ export function BattlePeek({
   const auto = useBattlePeek((s) => s.auto);
   const counts = { [me]: envelope.state.players[me].zones.battle.length, [opp]: envelope.state.players[opp].zones.battle.length } as Record<Side, number>;
 
-  // 콤보 타임에 내가 고를 차례: 그 선택(행동 묶음)마다 한 번 펼쳐 둔다.
-  const comboTurn =
-    envelope.engine_status.step === "combo" &&
+  // 콤보 타임에 내가 고를 차례, 또는 CMYK의 레디(배틀 존의 기술에 세트한다): 그 선택(행동 묶음)마다 한 번 펼쳐 둔다.
+  const myTurn =
     envelope.role !== "viewer" &&
     envelope.legal_actions.some((action) => actionSeat(envelope, action) === me && action.ui.kind !== "system");
-  const comboKey = comboTurn ? envelope.legal_actions.map((action) => action.action_id).join("|") : "";
+  const comboTurn = myTurn && envelope.engine_status.step === "combo";
+  const cmykReady =
+    myTurn && envelope.state.phase === "ready" && String(envelope.state.players[me].character?.name ?? "") === "CMYK";
+  const holdKey =
+    comboTurn || cmykReady ? `${counts[me]}|${envelope.legal_actions.map((action) => action.action_id).join("|")}` : "";
   useEffect(() => {
     const state = useBattlePeek.getState();
-    if (comboKey) {
+    if (holdKey) {
       if (counts[me] > 0) state.open(me, false, true);
     } else if (state.combo) {
       state.close();
     }
-  }, [comboKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [holdKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 카드가 더해져 2장 이상이 되면 잠깐 펼친다. 줄어들거나(배틀 종료) 1장 이하면 닫는다.
   const previous = useRef(counts);
