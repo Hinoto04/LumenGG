@@ -302,6 +302,7 @@ def run_audit_game(
     from .ai_decisions import annotate_effect_codes
     from .ai_outcomes import build_ready_evaluator
     from .engine import AutomaticGameEngine
+    from .neural_ai import choose_neural_action, neural_setting
 
     profiles = profiles or {}
     recorder = recorder or AuditRecorder()
@@ -319,6 +320,12 @@ def run_audit_game(
                 engine.observe(side, include_memory=True), engine.ruleset, judge=setting['judge'],
             )
             profile = profiles.get(side)
+            neural = neural_setting(profile)
+            if neural:
+                decision = choose_neural_action(engine, observation, side, neural, seed=f'{seed}:{index}')
+                if decision:
+                    decisions.append((side, decision, observation))
+                    continue
             evaluator = build_ready_evaluator(
                 engine, observation, side, mode=setting['mode'], weights=weights, profile=profile,
                 engine_cells=bool(setting['engine_cells']), value_net=setting.get('value_net'),

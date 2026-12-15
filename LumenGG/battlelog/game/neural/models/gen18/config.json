@@ -1,0 +1,43 @@
+{
+  "format": "lumencon_light_numpy_fp16_v1",
+  "exported_at": "2026-12-15T20:46:57",
+  "source_checkpoint": "F:\\Github\\LumenConAI\\runs\\league\\hall_of_fame\\gen_0018.pt",
+  "total_params": 714698,
+  "weights_bytes": 1189914,
+  "catalog_bytes": 16962,
+  "model_config": {
+    "num_cards": 485,
+    "num_chars": 60,
+    "card_feat_dim": 173,
+    "global_feat_dim": 118,
+    "action_meta_dim": 14,
+    "d_model": 128,
+    "nhead": 4,
+    "num_layers": 2,
+    "dim_feedforward": 256,
+    "card_id_emb_dim": 16,
+    "char_emb_dim": 16,
+    "zone_emb_dim": 16,
+    "action_type_emb_dim": 16,
+    "dropout": 0.25
+  },
+  "extra": {
+    "best_metrics": {
+      "epoch": 6,
+      "val_loss": 3.4256,
+      "value_bce": 0.6594,
+      "val_acc": 0.6245,
+      "hp_base": 0.5599,
+      "pol_top1": 0.7272
+    },
+    "catalog_path": "F:\\Github\\LumenConAI\\datasets\\v1\\catalog.npz"
+  },
+  "parity": {
+    "max_abs_diff_value_logit": 0.000581,
+    "max_abs_diff_policy_logit": 0.001735,
+    "max_abs_diff_opp_logit": 0.005721,
+    "numpy_batch1_ms": 3.567,
+    "pytorch_batch1_ms": 4.961,
+    "speedup_vs_pytorch": 1.39
+  }
+}

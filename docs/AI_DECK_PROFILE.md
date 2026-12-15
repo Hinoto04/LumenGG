@@ -528,3 +528,21 @@ scope = "hand"
 [safety]
 avoid_certain_loss = true
 ```
+
+## 9. 신경망 AI (`[neural]`)
+
+`[neural]`을 켜면 그 AI 덱은 위의 규칙(가중치·선호·콤보 루트 등) 대신 LumenConAI가 자가대전으로 학습한
+신경망이 둡니다. 신경망이 수를 고르지 못하거나 오류가 나면 그 수만 규칙 AI로 둡니다.
+
+```toml
+[neural]
+enabled = true     # false면 규칙 AI
+model = "gen21"    # battlelog/game/neural/models/ 아래 폴더 이름. 생략하면 기본 모델(neural_ai.DEFAULT_MODEL)
+search = true      # 레디 롤아웃·콤보·캐치·겟·효과를 엔진으로 미리 둬 보는 탐색. false면 정책만(결정당 약 10ms)
+```
+
+- 코드: `battlelog/game/neural_ai.py`. 추론 코드 `battlelog/game/neural/`는 LumenConAI
+  `scripts/vendor_lumengg.py`가 만드는 복사본이므로 직접 고치지 않습니다(`battlelog.test_neural_ai`가 어긋나면 알려 줌).
+- 서버 전체 스위치: 설정 `LUMEN_AI_NEURAL = False`면 덱 설정과 관계없이 규칙 AI로 둡니다.
+- 판단 근거와 측정: [`NEURAL_AI_SERVER_PLAN.md`](NEURAL_AI_SERVER_PLAN.md).
+- 대전 비교는 다른 프로필과 같이 `scripts/ai_research/profile_ab.py`에 `[neural]`을 넣은 TOML을 주면 됩니다.

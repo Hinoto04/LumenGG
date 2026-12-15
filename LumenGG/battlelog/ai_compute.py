@@ -17,6 +17,8 @@ Settings
   times the pool size) a decision falls back to base-stat cells.
 - ``LUMEN_AI_VALUE_NET`` / ``LUMEN_AI_VALUE_GET_SCALE``: value-net bonus on
   get decisions (see ``game.ai_value.get_bonus_setting``). On by default.
+- ``LUMEN_AI_NEURAL`` (default ``True``): decks whose profile turns on
+  ``[neural]`` are played by the neural network (``game.neural_ai``).
 """
 
 import multiprocessing
@@ -110,6 +112,7 @@ def compute_decision(job):
     from .game.ai_outcomes import build_ready_evaluator
     from .game.ai_value import load_get_bonus
     from .game.engine import AutomaticGameEngine
+    from .game.neural_ai import choose_neural_action, neural_setting
 
     engine = AutomaticGameEngine(
         job['state'], _worker_ruleset(job['release_id']), version=job['version'],
@@ -117,6 +120,12 @@ def compute_decision(job):
     )
     role = job['role']
     observation = annotate_effect_codes(engine.observe(role, include_memory=True), engine.ruleset)
+    # 덱 설정에 [neural]이 켜져 있으면 신경망이 둔다. 고르지 못하면 아래 TOML 규칙 AI로 돌아간다.
+    neural = neural_setting(job['profile'])
+    if neural:
+        decision = choose_neural_action(engine, observation, role, neural, seed=job['seed'])
+        if decision is not None:
+            return decision
     # 레디 결과표: 기본은 카드별 수치표(table). 판정을 바꾸는 카드의 칸을 엔진으로 다시 볼지는
     # LUMEN_AI_TABLE_ENGINE_CELLS(기본 끔: 대전 측정에서 승률 차이가 없고 레디당 1초가 더 듦).
     # 부하가 높으면(engine_eval=False) 엔진 칸은 늘 생략한다.

@@ -233,7 +233,7 @@ def normalize_profile(raw, *, allowed_codes=None):
     errors = []
     known = {
         'style', 'weights', 'prefer', 'situation', 'combo', 'counter', 'safety', 'effect', 'effects',
-        'outcome', 'resources', 'hand', 'ready',
+        'outcome', 'resources', 'hand', 'ready', 'neural',
     }
     for key in raw:
         if key not in known:
@@ -557,6 +557,28 @@ def normalize_profile(raw, *, allowed_codes=None):
             # 사람이 쓰는 단위는 HP 환산값, 계산은 배틀 한 번(HP 400) 단위.
             resources[key] = number / 400.0
 
+    # 신경망 AI(neural_ai.py). 표가 있을 때만 프로필에 넣는다(없던 설정의 해석 결과는 그대로).
+    neural = None
+    neural_raw = raw.get('neural')
+    if neural_raw is not None:
+        if not isinstance(neural_raw, dict):
+            errors.append('neural은 표(table)여야 합니다. 예: [neural] enabled = true')
+        else:
+            for key in neural_raw:
+                if key not in ('enabled', 'model', 'search'):
+                    errors.append(f'neural: 알 수 없는 항목입니다: {key} (enabled, model, search)')
+            model = str(neural_raw.get('model') or '').strip()
+            if model:
+                from .neural_ai import available_models
+
+                if model not in available_models():
+                    errors.append(f'neural.model: 없는 모델입니다: {model} ({", ".join(available_models())})')
+            neural = {
+                'enabled': bool(neural_raw.get('enabled', True)),
+                'model': model,
+                'search': bool(neural_raw.get('search', True)),
+            }
+
     profile = {
         'style': style,
         'weights': weights(raw.get('weights'), 'weights'),
@@ -587,6 +609,8 @@ def normalize_profile(raw, *, allowed_codes=None):
         'outcome': outcome,
         'resources': resources,
     }
+    if neural is not None:
+        profile['neural'] = neural
     if errors:
         raise ProfileError('\n'.join(errors))
     return profile

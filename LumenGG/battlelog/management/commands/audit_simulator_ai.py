@@ -31,6 +31,17 @@ PYPY = REPO / '.temp' / 'pypy' / 'venv' / 'Scripts' / 'python.exe'
 AB_WORK = Path(os.environ.get('AI_RESEARCH_AB_DIR') or REPO / '.temp' / 'ai-research' / 'ab')  # 시험용으로 바꿀 수 있다
 
 
+def _uses_neural(bundle):
+    """묶음의 덱 설정에 신경망 AI(``[neural]``)가 켜져 있으면 참. 신경망은 NumPy가 필요해 PyPy·원격 작업자로 둘 수 없다."""
+    try:
+        import json
+
+        profiles = json.loads(Path(bundle).read_text(encoding='utf-8')).get('profiles') or {}
+    except (OSError, ValueError):
+        return False
+    return any(((p or {}).get('neural') or {}).get('enabled') for p in profiles.values())
+
+
 def _pypy_wanted(bundle):
     """AI 연구 대전 비교(``scripts/ai_research/profile_ab.py``)의 묶음이면 PyPy로 다시 돌린다.
 
@@ -39,6 +50,8 @@ def _pypy_wanted(bundle):
     """
     choice = os.environ.get('AI_RESEARCH_PYTHON', '').lower()
     if choice == 'cpython' or platform.python_implementation() == 'PyPy' or not PYPY.exists() or not bundle:
+        return False
+    if _uses_neural(bundle):
         return False
     if choice == 'pypy':
         return True
@@ -89,7 +102,7 @@ class Command(BaseCommand):
         """
         bundle = options['bundle']
         if (sys.argv[1:2] != ['audit_simulator_ai'] or os.environ.get('AI_RESEARCH_NO_SPLIT') or not bundle
-                or Path(bundle).resolve().parent != AB_WORK.resolve()):
+                or Path(bundle).resolve().parent != AB_WORK.resolve() or _uses_neural(bundle)):
             return False
         try:
             sys.path.insert(0, str(REPO / 'scripts' / 'ai_research'))

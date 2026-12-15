@@ -103,3 +103,11 @@ avoid_certain_loss = true
 # 자원 1단위를 HP 몇으로 볼지 (기본: fp 67, counter 200, card 300)
 # [resources]
 # counter = 200
+
+# ── 신경망 AI ──────────────────────────────────────
+# 켜면 이 덱은 위 규칙 대신 자가대전으로 학습한 신경망이 둡니다(docs/AI_DECK_PROFILE.md 9절).
+# 신경망이 고르지 못하면 그 수만 위 규칙으로 둡니다.
+# [neural]
+# enabled = true
+# model = "gen21"   # 생략하면 기본 모델
+# search = true     # 몇 수 앞을 보는 탐색(강하지만 느림). false면 정책만 씀(빠름)

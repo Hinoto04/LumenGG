@@ -342,6 +342,8 @@ def main():
     parser.add_argument('--games', type=int, default=40, help='조합당 판 수')
     parser.add_argument('--workers', type=int, default=10)
     args = parser.parse_args()
+    # 신경망 AI 덱([neural])이 실패해 조용히 규칙 AI로 두면 기준과 결과가 같아진다. 비교에서는 오류로 드러낸다.
+    os.environ['LUMEN_AI_NEURAL_STRICT'] = '1'
 
     WORK.mkdir(parents=True, exist_ok=True)
     bundle = json.loads(Path(args.bundle).read_text(encoding='utf-8'))

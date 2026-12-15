@@ -1,0 +1,558 @@
+# 자동 생성 파일: LumenConAI/export/light_agent.py 에서 scripts/vendor_lumengg.py 로 복사했다. 직접 고치지 않는다.
+"""Pure-NumPy standalone LumenNet and LightweightLumenAgent (ZERO PyTorch dependency).
+
+Designed for ultra-compact deployment (~1.3 MB FP16 weights) into LumenGG server
+processes or browser Pyodide/WebAssembly runtimes without requiring PyTorch.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+import random
+from typing import Any
+
+import numpy as np
+
+from battlelog.game.neural.features import (
+    MAX_STATE_CARDS,
+    NUM_ACTION_TYPES,
+    NUM_CARD_ZONES,
+    CardCatalogEncoder,
+    encode_candidates,
+    encode_state,
+    expand_legal_candidates,
+)
+from battlelog.game.neural.lumen_bridge.fast_engine import AgentDecision
+from battlelog.game.neural.play_ai.guess_bayes import solve_hand_guess
+from battlelog.game.neural.play_ai.ready_solver import ReadySolver
+from battlelog.game.neural.play_ai.tactical_search import (
+    COMBO_ACTION_TYPES,
+    choose_catch_via_value,
+    choose_lookahead_via_value,
+    search_combo_tree,
+)
+
+_INV_SQRT2 = 1.0 / math.sqrt(2.0)
+
+
+def _gelu(x: np.ndarray) -> np.ndarray:
+    """Exact Gaussian Error Linear Unit matching torch.nn.GELU(approximate='none')."""
+    # Vectorized erf via math.erf or Abramowitz-Stegun (max err < 1.5e-7, super fast in pure NumPy)
+    a = x * _INV_SQRT2
+    sign = np.sign(a)
+    abs_a = np.abs(a)
+    t = 1.0 / (1.0 + 0.3275911 * abs_a)
+    poly = t * (
+        0.254829592
+        + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))
+    )
+    erf_a = sign * (1.0 - poly * np.exp(-abs_a * abs_a))
+    return 0.5 * x * (1.0 + erf_a)
+
+
+def _layernorm(x: np.ndarray, w: np.ndarray, b: np.ndarray, eps: float = 1e-5) -> np.ndarray:
+    mean = x.mean(axis=-1, keepdims=True)
+    var = ((x - mean) ** 2).mean(axis=-1, keepdims=True)
+    return ((x - mean) / np.sqrt(var + eps)) * w + b
+
+
+def _linear(x: np.ndarray, w: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return x @ w.T + b
+
+
+def _softmax(x: np.ndarray, axis: int = -1) -> np.ndarray:
+    m = np.max(x, axis=axis, keepdims=True)
+    e = np.exp(x - m)
+    return e / np.maximum(1e-12, np.sum(e, axis=axis, keepdims=True))
+
+
+def _mha(
+    q: np.ndarray,
+    k: np.ndarray,
+    v: np.ndarray,
+    *,
+    in_proj_w: np.ndarray,
+    in_proj_b: np.ndarray,
+    out_proj_w: np.ndarray,
+    out_proj_b: np.ndarray,
+    nhead: int,
+    key_padding_mask: np.ndarray | None = None,
+) -> np.ndarray:
+    """Exact pure-NumPy MultiheadAttention matching torch.nn.MultiheadAttention (batch_first=True)."""
+    B, Tq, D = q.shape
+    Tk = k.shape[1]
+    hd = D // nhead
+
+    wq, wk, wv = in_proj_w[:D], in_proj_w[D : 2 * D], in_proj_w[2 * D :]
+    bq, bk, bv = in_proj_b[:D], in_proj_b[D : 2 * D], in_proj_b[2 * D :]
+
+    Q = _linear(q, wq, bq).reshape(B, Tq, nhead, hd).transpose(0, 2, 1, 3)  # (B, H, Tq, hd)
+    K = _linear(k, wk, bk).reshape(B, Tk, nhead, hd).transpose(0, 2, 1, 3)  # (B, H, Tk, hd)
+    V = _linear(v, wv, bv).reshape(B, Tk, nhead, hd).transpose(0, 2, 1, 3)  # (B, H, Tk, hd)
+
+    scores = np.matmul(Q, K.transpose(0, 1, 3, 2)) * (hd ** -0.5)  # (B, H, Tq, Tk)
+    if key_padding_mask is not None:
+        # key_padding_mask: (B, Tk) bool where True = masked/ignored
+        scores = np.where(key_padding_mask[:, None, None, :], -1e9, scores)
+
+    attn = _softmax(scores, axis=-1)
+    out = np.matmul(attn, V)  # (B, H, Tq, hd)
+    out = out.transpose(0, 2, 1, 3).reshape(B, Tq, D)
+    return _linear(out, out_proj_w, out_proj_b)
+
+
+class NumpyLumenNet:
+    """Exact pure-NumPy runtime for exported LumenNet FP16/FP32 weights."""
+
+    def __init__(self, cfg: dict[str, Any], weights: dict[str, np.ndarray]) -> None:
+        self.cfg = cfg
+        # Upcast FP16 weights once to FP32 in RAM for fast, exact CPU BLAS matmuls
+        self.w: dict[str, np.ndarray] = {
+            k: np.asarray(v, dtype=np.float32) for k, v in weights.items()
+        }
+        self.d_model = int(cfg['d_model'])
+        self.nhead = int(cfg['nhead'])
+        self.num_layers = int(cfg['num_layers'])
+        self.num_cards = int(cfg['num_cards'])
+        self.num_chars = int(cfg['num_chars'])
+
+        # Precompute Opponent Ready key projections once
+        all_card_in = np.concatenate(
+            [self.w['card_feat_table'], self.w['card_id_emb.weight']], axis=-1
+        )
+        self._opp_all_keys = _linear(
+            all_card_in, self.w['opp_key_proj.weight'], self.w['opp_key_proj.bias']
+        )  # (num_cards, D)
+
+    @classmethod
+    def load(cls, export_dir: str | Path) -> tuple[NumpyLumenNet, CardCatalogEncoder, dict[str, Any]]:
+        root = Path(export_dir)
+        meta = json.loads((root / 'config.json').read_text(encoding='utf-8'))
+        npz = np.load(root / 'weights_fp16.npz')
+        weights = {k: npz[k] for k in npz.files}
+        model = cls(meta['model_config'], weights)
+        catalog = CardCatalogEncoder.load(root / 'catalog.npz')
+        return model, catalog, meta
+
+    def encode_board(
+        self,
+        global_feats: np.ndarray,
+        me_char_idx: np.ndarray,
+        rival_char_idx: np.ndarray,
+        card_ids: np.ndarray,
+        card_zones: np.ndarray,
+        card_flags: np.ndarray,
+        card_mask: np.ndarray,
+        *,
+        dynamic_card_feats: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        w = self.w
+        B, L = card_ids.shape
+
+        me_c = w['char_emb.weight'][np.clip(me_char_idx, 0, self.num_chars - 1)]
+        rv_c = w['char_emb.weight'][np.clip(rival_char_idx, 0, self.num_chars - 1)]
+        cls_in = np.concatenate([global_feats, me_c, rv_c], axis=-1)
+        x = _linear(cls_in, w['cls_proj.0.weight'], w['cls_proj.0.bias'])
+        x = _layernorm(x, w['cls_proj.1.weight'], w['cls_proj.1.bias'])
+        x = _gelu(x)
+        x = _linear(x, w['cls_proj.4.weight'], w['cls_proj.4.bias'])
+        cls_tok = _layernorm(x, w['cls_proj.5.weight'], w['cls_proj.5.bias'])[:, None, :]  # (B, 1, D)
+
+        cids = np.clip(card_ids, 0, self.num_cards - 1)
+        c_dsl = dynamic_card_feats if dynamic_card_feats is not None else w['card_feat_table'][cids]
+        c_id = w['card_id_emb.weight'][cids]
+        z_safe = np.where(card_zones >= 0, np.clip(card_zones, 0, NUM_CARD_ZONES - 1), NUM_CARD_ZONES)
+        c_zone = w['zone_emb.weight'][z_safe]
+        c_in = np.concatenate([c_dsl, c_id, c_zone, card_flags], axis=-1)
+
+        cx = _linear(c_in, w['card_proj.0.weight'], w['card_proj.0.bias'])
+        cx = _layernorm(cx, w['card_proj.1.weight'], w['card_proj.1.bias'])
+        cx = _gelu(cx)
+        cx = _linear(cx, w['card_proj.4.weight'], w['card_proj.4.bias'])
+        card_toks = _layernorm(cx, w['card_proj.5.weight'], w['card_proj.5.bias'])  # (B, L, D)
+
+        seq = np.concatenate([cls_tok, card_toks], axis=1)  # (B, 1+L, D)
+        cls_valid = np.ones((B, 1), dtype=np.bool_)
+        key_padding_mask = ~np.concatenate([cls_valid, card_mask.astype(np.bool_)], axis=1)
+
+        # Pre-Norm Transformer Encoder layers
+        h = seq
+        for li in range(self.num_layers):
+            p = f'encoder.layers.{li}'
+            # Self-Attention sublayer (norm_first=True)
+            hn = _layernorm(h, w[f'{p}.norm1.weight'], w[f'{p}.norm1.bias'])
+            sa = _mha(
+                hn, hn, hn,
+                in_proj_w=w[f'{p}.self_attn.in_proj_weight'],
+                in_proj_b=w[f'{p}.self_attn.in_proj_bias'],
+                out_proj_w=w[f'{p}.self_attn.out_proj.weight'],
+                out_proj_b=w[f'{p}.self_attn.out_proj.bias'],
+                nhead=self.nhead,
+                key_padding_mask=key_padding_mask,
+            )
+            h = h + sa
+            # FFN sublayer
+            hn2 = _layernorm(h, w[f'{p}.norm2.weight'], w[f'{p}.norm2.bias'])
+            ff = _linear(hn2, w[f'{p}.linear1.weight'], w[f'{p}.linear1.bias'])
+            ff = _gelu(ff)
+            ff = _linear(ff, w[f'{p}.linear2.weight'], w[f'{p}.linear2.bias'])
+            h = h + ff
+
+        cls_out = h[:, 0, :]
+        board_out = h[:, 1:, :]
+
+        def _zone_pool(zid: int) -> np.ndarray:
+            m = ((card_zones == zid) & card_mask.astype(np.bool_))[:, :, None].astype(np.float32)
+            denom = np.maximum(1.0, m.sum(axis=1))
+            return (board_out * m).sum(axis=1) / denom
+
+        me_hand = _zone_pool(0)
+        rv_hand = _zone_pool(7)
+        ctx_in = np.concatenate([cls_out, me_hand, rv_hand], axis=-1)
+        ctx = _linear(ctx_in, w['ctx_proj.0.weight'], w['ctx_proj.0.bias'])
+        ctx = _layernorm(ctx, w['ctx_proj.1.weight'], w['ctx_proj.1.bias'])
+        ctx = _gelu(ctx)
+        return ctx, h, key_padding_mask
+
+    def forward(
+        self,
+        global_feats: np.ndarray,
+        me_char_idx: np.ndarray,
+        rival_char_idx: np.ndarray,
+        card_ids: np.ndarray,
+        card_zones: np.ndarray,
+        card_flags: np.ndarray,
+        card_mask: np.ndarray,
+        cand_type_ids: np.ndarray | None = None,
+        cand_card_ids: np.ndarray | None = None,
+        cand_meta: np.ndarray | None = None,
+        cand_mask: np.ndarray | None = None,
+        *,
+        dynamic_card_feats: np.ndarray | None = None,
+        dynamic_cand_card_feats: np.ndarray | None = None,
+        compute_opp: bool = True,
+    ) -> dict[str, np.ndarray]:
+        w = self.w
+        ctx, encoded, key_padding_mask = self.encode_board(
+            global_feats, me_char_idx, rival_char_idx,
+            card_ids, card_zones, card_flags, card_mask,
+            dynamic_card_feats=dynamic_card_feats,
+        )
+
+        # Value Head
+        v_skip = _linear(global_feats, w['value_global_skip.weight'], w['value_global_skip.bias'])
+        vh = _linear(ctx, w['value_ctx_head.1.weight'], w['value_ctx_head.1.bias'])
+        vh = _gelu(vh)
+        v_ctx = _linear(vh, w['value_ctx_head.4.weight'], w['value_ctx_head.4.bias'])
+        out: dict[str, np.ndarray] = {
+            'value_logit': (v_skip + 0.5 * v_ctx).squeeze(-1),
+            'ctx': ctx,
+        }
+
+        # Action-Conditioned Pointer Policy Head
+        if cand_type_ids is not None and cand_card_ids is not None and cand_meta is not None:
+            B, A = cand_type_ids.shape
+            at_emb = w['action_type_emb.weight'][np.clip(cand_type_ids, 0, NUM_ACTION_TYPES - 1)]
+            ccids = np.clip(cand_card_ids, 0, self.num_cards - 1)
+            cc_dsl = (
+                dynamic_cand_card_feats
+                if dynamic_cand_card_feats is not None
+                else w['card_feat_table'][ccids]
+            )
+            cc_id = w['card_id_emb.weight'][ccids]
+            cq = np.concatenate([at_emb, cc_dsl, cc_id, cand_meta], axis=-1)
+            cq = _linear(cq, w['cand_proj.0.weight'], w['cand_proj.0.bias'])
+            cq = _layernorm(cq, w['cand_proj.1.weight'], w['cand_proj.1.bias'])
+            cq = _gelu(cq)
+            cq = _linear(cq, w['cand_proj.4.weight'], w['cand_proj.4.bias'])
+            cand_q = _layernorm(cq, w['cand_proj.5.weight'], w['cand_proj.5.bias'])
+
+            attn_out = _mha(
+                cand_q, encoded, encoded,
+                in_proj_w=w['cand_cross_attn.in_proj_weight'],
+                in_proj_b=w['cand_cross_attn.in_proj_bias'],
+                out_proj_w=w['cand_cross_attn.out_proj.weight'],
+                out_proj_b=w['cand_cross_attn.out_proj.bias'],
+                nhead=self.nhead,
+                key_padding_mask=key_padding_mask,
+            )
+            cand_h = _layernorm(cand_q + attn_out, w['cand_norm.weight'], w['cand_norm.bias'])
+            ctx_exp = np.broadcast_to(ctx[:, None, :], (B, A, self.d_model))
+            pol_in = np.concatenate([cand_h, ctx_exp, cand_h * ctx_exp], axis=-1)
+            ph = _gelu(_linear(pol_in, w['policy_head.0.weight'], w['policy_head.0.bias']))
+            logits = _linear(ph, w['policy_head.3.weight'], w['policy_head.3.bias']).squeeze(-1)
+            if cand_mask is not None:
+                logits = np.where(cand_mask, logits, -1e9)
+            out['policy_logits'] = logits
+
+        # Opponent Ready Head
+        if compute_opp:
+            oq = _gelu(_linear(ctx, w['opp_query_proj.0.weight'], w['opp_query_proj.0.bias']))
+            oq = _linear(oq, w['opp_query_proj.2.weight'], w['opp_query_proj.2.bias'])
+            opp_logits = (oq @ self._opp_all_keys.T) * (self.d_model ** -0.5)
+            opp_logits[:, 0] = -1e9
+            out['opp_ready_logits'] = opp_logits
+
+        return out
+
+
+class NumpyBatchValueEvaluator:
+    """Drop-in pure-NumPy replacement for ``play_ai.tactical_search.BatchValueEvaluator``."""
+
+    def __init__(self, model: NumpyLumenNet, catalog: CardCatalogEncoder) -> None:
+        self.model = model
+        self.catalog = catalog
+
+    def evaluate_engines(self, engines: list[Any], side: str) -> list[float]:
+        if not engines:
+            return []
+        values = [0.5] * len(engines)
+        non_term_indices: list[int] = []
+        encoded_states = []
+
+        for idx, eng in enumerate(engines):
+            if eng is None:
+                values[idx] = -1.0
+                continue
+            status = eng.engine_state.get('status')
+            if status != 'running':
+                winner = eng.engine_state.get('winner')
+                if winner == side:
+                    values[idx] = 1.0
+                elif winner is None:
+                    values[idx] = 0.5
+                else:
+                    values[idx] = 0.0
+                continue
+            obs = eng.observe(side, include_memory=True)
+            encoded_states.append(encode_state(obs, side, self.catalog))
+            non_term_indices.append(idx)
+
+        if not encoded_states:
+            return values
+
+        B = len(encoded_states)
+        max_l = max(1, min(MAX_STATE_CARDS, max(len(s.card_ids) for s in encoded_states)))
+        g_arr = np.stack([s.global_feats for s in encoded_states], axis=0).astype(np.float32)
+        mc_arr = np.asarray([s.me_char_idx for s in encoded_states], dtype=np.int64)
+        rc_arr = np.asarray([s.rival_char_idx for s in encoded_states], dtype=np.int64)
+        c_ids = np.zeros((B, max_l), dtype=np.int64)
+        c_zones = np.full((B, max_l), -1, dtype=np.int64)
+        c_flags = np.zeros((B, max_l, encoded_states[0].card_flags.shape[-1]), dtype=np.float32)
+        c_mask = np.zeros((B, max_l), dtype=np.bool_)
+
+        for i, st in enumerate(encoded_states):
+            L = min(len(st.card_ids), max_l)
+            if L > 0:
+                c_ids[i, :L] = st.card_ids[:L]
+                c_zones[i, :L] = st.card_zones[:L]
+                c_flags[i, :L] = st.card_flags[:L]
+                c_mask[i, :L] = True
+
+        out = self.model.forward(
+            g_arr, mc_arr, rc_arr, c_ids, c_zones, c_flags, c_mask,
+            compute_opp=False,
+        )
+        logits = out['value_logit']
+        probs = 1.0 / (1.0 + np.exp(-np.clip(logits, -30.0, 30.0)))
+        for pos, orig_idx in enumerate(non_term_indices):
+            values[orig_idx] = float(probs[pos])
+        return values
+
+
+class LightweightLumenAgent:
+    """Zero-PyTorch, pure-NumPy standalone Gameplay AI Agent implementing ``lumen_bridge.Agent``."""
+
+    def __init__(
+        self,
+        export_dir: str | Path,
+        *,
+        name: str = 'lumencon-light',
+        ready_mode: str = 'value_nash',
+        max_rollouts: int = 6,
+        combo_focus: float = 0.5,
+        use_combo_search: bool = True,
+        use_catch_search: bool = True,
+        use_lookahead_get: bool = True,
+        use_lookahead_effect: bool = True,
+        lookahead_k: int = 4,
+    ) -> None:
+        self.name = name
+        self.model, self.catalog, self.meta = NumpyLumenNet.load(export_dir)
+        self.evaluator = NumpyBatchValueEvaluator(self.model, self.catalog)
+        self.ready_solver = ReadySolver(
+            self.catalog,
+            self.evaluator,
+            max_rollouts=max_rollouts,
+            use_legacy_table=False,
+            combo_focus=combo_focus,
+        )
+        self.ready_mode = ready_mode
+        self.combo_focus = max(0.0, float(combo_focus))
+        self.use_combo_search = use_combo_search
+        self.use_catch_search = use_catch_search
+        self.use_lookahead_get = use_lookahead_get
+        self.use_lookahead_effect = use_lookahead_effect
+        self.lookahead_k = lookahead_k
+
+    def _score_candidates(
+        self,
+        obs: dict[str, Any],
+        side: str,
+        candidates: list[Any],
+        *,
+        compute_opp: bool = False,
+    ) -> tuple[np.ndarray, float, np.ndarray | None]:
+        enc_st = encode_state(obs, side, self.catalog)
+        enc_ca = encode_candidates(candidates, self.catalog)
+
+        L = max(1, min(len(enc_st.card_ids), MAX_STATE_CARDS))
+        A = len(candidates)
+        feat_dim = self.model.w['card_feat_table'].shape[-1]
+        cids = np.zeros((1, L), dtype=np.int64)
+        czones = np.full((1, L), -1, dtype=np.int64)
+        cflags = np.zeros((1, L, enc_st.card_flags.shape[-1]), dtype=np.float32)
+        cmask = np.zeros((1, L), dtype=np.bool_)
+        cfeats = np.zeros((1, L, feat_dim), dtype=np.float32)
+        if len(enc_st.card_ids) > 0:
+            n_c = min(len(enc_st.card_ids), L)
+            cids[0, :n_c] = enc_st.card_ids[:n_c]
+            czones[0, :n_c] = enc_st.card_zones[:n_c]
+            cflags[0, :n_c] = enc_st.card_flags[:n_c]
+            cmask[0, :n_c] = True
+            cfeats[0, :n_c] = enc_st.card_feats[:n_c]
+
+        out = self.model.forward(
+            enc_st.global_feats[None, :].astype(np.float32),
+            np.array([enc_st.me_char_idx], dtype=np.int64),
+            np.array([enc_st.rival_char_idx], dtype=np.int64),
+            cids, czones, cflags, cmask,
+            cand_type_ids=enc_ca.action_type_ids[None, :].astype(np.int64),
+            cand_card_ids=enc_ca.primary_card_ids[None, :].astype(np.int64),
+            cand_meta=enc_ca.action_meta[None, :, :].astype(np.float32),
+            cand_mask=np.ones((1, A), dtype=np.bool_),
+            dynamic_card_feats=cfeats,
+            dynamic_cand_card_feats=enc_ca.card_feats[None, :, :].astype(np.float32),
+            compute_opp=compute_opp,
+        )
+        pol_logits = out['policy_logits'][0]
+        v_logit = float(out['value_logit'][0])
+        val = float(1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, v_logit)))))
+        opp_logits = out['opp_ready_logits'][0] if compute_opp and 'opp_ready_logits' in out else None
+        return pol_logits, val, opp_logits
+
+    def select_action(
+        self,
+        engine: Any,
+        observation: dict[str, Any],
+        side: str,
+        step_index: int,
+        seed: str,
+    ) -> AgentDecision | None:
+        candidates = expand_legal_candidates(observation, side, max_multi_subsets=24)
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return AgentDecision(action=candidates[0].action, selections=candidates[0].selections, score=1.0)
+
+        # 1. Exact zero-cheating Bayesian hand-guess
+        pend = observation.get('pending_decision') or (observation.get('state') or {}).get('pending_decision') or {}
+        pend_kind = str(pend.get('kind') or '')
+        if pend_kind in ('hand_guess_card', 'hand_guess_parity'):
+            act = candidates[0].action
+            sels = solve_hand_guess(observation, side, act)
+            if sels is not None:
+                return AgentDecision(action=act, selections=sels, score=1.0)
+
+        types = {str(c.action.get('type') or '') for c in candidates}
+        is_ready = ('ready_card' in types and pend_kind == '')
+        pol_logits, state_val, opp_logits = self._score_candidates(
+            observation, side, candidates, compute_opp=(is_ready and self.ready_mode == 'value_nash')
+        )
+        pol_probs = _softmax(pol_logits, axis=-1)
+
+        # 2. Ready simultaneous mind-game
+        if is_ready:
+            if self.ready_mode == 'value_nash':
+                ready_indices = [i for i, c in enumerate(candidates) if c.action.get('type') == 'ready_card']
+                if ready_indices:
+                    ready_actions = [candidates[i].action for i in ready_indices]
+                    ready_logits = np.asarray([pol_logits[i] for i in ready_indices], dtype=np.float64)
+                    sol = self.ready_solver.solve(
+                        engine, observation, side, ready_actions, ready_logits,
+                        state_val, opp_logits, step_index=step_index, seed=seed,
+                    )
+                    if sol is not None:
+                        details = dict(sol.details)
+                        details['state_value'] = state_val
+                        return AgentDecision(action=sol.action, selections={}, score=float(sol.score), details=details)
+            best_i = int(np.argmax(pol_logits))
+            return AgentDecision(
+                action=candidates[best_i].action,
+                selections=candidates[best_i].selections,
+                score=float(pol_probs[best_i]),
+                details={'mode': 'light_neural_ready', 'state_value': state_val},
+            )
+
+        step_seed = f'{seed}:{step_index}'
+
+        # 3. Combo Tree Search
+        if self.use_combo_search and (types & COMBO_ACTION_TYPES):
+            cand, score, _ = search_combo_tree(
+                engine, side, candidates, self.evaluator,
+                max_depth=4, beam_width=5, combo_focus=self.combo_focus, seed=step_seed,
+            )
+            return AgentDecision(
+                action=cand.action, selections=cand.selections, score=float(score),
+                details={'mode': 'light_combo_search', 'state_value': state_val},
+            )
+
+        # 4. Catch decision
+        if self.use_catch_search and 'play_catch_card' in types:
+            cand, score, _ = choose_catch_via_value(
+                engine, side, candidates, pol_probs, self.evaluator,
+                combo_focus=self.combo_focus, seed=step_seed,
+            )
+            return AgentDecision(
+                action=cand.action, selections=cand.selections, score=float(score),
+                details={'mode': 'light_catch_search', 'state_value': state_val},
+            )
+
+        # 5. Get phase 1-step lookahead
+        if self.use_lookahead_get and ('select_get_card' in types or 'select_ultimate' in types):
+            cand, score, _ = choose_lookahead_via_value(
+                engine, side, candidates, pol_probs, self.evaluator,
+                top_k=max(5, self.lookahead_k),
+                prior_weight=0.32,
+                combo_focus=self.combo_focus,
+                seed=step_seed,
+            )
+            return AgentDecision(
+                action=cand.action, selections=cand.selections, score=float(score),
+                details={'mode': 'light_lookahead_get', 'state_value': state_val},
+            )
+
+        # 6. Effect decisions 1-step lookahead (with in-combo rollout!)
+        if self.use_lookahead_effect and 'submit_decision' in types:
+            cand, score, _ = choose_lookahead_via_value(
+                engine, side, candidates, pol_probs, self.evaluator,
+                top_k=self.lookahead_k,
+                prior_weight=0.35,
+                combo_focus=self.combo_focus,
+                seed=step_seed,
+            )
+            return AgentDecision(
+                action=cand.action, selections=cand.selections, score=float(score),
+                details={'mode': 'light_lookahead_effect', 'state_value': state_val},
+            )
+
+        best_i = int(np.argmax(pol_logits))
+        return AgentDecision(
+            action=candidates[best_i].action,
+            selections=candidates[best_i].selections,
+            score=float(pol_probs[best_i]),
+            details={'mode': 'light_policy', 'state_value': state_val},
+        )
