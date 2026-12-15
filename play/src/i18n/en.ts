@@ -731,5 +731,12 @@ export const EN: Record<string, string> = {
   "상대 덱": "Opponent deck",
   "양쪽 카드를 모두 직접 조작합니다. 카드의 영역을 정하고, 양쪽 배틀 존에 기술을 1장씩 놓으면 자동 판정을 시작할 수 있습니다.": "You control both sides. Place the cards where you want, put one technique in each Battle Zone, then start auto judging.",
   "훈련장 열기": "Open training ground",
+  // 기록 검색·리플레이 기록
+  "카드 이름·내용 검색": "Search card names or text",
+  "기록 검색": "Search log",
+  "{n}건": "{n} found",
+  "항목을 누르면 그 장면으로 이동합니다.": "Tap an entry to jump to that scene.",
+  "찾는 기록이 없습니다.": "No matching entries.",
+  "이 장면으로 이동": "Jump to this scene",
   "{zone} 접기": "Collapse {zone}",
 };

@@ -7800,3 +7800,65 @@ a.record-row:focus-visible {
 .pile.is-pinned .pile-label {
   color: #8fd3ff;
 }
+
+/* 기록 검색 · 리플레이 기록(LogPanel replay) */
+.log-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.45em 0.8em 0;
+  font-size: 0.85em;
+}
+
+.log-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4em 0.7em;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+}
+
+.log-hint {
+  margin: 0.35em 0.8em 0;
+  font-size: 0.75em;
+}
+
+.log-item.is-jump,
+.log-divider.is-jump {
+  cursor: pointer;
+}
+
+.log-item.is-jump:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.log-item.is-jump:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* 지금 장면 뒤의 일은 흐리게, 지금 장면의 일은 테두리로 */
+.log-item.is-future,
+.log-divider.is-future {
+  opacity: 0.42;
+}
+
+.log-item.is-current {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* PC 리플레이: 오른쪽 위 리플레이 막대 아래에 둔다 */
+.app.is-replay .log-panel {
+  top: var(--replay-bar-bottom, 6.6em);
+}
+
+.replay-icon.replay-log {
+  font-size: 0.85em;
+  padding: 0.15em 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pushEnvelope, pushEvents, resetPlayback } from "../anim/playback";
 import { useFx } from "../anim/fx";
 import { syncReplayCatalog } from "../catalog";
@@ -9,6 +9,9 @@ import { getJson, postJson } from "../net/http";
 import type { PlayEnvelope, Side } from "../protocol";
 import { usePlay } from "../store";
 import { RESULT_LABELS } from "./recordResult";
+import { logEntries } from "../logEntries";
+import { LogPanel, type ReplayLogEntry } from "./LogPanel";
+import { setLogOpen, usePanels } from "./PanelToggle";
 
 /** GET /battlelog/play/api/replays/<token>/ (서버 battlelog/play_records.py) */
 export interface RecordRow {
@@ -54,6 +57,21 @@ interface ReplayData {
 /** 자동 재생: 장면 연출이 끝난 뒤 다음 장면까지 쉬는 시간 */
 const AUTOPLAY_PAUSE_MS = 900;
 
+/**
+ * 게임 전체 기록. 장면마다 그 장면까지 오는 사이의 이벤트가 들어 있으므로, 그 장면 상태로 항목을 만들고
+ * 장면 번호를 붙인다(누르면 그 일이 끝난 장면으로 간다).
+ */
+function replayLog(frames: PlayEnvelope[]): ReplayLogEntry[] {
+  const seen = new Set<number>();
+  const entries: ReplayLogEntry[] = [];
+  frames.forEach((frame, index) => {
+    const fresh = (frame.events ?? []).filter((event) => !seen.has(event.seq));
+    fresh.forEach((event) => seen.add(event.seq));
+    for (const entry of logEntries(fresh, frame)) entries.push({ ...entry, frame: index });
+  });
+  return entries;
+}
+
 function sceneLabel(envelope: PlayEnvelope | undefined): string {
   const state = envelope?.state;
   if (!state) return "";
@@ -74,8 +92,10 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const [panel, setPanel] = useState(false);
   const shown = useRef<number | null>(null);
   const playing = useFx((s) => s.playing || s.behind);
-  const frames = data?.frames ?? [];
+  const frames = useMemo(() => data?.frames ?? [], [data]);
   const last = Math.max(frames.length - 1, 0);
+  const logOpen = usePanels((s) => s.logOpen);
+  const log = useMemo(() => replayLog(frames), [frames]);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,8 +132,14 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
     }
   }, [frames, index]);
 
-  // 화면에서 나가면 재생 상태를 비운다.
-  useEffect(() => () => resetPlayback(null), []);
+  // 화면에서 나가면 재생 상태와 기록 패널을 비운다.
+  useEffect(
+    () => () => {
+      resetPlayback(null);
+      setLogOpen(false);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!autoplay || playing) return;
@@ -169,6 +195,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const atEnd = index >= last;
   const otherSeats = data.seats.filter((seat) => seat !== data.seat);
   return (
+    <>
     <div className="replay-bar" role="toolbar" aria-label={t("리플레이")}>
       <div className="replay-head">
         <span className="replay-tag">{t("리플레이")}</span>
@@ -183,6 +210,16 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
           onClick={() => setPanel((value) => !value)}
         >
           {data.saved ? "★" : "☆"}
+        </button>
+        <button
+          type="button"
+          className="replay-icon replay-log"
+          aria-expanded={logOpen}
+          aria-label={t("기록")}
+          title={t("기록")}
+          onClick={() => setLogOpen(!logOpen)}
+        >
+          {t("기록")}
         </button>
         <button type="button" className="replay-icon" aria-label={t("링크 복사")} title={t("링크 복사")} onClick={share}>
           🔗
@@ -239,6 +276,16 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
         />
       )}
     </div>
+    {/* 리플레이 막대는 backdrop-filter라 고정 위치 자식의 기준이 되므로 기록 패널은 밖에 둔다. */}
+    {frames[index] && (
+        <LogPanel
+          envelope={frames[index]}
+          open={logOpen}
+          onClose={() => setLogOpen(false)}
+          replay={{ entries: log, frame: index, onJump: go }}
+        />
+      )}
+    </>
   );
 }
 
