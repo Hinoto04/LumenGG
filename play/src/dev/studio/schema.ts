@@ -1,5 +1,5 @@
 import { blinkGap, CARD_MOTION_MS, SCREEN_DEFAULTS } from "../../anim/boardFx";
-import { leadOf } from "../../fx/recipe";
+import { leadOf, textOf } from "../../fx/recipe";
 import type { FxAnchor, FxStep } from "../../fx/types";
 
 /**
@@ -17,7 +17,8 @@ export type Field =
   | { key: string; label: string; type: "bool"; hint?: string }
   | { key: string; label: string; type: "anchor"; sky?: boolean; optional?: boolean; hint?: string }
   | { key: string; label: string; type: "preset"; optional?: boolean; nullable?: boolean; hint?: string }
-  | { key: string; label: string; type: "image"; hint?: string }
+  | { key: string; label: string; type: "image"; optional?: boolean; extra?: { value: string; label: string }[]; hint?: string }
+  | { key: string; label: string; type: "text"; localized?: boolean; hint?: string }
   | { key: string; label: string; type: "select"; options: { value: string; label: string }[]; hint?: string };
 
 export const ANCHORS: { value: FxAnchor | "sky"; label: string }[] = [
@@ -62,7 +63,61 @@ export const CARD_EFFECTS: { value: string; label: string }[] = [
   { value: "squash", label: "눌렸다 튀기" },
 ];
 
+const TEXT_STYLE_OPTIONS = [
+  { value: "pop", label: "튀어나옴" },
+  { value: "slam", label: "내리꽂힘" },
+  { value: "slide", label: "미끄러져 지나감" },
+  { value: "rise", label: "떠오름" },
+  { value: "shake", label: "떨림" },
+  { value: "type", label: "한 글자씩" },
+];
+
 export const KINDS: { kind: StepKind; label: string; fields: Field[]; make: () => FxStep }[] = [
+  {
+    kind: "hitstop",
+    label: "역경직(멈춤)",
+    make: () => ({ do: "hitstop", ms: 90 }),
+    fields: [{ key: "ms", label: "멈추는 시간(ms)", type: "number", min: 10, max: 600, step: 5, hint: "맞는 순간 모든 그림·파티클이 멈췄다 간다. 50~120이 알맞다" }],
+  },
+  {
+    kind: "slowmo",
+    label: "슬로 모션",
+    make: () => ({ do: "slowmo", rate: 0.3, ms: 600, out: 250 }),
+    fields: [
+      { key: "rate", label: "배속", type: "number", min: 0.05, max: 1, step: 0.05, hint: "0.3이면 3분의 1 속도" },
+      { key: "ms", label: "느린 시간(ms)", type: "number", min: 50, max: 4000, step: 10 },
+      { key: "out", label: "돌아오는 시간(ms)", type: "number", min: 0, max: 2000, step: 10 },
+    ],
+  },
+  {
+    kind: "text",
+    label: "글자",
+    make: () => ({ do: "text", text: "HIT!", at: "target", style: "pop" }),
+    fields: [
+      { key: "text", label: "글자", type: "text", localized: true },
+      { key: "at", label: "자리", type: "anchor", optional: true, hint: "기본 상대 카드" },
+      { key: "style", label: "나타나는 방식", type: "select", options: TEXT_STYLE_OPTIONS },
+      { key: "size", label: "크기(vmin)", type: "number", min: 2, max: 30, step: 0.5 },
+      { key: "ms", label: "시간(ms)", type: "number", min: 200, max: 5000, step: 10 },
+      { key: "dy", label: "아래로(자리 높이 배율)", type: "number", min: -3, max: 3, step: 0.05 },
+      { key: "angle", label: "기울기(도)", type: "number", min: -45, max: 45, step: 1 },
+      { key: "hue", label: "색상", type: "hue" },
+      { key: "glow", label: "빛 번짐", type: "bool", hint: "기본 켜짐" },
+    ],
+  },
+  {
+    kind: "cutin",
+    label: "컷인(띠)",
+    make: () => ({ do: "cutin", picture: "@character", word: "SKILL" }),
+    fields: [
+      { key: "title", label: "제목", type: "text", localized: true, hint: "비우면 카드 이름" },
+      { key: "sub", label: "부제", type: "text", localized: true },
+      { key: "word", label: "띠 글자", type: "text", hint: "띠 바탕에 흐르는 영문(비우면 제목)" },
+      { key: "picture", label: "그림", type: "image", optional: true, extra: [{ value: "@character", label: "(캐릭터 그림)" }], hint: "비우면 이 카드" },
+      { key: "ms", label: "시간(ms)", type: "number", min: 400, max: 5000, step: 50 },
+      { key: "hue", label: "띠 색", type: "hue", hint: "비우면 캐릭터 색" },
+    ],
+  },
   {
     kind: "screen",
     label: "화면 연출",
@@ -319,6 +374,14 @@ export function tailMs(step: FxStep): number {
     }
     case "card":
       return step.ms ?? CARD_MOTION_MS[step.effect] ?? 500;
+    case "hitstop":
+      return step.ms ?? 90;
+    case "slowmo":
+      return (step.ms ?? 600) + (step.out ?? 250);
+    case "text":
+      return step.ms ?? 1000;
+    case "cutin":
+      return step.ms ?? 1400;
   }
 }
 
@@ -327,6 +390,7 @@ export function summary(step: FxStep): string {
   const s = step as unknown as Record<string, unknown>;
   const label = KINDS.find((entry) => entry.kind === step.do)?.label ?? step.do;
   const effect = step.do === "screen" ? SCREEN_EFFECTS.find((item) => item.value === step.effect)?.label : step.do === "card" ? `${step.at} ${CARD_EFFECTS.find((item) => item.value === step.effect)?.label ?? step.effect}` : undefined;
-  const detail = effect ?? s.preset ?? s.name ?? s.pattern ?? (s.to ? `${s.from}→${s.to}` : "");
+  const text = step.do === "text" ? textOf(step.text) : step.do === "cutin" ? textOf(step.title) || step.picture : undefined;
+  const detail = effect ?? text ?? s.preset ?? s.name ?? s.pattern ?? (s.to ? `${s.from}→${s.to}` : "");
   return detail ? `${label} · ${detail}` : label;
 }

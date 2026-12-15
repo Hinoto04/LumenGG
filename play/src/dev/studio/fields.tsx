@@ -135,10 +135,18 @@ export function FieldInput({ field, value, onChange, presets, images }: { field:
     }
     case "image": {
       const current = String(value ?? "");
+      const extra = field.extra ?? [];
+      const listed = images.includes(current) || extra.some((item) => item.value === current) || (field.optional && current === "");
       return (
-        <Row label={field.label} hint={field.hint ?? "play/public/effects/<이름>.webp"}>
-          <select value={current} onChange={(event) => onChange(event.target.value)}>
-            {!images.includes(current) && <option value={current}>{current || "(고르기)"}</option>}
+        <Row label={field.label} hint={field.hint ?? "play/public/effects/<이름>.webp"} onClear={field.optional ? clear : undefined}>
+          <select value={current} onChange={(event) => onChange(event.target.value || undefined)}>
+            {field.optional && <option value="">(없음)</option>}
+            {extra.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+            {!listed && <option value={current}>{current || "(고르기)"}</option>}
             {images.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -149,6 +157,8 @@ export function FieldInput({ field, value, onChange, presets, images }: { field:
         </Row>
       );
     }
+    case "text":
+      return <TextField field={field} value={value} onChange={onChange} clear={clear} />;
     case "select":
       return (
         <Row label={field.label} hint={field.hint}>
@@ -162,6 +172,37 @@ export function FieldInput({ field, value, onChange, presets, images }: { field:
         </Row>
       );
   }
+}
+
+/** 글자 칸. localized면 한·영·일을 따로 적는다(한국어만 적으면 문자열 하나로 저장해 모든 언어에 쓴다) */
+function TextField({ field, value, onChange, clear }: { field: Extract<Field, { type: "text" }>; value: unknown; onChange: (value: unknown) => void; clear?: () => void }) {
+  const map: Record<string, string> = typeof value === "string" ? { ko: value } : value && typeof value === "object" ? (value as Record<string, string>) : {};
+  if (!field.localized) {
+    return (
+      <Row label={field.label} hint={field.hint} onClear={clear}>
+        <TextInput value={map.ko ?? ""} onCommit={(text) => onChange(text || undefined)} />
+      </Row>
+    );
+  }
+  const set = (lang: string, text: string) => {
+    const next = { ...map, [lang]: text || undefined };
+    const keys = Object.keys(next).filter((key) => next[key]);
+    if (!keys.length) onChange(undefined);
+    else if (keys.length === 1 && keys[0] === "ko") onChange(next.ko);
+    else onChange(Object.fromEntries(keys.map((key) => [key, next[key]])));
+  };
+  return (
+    <Row label={field.label} hint={field.hint ?? "영어·일본어를 비우면 한국어를 쓴다"} onClear={clear}>
+      <span className="fxs-langs">
+        {(["ko", "en", "ja"] as const).map((lang) => (
+          <span key={lang} className="fxs-lang">
+            <em>{lang}</em>
+            <TextInput value={map[lang] ?? ""} onCommit={(text) => set(lang, text)} />
+          </span>
+        ))}
+      </span>
+    </Row>
+  );
 }
 
 /** JSON을 직접 고치는 칸. 올바른 JSON일 때만 반영한다 */

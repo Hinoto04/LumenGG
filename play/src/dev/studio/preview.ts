@@ -99,6 +99,7 @@ export function playSteps(steps: FxStep[], setup: PreviewSetup, speed: number): 
     hue: setup.hue,
     monoParticles: setup.monoParticles,
     cond: usePreviewCond.getState().apply ? previewCond(setup.side) ?? undefined : undefined,
+    info: previewCond(setup.side) ?? undefined,
   };
   const moment = Math.max(0, -spanOf(steps).start);
   runSteps(steps, place, moment, speed, (ms) => ms / speed);

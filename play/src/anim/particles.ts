@@ -142,11 +142,17 @@ function start() {
   frame = requestAnimationFrame(tick);
 }
 
+/** 파티클 시간 배율(역경직 0, 슬로 모션 0.3 등). anim/timeWarp.ts가 바꾼다 */
+let timeScale = 1;
+export function setParticleTimeScale(scale: number) {
+  timeScale = Math.max(0, scale);
+}
+
 function tick(now: number) {
   frame = 0;
   const g = ctx;
   if (!g || !canvas) return;
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(0.05, (now - last) / 1000) * timeScale;
   last = now;
   emitStreams(dt);
   stepMissiles(dt);

@@ -50,7 +50,7 @@ export interface Activation {
  * - last_word: 핀프 「라스트 워드」 사용 후 파츠 해제(장갑이 터져 나간다)
  * - combo_start / combo_end: 콤보 시작 띠, 콤보가 끝나면 쓴 카드를 띠 위에 늘어놓는다
  */
-export type CutInKind = "ultimate" | "night_veil" | "execution" | "last_word" | "combo_start" | "combo_end";
+export type CutInKind = "ultimate" | "night_veil" | "execution" | "last_word" | "combo_start" | "combo_end" | "custom";
 
 export interface CutIn {
   id: number;
@@ -67,6 +67,10 @@ export interface CutIn {
   color?: string;
   /** 함께 비칠 배경 그림(backdrops의 이름) */
   image?: string;
+  /** custom: 띠 바탕에 흐르는 글자(기본 title) */
+  word?: string;
+  /** custom: 카드 대신 띠 위에 올릴 그림 주소(effects 그림, 캐릭터 그림 등) */
+  picture?: string;
 }
 
 /** 콤보 중 쌓이는 횟수와 데미지. 콤보가 끝나면 종료 띠(combo_end)가 이어받는다. */

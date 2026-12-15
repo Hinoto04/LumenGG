@@ -9,6 +9,7 @@ import { setEffectImageOverrides } from "../../anim/boardFx";
 import { assetName, isImageFile, sizeKb, toWebp } from "./assets";
 import { StepInspector, TargetSettings, Tree } from "./Inspector";
 import { PresetTimeline } from "./PresetEditor";
+import { SnippetPanel } from "./Snippets";
 import { board, playHits, playJudged, playSteps, RESULTS, spanOf, stateOn, stopAll, toggleState, usePreviewCond, type PreviewSetup } from "./preview";
 import { KINDS, leadMs, summary, tailMs } from "./schema";
 import "./studio.css";
@@ -234,6 +235,7 @@ export function FxStudio() {
             <Tree />
             <TargetSettings />
             <StepInspector presets={presets} images={allImages} />
+            <SnippetPanel />
           </div>
         )}
       </aside>

@@ -9,6 +9,7 @@
 
 import { playFxSound } from "../sound/sfx";
 import { along, burst, stream, clearParticles, missile } from "./particles";
+import { clearTimeWarp } from "./timeWarp";
 
 /** 개발용(연출 편집기): 아직 effects/에 없는 그림을 이름 → 주소(data URL 등)로 대신 쓴다 */
 const imageOverrides = new Map<string, string>();
@@ -562,6 +563,7 @@ export function clearBoardFx() {
   nodes = [];
   cleanups.forEach((fn) => fn());
   cleanups = [];
+  clearTimeWarp();
   clearParticles();
 }
 
@@ -1395,4 +1397,109 @@ export function playCardMotion(instanceId: string | undefined, effect: string, s
   }
   track(element.animate(frames, { duration, easing: "ease-out", composite: add ? "add" : "replace" }));
   return true;
+}
+
+// ---------------------------------------------------------------------------- 글자 연출(묶음의 text 단계)
+
+export const TEXT_STYLES = ["pop", "slam", "slide", "rise", "shake", "type"] as const;
+
+export interface TextOptions {
+  style?: string;
+  /** 글자 크기(vmin, 기본 9) */
+  size?: number;
+  hue?: number | null;
+  ms?: number;
+  /** 자리 높이 배율만큼 아래로(음수면 위로) */
+  dy?: number;
+  /** 기울기(도) */
+  angle?: number;
+  /** 글자 바깥 빛 */
+  glow?: boolean;
+}
+
+/** 큰 글자가 자리 위에 튀어나왔다 사라진다. 걸리는 시간(ms, ×1) */
+export function playText(text: string, rect: DOMRect | null, speed: number, options: TextOptions = {}): number {
+  if (!text || !rect) return 0;
+  const k = 1 / Math.max(speed, 0.05);
+  const ms = Math.max(200, options.ms ?? 1000);
+  const style = options.style ?? "pop";
+  const c = centerOf(rect);
+  const node = document.createElement("div");
+  node.className = `board-fx-text is-${style} ${options.glow === false ? "" : "is-glow"}`;
+  node.textContent = text;
+  const color = options.hue == null ? "#fff6d8" : `hsl(${options.hue} 100% 72%)`;
+  const edge = options.hue == null ? "#c0641a" : `hsl(${options.hue} 85% 32%)`;
+  Object.assign(node.style, {
+    left: `${c.x}px`,
+    top: `${c.y + rect.height * (options.dy ?? 0)}px`,
+    fontSize: `${Math.max(1, options.size ?? 9)}vmin`,
+    rotate: `${options.angle ?? 0}deg`,
+    opacity: "0",
+  });
+  node.style.setProperty("--text-color", color);
+  node.style.setProperty("--text-edge", edge);
+  host(false).appendChild(node);
+  nodes.push(node);
+  const appear = Math.min(0.3, 220 / ms);
+  const leave = Math.max(appear + 0.05, 1 - Math.min(0.35, 300 / ms));
+  const center = "-50% -50%";
+  let frames: Keyframe[];
+  switch (style) {
+    case "slam":
+      frames = [
+        { opacity: 0, translate: center, scale: "3", filter: "blur(6px)" },
+        { opacity: 1, translate: center, scale: "0.92", filter: "blur(0px)", offset: appear * 0.6, easing: "ease-out" },
+        { opacity: 1, translate: center, scale: "1", offset: appear },
+        { opacity: 1, translate: center, scale: "1.04", offset: leave },
+        { opacity: 0, translate: center, scale: "1.2" },
+      ];
+      break;
+    case "slide":
+      frames = [
+        { opacity: 0, translate: "-120% -50%", scale: "1" },
+        { opacity: 1, translate: center, offset: appear, easing: "cubic-bezier(.2,.8,.2,1)" },
+        { opacity: 1, translate: "-46% -50%", offset: leave },
+        { opacity: 0, translate: "20% -50%" },
+      ];
+      break;
+    case "rise":
+      frames = [
+        { opacity: 0, translate: "-50% 10%", scale: "0.9" },
+        { opacity: 1, translate: center, scale: "1", offset: appear, easing: "ease-out" },
+        { opacity: 1, translate: "-50% -80%", offset: leave },
+        { opacity: 0, translate: "-50% -140%" },
+      ];
+      break;
+    case "shake":
+      frames = [
+        { opacity: 0, translate: center, scale: "1.3" },
+        { opacity: 1, translate: center, scale: "1", offset: appear },
+        ...[0.04, -0.04, 0.03, -0.03, 0.02, 0].map((x, i) => ({ opacity: 1, translate: `${-50 + x * 100}% -50%`, offset: appear + ((leave - appear) * (i + 1)) / 7 })),
+        { opacity: 1, translate: center, offset: leave },
+        { opacity: 0, translate: center, scale: "0.9" },
+      ];
+      break;
+    case "type": {
+      // 한 글자씩 나타난다
+      node.style.opacity = "1";
+      node.style.translate = center;
+      node.textContent = "";
+      const chars = [...text];
+      const step = (ms * 0.5) / Math.max(1, chars.length);
+      chars.forEach((_, i) => at(i * step * k, () => (node.textContent = chars.slice(0, i + 1).join(""))));
+      frames = [{ opacity: 1 }, { opacity: 1, offset: leave }, { opacity: 0 }];
+      break;
+    }
+    default:
+      frames = [
+        { opacity: 0, translate: center, scale: "0.3" },
+        { opacity: 1, translate: center, scale: "1.12", offset: appear * 0.7, easing: "ease-out" },
+        { opacity: 1, translate: center, scale: "1", offset: appear },
+        { opacity: 1, translate: center, scale: "1", offset: leave },
+        { opacity: 0, translate: center, scale: "0.85" },
+      ];
+  }
+  track(node.animate(frames, { duration: ms * k, fill: "forwards" }));
+  remove(node, ms * k + 60);
+  return ms;
 }

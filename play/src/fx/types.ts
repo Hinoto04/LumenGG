@@ -66,6 +66,14 @@ export interface FxCond {
   viewer?: "me" | "opp";
   /** 0~1 확률로만 */
   chance?: number;
+  /** true: 이 공격·데미지로 상대 체력이 0 이하가 될 때만(마무리) / false: 마무리가 아닐 때만 */
+  lethal?: boolean;
+  /** 이번에 준 데미지 범위(판정은 뒤따르는 데미지 합, 데미지·FP는 그 한 번) */
+  damage?: Between;
+  /** 이 중 하나라도 맞으면(또는) */
+  any?: FxCond[];
+  /** 이 조건이 맞지 않을 때(아니면) */
+  not?: FxCond;
 }
 
 /** 한 자리에서 파티클 프리셋을 터뜨린다. scale은 기준 카드 크기에 곱한다. dy는 기준 높이 배율만큼 아래로 */
@@ -228,6 +236,50 @@ export interface CardStep extends StepBase {
   strength?: number;
 }
 
+/** 맞는 순간 모든 그림·파티클이 ms 동안 멈췄다 간다(타격감). 예약된 다음 단계는 늦추지 않는다 */
+export interface HitstopStep extends StepBase {
+  do: "hitstop";
+  ms?: number;
+}
+
+/** ms 동안 그림·파티클을 rate 배속으로 느리게 하고 out ms 동안 원래 속도로 돌아온다 */
+export interface SlowmoStep extends StepBase {
+  do: "slowmo";
+  rate?: number;
+  ms?: number;
+  out?: number;
+}
+
+/** 화면 언어별 글자. 문자열 하나면 모든 언어에 쓴다 */
+export type FxText = string | { ko?: string; en?: string; ja?: string };
+
+/** 큰 글자가 자리 위에 나타난다. style: pop 튀어나옴, slam 내리꽂힘, slide 미끄러져 지나감, rise 떠오름, shake 떨림, type 한 글자씩 */
+export interface TextStep extends StepBase {
+  do: "text";
+  text: FxText;
+  at?: FxAnchor;
+  style?: "pop" | "slam" | "slide" | "rise" | "shake" | "type";
+  /** vmin(기본 9) */
+  size?: number;
+  ms?: number;
+  dy?: number;
+  angle?: number;
+  glow?: boolean;
+}
+
+/**
+ * 화면을 가로지르는 띠 컷인. 띠 위에 그림(picture: effects 그림 이름, "@character"면 그쪽 캐릭터 그림)이나 이 카드,
+ * 제목(title, 비우면 카드 이름)과 부제(sub)가 들어온다. word는 띠 바탕에 흐르는 글자
+ */
+export interface CutinStep extends StepBase {
+  do: "cutin";
+  title?: FxText;
+  sub?: FxText;
+  word?: string;
+  picture?: string;
+  ms?: number;
+}
+
 /** 키프레임 사이를 잇는 움직임 */
 export type ClipEase = "linear" | "in" | "out" | "inOut" | "backOut" | "backIn" | "elastic" | "hold";
 
@@ -272,6 +324,10 @@ export type FxStep =
   | ClipStep
   | ScreenStep
   | CardStep
+  | HitstopStep
+  | SlowmoStep
+  | TextStep
+  | CutinStep
   | BurstStep
   | MissileStep
   | BoltStep

@@ -18,6 +18,10 @@ export interface FxCondContext {
   index?: number;
   /** 이쪽이 화면 아래(me)인지 위(opp)인지 */
   viewer?: "me" | "opp";
+  /** 이번 데미지로 상대 체력이 0 이하가 되는가 */
+  lethal?: boolean;
+  /** 이번에 준 데미지 */
+  damage?: number;
 }
 
 /** 상태가 켜져 있다: 토글은 켜짐, 숫자는 0보다 큼, 그 밖에는 값이 있으면 */
@@ -50,6 +54,7 @@ const posHas = (card: VisibleCard | undefined, list: string[]) => {
 export function condMet(cond: FxCond | undefined, ctx: FxCondContext | undefined): boolean {
   if (!cond) return true;
   if (cond.chance != null && Math.random() >= cond.chance) return false;
+  // 판 정보 없이(편집기 "조건 무시") 그릴 때는 모두 맞는 것으로 본다. 아니면(not)도 그리므로 양쪽이 함께 보인다
   if (!ctx) return true;
   if (has(cond.selfState) && !cond.selfState!.every((key) => stateActive(ctx.self, key))) return false;
   if (has(cond.selfNoState) && cond.selfNoState!.some((key) => stateActive(ctx.self, key))) return false;
@@ -67,6 +72,10 @@ export function condMet(cond: FxCond | undefined, ctx: FxCondContext | undefined
   if (!inside(cond.rivalFp, ctx.rival?.fp)) return false;
   if (!inside(cond.hitIndex, ctx.index ?? 0)) return false;
   if (cond.viewer && ctx.viewer && cond.viewer !== ctx.viewer) return false;
+  if (cond.lethal != null && !!ctx.lethal !== cond.lethal) return false;
+  if (!inside(cond.damage, ctx.damage)) return false;
+  if (cond.any?.length && !cond.any.some((item) => condMet(item, ctx))) return false;
+  if (cond.not && condMet(cond.not, ctx)) return false;
   return true;
 }
 
@@ -99,7 +108,7 @@ export function condContext(
   envelope: PlayEnvelope,
   side: Side,
   me: Side,
-  extra: { selfId?: string; rivalId?: string; result?: string; index?: number } = {},
+  extra: { selfId?: string; rivalId?: string; result?: string; index?: number; lethal?: boolean; damage?: number } = {},
 ): FxCondContext {
   const rivalSide: Side = side === "p1" ? "p2" : "p1";
   const self = envelope.state.players[side];
@@ -112,5 +121,7 @@ export function condContext(
     result: extra.result,
     index: extra.index,
     viewer: side === me ? "me" : "opp",
+    lethal: extra.lethal,
+    damage: extra.damage,
   };
 }

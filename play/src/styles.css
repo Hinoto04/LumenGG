@@ -6130,6 +6130,7 @@ a.record-row:focus-visible {
 
 /* 얼티밋·콤보 띠: 화면보다 훨씬 길게 그려 양 끝이 화면 밖으로 넘어간다 */
 .fx-cutin.kind-ultimate,
+.fx-cutin.kind-custom,
 .fx-cutin.kind-combo_start,
 .fx-cutin.kind-combo_end {
   background: rgba(0, 0, 0, 0.45);
@@ -6316,6 +6317,16 @@ a.record-row:focus-visible {
   --act-w: min(calc(var(--cw) * 2.4), 30vw, 40dvh);
   position: relative;
   width: var(--act-w);
+  flex: none;
+  filter: drop-shadow(0 0.6em 1.4em rgba(0, 0, 0, 0.6));
+}
+
+/* 연출 묶음 컷인의 그림(캐릭터·effects 그림) */
+.fx-cutin-picture {
+  position: relative;
+  height: min(46dvh, 34vw);
+  max-width: 44vw;
+  object-fit: contain;
   flex: none;
   filter: drop-shadow(0 0.6em 1.4em rgba(0, 0, 0, 0.6));
 }
@@ -7907,4 +7918,26 @@ a.record-row:focus-visible {
 .board-fx-screen-node {
   position: absolute;
   inset: 0;
+}
+
+/* 글자 연출(anim/boardFx.ts playText) */
+.board-fx-text {
+  position: absolute;
+  white-space: nowrap;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--text-color);
+  -webkit-text-stroke: 0.06em var(--text-edge);
+  paint-order: stroke fill;
+  text-shadow: 0 0.06em 0 var(--text-edge), 0 0.12em 0.2em rgba(0, 0, 0, 0.6);
+  font-style: italic;
+}
+
+.board-fx-text.is-glow {
+  text-shadow: 0 0.06em 0 var(--text-edge), 0 0 0.35em var(--text-color), 0 0.12em 0.2em rgba(0, 0, 0, 0.6);
+}
+
+.board-fx-text.is-type {
+  font-style: normal;
 }

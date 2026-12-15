@@ -1,9 +1,11 @@
-import { later } from "../anim/fx";
-import { cardRectAnywhere, playBurst, playCardMotion, playClip, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
+import { later, showCutIn } from "../anim/fx";
+import { timeWarp } from "../anim/timeWarp";
+import { LANGUAGE } from "../i18n";
+import { cardRectAnywhere, playBurst, playCardMotion, playClip, effectUrl, playText, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
 import type { Side } from "../protocol";
 import { condMet, type FxCondContext } from "./conditions";
-import type { FxAnchor, FxStep, Range } from "./types";
+import type { FxAnchor, FxStep, FxText, Range } from "./types";
 
 /**
  * 연출 묶음의 단계(steps)를 실제로 그린다. 자리는 그리는 순간에 찾는다(카드가 움직였어도 맞게).
@@ -32,6 +34,8 @@ export interface FxPlace {
   monoParticles?: string;
   /** 단계 조건(step.if)을 볼 판 정보. 없으면 조건을 보지 않는다(확률만) */
   cond?: FxCondContext;
+  /** 컷인이 쓸 판 정보(캐릭터 그림·카드). 없으면 cond를 쓴다 */
+  info?: FxCondContext;
 }
 
 const vmin = () => Math.min(window.innerWidth, window.innerHeight) / 100;
@@ -74,6 +78,13 @@ function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
     case "toZone":
       return zoneOf(place.toZone);
   }
+}
+
+/** 화면 언어의 글자(없으면 한국어, 그다음 아무거나) */
+export function textOf(text: FxText | undefined): string {
+  if (text == null) return "";
+  if (typeof text === "string") return text;
+  return text[LANGUAGE as "ko" | "en" | "ja"] ?? text.ko ?? text.en ?? text.ja ?? "";
 }
 
 /** 이 단계가 맞는 순간보다 얼마나 먼저 시작해야 하는지(ms, ×1) */
@@ -219,6 +230,53 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
         speed,
       );
       return total ? hold : 0;
+    }
+    case "hitstop": {
+      const ms = Math.max(0, step.ms ?? 90);
+      timeWarp(0, ms / Math.max(speed, 0.05));
+      return hold;
+    }
+    case "slowmo": {
+      const ms = Math.max(0, step.ms ?? 600);
+      const out = Math.max(0, step.out ?? 250);
+      const k = 1 / Math.max(speed, 0.05);
+      timeWarp(Math.max(0.05, Math.min(1, step.rate ?? 0.3)), ms * k, out * k);
+      return hold;
+    }
+    case "text": {
+      const shown = playText(textOf(step.text), rectOf(step.at ?? "target", place), speed, {
+        style: step.style,
+        size: step.size,
+        hue: place.hue ?? step.hue,
+        ms: step.ms,
+        dy: step.dy,
+        angle: step.angle,
+        glow: step.glow,
+      });
+      return shown ? hold : 0;
+    }
+    case "cutin": {
+      const info = place.info ?? place.cond;
+      const self = info?.self;
+      const card = info?.selfCard;
+      const picture = step.picture === "@character" ? (self?.character?.img ?? undefined) : step.picture ? effectUrl(step.picture) : undefined;
+      const ms = Math.max(400, step.ms ?? 1400);
+      const hue = place.hue ?? step.hue;
+      showCutIn(
+        {
+          side: (card?.owner ?? "p1") as "p1" | "p2",
+          kind: "custom",
+          mine: place.field === "me",
+          title: textOf(step.title) || String(card?.name ?? ""),
+          sub: textOf(step.sub) || undefined,
+          word: step.word,
+          picture: picture || undefined,
+          card: picture ? undefined : card,
+          color: hue != null ? `hsl(${hue} 80% 60%)` : (self?.character?.color ?? undefined) || undefined,
+        },
+        ms / Math.max(speed, 0.05),
+      );
+      return Math.max(hold, ms);
     }
     case "card": {
       const id = step.at === "self" ? place.source : place.target;

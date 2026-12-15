@@ -788,3 +788,96 @@ body.fx-studio-on .fx-preview-toggle {
   gap: 2px;
   align-items: center;
 }
+
+.fxs-langs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.fxs-lang {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.fxs-lang em {
+  width: 16px;
+  font-style: normal;
+  opacity: 0.6;
+}
+
+.fxs-lang input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fxs-cond-group {
+  margin: 6px 0 6px 6px;
+  padding: 4px 6px;
+  border-left: 2px solid #7cc4ff66;
+  background: #ffffff08;
+}
+
+.fxs-cond-group.is-not {
+  border-left-color: #ff8a8a88;
+}
+
+.fxs-cond-group-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 2px;
+}
+
+.fxs-cond-group-head button {
+  margin-left: auto;
+}
+
+.fxs-cond-add {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.fxs-cond-else {
+  width: 100%;
+  margin-top: 4px;
+}
+
+/* 연출 조각 */
+.fxs-snippet-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.fxs-snippet-tools input[type="number"] {
+  width: 64px;
+}
+
+.fxs-snippets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fxs-snippet {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.fxs-snippet-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

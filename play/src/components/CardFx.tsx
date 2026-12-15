@@ -35,6 +35,7 @@ function CutInView({ cutin }: { cutin: CutIn }) {
       {cutin.kind === "last_word" && <LastWord cutin={cutin} />}
       {cutin.kind === "combo_start" && <ComboStartBand cutin={cutin} />}
       {cutin.kind === "combo_end" && <ComboEndBand cutin={cutin} />}
+      {cutin.kind === "custom" && <CustomBand cutin={cutin} />}
     </motion.div>
   );
 }
@@ -101,6 +102,38 @@ function UltimateBand({ cutin }: { cutin: CutIn }) {
           <Card card={cutin.card} size="large" detached />
           <span className="fx-activation-shine" aria-hidden />
         </motion.div>
+      )}
+      <BandTitle cutin={cutin} />
+    </Band>
+  );
+}
+
+/** 연출 묶음의 cutin 단계: 띠 위에 그림(또는 카드)과 제목 */
+function CustomBand({ cutin }: { cutin: CutIn }) {
+  return (
+    <Band cutin={cutin} word={(cutin.word || cutin.title || "").toUpperCase()}>
+      {cutin.picture ? (
+        <motion.img
+          className="fx-cutin-picture"
+          src={cutin.picture}
+          alt=""
+          draggable={false}
+          initial={{ x: cutin.mine ? -280 : 280, opacity: 0, scale: 0.9 }}
+          animate={{ x: 0, opacity: 1, scale: 1 }}
+          transition={{ delay: 0.06, type: "spring", stiffness: 300, damping: 24 }}
+        />
+      ) : (
+        cutin.card && (
+          <motion.div
+            className="fx-cutin-card"
+            initial={{ x: cutin.mine ? -240 : 240, rotate: cutin.mine ? -8 : 8, scale: 0.8 }}
+            animate={{ x: 0, rotate: cutin.mine ? -3 : 3, scale: 1 }}
+            transition={{ delay: 0.08, type: "spring", stiffness: 300, damping: 24 }}
+          >
+            <Card card={cutin.card} size="large" detached />
+            <span className="fx-activation-shine" aria-hidden />
+          </motion.div>
+        )
       )}
       <BandTitle cutin={cutin} />
     </Band>

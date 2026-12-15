@@ -1,4 +1,4 @@
-import type { BoardCard, PlayEnvelope, Side, VisibleCard } from "../protocol";
+import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard } from "../protocol";
 import { cardRectAnywhere, playMissile, sideZoneRect } from "./boardFx";
 import { packAttachFx, packCardFx, packMoveRules } from "../fx/loader";
 import { condContext } from "../fx/conditions";
@@ -19,6 +19,22 @@ export interface FxContext {
   me: Side;
   speed: number;
   dur: (ms: number) => number;
+  /** 아직 재생하지 않은 뒤 이벤트(판정 뒤 데미지를 미리 보고 마무리인지 안다) */
+  upcoming?: readonly GameEvent[];
+}
+
+/** 판정 뒤따르는 데미지: 다음 판정·페이즈 전까지 그 쪽이 잃는 체력 합과 마지막 체력 */
+function damageAhead(ctx: FxContext, victim: Side): { damage: number; lethal: boolean } {
+  let damage = 0;
+  let lethal = false;
+  for (const event of ctx.upcoming ?? []) {
+    if (event.type === "battle_judged" || event.type === "battle_revealed" || event.type === "phase_started") break;
+    if (event.type !== "hp_changed" || event.actor !== victim) continue;
+    const amount = Number(event.payload?.amount ?? 0);
+    if (amount < 0) damage -= amount;
+    if (Number(event.payload?.after ?? 1) <= 0) lethal = true;
+  }
+  return { damage, lethal };
 }
 
 const LANDED = new Set(["hit", "counter"]);
@@ -65,7 +81,7 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     if (judged.replaceClash) staged = true;
     const source = cards[side]?.card_instance_id;
     const target = cards[other(side)]?.card_instance_id;
-    const cond = condContext(ctx.envelope, side, ctx.me, { selfId: source, rivalId: target, result: String(result[side] ?? "") });
+    const cond = condContext(ctx.envelope, side, ctx.me, { selfId: source, rivalId: target, result: String(result[side] ?? ""), ...damageAhead(ctx, other(side)) });
     runSteps(judged.steps, { field: fieldOf(ctx, side), source, target, cond }, impact, ctx.speed, ctx.dur);
   }
   return staged;
@@ -84,7 +100,13 @@ export function charHpChanged(ctx: FxContext, side: Side, payload: Record<string
   if (hit) {
     if (hit.skipFirst && streak.count === 0) return 0;
     const by = found?.side ?? other(side);
-    const cond = condContext(ctx.envelope, by, ctx.me, { selfId: sourceId, rivalId: target, index: streak.count });
+    const cond = condContext(ctx.envelope, by, ctx.me, {
+      selfId: sourceId,
+      rivalId: target,
+      index: streak.count,
+      damage: -Number(payload.amount ?? 0),
+      lethal: Number(payload.after ?? 1) <= 0,
+    });
     return runStepsNow(hit.steps, { field: fieldOf(ctx, by), source: sourceId, target, index: streak.count, cond }, ctx.speed, ctx.dur);
   }
   // 핀프의 효과 데미지(복서 건 100×2, 리니어 버스터, 아머 피어서 등): 파츠에서 미사일을 쏴 꽂는다
@@ -126,7 +148,7 @@ export function charFpChanged(ctx: FxContext, side: Side, payload: Record<string
   if (!fpLoss) return 0;
   const by = found?.side ?? other(side);
   const target = battleCardOf(ctx.envelope, side);
-  const cond = condContext(ctx.envelope, by, ctx.me, { selfId: found?.card.instance_id, rivalId: target });
+  const cond = condContext(ctx.envelope, by, ctx.me, { selfId: found?.card.instance_id, rivalId: target, damage: -Number(payload.amount ?? 0) });
   return runStepsNow(fpLoss.steps, { field: fieldOf(ctx, by), source: found?.card.instance_id, target, cond }, ctx.speed, ctx.dur);
 }
 

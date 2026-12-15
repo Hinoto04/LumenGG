@@ -122,6 +122,10 @@ export default definePack({
 | `claw` | 대상 카드에 발톱 자국 | `pattern`(`x`/`up`) |
 | `clip` | 그림 하나를 키프레임으로 움직인다(연출 편집기에서 만든다). 키마다 `x`·`y`(자리 배율)·`travel`(at→to 비율)·`scale`·`rotate`·`opacity`·`ease`, 빠진 값은 앞 키에서 잇는다 | `name`, `at`, `to`, `size`, `aspect`, `glow`, `flip`, `keys`, `bursts` |
 | `screen` | 화면 전체 연출. `effect`: `dim` 어둡게, `flash` 번쩍, `blink` 점멸, `tint` 색 물들이기, `vignette` 가장자리 어둡게, `spotlight` 한 자리만 밝게, `bars` 위아래 영화 띠, `shake` 흔들림, `zoom` 당겨 보기, `gray` 흑백, `blur` 흐리게, `invert` 색 반전 | `effect`, `in`·`ms`·`out`(나타남·유지·사라짐), `strength`(0~1), `hue`, `at`(스포트라이트·줌 중심, 기본 target), `radius`, `count`·`gap`·`dark`(점멸) |
+| `hitstop` | 역경직: 모든 그림·파티클이 `ms`(기본 90) 동안 멈췄다 간다 | `ms` |
+| `slowmo` | 슬로 모션: 그림·파티클을 `rate` 배속(기본 0.3)으로 `ms` 동안 느리게 하고 `out` 동안 돌아온다 | `rate`, `ms`, `out` |
+| `text` | 큰 글자. `style`: `pop` 튀어나옴, `slam` 내리꽂힘, `slide` 지나감, `rise` 떠오름, `shake` 떨림, `type` 한 글자씩 | `text`(문자열 또는 `{ko, en, ja}`), `at`(기본 target), `style`, `size`(vmin), `ms`, `dy`, `angle`, `hue`, `glow` |
+| `cutin` | 화면을 가로지르는 띠 컷인. 띠 위에 그림(`picture`: effects 그림 이름, `"@character"`면 캐릭터 그림, 비우면 이 카드)과 제목 | `title`, `sub`(`{ko, en, ja}` 가능, 제목을 비우면 카드 이름), `word`(띠 바탕 글자), `picture`, `ms`, `hue`(비우면 캐릭터 색) |
 | `card` | 카드 한 장(`self`/`target`)을 움직인다. `effect`: `shake`, `flash`, `glow`, `pulse`, `float`, `dark`, `spin`, `squash` | `at`, `effect`, `ms`, `strength`, `hue`(빛 테두리 색) |
 
 - `scale`은 기준 카드 크기(카드 높이 12vmin = 1)에 곱한다. 화면과 카드 크기가 달라도 비율이 같다.
@@ -130,6 +134,8 @@ export default definePack({
 - 배속, 연출 끄기 설정, 4배속 따라잡기 생략은 엔진이 처리한다. 묶음에서 신경 쓰지 않는다.
 - 화면 연출 중 어둡게·가장자리·스포트라이트·띠는 그림·파티클 **아래**에 깔리고(연출이 어둠 위에서 빛난다), 번쩍·점멸·물들이기·흑백·흐리게·반전은 맨 **위**에 덮인다.
   흔들림·줌은 판(`.board`)과 카드가 날아가는 층만 움직인다. 움직임 줄이기(`prefers-reduced-motion`)를 켠 사람에게는 흔들림·줌·카드 움직임을 빼고 점멸은 한 번만 부드럽게 한다.
+- 역경직·슬로 모션은 지금 움직이는 그림(Web Animations)과 파티클, 그 사이 새로 생기는 그림의 속도를 바꾼다. 예약된 다음 단계의 시작 시각과 카드 돌진(React 애니메이션)은 늦추지 않는다.
+  둘은 따로 겹친다(슬로 모션 도중 역경직이 오면 멈췄다가 다시 느려진다).
 - 밝은 점멸(세기 0.3 초과)은 빛 과민 반응을 막으려고 한 주기를 340ms보다 짧게 할 수 없다(초당 3번 이하, WCAG 2.3.1).
 
 ### 조건(`if`)
@@ -148,11 +154,19 @@ export default definePack({
 | `hitIndex` | 같은 카드의 연타 순번(0부터) 범위 |
 | `viewer` | self가 화면 아래(`me`)일 때 / 위(`opp`)일 때 |
 | `chance` | 0~1 확률로만(매번 새로 뽑는다) |
+| `lethal` | `true`: 이번 공격·데미지로 상대 체력이 0 이하가 될 때(마무리) / `false`: 아닐 때. 판정은 재생기가 뒤따르는 데미지 이벤트를 미리 보고 안다(다음 판정·페이즈 전까지) |
+| `damage` | 이번 데미지 범위. 판정은 뒤따르는 데미지 합, 데미지·FP 시점은 그 한 번 |
+| `any` | 조건 묶음 목록. 하나라도 맞으면(또는) |
+| `not` | 이 조건이 맞지 않을 때(아니면). "아니면" 연출은 같은 단계를 복제해 `{ not: 원래 조건 }`을 건다 |
 
 ```ts
 // 상대가 서리 상태일 때만 화면을 푸르게 어둡게 하고 상대 카드를 흔든다
 { do: "screen", effect: "dim", hue: 200, strength: 0.5, if: { rivalState: ["frost"] } },
 { do: "card", at: "target", effect: "shake", t: 40, if: { rivalState: ["frost"], result: ["hit", "counter"] } },
+// 마무리면 슬로 모션과 글자, 아니면 역경직만
+{ do: "slowmo", rate: 0.25, ms: 700, if: { lethal: true } },
+{ do: "text", text: { ko: "마무리!", en: "FINISH!", ja: "とどめ！" }, style: "slam", if: { lethal: true } },
+{ do: "hitstop", ms: 90, if: { not: { lethal: true } } },
 ```
 
 ## 연출 고르는 순서
