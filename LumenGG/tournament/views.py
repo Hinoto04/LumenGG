@@ -18,9 +18,7 @@ from battlelog.services import (
     battle_summary_for_match,
     get_or_create_tournament_session,
     serialize_tournament_battle_state,
-    set_sudden_death,
 )
-from battlelog.realtime import broadcast_battle_session
 from battlelog.tournament_online import entry_url as online_entry_url, online_summary
 from common.language import get_language, translated_character_field, ui_text
 from deck.models import Deck
@@ -33,11 +31,11 @@ from .models import (
     TournamentParticipant,
     TournamentRound,
 )
+from .operations import report_match, save_entry, sudden_death_round
 from .services import (
     set_match_result as _set_match_result,
     build_standings,
     complete_round_if_ready,
-    copy_deck_for_tournament_submission,
     create_round,
     get_elimination_winner,
     lock_submitted_decks,
@@ -738,29 +736,7 @@ def joinV2(req, id):
 
     form = TournamentJoinForm(req.POST, user=req.user, tournament=tournament, instance=participant, language=get_language(req))
     if form.is_valid():
-        submitted_decks = form.submitted_decks()
-        with transaction.atomic():
-            copied_deck_count = 0
-            prepared_decks = []
-            for deck in submitted_decks:
-                if deck.author_id == req.user.id:
-                    prepared_decks.append(deck)
-                    continue
-                copied_deck = copy_deck_for_tournament_submission(deck, req.user, tournament)
-                prepared_decks.append(copied_deck)
-                copied_deck_count += 1
-            entry = form.save(commit=False)
-            entry.tournament = tournament
-            entry.user = req.user
-            entry.deck = prepared_decks[0] if prepared_decks else None
-            entry.dropped = False
-            entry.save()
-            TournamentDeckSubmission.objects.filter(participant=entry).delete()
-            from deck.validation import snapshot_deck
-            TournamentDeckSubmission.objects.bulk_create([
-                TournamentDeckSubmission(participant=entry, deck=deck, slot=index, snapshot=snapshot_deck(deck, tournament.regulation_version))
-                for index, deck in enumerate(prepared_decks, start=1)
-            ])
+        _entry, copied_deck_count = save_entry(form, tournament, req.user)
         if copied_deck_count:
             messages.success(req, f'타인의 덱 {copied_deck_count}개를 참가용 덱으로 복사한 뒤 참가 정보를 저장했습니다.')
         else:
@@ -822,77 +798,24 @@ def startRoundSuddenDeathV2(req, id, round_id):
         raise PermissionDenied()
     if req.method != 'POST':
         return redirect('tournament:detail', id=tournament.id)
-    if round_obj.status != TournamentRound.STATUS_RUNNING:
-        messages.error(req, '진행 중인 라운드만 서든 데스로 전환할 수 있습니다.')
+    try:
+        result = sudden_death_round(tournament, round_obj, req.user)
+    except ValueError as exc:
+        messages.error(req, str(exc))
         return redirect('tournament:detail', id=tournament.id)
-    if round_obj.ends_at > timezone.now():
-        messages.error(req, '라운드 시간이 종료된 뒤에 사용할 수 있습니다.')
-        return redirect('tournament:detail', id=tournament.id)
+    converted = result['converted']
     if tournament.is_online:
-        return _online_sudden_death(req, tournament, round_obj)
-
-    matches = (
-        TournamentMatch.objects.select_related(
-            'player1',
-            'player1__deck',
-            'player1__deck__character',
-            'player2',
-            'player2__deck',
-            'player2__deck__character',
-        )
-        .prefetch_related('player1__deck_submissions__deck__character', 'player2__deck_submissions__deck__character')
-        .filter(round=round_obj, status=TournamentMatch.STATUS_PENDING, player2__isnull=False)
-        .order_by('table_no')
-    )
-
-    converted_count = 0
-    already_count = 0
-    for match in matches:
-        session = get_or_create_tournament_session(match, req.user)
-        if session.sudden_death:
-            already_count += 1
-            continue
-        session = set_sudden_death(session, True, req.user)
-        broadcast_battle_session(session)
-        converted_count += 1
-
-    if converted_count:
-        messages.success(req, f'미종료 테이블 {converted_count}개를 서든 데스로 전환했습니다.')
-    elif already_count:
+        if converted:
+            messages.success(req, f'테이블 {", ".join(converted)}을(를) 서든 데스로 전환했습니다.')
+        for message in result['skipped']:
+            messages.info(req, message)
+        if not converted and not result['skipped']:
+            messages.info(req, '서든 데스로 전환할 미종료 테이블이 없습니다.')
+    elif converted:
+        messages.success(req, f'미종료 테이블 {len(converted)}개를 서든 데스로 전환했습니다.')
+    elif result['already']:
         messages.info(req, '모든 미종료 테이블이 이미 서든 데스 상태입니다.')
     else:
-        messages.info(req, '서든 데스로 전환할 미종료 테이블이 없습니다.')
-    return redirect('tournament:detail', id=tournament.id)
-
-
-def _online_sudden_death(req, tournament, round_obj):
-    """온라인 대회: 결과가 나지 않은 테이블의 진행 중인 게임을 모두 서든 데스로 바꾼다."""
-    from battlelog.game.engine import EngineError
-    from battlelog.realtime import broadcast_simulator_session
-    from battlelog.tournament_ai import kick_tournament_ai
-    from battlelog.tournament_judge import JudgeError, perform_judge_action
-
-    matches = (
-        TournamentMatch.objects.select_related('simulator_session')
-        .filter(round=round_obj, status=TournamentMatch.STATUS_PENDING, player2__isnull=False, simulator_session__isnull=False)
-        .order_by('table_no')
-    )
-    converted = []
-    skipped = []
-    for match in matches:
-        try:
-            session = perform_judge_action(match.simulator_session, req.user, 'sudden_death', {})
-        except (JudgeError, EngineError) as exc:
-            skipped.append(f'{match.table_label}: {exc}')
-            continue
-        broadcast_simulator_session(session)
-        kick_tournament_ai(session)
-        converted.append(match.table_label)
-    if converted:
-        messages.success(req, f'테이블 {", ".join(converted)}을(를) 서든 데스로 전환했습니다.')
-    for message in skipped:
-        messages.info(req, message)
-    if not converted and not skipped:
         messages.info(req, '서든 데스로 전환할 미종료 테이블이 없습니다.')
     return redirect('tournament:detail', id=tournament.id)
 
@@ -913,25 +836,22 @@ def reportMatchV2(req, id, match_id):
     if req.method != 'POST' or match.is_bye:
         return redirect('tournament:detail', id=tournament.id)
 
-    from battlelog.models import BattleSession
-    with transaction.atomic():
-        BattleSession.objects.select_for_update().filter(tournament_match=match).first()
-        round_obj = TournamentRound.objects.select_for_update().get(pk=match.round_id)
-        match = TournamentMatch.objects.select_for_update().select_related('round', 'player1__user', 'player2__user').get(pk=match.pk)
-        if not _can_report_match(req.user, tournament, match):
-            raise PermissionDenied()
-        if round_obj.status != TournamentRound.STATUS_RUNNING:
-            messages.error(req, '이미 종료된 라운드는 결과를 수정할 수 없습니다.')
-            return redirect('tournament:detail', id=tournament.id)
-        try:
-            _read_match_result(req.POST, match)
-        except ValueError as exc:
-            messages.error(req, str(exc))
-            return redirect('tournament:detail', id=tournament.id)
-        match.status = TournamentMatch.STATUS_REPORTED
-        match.reported_at = timezone.now()
-        match.save(update_fields=['player1_score', 'player2_score', 'is_draw', 'winner', 'status', 'reported_at'])
-        complete_round_if_ready(round_obj)
+    try:
+        player1_score = int(req.POST.get('player1_score') or 0)
+        player2_score = int(req.POST.get('player2_score') or 0)
+    except ValueError:
+        messages.error(req, '점수는 숫자로 입력해주세요.')
+        return redirect('tournament:detail', id=tournament.id)
+    try:
+        report_match(
+            match, req.user, req.POST.get('winner', ''), player1_score, player2_score,
+            can_report=lambda locked: _can_report_match(req.user, tournament, locked),
+        )
+    except PermissionError:
+        raise PermissionDenied()
+    except ValueError as exc:
+        messages.error(req, str(exc))
+        return redirect('tournament:detail', id=tournament.id)
     messages.success(req, '매치 결과를 저장했습니다.')
     return redirect('tournament:detail', id=tournament.id)
 

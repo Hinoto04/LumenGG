@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import {
+  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,20 +15,38 @@ import { userMessage } from "../../src/errors";
 import { useCalculatorEntry } from "../../src/calculator-entry";
 import { rememberBattle } from "../../src/battle";
 import {
-  useTournamentResource,
+  tournamentAction,
   tournamentStatus,
-  type TournamentDetail,
+  useTournamentOverview,
   type TournamentMatch,
 } from "../../src/tournaments";
-import { TournamentResult } from "../../src/tournament-result";
+import {
+  eliminationLabels,
+  formatLabels,
+  participantText,
+  tiebreakerLabels,
+  type OverviewMatch,
+  type OverviewRound,
+  type TournamentOverview,
+} from "../../src/tournament-model";
+import {
+  TournamentResult,
+  type ResultTarget,
+} from "../../src/tournament-result";
+import {
+  JoinSheet,
+  OperatorPanel,
+  RoundsSection,
+  StandingsSection,
+  SubmittedDecks,
+} from "../../src/tournament-sections";
 import { deckDescription } from "../../src/deck-display";
 import {
   Badge,
   Button,
   EmptyState,
-  ListRow,
-  ListSection,
   Notice,
+  Segmented,
   Skeleton,
   colors,
   radius,
@@ -37,20 +56,32 @@ import {
 } from "../../src/ui";
 import { InfoLine, statusTone } from "../../src/tournament-ui";
 
-export default function MyTournament() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+type Section = "info" | "standings" | "rounds" | "operator";
+
+export default function TournamentScreen() {
+  const { id, code } = useLocalSearchParams<{ id: string; code?: string }>();
   const { user, online, scope, language, t } = useApp();
   const ownerRef = useRef(user?.id);
   ownerRef.current = user?.id;
-  const { data, message, busy, refresh } =
-    useTournamentResource<TournamentDetail>(`/tournaments/${id}`);
+  const { data, message, busy, refresh, apply } = useTournamentOverview(id);
+  const [section, setSection] = useState<Section>("info");
   const [report, setReport] = useState<{
     scope: string;
-    match: TournamentMatch;
+    match: ResultTarget;
+    operator: boolean;
   } | null>(null);
+  const [joining, setJoining] = useState(false);
   const [opening, setOpening] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
   const { chooseUi, entrySheet } = useCalculatorEntry();
+
+  const updated = (next: TournamentOverview, text: string) => {
+    apply(next);
+    setNotice(text);
+    setError("");
+  };
+
   async function open(match: TournamentMatch) {
     if (!user || !online || opening) return;
     const owner = user.id;
@@ -102,7 +133,10 @@ export default function MyTournament() {
         owner,
       );
       if (ownerRef.current !== owner || typeof result?.url !== "string") return;
-      await rememberBattle(result.url, `${data?.name || t("대회")} R${match.round_number} · ${match.table}`);
+      await rememberBattle(
+        result.url,
+        `${data?.name || t("대회")} R${match.round_number} · ${match.table}`,
+      );
       router.push({ pathname: "/play", params: { url: result.url } });
     } catch (err) {
       setError(userMessage(err));
@@ -110,20 +144,65 @@ export default function MyTournament() {
       setOpening(false);
     }
   }
-  if (!user)
-    return (
-      <View style={styles.screen}>
-        <EmptyState
-          icon="trophy-outline"
-          title="참가한 대회를 확인하려면 로그인해주세요."
-          action={{
-            label: "로그인",
-            icon: "log-in-outline",
-            onPress: () => router.push("/settings"),
-          }}
-        />
-      </View>
-    );
+  // 운영자: 온라인 대회 테이블을 관전한다(대전 화면을 WebView로 연다).
+  async function watch(match: OverviewMatch) {
+    if (!user || !online || opening) return;
+    setOpening(true);
+    setError("");
+    try {
+      const result = await tournamentAction(
+        user.id,
+        `/tournaments/${id}/matches/${match.id}/watch`,
+      );
+      if (typeof result?.url === "string")
+        router.push({ pathname: "/play", params: { url: result.url } });
+    } catch (err) {
+      setError(userMessage(err));
+    } finally {
+      setOpening(false);
+    }
+  }
+  const reportRound = (round: OverviewRound, match: OverviewMatch) => {
+    if (!data || !match.players.p2) return;
+    setReport({
+      scope,
+      operator: !!data.operator,
+      match: {
+        id: match.id,
+        tournament_id: data.id,
+        round_number: round.number,
+        table: match.table,
+        set_count: round.set_count,
+        stage: round.stage,
+        players: match.players as ResultTarget["players"],
+        score: match.score,
+        winner: match.winner,
+      },
+    });
+  };
+  const drop = () => {
+    if (!user || !data) return;
+    Alert.alert(t("참가 취소"), t("대회 참가를 취소합니다."), [
+      { text: t("닫기"), style: "cancel" },
+      {
+        text: t("참가 취소"),
+        style: "destructive",
+        onPress: async () => {
+          try {
+            const result = await tournamentAction(
+              user.id,
+              `/tournaments/${data.id}/drop`,
+            );
+            if (result.tournament)
+              updated(result.tournament, "대회 참가를 취소했습니다.");
+          } catch (err) {
+            setError(userMessage(err));
+          }
+        },
+      },
+    ]);
+  };
+
   const matchState = (match: TournamentMatch) =>
     match.is_bye
       ? { label: "부전승", tone: "neutral" as const }
@@ -132,9 +211,252 @@ export default function MyTournament() {
         : match.round_status === "finished"
           ? { label: "라운드 종료", tone: "neutral" as const }
           : { label: "결과 대기", tone: "accent" as const };
+
+  const sections: { key: Section; label: string }[] = data?.legacy
+    ? []
+    : [
+        { key: "info", label: "정보" },
+        { key: "standings", label: "순위" },
+        { key: "rounds", label: "라운드" },
+        ...(data?.operator
+          ? [{ key: "operator" as const, label: "운영" }]
+          : []),
+      ];
+  const active: Section = sections.some((item) => item.key === section)
+    ? section
+    : "info";
+  const me = data?.me;
+  const joined = !!me && !me.dropped;
+
+  const registrationCard = data &&
+    !data.legacy &&
+    data.status === "registration" && (
+      <View style={[styles.panel, { gap: space.sm, marginTop: space.md }]}>
+        <Text style={[styles.text, { fontWeight: "800" }]}>
+          {t(joined ? "참가 신청 완료" : "참가 접수 중")}
+        </Text>
+        <Text style={styles.muted}>
+          {[
+            participantText(data.participant_count, data.max_players),
+            data.registration.decklist_required_count
+              ? `${t("제출 덱")} ${data.registration.decklist_required_count}`
+              : t("덱 제출 없음"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        {!user ? (
+          <Button
+            label="로그인하고 참가 신청"
+            icon="log-in-outline"
+            variant="primary"
+            onPress={() => router.push("/settings")}
+          />
+        ) : joined ? (
+          <View style={styles.row}>
+            {me.can_edit && (
+              <Button
+                label="참가 정보 수정"
+                icon="create-outline"
+                disabled={!online}
+                onPress={() => setJoining(true)}
+              />
+            )}
+            {me.can_drop && (
+              <Button
+                label="참가 취소"
+                danger
+                disabled={!online}
+                onPress={drop}
+              />
+            )}
+          </View>
+        ) : data.registration.open ? (
+          <Button
+            label="참가 신청"
+            icon="enter-outline"
+            variant="primary"
+            disabled={!online}
+            onPress={() => setJoining(true)}
+          />
+        ) : (
+          <Text style={styles.muted}>
+            {t("현재 참가할 수 없는 대회입니다.")}
+          </Text>
+        )}
+      </View>
+    );
+
+  const myMatches = data && data.my_matches.length > 0 && (
+    <>
+      <Text style={matchStyles.heading}>{t("내 경기")}</Text>
+      {data.my_matches.map((match) => {
+        const state = matchState(match);
+        return (
+          <View key={match.id} style={matchStyles.match}>
+            <View style={matchStyles.matchHead}>
+              <Text style={matchStyles.round}>
+                {"R" + match.round_number + " · " + match.table}
+              </Text>
+              <Badge label={state.label} tone={state.tone} />
+            </View>
+            <View style={matchStyles.score}>
+              <Text style={matchStyles.player} numberOfLines={2}>
+                {match.players.p1.name}
+              </Text>
+              <Text style={matchStyles.points}>
+                {match.score.p1 + " : " + match.score.p2}
+              </Text>
+              <Text
+                style={[matchStyles.player, { textAlign: "right" }]}
+                numberOfLines={2}
+              >
+                {match.players.p2?.name || "BYE"}
+              </Text>
+            </View>
+            <InfoLine
+              icon="time-outline"
+              text={
+                match.set_count +
+                " " +
+                t("세트") +
+                " · " +
+                t("라운드 종료 시각") +
+                " " +
+                new Date(match.round_ends_at).toLocaleTimeString(language)
+              }
+            />
+            {!!match.game_entry_path && (
+              <>
+                <Text style={styles.muted}>
+                  {t(
+                    "온라인 대회는 시뮬레이터로 대전하고 결과가 자동으로 들어갑니다.",
+                  )}
+                </Text>
+                {match.round_status === "running" && (
+                  <View style={matchStyles.actions}>
+                    <Button
+                      label="대전 입장"
+                      icon="game-controller-outline"
+                      variant="primary"
+                      style={{ flex: 1 }}
+                      loading={opening}
+                      disabled={!online}
+                      onPress={() => enterBattle(match)}
+                    />
+                  </View>
+                )}
+              </>
+            )}
+            {(match.can_open_calculator || match.can_report) && (
+              <View style={matchStyles.actions}>
+                {match.can_open_calculator && (
+                  <Button
+                    label="경기 계산기"
+                    icon="calculator-outline"
+                    variant="primary"
+                    style={{ flex: 1 }}
+                    loading={opening}
+                    disabled={!online}
+                    onPress={() => open(match)}
+                  />
+                )}
+                {match.can_report && (
+                  <Button
+                    label="결과 제출"
+                    icon="checkmark-done-outline"
+                    style={{ flex: 1 }}
+                    disabled={!online}
+                    onPress={() => setReport({ scope, match, operator: false })}
+                  />
+                )}
+              </View>
+            )}
+          </View>
+        );
+      })}
+    </>
+  );
+
+  const settings = data?.settings;
+  const info = data && (
+    <>
+      {registrationCard}
+      {myMatches}
+      {me && (
+        <View style={{ marginTop: space.lg }}>
+          <SubmittedDecks title="제출한 덱" decks={me.decks} />
+        </View>
+      )}
+      {settings && (
+        <>
+          <Text style={matchStyles.heading}>{t("대회 설정")}</Text>
+          <View style={[styles.panel, { gap: 6 }]}>
+            <InfoLine
+              icon="git-network-outline"
+              text={
+                t(formatLabels[data.format] || data.format) +
+                (data.format !== "swiss"
+                  ? " · " +
+                    t(eliminationLabels[settings.elimination_mode] || "")
+                  : "") +
+                (settings.swiss_round_count
+                  ? ` · ${t("스위스")} ${settings.swiss_round_count}R`
+                  : "") +
+                (settings.top_cut_count
+                  ? ` · ${t("탑 컷")} ${settings.top_cut_count}`
+                  : "")
+              }
+            />
+            <InfoLine
+              icon="time-outline"
+              text={
+                `${t("라운드")} ${settings.round_duration_minutes}${t("분")} · Bo${settings.round_set_count}` +
+                (settings.later_round_set_count
+                  ? ` · ${settings.later_round_label} Bo${settings.later_round_set_count}`
+                  : "")
+              }
+            />
+            <InfoLine
+              icon="podium-outline"
+              text={`${t("승")} ${settings.points.win} · ${t("무")} ${settings.points.draw} · ${t("패")} ${settings.points.loss} · ${tiebreakerLabels[settings.tiebreaker] || settings.tiebreaker}`}
+            />
+            {settings.regulation && (
+              <InfoLine
+                icon="document-text-outline"
+                text={`${settings.regulation.name} ${settings.regulation.version}`}
+              />
+            )}
+            <InfoLine
+              icon={
+                data.play_mode === "online" ? "globe-outline" : "people-outline"
+              }
+              text={t(
+                data.play_mode === "online"
+                  ? "온라인(시뮬레이터)"
+                  : "오프라인(계산기)",
+              )}
+            />
+          </View>
+        </>
+      )}
+      {!!data.description && (
+        <>
+          <Text style={matchStyles.heading}>{t("대회 안내")}</Text>
+          <View style={styles.panel}>
+            <Text selectable style={[styles.text, { lineHeight: 22 }]}>
+              {deckDescription(data.description)}
+            </Text>
+          </View>
+        </>
+      )}
+    </>
+  );
+
   return (
     <ScrollView
       style={styles.screen}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         width: "100%",
         maxWidth: 760,
@@ -151,30 +473,53 @@ export default function MyTournament() {
         />
       }
     >
-      <Stack.Screen options={{ title: data?.name || t("내 경기") }} />
+      <Stack.Screen options={{ title: data?.name || t("대회") }} />
       {entrySheet}
       {report?.scope === scope && (
         <TournamentResult
           key={`${scope}:${report.match.id}`}
           match={report.match}
+          operator={report.operator}
           onClose={() => setReport(null)}
           onSaved={refresh}
         />
       )}
-      <Notice text={message || error} />
+      {joining && data && (
+        <JoinSheet
+          overview={data}
+          initialCode={typeof code === "string" ? code : ""}
+          onClose={() => setJoining(false)}
+          onSaved={updated}
+        />
+      )}
+      <Notice text={message || error || notice} />
       {!data && busy && (
         <View style={{ gap: space.md }}>
           <Skeleton height={130} rounded={radius.lg} />
           <Skeleton height={170} rounded={radius.lg} />
         </View>
       )}
+      {!data && !busy && !!message && (
+        <EmptyState
+          icon="trophy-outline"
+          title="대회를 불러오지 못했습니다."
+          action={{ label: "다시 시도", icon: "refresh", onPress: refresh }}
+        />
+      )}
       {data && (
         <>
           <View style={matchStyles.hero}>
-            <Badge
-              label={tournamentStatus[data.status] || data.status}
-              tone={statusTone(data.status)}
-            />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              <Badge
+                label={tournamentStatus[data.status] || data.status}
+                tone={statusTone(data.status)}
+              />
+              {data.play_mode === "online" && (
+                <Badge label="온라인" tone="accent" />
+              )}
+              {data.visibility === "unlisted" && <Badge label="일부 공개" />}
+              {data.is_operator && <Badge label="운영" />}
+            </View>
             <Text style={type.title}>{data.name}</Text>
             <InfoLine
               icon="calendar-outline"
@@ -183,132 +528,50 @@ export default function MyTournament() {
             {!!data.venue && (
               <InfoLine icon="location-outline" text={data.venue} />
             )}
-            <InfoLine icon="person-outline" text={data.participant_name} />
+            {!!data.organizer && (
+              <InfoLine icon="person-circle-outline" text={data.organizer} />
+            )}
+            {me && <InfoLine icon="person-outline" text={me.name} />}
+            {!!data.winner && (
+              <InfoLine
+                icon="trophy-outline"
+                text={`${t("우승")} · ${data.winner}`}
+              />
+            )}
+            {data.tags.length > 0 && (
+              <Text style={styles.muted}>
+                {data.tags.map((tag) => "#" + tag).join(" ")}
+              </Text>
+            )}
           </View>
 
-          <Text style={matchStyles.heading}>{t("내 경기")}</Text>
-          {!data.matches.length && (
-            <EmptyState
-              icon="hourglass-outline"
-              title="아직 배정된 경기가 없습니다."
-            />
-          )}
-          {data.matches.map((match) => {
-            const state = matchState(match);
-            return (
-              <View key={match.id} style={matchStyles.match}>
-                <View style={matchStyles.matchHead}>
-                  <Text style={matchStyles.round}>
-                    {"R" + match.round_number + " · " + match.table}
-                  </Text>
-                  <Badge label={state.label} tone={state.tone} />
-                </View>
-                <View style={matchStyles.score}>
-                  <Text style={matchStyles.player} numberOfLines={2}>
-                    {match.players.p1.name}
-                  </Text>
-                  <Text style={matchStyles.points}>
-                    {match.score.p1 + " : " + match.score.p2}
-                  </Text>
-                  <Text
-                    style={[matchStyles.player, { textAlign: "right" }]}
-                    numberOfLines={2}
-                  >
-                    {match.players.p2?.name || "BYE"}
-                  </Text>
-                </View>
-                <InfoLine
-                  icon="time-outline"
-                  text={
-                    match.set_count +
-                    " " +
-                    t("세트") +
-                    " · " +
-                    t("라운드 종료 시각") +
-                    " " +
-                    new Date(match.round_ends_at).toLocaleTimeString(language)
-                  }
-                />
-                {!!match.game_entry_path && (
-                  <>
-                    <Text style={styles.muted}>
-                      {t("온라인 대회는 시뮬레이터로 대전하고 결과가 자동으로 들어갑니다.")}
-                    </Text>
-                    {match.round_status === "running" && (
-                      <View style={matchStyles.actions}>
-                        <Button
-                          label="대전 입장"
-                          icon="game-controller-outline"
-                          variant="primary"
-                          style={{ flex: 1 }}
-                          loading={opening}
-                          disabled={!online}
-                          onPress={() => enterBattle(match)}
-                        />
-                      </View>
-                    )}
-                  </>
-                )}
-                {(match.can_open_calculator || match.can_report) && (
-                  <View style={matchStyles.actions}>
-                    {match.can_open_calculator && (
-                      <Button
-                        label="경기 계산기"
-                        icon="calculator-outline"
-                        variant="primary"
-                        style={{ flex: 1 }}
-                        loading={opening}
-                        disabled={!online}
-                        onPress={() => open(match)}
-                      />
-                    )}
-                    {match.can_report && (
-                      <Button
-                        label="결과 제출"
-                        icon="checkmark-done-outline"
-                        style={{ flex: 1 }}
-                        disabled={!online}
-                        onPress={() => setReport({ scope, match })}
-                      />
-                    )}
-                  </View>
-                )}
-              </View>
-            );
-          })}
-
-          {!!data.decks.length && (
-            <View style={{ marginTop: space.lg }}>
-              <ListSection title="제출한 덱">
-                {data.decks.map((d) => (
-                  <ListRow
-                    key={d.slot}
-                    icon="layers-outline"
-                    title={d.name}
-                    subtitle={"#" + d.slot}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/deck/[id]",
-                        params: {
-                          id: String(d.id),
-                          submission: String(d.submission_id),
-                        },
-                      })
-                    }
-                  />
-                ))}
-              </ListSection>
+          {sections.length > 1 && (
+            <View style={{ marginTop: space.md }}>
+              <Segmented
+                values={sections}
+                value={active}
+                onChange={(value) => setSection(value as Section)}
+              />
             </View>
           )}
-          {!!data.description && (
-            <>
-              <Text style={matchStyles.heading}>{t("대회 안내")}</Text>
-              <View style={styles.panel}>
-                <Text selectable style={[styles.text, { lineHeight: 22 }]}>
-                  {deckDescription(data.description)}
-                </Text>
-              </View>
-            </>
+          {active === "info" && info}
+          {active === "standings" && (
+            <StandingsSection
+              standings={data.standings}
+              finished={data.status === "finished"}
+            />
+          )}
+          {active === "rounds" && (
+            <RoundsSection
+              rounds={data.rounds}
+              operator={!!data.operator}
+              online={data.play_mode === "online"}
+              onReport={reportRound}
+              onWatch={watch}
+            />
+          )}
+          {active === "operator" && data.operator && (
+            <OperatorPanel overview={data} onUpdated={updated} />
           )}
         </>
       )}

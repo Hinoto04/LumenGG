@@ -210,3 +210,18 @@ completion takes a round lock so simultaneous table finishes see prior commits.
 Deploy backend/ASGI first and then app version 1.0.7 / Android code 8. This change
 reuses existing tournament/BattleSession/CalculatorReceipt tables and introduces
 no migration. It does not create/join/administer tournaments from the native app.
+
+## 대회 둘러보기·참가 신청·운영자 도구 (앱 1.6.0)
+
+위 참가자 API의 응답은 이미 배포된 앱을 위해 그대로 두고 경로를 더했다(`mobile_api/tournament_ops.py`).
+판단은 웹 대회 화면과 같은 함수를 쓴다(참가 저장·결과 입력·서든 데스는 `tournament/operations.py`로 옮겨 웹과 함께 쓴다).
+
+- GET `tournaments/browse?scope=&status=&q=&page=`: 웹 목록과 같은 범위(공개 + 내가 운영·참가). `scope=operating`은 내가 운영하는 대회. 로그인 없이도 된다.
+- GET `tournaments/join-code/<code>`: 일부 공개 대회를 참가 코드로 찾는다(없으면 400).
+- GET `tournaments/<id>/overview`: 대회 정보·설정·순위·라운드 표·내 참가 정보(`me`, `my_matches`는 예전 `matches`와 같은 모양)·운영자 도구(`operator`, 운영자에게만). 웹 상세처럼 id를 알면 누구나 본다. 덱 리스트는 대회 종료 후 또는 운영자에게만.
+- POST `tournaments/<id>/join`: `display_name`, `join_code`(일부 공개 대회 첫 참가), `deck_ids`(순서대로). 웹 참가 양식(`TournamentJoinForm`)으로 검증하고 남의 공개 덱은 참가용으로 복사한다. 오류는 400 `{detail, errors}`.
+- POST `tournaments/<id>/drop`: 참가 접수 중에만.
+- 운영자: POST `tournaments/<id>/rounds`(웹 라운드 시작 양식, 빈 값은 대회 설정), `rounds/<round>/sudden-death`, `matches/<match>/result`(웹 `reportMatchV2`와 같은 권한 — 운영자는 라운드가 끝나기 전까지 수정 가능), `finish`, `matches/<match>/watch`(온라인 대회 관전 WebView 주소, `reveal: false`면 카드 비공개).
+- 조작 응답은 최신 `tournament`(overview)를 함께 준다.
+
+새 앱이 예전 서버를 만나 overview가 404면 참가자 상세로 대신 채운다(`legacyOverview`). 마이그레이션은 없다.

@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from . import views
-from . import decks, party, simulator, tournaments
+from . import decks, party, simulator, tournament_ops, tournaments
 from deck import api as deck_api
 
 app_name = 'mobile_api'
@@ -15,6 +15,17 @@ urlpatterns = [
     path('tournaments/<int:tournament_id>/matches/<int:match_id>/calculator', tournaments.calculator),
     path('tournaments/<int:tournament_id>/matches/<int:match_id>/report', tournaments.report),
     path('tournaments/<int:tournament_id>/matches/<int:match_id>/battle', tournaments.battle),
+    # 대회 둘러보기·참가 신청·운영자 도구(앱 1.6.0~). 위 경로의 응답은 예전 앱을 위해 그대로 둔다.
+    path('tournaments/browse', tournament_ops.browse),
+    path('tournaments/join-code/<str:code>', tournament_ops.join_code),
+    path('tournaments/<int:tournament_id>/overview', tournament_ops.overview),
+    path('tournaments/<int:tournament_id>/join', tournament_ops.join),
+    path('tournaments/<int:tournament_id>/drop', tournament_ops.drop),
+    path('tournaments/<int:tournament_id>/rounds', tournament_ops.start_round),
+    path('tournaments/<int:tournament_id>/rounds/<int:round_id>/sudden-death', tournament_ops.sudden_death),
+    path('tournaments/<int:tournament_id>/matches/<int:match_id>/result', tournament_ops.match_result),
+    path('tournaments/<int:tournament_id>/matches/<int:match_id>/watch', tournament_ops.watch),
+    path('tournaments/<int:tournament_id>/finish', tournament_ops.finish),
     path('simulator/sessions', simulator.sessions),
     path('simulator/ai-decks', simulator.ai_decks),
     path('simulator/records', simulator.records),

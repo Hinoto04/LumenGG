@@ -90,8 +90,8 @@ function Navigation() {
           contentStyle: fullContent,
         }}
       />
-      <Stack.Screen name="tournaments" options={{ title: t("내 대회") }} />
-      <Stack.Screen name="tournament/[id]" options={{ title: t("내 경기") }} />
+      <Stack.Screen name="tournaments" options={{ title: t("대회") }} />
+      <Stack.Screen name="tournament/[id]" options={{ title: t("대회") }} />
       <Stack.Screen
         name="calculator"
         options={{

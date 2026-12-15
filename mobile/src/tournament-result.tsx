@@ -5,16 +5,34 @@ import { useApp } from "./provider";
 import { request } from "./api";
 import { userMessage } from "./errors";
 import type { TournamentMatch } from "./tournaments";
+import { resultProblem } from "./tournament-model";
 import { Button, Choices, Input, Notice, styles } from "./ui";
+
+/** 결과를 넣을 경기. 참가자 화면은 TournamentMatch를, 운영자 화면은 라운드 표의 경기를 옮겨 넘긴다. */
+export type ResultTarget = Pick<
+  TournamentMatch,
+  | "id"
+  | "tournament_id"
+  | "round_number"
+  | "table"
+  | "set_count"
+  | "players"
+  | "score"
+  | "winner"
+  | "stage"
+> & { me?: "p1" | "p2" };
 
 export function TournamentResult({
   match,
   onClose,
   onSaved,
+  operator = false,
 }: {
-  match: TournamentMatch;
+  match: ResultTarget;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  /** 운영자 결과 입력·수정(/result). 아니면 참가자 결과 제출(/report). */
+  operator?: boolean;
 }) {
   const { user, online, t } = useApp();
   const [p1, setP1] = useState(String(match.score.p1)),
@@ -22,13 +40,20 @@ export function TournamentResult({
   const [winner, setWinner] = useState(match.winner || ""),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  const problem = resultProblem(
+    winner,
+    p1,
+    p2,
+    match.set_count,
+    match.stage === "swiss",
+  );
   const submit = async () => {
     if (!user || !online || busy) return;
     setBusy(true);
     setMessage("");
     try {
       await request(
-        `/tournaments/${match.tournament_id}/matches/${match.id}/report`,
+        `/tournaments/${match.tournament_id}/matches/${match.id}/${operator ? "result" : "report"}`,
         {
           method: "POST",
           body: JSON.stringify({
@@ -63,12 +88,20 @@ export function TournamentResult({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: 32 }}
         >
-          <Text style={styles.title}>{t("경기 결과 제출")}</Text>
+          <Text style={styles.title}>
+            {t(operator ? "경기 결과 입력" : "경기 결과 제출")}
+          </Text>
           <Text style={styles.muted}>
             R{match.round_number} · {match.table} · {match.set_count}{" "}
             {t("세트")}
           </Text>
-          <Notice text="상대와 확인한 경기 결과를 제출해주세요. 제출 후에는 직접 수정할 수 없습니다." />
+          <Notice
+            text={
+              operator
+                ? "운영자로 결과를 입력합니다. 라운드가 끝나기 전까지는 다시 고칠 수 있습니다."
+                : "상대와 확인한 경기 결과를 제출해주세요. 제출 후에는 직접 수정할 수 없습니다."
+            }
+          />
           <Text style={[styles.text, { marginTop: 12 }]}>
             {match.players.p1.name}
             {match.me === "p1" ? ` (${t("나")})` : ""}
@@ -101,6 +134,8 @@ export function TournamentResult({
                 : []),
             ]}
           />
+          {/* 점수를 고치는 중에는 오류 대신 입력 규칙을 미리 보여 준다(승자를 고른 뒤부터). */}
+          {!!winner && <Notice text={problem} />}
           <Notice text={message} />
           {!online && (
             <Notice text="연결이 끊겼습니다. 결과는 온라인에서 제출해주세요." />
@@ -109,13 +144,7 @@ export function TournamentResult({
             <Button label="취소" onPress={onClose} disabled={busy} />
             <Button
               label="결과 제출"
-              disabled={
-                !online ||
-                busy ||
-                !winner ||
-                !/^\d+$/.test(p1) ||
-                !/^\d+$/.test(p2)
-              }
+              disabled={!online || busy || !!problem}
               onPress={() =>
                 Alert.alert(
                   t("경기 결과 제출"),
