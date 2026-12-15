@@ -1175,6 +1175,8 @@ class EffectResolver:
             order_id = self.engine._next_id('effect-order-option')
             groups[group_id]['items'].append({
                 **fast_deepcopy(item), 'resolution_order_id': order_id,
+                # 다른 효과와 동시에 유발되어 순서를 고른 효과(편의성의 턴 단위 자동 선택에서 제외)
+                'from_order_group': True,
             })
             queue.append({
                 'kind': 'effect_order_slot', 'group_id': group_id,

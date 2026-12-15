@@ -192,3 +192,59 @@ class GameStartConvenienceTests(SimpleTestCase):
         decision = self.pending(game_start_engine(['mandatory', 'mandatory'], event='phase_start'))
         self.assertEqual(decision.get('kind'), 'effect_order')
         self.assertTrue(all(o.get('trigger_event') != 'game_start' for o in decision['options']))
+
+
+class SafetyDistanceTurnDeclineTests(SimpleTestCase):
+    """편의성으로 발동하지 않기를 고른 턴에는 그 뒤의 세이프티 디스턴스도 발동하지 않는다."""
+
+    MUTUAL_HIT = {'p1': 'hit', 'p2': 'hit'}
+
+    def decline(self, engine):
+        decision = engine.engine_state['pending_decision']
+        engine._submit_decision('p1', decision['id'], ['decline'])
+
+    def later_decision(self, *, from_order_group=False):
+        """같은 턴의 다음 세이프티 디스턴스(단독 유발 또는 동시 유발 후 단독으로 남은 것)."""
+        return {
+            'kind': 'optional_effect', 'owner': 'p1',
+            'source': {'card_code': 'CB03-AT-034'},
+            'options': [{'id': 'accept'}, {'id': 'decline'}],
+            'continuation': {
+                'type': 'optional_effect',
+                'item': {'from_order_group': True} if from_order_group else {},
+            },
+        }
+
+    def mutual_hit_later(self, engine, **kwargs):
+        engine._projected_battle_result = lambda: dict(self.MUTUAL_HIT)
+        return engine._convenience_choice(self.later_decision(**kwargs))
+
+    def test_auto_decline_carries_over_the_turn(self):
+        engine = safety_distance_engine(5, 6)
+        self.decline(engine)
+        turn = engine.state['turn']
+        self.assertEqual(engine.engine_state['safety_distance_auto_declined'], {'p1': turn})
+        # 상호 히트라 원래는 직접 고르지만, 이번 턴에는 발동하지 않기를 이어 간다.
+        self.assertEqual(self.mutual_hit_later(engine), 'decline')
+
+    def test_simultaneous_trigger_is_left_to_the_player(self):
+        engine = safety_distance_engine(5, 6)
+        self.decline(engine)
+        self.assertIsNone(self.mutual_hit_later(engine, from_order_group=True))
+
+    def test_next_turn_starts_fresh(self):
+        engine = safety_distance_engine(5, 6)
+        self.decline(engine)
+        engine.state['turn'] += 1
+        self.assertIsNone(self.mutual_hit_later(engine))
+
+    def test_manual_decline_without_hint_is_not_remembered(self):
+        engine = safety_distance_engine(7, 6)
+        self.decline(engine)
+        self.assertNotIn('safety_distance_auto_declined', engine.engine_state)
+
+    def test_accept_is_not_remembered(self):
+        engine = safety_distance_engine(5, 6)
+        decision = engine.engine_state['pending_decision']
+        engine._submit_decision('p1', decision['id'], ['accept'])
+        self.assertNotIn('safety_distance_auto_declined', engine.engine_state)

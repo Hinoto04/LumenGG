@@ -226,6 +226,7 @@ export const EN: Record<string, string> = {
   "세이프티 디스턴스": "Safety Distance",
   "배틀 페이즈에 자신만 히트 또는 카운터하게 되면 효과를 \"발동하지 않기\"로 고릅니다.": "In the Battle Phase, if only you hit or counter, its effect is set to \"Don't activate\".",
   "자신이 방어나 회피에 성공하게 되어도 효과를 \"발동하지 않기\"로 고릅니다.": "Also set to \"Don't activate\" when your guard or dodge would succeed.",
+  "이렇게 \"발동하지 않기\"를 고른 턴에는, 다른 효과와 동시에 발동하지 않는 한 그 턴 동안 계속 \"발동하지 않기\"로 고릅니다.": "Once it has been set to \"Don't activate\" this way, it stays \"Don't activate\" for the rest of that turn unless it triggers together with other effects.",
   "판도라 박스": "Pandora Box",
   "게임 시작 시 효과": "Game-start effects",
   "게임 시작 시 유발된 효과들을 순서를 묻지 않고 모두 자동으로 발동합니다.": "All effects triggered at game start activate automatically, without asking for an order.",

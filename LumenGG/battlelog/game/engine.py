@@ -7674,7 +7674,21 @@ class AutomaticGameEngine:
                 raise IllegalAction('서로 다른 값의 카드를 선택해야 합니다.')
         if not decision.get('minimum', 1) <= len(selected) <= decision.get('maximum', 1):
             raise IllegalAction('선택 수가 허용 범위를 벗어났습니다.')
+        self._note_convenience_decline(decision, selected)
         self._resolve_decision(decision, selected, timed_out=False)
+
+    def _note_convenience_decline(self, decision, selected):
+        """편의성 힌트대로 세이프티 디스턴스를 발동하지 않았으면 그 턴을 기억한다."""
+        if (
+            decision.get('kind') != 'optional_effect'
+            or (decision.get('source') or {}).get('card_code') != 'CB03-AT-034'
+            or selected != ['decline']
+            or self._convenience_choice(decision) != 'decline'
+        ):
+            return
+        self.engine_state.setdefault('safety_distance_auto_declined', {})[
+            decision.get('owner')
+        ] = self.state.get('turn')
 
     def _decision_timeout(self, owner):
         decision = self.engine_state.get('pending_decision') or {}
@@ -12525,7 +12539,9 @@ class AutomaticGameEngine:
 
         선택 자체는 그대로 두고 힌트만 준다. 화면은 플레이어가 편의성을 켰을 때만 따른다.
         - 세이프티 디스턴스(CB03-AT-034): 배틀에서 자신만 히트·카운터하게 되거나 자신이
-          방어·회피에 성공하게 되면 발동하지 않는다.
+          방어·회피에 성공하게 되면 발동하지 않는다. 이렇게 발동하지 않기를 고른 턴에는
+          그 뒤의 세이프티 디스턴스도 발동하지 않는다. 다른 효과와 동시에 유발되어 순서를
+          고른 경우는 직접 고른다.
         - 판도라 박스(CRS-AT-020): 사이드 덱의 효과는 발동한다. 루멘 존의 효과는
           디제스터 원 상태가 아니면 발동하고, 이미 디제스터 원이면 발동하지 않는다.
         게임 시작 시 효과의 자동 발동은 화면이 선택지의 trigger_event로 직접 처리한다
@@ -12543,6 +12559,16 @@ class AutomaticGameEngine:
             return None
         try:
             if code == 'CB03-AT-034':
+                item = (decision.get('continuation') or {}).get('item') or {}
+                declined_turn = (
+                    self.engine_state.get('safety_distance_auto_declined') or {}
+                ).get(owner)
+                if (
+                    declined_turn is not None
+                    and declined_turn == self.state.get('turn')
+                    and not item.get('from_order_group')
+                ):
+                    return 'decline'
                 result = self._projected_battle_result() or {}
                 success = {'hit', 'counter'}
                 if result.get(owner) in success and result.get(opponent(owner)) not in success:
