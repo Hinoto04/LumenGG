@@ -43,12 +43,15 @@ import {
   playNeedles,
   playPawStamp,
   playRibbonToReady,
+  playScreen,
   playShatter,
   RIBBON_MS,
 } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
-import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
+import { playCardShatter } from "./shatter";
+import { battleTarget, CLASH_MS, clashPlan, clearClash, playClash, playReady, playStrike, settleClash } from "./clash";
+import { clearFinish, FINISH_MS, finishWord, playFinish } from "./finish";
 import { soundForEvent } from "../sound/events";
 import { plainMarkup } from "../markup";
 import { t } from "../i18n";
@@ -77,6 +80,11 @@ let running = false;
 let generation = 0;
 /** 이번 배틀에서 카드별로 상대에게 준 데미지(키: 피해자:카드). 콤보를 연 기술의 데미지를 콤보 합계에 넣는 데 쓴다. */
 const cardDamage = new Map<string, number>();
+/**
+ * 판정 때 미리 맞히지 않고 데미지를 처리할 때(hp_changed) 타격하기로 한 배틀 카드.
+ * 판정 시점에 데미지 이벤트가 이미 대기열에 있으면 여기에 넣고, 데미지 이벤트에서 꺼내 타격한다.
+ */
+const deferredStrikes = new Set<string>();
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -109,6 +117,8 @@ export function resetPlayback(envelope: PlayEnvelope | null) {
   lastQueued = envelope?.event_count ?? 0;
   running = false;
   cardDamage.clear();
+  deferredStrikes.clear();
+  clearFinish();
   clearFx();
   clearMoves();
   useExecutionNight.setState({ nights: {}, finale: null });
@@ -516,6 +526,45 @@ const ANIMATED_EVENTS = new Set([
   "game_finished", "catch_started", "card_broken", "card_inspected", "card_attached", "card_guess_resolved",
 ]);
 
+/** 카드 자체 데미지(판정·상쇄·콤보·캐치). 데미지를 처리하는 순간 원인 카드가 상대 배틀 존을 타격한다 */
+const STRIKE_SOURCES = new Set(["battle", "clash", "combo", "catch"]);
+const DAMAGE_PLANS = new Set(["hit", "counter", "grab", "trade", "clash"]);
+/** 타격 없이 끝나는 마무리 데미지가 화면을 바꾸기까지 숨을 고르는 시간(×1, ms) */
+const FINISH_LEAD_MS = 420;
+
+/** 판정 직후 이어질 배틀 데미지(대기열에 이미 와 있는 것)를 넣을 배틀 카드들. 없으면 빈 배열 */
+function battleDamageAhead(kind: string, ids: Partial<Record<Side, string>>): string[] {
+  if (!DAMAGE_PLANS.has(kind)) return [];
+  const own = new Set(Object.values(ids).filter(Boolean).map(String));
+  const found: string[] = [];
+  for (const event of queue.slice(0, 60)) {
+    if (event.type === "battle_judged" || event.type === "battle_revealed" || event.type === "phase_started") break;
+    if (event.type !== "hp_changed") continue;
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const id = String(payload.source_card_instance_id ?? "");
+    const source = String(payload.source ?? "");
+    if ((source === "battle" || source === "clash") && Number(payload.amount ?? 0) < 0 && own.has(id) && !found.includes(id)) found.push(id);
+  }
+  return found;
+}
+
+/**
+ * 이 데미지로 게임이 끝나는지: 뒤이어 게임 종료가 오고, 그 사이 다른 쓰러뜨리는 데미지가 없으면
+ * 승자(무승부면 null)를 돌려준다. 끝나지 않으면 undefined.
+ */
+function finishAhead(): { winner: Side | null } | undefined {
+  for (const event of queue.slice(0, 60)) {
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    if (event.type === "game_finished") {
+      const winner = payload.winner;
+      return { winner: winner === "p1" || winner === "p2" ? winner : null };
+    }
+    if (event.type === "hp_changed" && Number(payload.amount ?? 0) < 0 && Number(payload.after ?? 1) <= 0) return undefined;
+    if (event.type === "phase_started" || event.type === "battle_judged") return undefined;
+  }
+  return undefined;
+}
+
 /** 대기열에서 다음으로 보일 이벤트가 match인지(같은 연출이 곧바로 이어지는지) */
 function nextIsRepeat(match: (event: GameEvent) => boolean): boolean {
   for (const event of queue.slice(0, 12)) {
@@ -649,15 +698,20 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         const more = nextIsRepeat((next) => next.type === "card_moved" && next.payload?.counter_token === counterKey);
         return { envelope, ms: more ? 70 : 200 };
       }
-      // 브레이크: 카드가 떠나기 전 자리에서 조각이 흩어진다. 린 기술이면 불티가 불씨 묶음으로 날아간다.
+      // 브레이크: 카드가 떠나기 전 자리에서 카드가 조각나 흩어진다(anim/shatter.ts). 카드를 그리지 않는 자리면 파편 알갱이만.
+      // 린 기술이면 불티가 불씨 묶음으로 날아간다.
+      let shattered = false;
       if (toZone === "break" && fromZone !== "break" && !isPrivate && speed < 4) {
-        const spot = cardSpot(payload.card_instance_id != null ? String(payload.card_instance_id) : undefined);
-        playShatter(spot, speed);
+        const brokenId = payload.card_instance_id != null ? String(payload.card_instance_id) : undefined;
+        const spot = cardSpot(brokenId);
+        shattered = playCardShatter(brokenId, speed);
+        if (!shattered) playShatter(spot, speed);
         if (cardFx && players[from].passive_state?.ember != null) playCinder(spot, from === me ? "me" : "opp", speed);
       }
       // 어느 카드가 어디로 갔는지 보이도록 영역 사이를 날아가 도착 영역 위에서 커졌다 작아진다(anim/moves.ts).
       // 4배속으로 밀린 이벤트를 따라잡을 때는 건너뛴다.
-      if (speed < 4) {
+      // 조각난 카드는 브레이크 존으로 날아가지 않는다(조각이 흩어진 뒤 브레이크 존에 쌓여 있다).
+      if (speed < 4 && !shattered) {
         queueMove({
           instanceId: !isPrivate && payload.card_instance_id != null ? String(payload.card_instance_id) : null,
           fromOwner: from,
@@ -774,6 +828,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       }
       // 캐릭터 연출 묶음(fx/packs)의 판정 연출(별똥별·번개·발톱 등)
       const charStaged = plan && cardFx ? charJudged(fxContext, payload, impact) : false;
+      let deferred = false;
       if (plan) {
         const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
         const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
@@ -781,15 +836,30 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         const quiet = speed >= 4;
         // 기술 연출(빔·다트·젤리·발톱·눈보라 등)이 맞히는 장면을 대신하면 카드끼리 부딪히는 돌진은 하지 않고 결과만 보인다.
         const still = !!pierce || !!beam || tao.length > 0 || charStaged;
-        later(dur(pause), () => playClash(plan, ids, speed, quiet, still));
-        later(dur(pause + CLASH_MS), settleClash);
+        // 카드 데미지가 이어지면 지금은 맞히지 않고, 데미지를 처리하는 순간(hp_changed)에 타격한다.
+        const strikers = !still && speed < 4 ? battleDamageAhead(plan.kind, ids) : [];
+        if (strikers.length) {
+          deferred = true;
+          for (const id of strikers) deferredStrikes.add(id);
+          if (plan.kind === "clash") {
+            // 상쇄는 가운데에서 부딪혀 튕겨 나는 판정 장면이다. 데미지 차이는 이긴 쪽이 이어서 타격한다.
+            later(dur(pause), () => playClash(plan, ids, speed, quiet, false));
+            later(dur(pause + CLASH_MS), settleClash);
+          } else {
+            later(dur(pause), () => playReady(strikers, speed));
+          }
+        } else {
+          later(dur(pause), () => playClash(plan, ids, speed, quiet, still));
+          later(dur(pause + CLASH_MS), settleClash);
+        }
       }
       const finisher =
         plan && cardFx
           ? ultimateHitCheck(envelope, payload, me, impact, dur) ||
             executionCheck(envelope, payload, me, impact, dur)
           : 0;
-      return { envelope, ms: pause + (plan ? CLASH_MS + 250 : 400) + (finisher ? finisher * 0.6 : 0) };
+      const clashMs = plan ? (deferred && plan.kind !== "clash" ? CLASH_MS * 0.6 : CLASH_MS + 250) : 400;
+      return { envelope, ms: pause + clashMs + (finisher ? finisher * 0.6 : 0) };
     }
 
     case "hp_changed": {
@@ -812,16 +882,62 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const spread = hpRun.side === actor ? hpRun.index + 1 : 0;
       const repeat = amount < 0 && nextIsRepeat((next) => next.type === "hp_changed" && next.actor === actor && Number(next.payload?.amount ?? 0) < 0);
       hpRun = repeat ? { side: actor, index: spread } : { side: "", index: 0 };
+      // 상대를 쓰러뜨려 게임이 끝나는 데미지: 숫자 없이 타격과 함께 VICTORY·FINISH 화면
+      const finish = amount < 0 && players[actor].hp <= 0 && before > 0 && speed < 4 ? finishAhead() : undefined;
+      // 카드 자체 데미지면 원인 카드가 지금 상대 배틀 존을 타격하고, 숫자는 맞은 자리에서 부딪히는 순간 나온다.
+      const sourceId = String(payload.source_card_instance_id ?? "");
+      const source = String(payload.source ?? "");
+      let strike: ReturnType<typeof playStrike> = null;
+      if (amount < 0 && sourceId && STRIKE_SOURCES.has(source) && speed < 4 && (spread === 0 || finish)) {
+        const battleSource = source === "battle" || source === "clash";
+        if (!battleSource || deferredStrikes.has(sourceId)) {
+          strike = playStrike(sourceId, actor, speed, { final: !!finish, strong: lost >= 1000 });
+        }
+        deferredStrikes.delete(sourceId);
+      }
+      // 판정 때 이미 맞혔거나 연타의 다음 대면 맞은 카드 자리에서 바로 숫자를 띄운다.
+      const struckAt =
+        strike?.rect ?? (amount < 0 && STRIKE_SOURCES.has(source) && speed < 4 ? battleTarget(actor)?.getBoundingClientRect() ?? null : null);
+      const impactDelay = strike ? dur(strike.impact) : 0;
+      if (finish) {
+        // 마무리: 숫자를 띄우지 않는다. 부딪히는 순간 체력이 0이 되고 화면이 바뀌며 글자가 나온다.
+        // 타격 없이(효과 데미지) 끝나면 화면 가장자리가 어두워지며 잠깐 숨을 고른 뒤 나온다.
+        const word = finishWord(finish.winner, me, envelope.role === "viewer");
+        const lead = strike ? strike.impact : FINISH_LEAD_MS;
+        if (strike) {
+          // 슬로 모션 동안 위아래가 영화처럼 가려지고 가장자리가 어두워진다. 부딪히는 순간 걷힌다.
+          const hold = Math.max(0, strike.impact - 420);
+          playScreen({ effect: "bars", in: 260, ms: hold, out: 160, strength: 0.7 }, speed);
+          playScreen({ effect: "vignette", in: 300, ms: hold - 40, out: 120, strength: 0.85 }, speed);
+        } else {
+          playScreen({ effect: "vignette", in: 200, ms: 200, out: 260, strength: 0.75 }, speed);
+        }
+        flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, sourceId: null, at: struckAt ?? new DOMRect(), speed, delay: dur(lead), silent: true });
+        later(dur(lead), () => playFinish(word, speed));
+        hpRun = { side: "", index: 0 };
+        return { envelope, ms: Math.max(lead + FINISH_MS * 0.8, hitFx) };
+      }
       // 원인 카드 자리에서 숫자를 크게 띄워 체력으로 날려 보낸다(anim/stats.ts). 원인을 모르면 초상 위에 띄운다.
-      const arrive = flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, ...statSource(envelope, payload), speed, spread });
+      const arrive = flyStat({
+        side: actor,
+        kind: "hp",
+        before,
+        after: players[actor].hp,
+        ...statSource(envelope, payload),
+        speed,
+        spread,
+        at: struckAt,
+        delay: impactDelay,
+      });
       // 숫자가 체력에 닿는 순간: 회복이면 게이지에서 빛이 피어오르고, 1000 이상 한 방이면 초상에서 충격파
       if (speed < 4 && !repeat && spread === 0) {
         const delay = arrive * Math.max(speed, 1);
         if (players[actor].hp > before) playHeal(actor, speed, delay);
         else if (lost >= 1000) playHeavyHit(actor, speed, delay);
       }
-      if (arrive && repeat) return { envelope, ms: spread >= 12 ? HIT_STEP_RUSH_MS : spread >= 6 ? HIT_STEP_FAST_MS : HIT_STEP_MS };
-      if (arrive) return { envelope, ms: Math.max(arrive + 350, hitFx) };
+      // 연타의 첫 대는 타격이 부딪힐 때까지 기다린 뒤 다음 숫자로 넘어간다.
+      if (arrive && repeat) return { envelope, ms: (strike ? strike.impact : 0) + (spread >= 12 ? HIT_STEP_RUSH_MS : spread >= 6 ? HIT_STEP_FAST_MS : HIT_STEP_MS) };
+      if (arrive) return { envelope, ms: Math.max(arrive + 350, hitFx, strike ? strike.total + 100 : 0) };
       addFloat({ side: actor, text: String(Math.abs(amount)), tone: amount < 0 ? "damage" : "heal" });
       if (amount < 0) shake(actor);
       return { envelope, ms: 650 };

@@ -126,16 +126,51 @@ export function flyStat(change: {
   speed: number;
   /** 연타 중 몇 번째 숫자인지. 겹쳐 뜨므로 시작 자리를 부채꼴로 흩는다 */
   spread?: number;
+  /** 숫자가 나올 자리(타격당한 카드). 주면 원인 카드 자리 대신 쓴다 */
+  at?: DOMRect | null;
+  /** 숫자가 나오기까지 기다리는 시간(실제 ms). 타격이 부딪히는 순간에 맞춘다 */
+  delay?: number;
+  /** 숫자를 띄우지 않고 delay 뒤에 초상 값만 바꾼다(마무리 데미지) */
+  silent?: boolean;
 }): number {
   const { side, kind, before, after, speed } = change;
   const amount = after - before;
   if (typeof document === "undefined" || !amount || speed >= 4) return 0;
   const target = statTarget(side, kind);
-  const from = sourceRect(change.sourceId, change.sourceZone ?? null);
+  const from = change.at ?? sourceRect(change.sourceId, change.sourceZone ?? null);
   if (!target || !from) return 0;
 
   const key = statKey(side, kind);
   hold(key, before);
+  const delay = Math.max(0, change.delay ?? 0);
+  if (change.silent) {
+    later(delay, () => {
+      release(key, after);
+      if (kind === "hp" && amount < 0) shake(side);
+      bump(statTarget(side, kind), kind);
+    });
+    return Math.max(1, delay * speed);
+  }
+  if (delay > 0) {
+    later(delay, () => launch(change, target, from, key, amount));
+    return launchTime(speed) * speed + delay * speed;
+  }
+  return launch(change, target, from, key, amount);
+}
+
+/** 숫자가 나와서 초상에 닿기까지(실제 ms) */
+function launchTime(speed: number) {
+  return (POP_MS + HOLD_MS + FLIGHT_MS) / speed;
+}
+
+function launch(
+  change: { side: Side; kind: StatKind; after: number; speed: number; spread?: number },
+  target: HTMLElement,
+  from: DOMRect,
+  key: string,
+  amount: number,
+): number {
+  const { side, kind, after, speed } = change;
 
   const number = document.createElement("div");
   const tone = kind === "fp" ? "fp" : amount < 0 ? "damage" : "heal";

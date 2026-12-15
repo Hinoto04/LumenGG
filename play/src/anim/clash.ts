@@ -87,11 +87,11 @@ function center(element: HTMLElement) {
 }
 
 /** 돌진하는 카드가 상대 필드 위로 지나가도록 잠시 위로 올린다. */
-function lift(element: HTMLElement) {
+function lift(element: HTMLElement, z = 40) {
   for (const node of [element, element.closest<HTMLElement>(".field")]) {
     if (!node) continue;
     // .card·.field는 이미 position: relative다.
-    node.style.zIndex = "40";
+    node.style.zIndex = String(z);
     lifted.push(node);
   }
 }
@@ -391,4 +391,147 @@ export function settleClash() {
   for (const node of lifted) node.style.zIndex = "";
   lifted = [];
   running = running.filter((animation) => animation.playState !== "finished" || animation.effect?.getTiming().fill === "forwards");
+}
+
+/** 데미지를 줄 공격 카드가 판정 때 미리 맞히지 않고 기다린다는 표시: 카드가 잠깐 빛나며 숨을 고른다. */
+export function playReady(ids: (string | undefined)[], speed: number) {
+  const total = (CLASH_MS * 0.6) / Math.max(speed, 1);
+  for (const id of ids) {
+    const element = cardElement(id);
+    if (!element) continue;
+    run(
+      element,
+      [
+        { scale: "1", filter: "brightness(1)" },
+        { scale: "1.06", filter: "brightness(1.5)", offset: 0.35 },
+        { scale: "1", filter: "brightness(1)" },
+      ],
+      total,
+      { easing: "ease-in-out" },
+    );
+  }
+}
+
+/** 타격 하나의 시간(×1, ms): 부딪히는 순간과 전체 길이 */
+export interface Strike {
+  impact: number;
+  total: number;
+  /** 맞은 자리(숫자를 띄울 곳). 맞을 카드가 없으면 상대 배틀 존 */
+  rect: DOMRect | null;
+}
+
+/** 보드에 그려진(효과 팝업·이동 중 그림이 아닌) 그 카드 */
+function boardCard(instanceId: string): HTMLElement | null {
+  const inBattle = cardElement(instanceId);
+  if (inBattle && inBattle.getBoundingClientRect().width) return inBattle;
+  return (
+    [...document.querySelectorAll<HTMLElement>(`[data-instance-id="${CSS.escape(instanceId)}"]`)].find(
+      (element) => element.getBoundingClientRect().width > 0 && !element.closest(".fx-layer, .move-layer, .stat-layer"),
+    ) ?? null
+  );
+}
+
+/** 그 쪽 배틀 존에서 맞을 카드(맨 위에 보이는 카드), 없으면 배틀 존 자리 */
+export function battleTarget(side: Side, preferId?: string): HTMLElement | null {
+  const preferred = preferId ? cardElement(preferId) : null;
+  if (preferred?.closest(`.battle-zone[data-drop-owner="${side}"]`) && preferred.getBoundingClientRect().width) return preferred;
+  const zone = document.querySelector<HTMLElement>(`.battle-zone[data-drop-owner="${side}"]`);
+  if (!zone) return null;
+  const cards = [...zone.querySelectorAll<HTMLElement>("[data-instance-id]")].filter((element) => element.getBoundingClientRect().width > 0);
+  return cards[cards.length - 1] ?? (zone.getBoundingClientRect().width ? zone : null);
+}
+
+/** 마무리 타격의 슬로 모션: 숨 고르기, 느린 접근, 부딪힘, 되돌아옴(×1, ms) */
+const FINAL_WINDUP_MS = 380;
+const FINAL_APPROACH_MS = 1250;
+const FINAL_SNAP_MS = 110;
+const FINAL_RECOIL_MS = 520;
+
+/**
+ * 카드 데미지를 넣는 순간의 타격: 공격 카드가 상대 배틀 존의 카드에 돌진해 맞히고 돌아온다.
+ * 판정 때가 아니라 데미지를 처리하는 시점(hp_changed)에 부른다. 콤보로 쓴 카드도 같다.
+ * final이면 마무리 타격: 부딪히기 직전까지 슬로 모션으로 다가간다.
+ * 공격 카드가 화면에 없으면 null(부른 쪽은 숫자만 띄운다).
+ */
+export function playStrike(
+  attackerId: string,
+  targetSide: Side,
+  speed: number,
+  options: { targetId?: string; strong?: boolean; final?: boolean; quiet?: boolean } = {},
+): Strike | null {
+  if (typeof document === "undefined") return null;
+  const attacker = boardCard(attackerId);
+  const target = battleTarget(targetSide, options.targetId);
+  if (!attacker) return null;
+  const scale = 1 / Math.max(speed, 1);
+  const strong = !!options.strong || !!options.final;
+  const from = center(attacker);
+  const to = target ? center(target) : { x: from.x, y: from.y + (from.y > window.innerHeight / 2 ? -1 : 1) * from.h * 1.4, h: from.h };
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  const reach = Math.max(0, 1 - (from.h * 0.55) / distance);
+  const back = (k: number) => px(-dx * k, -dy * k);
+  const toward = (k: number) => px(dx * k, dy * k);
+  const rushEasing = "cubic-bezier(.5,0,.9,.6)";
+  let impact: number;
+  let total: number;
+  let frames: Keyframe[];
+  if (options.final) {
+    total = FINAL_WINDUP_MS + FINAL_APPROACH_MS + FINAL_SNAP_MS + FINAL_RECOIL_MS;
+    impact = FINAL_WINDUP_MS + FINAL_APPROACH_MS + FINAL_SNAP_MS;
+    const at = (ms: number) => ms / total;
+    frames = [
+      { translate: "0px 0px", rotate: "0deg", scale: "1", easing: "ease-out" },
+      // 느린 접근은 거의 일정한 속도로(멈춰 보이지 않게) 다가간다
+      { translate: back(0.14), rotate: "-5deg", scale: "1.08", offset: at(FINAL_WINDUP_MS), easing: "cubic-bezier(.3,.2,.7,.8)" },
+      // 슬로 모션: 닿기 직전까지 천천히 다가간다
+      { translate: toward(reach * 0.82), rotate: "2deg", scale: "1.12", offset: at(FINAL_WINDUP_MS + FINAL_APPROACH_MS), easing: "cubic-bezier(.7,0,1,.5)" },
+      { translate: toward(reach), rotate: "4deg", scale: "1.1", offset: at(impact), easing: "ease-out" },
+      { translate: toward(reach - 0.08), rotate: "0deg", scale: "1.04", offset: at(impact + FINAL_RECOIL_MS * 0.4), easing: "ease-in-out" },
+      { translate: "0px 0px", rotate: "0deg", scale: "1" },
+    ];
+  } else {
+    total = CLASH_MS;
+    impact = CLASH_MS * 0.3;
+    frames = [
+      { translate: "0px 0px", rotate: "0deg", easing: rushEasing },
+      { translate: back(strong ? 0.12 : 0.08), rotate: strong ? "-4deg" : "0deg", offset: 0.12, easing: rushEasing },
+      { translate: toward(reach), rotate: strong ? "3deg" : "0deg", offset: 0.3, easing: "ease-out" },
+      { translate: toward(reach - 0.06), rotate: "0deg", offset: 0.45, easing: "ease-in-out" },
+      { translate: "0px 0px", rotate: "0deg" },
+    ];
+  }
+  const realTotal = total * scale;
+  const realImpact = impact * scale;
+  lift(attacker);
+  run(attacker, frames, realTotal);
+  if (!options.quiet) {
+    timers.push(setTimeout(() => playSound("rush"), options.final ? (FINAL_WINDUP_MS + FINAL_APPROACH_MS * 0.6) * scale : 0));
+    timers.push(setTimeout(() => playSound(strong ? "counter" : "hit"), realImpact));
+  }
+  const contactK = Math.max(0, 1 - (from.h * 0.32) / distance);
+  const contact = { x: from.x + dx * contactK, y: from.y + dy * contactK };
+  const sparkAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  timers.push(
+    setTimeout(() => {
+      burst("impact", contact.x, contact.y, {
+        speed,
+        scale: options.final ? 1.8 : strong ? 1.3 : 1,
+        amount: options.final ? 2.4 : strong ? 1.5 : 1,
+        angle: sparkAngle,
+        spread: 150,
+      });
+      if (target && target.matches("[data-instance-id]")) struck(target, CLASH_MS * scale, strong);
+    }, realImpact),
+  );
+  // 돌진이 끝나면 들어 올린 카드를 내려놓는다(맞은 카드의 흑백은 남는다).
+  const raised = [attacker, attacker.closest<HTMLElement>(".field")];
+  timers.push(
+    setTimeout(() => {
+      for (const node of raised) if (node) node.style.zIndex = "";
+      lifted = lifted.filter((node) => !raised.includes(node));
+    }, realTotal + 30),
+  );
+  return { impact, total, rect: target?.getBoundingClientRect() ?? null };
 }
