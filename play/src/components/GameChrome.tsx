@@ -8,7 +8,7 @@ import { useBackdropSettings } from "../backdrops";
 import { FINISH_REASONS } from "../labels";
 import { currentTarget, useLive } from "../net/live";
 import { watchRandomGame } from "../net/watch";
-import type { PlayEnvelope } from "../protocol";
+import type { PlayEnvelope, TournamentLink } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { GameMenu, type SystemSubmit } from "./SystemUi";
 import { TutorialFinished, tutorialOf, useTutorial } from "./TutorialCoach";
@@ -32,9 +32,11 @@ const SPEEDS: { value: PlaybackSpeed; label: string }[] = [
  * '나가기': 사이트의 시뮬레이터 시작 화면(/battlelog/simulator/)으로 돌아간다.
  * 앱(WebView)에서는 예전처럼 대전 클라이언트 로비 주소로 보내, 이미 배포된 앱도 대전 화면을 닫게 한다.
  */
-function exitUrl(): string {
+function exitUrl(envelope?: PlayEnvelope | null): string {
   const inApp = typeof window !== "undefined" && "ReactNativeWebView" in window;
-  return inApp ? location.pathname : "/battlelog/simulator/";
+  if (inApp) return location.pathname;
+  // 대회 대전은 시뮬레이터 로비 대신 대회 화면으로 나간다.
+  return envelope?.tournament?.url || "/battlelog/simulator/";
 }
 
 /**
@@ -140,6 +142,22 @@ function randomWatching(envelope: PlayEnvelope): boolean {
   return envelope.role === "viewer" && !envelope.tournament;
 }
 
+/** 대회 대전: 테이블 보드와 대회 정보 화면으로 바로 옮긴다. 나가도 게임은 계속 진행된다. */
+function TournamentLinks({ tournament }: { tournament: TournamentLink }) {
+  return (
+    <div className="menu-buttons menu-tournament">
+      {tournament.board_url && (
+        <a className="btn-secondary" href={tournament.board_url}>
+          {t("테이블 보드")}
+        </a>
+      )}
+      <a className="btn-secondary" href={tournament.url}>
+        {t("대회 정보")}
+      </a>
+    </div>
+  );
+}
+
 function NextWatchButton() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -203,7 +221,7 @@ function ScreenSection({
     if (!thenExit) return;
     setLeaving(true);
     await waitForFinish();
-    location.assign(exitUrl());
+    location.assign(exitUrl(envelope));
   };
   const presence = useLive((s) => s.presence);
   const speed = useFx((s) => s.speed);
@@ -228,7 +246,7 @@ function ScreenSection({
           )}
           <a
             className="btn-secondary"
-            href={exitUrl()}
+            href={exitUrl(envelope)}
             onClick={(event) => {
               // 진행 중인 게임에서 나가면 항복할지 먼저 묻는다. 그냥 나가도 게임은 이어진다.
               if (!concede) return;
@@ -259,7 +277,7 @@ function ScreenSection({
               <button type="button" className="btn-ghost" onClick={() => setConfirm(null)}>
                 {t("취소")}
               </button>
-              <a className="btn-secondary" href={exitUrl()}>
+              <a className="btn-secondary" href={exitUrl(envelope)}>
                 {t("그냥 나가기")}
               </a>
               <button type="button" className="btn-danger" onClick={() => void surrender(true)}>
@@ -269,6 +287,7 @@ function ScreenSection({
           </div>
         )}
         {leaving && <p className="muted menu-confirm">{t("항복하고 나가는 중…")}</p>}
+        {envelope?.tournament && <TournamentLinks tournament={envelope.tournament} />}
         {envelope && randomWatching(envelope) && <NextWatchButton />}
       </section>
       <section>

@@ -33,8 +33,9 @@
 {% if round %}
 <section class="v2-table-board-grid">
     {% for match in round.matches.all %}
-    <article class="v2-table-board-card"
+    <article class="v2-table-board-card{% if match.status == "reported" %} is-finished{% if match.is_draw %} is-draw{% elif match.winner_id == match.player1_id %} is-p1-win{% elif match.winner_id == match.player2_id %} is-p2-win{% endif %}{% endif %}"
         data-battle-match-id="{{ match.id }}"
+        data-match-status="{{ match.status }}"
         {% if match.battle_summary %}
         data-battle-p1-hp="{{ match.battle_summary.p1_hp|default_if_none:"" }}"
         data-battle-p1-initial-hp="{{ match.battle_summary.p1_initial_hp|default_if_none:"" }}"
@@ -43,13 +44,27 @@
         data-battle-p2-initial-hp="{{ match.battle_summary.p2_initial_hp|default_if_none:"" }}"
         data-battle-p2-character-img="{{ match.battle_summary.p2_character_img|default_if_none:"" }}"
         {% endif %}>
-        <div class="v2-table-board-number">{{ match.table_label }}</div>
+        <div class="v2-table-board-top">
+            <div class="v2-table-board-number">{{ match.table_label }}</div>
+            {% if match.is_bye %}
+            <span class="v2-table-board-result is-win">BYE {% tr "승" %}</span>
+            {% elif match.status == "reported" %}
+            <span class="v2-table-board-result {% if match.is_draw %}is-draw{% else %}is-win{% endif %}">
+                {% if match.is_draw %}{% tr "무승부" %}{% elif match.winner %}{{ match.winner.name }} {% tr "승" %}{% else %}{% tr "대전 종료" %}{% endif %}
+                <b>{{ match.player1_score }} : {{ match.player2_score }}</b>
+            </span>
+            {% elif match.battle_summary.over %}
+            <span class="v2-table-board-result is-pending">{% tr "대전 종료" %} / {% tr "결과 확인 중" %}</span>
+            {% endif %}
+        </div>
         <div class="v2-table-board-players">
-            <div class="{% if match.winner_id == match.player1_id %}is-winner{% endif %}">
+            <div class="{% if match.status == "reported" and match.winner_id and match.winner_id == match.player1_id %}is-winner{% elif match.status == "reported" and match.winner_id %}is-loser{% endif %}">
                 <strong>{{ match.player1.name }}</strong>
                 {% if match.battle_summary %}
                 {% if match.battle_summary.p1_ready %}
                 <span data-battle-hp="p1">{{ match.battle_summary.p1_hp }} HP / FP {{ match.battle_summary.p1_fp }}</span>
+                {% elif match.battle_summary.online %}
+                <span data-battle-hp="p1">{% if match.status == "reported" or match.battle_summary.over %}-{% else %}{% tr "덱 준비 중" %}{% endif %}</span>
                 {% else %}
                 <span data-battle-hp="p1">{% tr "캐릭터 선택 필요" %}</span>
                 {% endif %}
@@ -58,12 +73,14 @@
                 {% endif %}
             </div>
             <em>vs</em>
-            <div class="{% if match.winner_id == match.player2_id %}is-winner{% endif %}">
+            <div class="{% if match.status == "reported" and match.winner_id and match.winner_id == match.player2_id %}is-winner{% elif match.status == "reported" and match.winner_id or match.is_bye %}is-loser{% endif %}">
                 <strong>{% if match.player2 %}{{ match.player2.name }}{% else %}BYE{% endif %}</strong>
                 {% if match.player2 %}
                 {% if match.battle_summary %}
                 {% if match.battle_summary.p2_ready %}
                 <span data-battle-hp="p2">{{ match.battle_summary.p2_hp }} HP / FP {{ match.battle_summary.p2_fp }}</span>
+                {% elif match.battle_summary.online %}
+                <span data-battle-hp="p2">{% if match.status == "reported" or match.battle_summary.over %}-{% else %}{% tr "덱 준비 중" %}{% endif %}</span>
                 {% else %}
                 <span data-battle-hp="p2">{% tr "캐릭터 선택 필요" %}</span>
                 {% endif %}
@@ -79,11 +96,9 @@
             {% if match.can_open_battle %}
             <a class="v2-button" href="{% url "tournament:battleEntry" tournament.id match.id %}" target="_blank" rel="noopener">{% if tournament.is_online %}{% if match.is_my_match %}{% tr "대전 입장" %}{% else %}{% tr "관전" %}{% endif %}{% else %}{% tr "계산기" %}{% endif %}</a>
             {% endif %}
-            {% if tournament.is_online and match.online and match.status != "reported" %}
-            <span class="v2-chip">{% tr "게임" %} {{ match.online.game_number }} / {{ match.online.wins.p1 }} : {{ match.online.wins.p2 }}</span>
-            {% endif %}
-            {% if match.is_bye %}
-            <span class="v2-chip">BYE {% tr "승" %}</span>
+            {% if match.is_bye or match.status == "reported" %}
+            {% elif match.battle_summary.online %}
+            <span class="v2-chip" data-battle-set>{% tr "게임" %} {{ match.battle_summary.set_number }}{% if match.battle_summary.preparing %} {% tr "준비 중" %}{% endif %} / {{ match.battle_summary.p1_set_score }}:{{ match.battle_summary.p2_set_score }}</span>
             {% elif match.battle_summary %}
             <span class="v2-chip" data-battle-set>
                 {% if match.battle_summary.sudden_death %}
@@ -94,8 +109,6 @@
                 {% endif %}
             </span>
             <span class="v2-chip v2-battle-match-sudden" data-battle-sudden {% if not match.battle_summary.sudden_death %}hidden{% endif %}>{% tr "서든 데스" %}</span>
-            {% elif match.status == "reported" %}
-            <span class="v2-chip">{{ match.player1_score }} : {{ match.player2_score }}{% if match.is_draw %} / {% tr "무승부" %}{% elif match.winner %} / {{ match.winner.name }} {% tr "승" %}{% endif %}</span>
             {% else %}
             {% if not tournament.is_online %}<span class="v2-chip" data-battle-set>{% tr "계산기 대기" %}</span>{% endif %}
             <span class="v2-chip v2-battle-match-sudden" data-battle-sudden hidden>{% tr "서든 데스" %}</span>
@@ -112,6 +125,8 @@
     window.v2TournamentConfig = {
         battleStateUrl: "{% url "tournament:battleState" tournament.id %}",
         battleStateWsPath: "/ws/tournament/{{ tournament.id }}/battle-state/",
+        boardRoundId: {% if round %}{{ round.id }}{% else %}null{% endif %},
+        boardRoundStatus: "{{ round.status|default:"" }}",
         translations: {
             timeout: "{% tr "시간 초과" %}",
             noResults: "{% tr "검색 결과가 없습니다." %}",
@@ -121,10 +136,13 @@
             suddenDeath: "{% tr "서든 데스" %}",
             extraTurn: "{% tr "추가 턴" %}",
             set: "{% tr "세트" %}",
+            game: "{% tr "게임" %}",
+            preparing: "{% tr "준비 중" %}",
+            deckPreparing: "{% tr "덱 준비 중" %}",
             confirmed: "{% tr "확인" %}",
             externalDeckAlert: "{% tr "타인의 덱으로 참가 신청하는 경우, 해당 덱이 내 덱으로 복사된 뒤 신청됩니다." %}"
         }
     };
 </script>
-<script src="{% static "v2/tournament.js" %}?v=20260520-i18n"></script>
+<script src="{% static "v2/tournament.js" %}?v=20261215-board"></script>
 {% endblock content %}

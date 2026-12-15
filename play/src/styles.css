@@ -7892,6 +7892,11 @@ a.record-row:focus-visible {
   font-size: 0.82em;
 }
 
+/* 대회 대전 메뉴: 테이블 보드·대회 정보로 옮기기 */
+.menu-tournament {
+  grid-column: 1 / -1;
+}
+
 /* 관전자 메뉴: 다른 진행 중인 게임으로 옮기기 */
 .menu-watch {
   grid-column: 1 / -1;

@@ -19,7 +19,7 @@ from battlelog.services import (
     get_or_create_tournament_session,
     serialize_tournament_battle_state,
 )
-from battlelog.tournament_online import entry_url as online_entry_url, online_summary
+from battlelog.tournament_online import entry_url as online_entry_url, online_summary, simulator_battle_summary
 from common.language import get_language, translated_character_field, ui_text
 from deck.models import Deck
 
@@ -484,6 +484,9 @@ def tableBoardV2(req, id):
         for match in round_obj.matches.all():
             match.can_open_battle = round_obj.status == TournamentRound.STATUS_RUNNING and not match.is_bye
             _attach_match_battle(tournament, match, req.user)
+            if match.online:
+                # 보드는 온라인 대전도 계산기처럼 양쪽 HP를 보여 준다.
+                match.battle_summary = simulator_battle_summary(match)
 
     return render(req, 'tournament/table_board_v2.html', {
         'tournament': tournament,

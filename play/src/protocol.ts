@@ -417,6 +417,8 @@ export interface TournamentLink {
   round: number | null;
   table: string;
   url: string;
+  /** 대회 테이블 보드 주소(예전 서버에는 없다) */
+  board_url?: string;
   /** 운영자 관전 접속에만: 카드 공개 전환, 저지 화면, 같은 라운드 이전·다음 테이블 */
   judge?: JudgeNavigation | null;
 }

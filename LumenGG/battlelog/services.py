@@ -1839,25 +1839,62 @@ def battle_summary_for_match(match):
 
 
 def serialize_tournament_battle_state(tournament):
-    matches = (
+    """테이블 보드·대회 화면의 실시간 대전 상황.
+
+    진행 중인 라운드(없으면 가장 최근 라운드)의 매치별 HP·세트를 담는다. 온라인 대회는 시뮬레이터 대전의 HP를,
+    끝난 매치는 결과(``result``)를 함께 담는다. ``_round``는 화면이 보고 있는 라운드가 바뀌었는지 알리는 키다.
+    """
+    from .tournament_online import simulator_battle_summary
+
+    round_obj = (
         tournament.rounds.prefetch_related(
             'matches__battle_session',
             'matches__battle_session__player1_character',
             'matches__battle_session__player2_character',
+            'matches__simulator_session',
         )
         .filter(status='running')
         .first()
-    )
-    if not matches:
+    ) or tournament.rounds.prefetch_related(
+        'matches__battle_session',
+        'matches__battle_session__player1_character',
+        'matches__battle_session__player2_character',
+        'matches__simulator_session',
+    ).order_by('-number').first()
+    if not round_obj:
         return {}
-    data = {}
-    for match in matches.matches.all():
+    data = {'_round': {'id': round_obj.id, 'status': round_obj.status}}
+    for match in round_obj.matches.all():
         if match.is_bye:
             continue
-        summary = battle_summary_for_match(match)
-        if summary:
-            data[str(match.id)] = summary
+        if match.simulator_session_id:
+            summary = simulator_battle_summary(match)
+        else:
+            summary = battle_summary_for_match(match)
+        summary = dict(summary or {})
+        summary['match_status'] = match.status
+        if match.status == 'reported':
+            summary['result'] = match_result_view(match)
+        data[str(match.id)] = summary
     return data
+
+
+def match_result_view(match):
+    """끝난 매치의 결과: 이긴 쪽('p1'·'p2'), 무승부, 점수."""
+    if match.is_draw:
+        winner = None
+    elif match.winner_id and match.winner_id == match.player1_id:
+        winner = 'p1'
+    elif match.winner_id and match.winner_id == match.player2_id:
+        winner = 'p2'
+    else:
+        winner = None
+    return {
+        'winner': winner,
+        'draw': bool(match.is_draw),
+        'p1_score': match.player1_score,
+        'p2_score': match.player2_score,
+    }
 
 
 def cleanup_expired_sessions(now=None):

@@ -278,6 +278,77 @@ def online_summary(match):
     }
 
 
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def simulator_battle_summary(match):
+    """테이블 보드에 보여 줄 온라인 대전의 양쪽 HP·FP.
+
+    계산기 대전의 ``battle_summary_for_match``와 같은 키를 써서 보드 화면·실시간 갱신을 그대로 쓴다.
+    게임 사이 덱 준비 중이면 아직 HP가 없다(``p1_ready``·``p2_ready``가 False).
+    """
+    from .play_match import match_view
+
+    session = match.simulator_session
+    if session is None:
+        return None
+    document = session.document or {}
+    view = match_view(document) or {}
+    preparation = document.get('preparation') or {}
+    preparing = preparation.get('status') != 'playing'
+    players = ((document.get('state') or {}).get('players') or {})
+    wins = view.get('wins') or {'p1': 0, 'p2': 0}
+    summary = {
+        'online': True,
+        'session_id': session.id,
+        'preparing': preparing,
+        'over': bool(view.get('over')),
+        'set_number': view.get('game_number') or preparation.get('game_number') or 1,
+        'p1_set_score': wins.get('p1', 0),
+        'p2_set_score': wins.get('p2', 0),
+        'p1_confirmed': False,
+        'p2_confirmed': False,
+        'sudden_death': False,
+        'sudden_death_turns_remaining': 0,
+    }
+    for side in ('p1', 'p2'):
+        player = players.get(side) or {}
+        character = player.get('character') or {}
+        initial_hp = _int_or_none(player.get('initial_hp'))
+        ready = bool(not preparing and character and initial_hp)
+        summary.update({
+            f'{side}_ready': ready,
+            f'{side}_hp': _int_or_none(player.get('hp')) if ready else None,
+            f'{side}_initial_hp': initial_hp if ready else None,
+            f'{side}_fp': _int_or_none(player.get('fp')) if ready else None,
+            f'{side}_character_img': (character.get('img') or character.get('icon_img') or '') if ready else '',
+        })
+    return summary
+
+
+def notify_tournament_board(session):
+    """대회 대전의 보드 화면에 바뀐 HP를 알린다. 명령마다 몰리지 않도록 1초에 한 번만 보낸다.
+
+    1초 안에 생긴 나머지 변화는 보드 화면이 알림을 받은 뒤 한 번 더 상태를 물어 받아 간다.
+    """
+    info = (session.document or {}).get('tournament') or {}
+    tournament_id = info.get('id')
+    if not tournament_id:
+        return
+    from django.core.cache import cache
+
+    try:
+        if not cache.add(f'tournament-board-notify:{tournament_id}', 1, timeout=1):
+            return
+    except Exception:
+        logger.exception('Failed to throttle tournament board notification %s', tournament_id)
+    _notify_tournament(tournament_id)
+
+
 def tournament_view(document, session=None, judge_mode=None):
     """대전 화면에 보여 줄 대회 정보(대회로 돌아가는 링크). 대회 대전이 아니면 None.
 
@@ -294,6 +365,7 @@ def tournament_view(document, session=None, judge_mode=None):
         'round': info.get('round'),
         'table': info.get('table') or '',
         'url': reverse('tournament:detail', kwargs={'id': info['id']}),
+        'board_url': reverse('tournament:tableBoard', kwargs={'id': info['id']}),
     }
     if judge_mode and session is not None:
         view['judge'] = judge_navigation(session, judge_mode)

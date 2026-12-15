@@ -270,26 +270,50 @@ function applyTournamentMatchVisual(matchRow, summary) {
     }
 }
 
+let tournamentBoardReloadTimer = null;
+
+/** 테이블 보드: 매치가 끝났거나 라운드가 바뀌었으면 결과 표시를 위해 화면을 다시 불러온다. */
+function tournamentBoardNeedsReload(data) {
+    if (!("boardRoundId" in tournamentConfig)) return false;
+    const round = data._round;
+    if (round && (round.id !== tournamentConfig.boardRoundId || round.status !== tournamentConfig.boardRoundStatus)) {
+        return true;
+    }
+    return Array.from(document.querySelectorAll("[data-battle-match-id]")).some((matchRow) => {
+        const summary = data[String(matchRow.dataset.battleMatchId)];
+        return summary && summary.match_status && summary.match_status !== matchRow.dataset.matchStatus;
+    });
+}
+
+function tournamentHpText(summary, side) {
+    if (summary[`${side}_ready`]) return `${summary[`${side}_hp`]} HP / FP ${summary[`${side}_fp`]}`;
+    if (summary.online) {
+        return summary.over || summary.match_status === "reported" ? "-" : tournamentText("deckPreparing", "덱 준비 중");
+    }
+    return tournamentText("characterRequired", "캐릭터 선택 필요");
+}
+
 function renderTournamentBattleState(data) {
+    if (tournamentBoardNeedsReload(data)) {
+        window.clearTimeout(tournamentBoardReloadTimer);
+        tournamentBoardReloadTimer = window.setTimeout(() => window.location.reload(), 800);
+        return;
+    }
     document.querySelectorAll("[data-battle-match-id]").forEach((matchRow) => {
         const summary = data[String(matchRow.dataset.battleMatchId)];
-        if (!summary) return;
+        // 세션이 없는 매치는 진행 상태(match_status)만 온다.
+        if (!summary || !("p1_ready" in summary)) return;
         const p1 = matchRow.querySelector('[data-battle-hp="p1"]');
         const p2 = matchRow.querySelector('[data-battle-hp="p2"]');
         const sudden = matchRow.querySelector("[data-battle-sudden]");
-        if (p1) {
-            p1.textContent = summary.p1_ready
-                ? `${summary.p1_hp} HP / FP ${summary.p1_fp}`
-                : tournamentText("characterRequired", "캐릭터 선택 필요");
-        }
-        if (p2) {
-            p2.textContent = summary.p2_ready
-                ? `${summary.p2_hp} HP / FP ${summary.p2_fp}`
-                : tournamentText("characterRequired", "캐릭터 선택 필요");
-        }
+        if (p1) p1.textContent = tournamentHpText(summary, "p1");
+        if (p2) p2.textContent = tournamentHpText(summary, "p2");
         const setInfo = matchRow.querySelector("[data-battle-set]");
         if (setInfo) {
-            if (summary.sudden_death) {
+            if (summary.online) {
+                const preparing = summary.preparing ? ` ${tournamentText("preparing", "준비 중")}` : "";
+                setInfo.textContent = `${tournamentText("game", "게임")} ${summary.set_number}${preparing} / ${summary.p1_set_score}:${summary.p2_set_score}`;
+            } else if (summary.sudden_death) {
                 setInfo.textContent = `${tournamentText("suddenDeath", "서든 데스")} / ${tournamentText("extraTurn", "추가 턴")} ${summary.sudden_death_turns_remaining || 0}`;
             } else {
                 setInfo.textContent = summary.set_number
@@ -342,11 +366,26 @@ function setupTournamentBattleState() {
             reconnectAttempts = 0;
         });
 
+        let trailingTimer = null;
+        let askedTrailing = false;
         socket.addEventListener("message", (event) => {
             try {
                 const message = JSON.parse(event.data);
                 if (message.type === "state") {
                     renderTournamentBattleState(message.state || {});
+                    // 서버는 온라인 대전 변화를 1초에 한 번만 알린다. 그 사이 변화는 잠시 뒤 한 번 더 받아 온다.
+                    // 그렇게 물어 받은 응답에는 다시 묻지 않는다.
+                    if (askedTrailing) {
+                        askedTrailing = false;
+                    } else if (!trailingTimer) {
+                        trailingTimer = window.setTimeout(() => {
+                            trailingTimer = null;
+                            if (socket && socket.readyState === WebSocket.OPEN) {
+                                askedTrailing = true;
+                                socket.send(JSON.stringify({ type: "state" }));
+                            }
+                        }, 1500);
+                    }
                 }
             } catch (error) {
                 // Ignore malformed realtime payloads and keep the current display.

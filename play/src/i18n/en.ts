@@ -691,6 +691,8 @@ export const EN: Record<string, string> = {
   "카드 공개": "Cards shown",
   "카드 비공개": "Cards hidden",
   "저지": "Judge",
+  "테이블 보드": "Table Board",
+  "대회 정보": "Tournament info",
   "대회로 돌아가기": "Back to tournament",
   "운영자가 결과를 정했습니다": "The judge decided the result",
   "운영자가 무승부로 정했습니다": "The judge declared a draw",

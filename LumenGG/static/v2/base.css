@@ -6162,6 +6162,89 @@ body.v2-card-edition-open {
     color: var(--v2-accent);
 }
 
+.v2-table-board-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* 끝난 테이블: 결과 배지와 이긴 쪽 강조, 진 쪽은 흐리게 */
+.v2-table-board-result {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 30px;
+    padding: 5px 10px;
+    border: 1px solid var(--v2-line);
+    border-radius: 8px;
+    color: var(--v2-text);
+    font-size: .86rem;
+    font-weight: 900;
+}
+
+.v2-table-board-result b {
+    font-variant-numeric: tabular-nums;
+}
+
+.v2-table-board-result.is-win {
+    border-color: color-mix(in srgb, var(--v2-accent) 70%, transparent);
+    color: var(--v2-accent);
+    background: color-mix(in srgb, var(--v2-accent) 14%, transparent);
+}
+
+.v2-table-board-result.is-draw {
+    border-color: color-mix(in srgb, var(--v2-teal) 70%, transparent);
+    color: var(--v2-teal);
+    background: color-mix(in srgb, var(--v2-teal) 14%, transparent);
+}
+
+.v2-table-board-result.is-pending {
+    color: var(--v2-muted);
+    background: var(--v2-soft-bg);
+}
+
+.v2-table-board-card.is-finished {
+    border-color: color-mix(in srgb, var(--v2-accent) 55%, var(--v2-line));
+}
+
+.v2-table-board-card.is-finished.is-draw {
+    border-color: color-mix(in srgb, var(--v2-teal) 55%, var(--v2-line));
+}
+
+.v2-table-board-card.is-p1-win {
+    box-shadow: inset 4px 0 0 var(--v2-accent);
+}
+
+.v2-table-board-card.is-p2-win {
+    box-shadow: inset -4px 0 0 var(--v2-accent);
+}
+
+.v2-table-board-card.is-draw {
+    box-shadow: inset 4px 0 0 var(--v2-teal), inset -4px 0 0 var(--v2-teal);
+}
+
+.v2-table-board-players .is-winner strong::after {
+    content: " WIN";
+    font-size: .72em;
+    letter-spacing: .04em;
+}
+
+.v2-table-board-players > div:last-child.is-winner strong::after {
+    content: none;
+}
+
+.v2-table-board-players > div:last-child.is-winner strong::before {
+    content: "WIN ";
+    font-size: .72em;
+    letter-spacing: .04em;
+}
+
+.v2-table-board-players .is-loser {
+    opacity: .5;
+}
+
 .v2-table-board-bottom {
     display: flex;
     flex-wrap: wrap;
