@@ -15,6 +15,16 @@ function fixtures(): Plugin {
     apply: "serve",
     configureServer(server) {
       server.watcher.add(fixtureDir);
+      // 연출 편집기(?fixtures&studio): 쓸 수 있는 연출 그림 이름(public/effects/*.webp)
+      server.middlewares.use("/__fx-assets/effects", (_req, res) => {
+        const dir = path.resolve(__dirname, "public/effects");
+        const names = fs.existsSync(dir)
+          ? fs.readdirSync(dir).filter((file) => file.endsWith(".webp")).map((file) => file.slice(0, -5)).sort()
+          : [];
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(JSON.stringify(names));
+      });
       server.middlewares.use("/__fixtures/", (req, res) => {
         const name = decodeURIComponent((req.url || "/").slice(1).split("?")[0]);
         res.setHeader("Content-Type", "application/json; charset=utf-8");

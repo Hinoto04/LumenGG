@@ -743,6 +743,11 @@ export function registerPresets(presets: Record<string, Spec[]>): string[] {
   return skipped;
 }
 
+/** 개발용(연출 편집기): 지금 쓸 수 있는 프리셋 이름 */
+export function presetNames(): string[] {
+  return Object.keys(PRESETS).sort();
+}
+
 export function hasPreset(name: string): boolean {
   return name in PRESETS;
 }

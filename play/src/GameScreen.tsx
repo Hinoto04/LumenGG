@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { LayoutGroup } from "motion/react";
 import { Board } from "./components/Board";
 import { DecisionPanel, stageCombo, stageDecision, type SubmitAction } from "./components/Decision";
@@ -16,6 +16,10 @@ import { CardInspector, Notice, ZoneSheet } from "./components/Overlays";
 import { isEmbedded } from "./dev/DevicePreview";
 import { FixtureBar } from "./dev/FixtureBar";
 import { FxPreview } from "./dev/FxPreview";
+
+/** 개발용 연출 편집기(?fixtures&studio). 운영 빌드에는 들어가지 않는다 */
+const STUDIO = import.meta.env.DEV && new URLSearchParams(location.search).has("studio");
+const FxStudio = import.meta.env.DEV ? lazy(() => import("./dev/studio/FxStudio").then((module) => ({ default: module.FxStudio }))) : () => null;
 import { connectLive, isPreparing, submitAction, useLive } from "./net/live";
 import { installDecisionSound } from "./sound/events";
 import { actionSeat, indexActions, perspective, usePlay } from "./store";
@@ -102,7 +106,11 @@ export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }>
   return (
     <div className={`app ${mode.kind === "replay" ? "is-replay" : ""}`}>
       {mode.kind === "fixtures" && import.meta.env.DEV && <FixtureBar headless={isEmbedded()} />}
-      {mode.kind === "fixtures" && import.meta.env.DEV && !isEmbedded() && <FxPreview />}
+      {mode.kind === "fixtures" && import.meta.env.DEV && !isEmbedded() && (STUDIO ? (
+        <Suspense fallback={null}>
+          <FxStudio />
+        </Suspense>
+      ) : <FxPreview />)}
       {mode.kind === "replay" && (
         <Suspense fallback={null}>
           <ReplayBar target={mode.target} />

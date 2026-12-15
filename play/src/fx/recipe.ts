@@ -74,7 +74,7 @@ function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
 }
 
 /** 이 단계가 맞는 순간보다 얼마나 먼저 시작해야 하는지(ms, ×1) */
-function leadOf(step: FxStep): number {
+export function leadOf(step: FxStep): number {
   if (step.do === "missile") return (step.ms ?? 420) + Math.max(0, (step.count ?? 1) - 1) * (step.gap ?? 85);
   return 0;
 }

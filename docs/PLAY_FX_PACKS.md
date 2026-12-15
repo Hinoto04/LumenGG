@@ -8,6 +8,8 @@
 여러 캐릭터가 함께 쓰는 공용 카드(커팅, 세츠메이 킥 등)는 코드로 찾으면 모든 캐릭터에 붙으므로 묶음에 넣지 않는다.
 `anim/charFx.ts`·`components/StateAuras.tsx`는 이제 묶음을 읽어 그리기만 한다. 코드로 남은 것은 아래 「데이터로 못 하는 연출」에 적었다.
 
+묶음은 연출 편집기(`.\scripts\fx-studio.ps1`, [PLAY_FX_STUDIO.md](PLAY_FX_STUDIO.md))에서 타임라인으로 만들고 내보낼 수도 있다.
+
 ## 구조
 
 ```

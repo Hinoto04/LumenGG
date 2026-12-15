@@ -135,10 +135,13 @@ export function loadAllFxPacks(): Promise<FxPack[]> {
 }
 
 export function packCardFx(code: string): CardFx | undefined {
-  return code ? cardIndex.get(code.toUpperCase()) : undefined;
+  if (!code) return undefined;
+  return studioCards?.get(code.toUpperCase()) ?? cardIndex.get(code.toUpperCase());
 }
 
 export function packStateFx(key: string): StateFx | undefined {
+  const studio = studioStates?.get(key);
+  if (studio) return studio;
   return stateIndex.get(key);
 }
 
@@ -162,3 +165,29 @@ export function subscribeFxPacks(listener: () => void): () => void {
 export function fxPacksVersion(): number {
   return version;
 }
+
+// ---------------------------------------------------------------- 연출 편집기(dev/studio)
+let studioCards: Map<string, CardFx> | null = null;
+let studioStates: Map<string, StateFx> | null = null;
+
+/**
+ * 개발용: 편집 중인 묶음을 실제 재생 경로(판정·데미지·상태 오라)에 먼저 쓰게 한다. null이면 끈다.
+ * 묶음의 프리셋은 공통·다른 묶음 이름과 겹치지 않을 때만 더해진다.
+ */
+export function setStudioPack(pack: FxPack | null) {
+  if (!pack) {
+    studioCards = studioStates = null;
+  } else {
+    registerPresets(pack.presets ?? {});
+    studioCards = new Map();
+    for (const [code, fx] of Object.entries(pack.cards ?? {})) {
+      for (const key of [code, ...(fx.aliases ?? [])]) studioCards.set(key.toUpperCase(), fx);
+    }
+    studioStates = new Map(Object.entries(pack.states ?? {}));
+  }
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+/** 개발용: 묶음 이름(fx/packs/<slug>.ts) → 캐릭터 이름 */
+export const PACK_SLUGS: Readonly<Record<string, string>> = PACK_OF;
