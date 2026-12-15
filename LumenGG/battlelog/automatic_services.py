@@ -860,7 +860,7 @@ def perform_automatic_command(session, body, *, allow_ai=False):
                 state_before, _ruleset(locked), version=locked.version,
                 now=command_now, events=events_before, seed=f'session:{locked.id}',
             )
-            action = next((item for item in engine.legal_actions(role) if item.get('action_id') == action_id), None)
+            action = next((item for item in engine.player_actions(role) if item.get('action_id') == action_id), None)
             legal_at = time.perf_counter()
             if expected_version != locked.version and not action:
                 if (

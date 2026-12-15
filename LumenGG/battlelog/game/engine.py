@@ -940,10 +940,24 @@ class AutomaticGameEngine:
         """Stable AI-facing alias for the human legal-action contract."""
         return self.legal_actions(role)
 
+    def player_actions(self, role):
+        """사람 플레이어에게 보이는 행동: 합법 행동에 언제든 쓸 수 있는 기권을 더한다.
+
+        ``legal_actions``는 선택·되감기·일시정지·시작 패 확인 중에는 기권을 내지 않는다(AI·제한 시간·
+        검수가 그 목록을 그대로 쓴다). 사람은 그 사이에도 항복할 수 있어야 하므로 화면과 명령 접수만 이 목록을 쓴다.
+        """
+        actions = self.legal_actions(role)
+        if (
+            role in PLAYER_SIDES and self.engine_state.get('status') == 'running'
+            and not any(action.get('type') == 'concede' for action in actions)
+        ):
+            actions = [*actions, self._action('concede', label='기권')]
+        return actions
+
     def submit_action(self, role, action_id, selections=None, *, command_id=''):
         if role not in PLAYER_SIDES:
             raise IllegalAction('플레이어 역할만 명령을 실행할 수 있습니다.')
-        legal = {action['action_id']: action for action in self.legal_actions(role)}
+        legal = {action['action_id']: action for action in self.player_actions(role)}
         action = legal.get(str(action_id or ''))
         if not action:
             raise IllegalAction('현재 합법 행동이 아니거나 만료된 action_id입니다.')
@@ -1075,6 +1089,8 @@ class AutomaticGameEngine:
         elif action_type == 'answer_rewind':
             self._answer_rewind(role, bool(payload.get('accept')))
         elif action_type == 'concede':
+            # 선택·되감기 요청 중에도 항복할 수 있다(player_actions). 남은 요청은 함께 닫는다.
+            self.engine_state['rewind_request'] = None
             self._finish(opponent(role), 'concede')
         else:
             raise IllegalAction('지원하지 않는 자동 행동입니다.')
@@ -12638,7 +12654,7 @@ class AutomaticGameEngine:
                         decision_payload['convenience_rule'] = rule
         observation = {
             'state': self._observation_state(role) if include_state else None,
-            'legal_actions': self._with_action_ui(role, self.legal_actions(role)),
+            'legal_actions': self._with_action_ui(role, self.player_actions(role)),
             'pending_decision': decision_payload,
             'clocks': self._observed_clock(),
             'timer_settings': {

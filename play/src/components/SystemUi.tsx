@@ -120,7 +120,7 @@ function CopyRow({ label, url }: { label: string; url: string }) {
   );
 }
 
-/** 대전 메뉴: 초대·관전 주소, 타이머 일시정지·재개, 되감기 요청, 기권 */
+/** 대전 메뉴: 초대·관전 주소, 타이머 일시정지·재개, 되감기 요청. 항복은 맨 위 나가기 옆(GameChrome)에 있다. */
 export function GameMenu({
   envelope,
   open,
@@ -201,18 +201,15 @@ function GameMenuSections({
   onSubmit: SystemSubmit;
   onGuide: () => void;
 }) {
-  const [confirmConcede, setConfirmConcede] = useState(false);
   const pause = systemActions(envelope, "pause_clock")[0];
   const resume = systemActions(envelope, "resume_clock")[0];
   const rewind = systemActions(envelope, "request_rewind")[0];
-  const concede = systemActions(envelope, "concede")[0];
   const opponentLink =
     envelope.role === "p1" ? seatLink(envelope, "player2_url") : null;
   const spectate =
     location.origin + liveUrl({ view: viewToken(), seat: "", token: "" });
   const run = (action: LegalAction, selections?: Selections) => {
     onSubmit(action, selections);
-    setConfirmConcede(false);
     onClose();
   };
   const seatedAutomatic = envelope.role !== "viewer" && envelope.mode === "automatic";
@@ -267,39 +264,6 @@ function GameMenuSections({
       {envelope.role !== "viewer" && envelope.mode === "automatic" && (
         <section>
           <IssueReport />
-        </section>
-      )}
-      {concede && (
-        <section>
-          {confirmConcede ? (
-            <div className="menu-row is-danger">
-              <span>{t("정말 기권할까요? 되돌릴 수 없습니다.")}</span>
-              <div className="menu-buttons">
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => setConfirmConcede(false)}
-                >
-                  {t("취소")}
-                </button>
-                <button
-                  type="button"
-                  className="btn-danger"
-                  onClick={() => run(concede)}
-                >
-                  {t("기권")}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="btn-danger"
-              onClick={() => setConfirmConcede(true)}
-            >
-              {t("기권하기")}
-            </button>
-          )}
         </section>
       )}
     </>

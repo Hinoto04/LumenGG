@@ -7941,3 +7941,8 @@ a.record-row:focus-visible {
 .board-fx-text.is-type {
   font-style: normal;
 }
+
+/* 메뉴 맨 위: 항복·나가기 확인 */
+.menu-confirm {
+  grid-column: 1 / -1;
+}

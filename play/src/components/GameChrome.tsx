@@ -9,7 +9,7 @@ import { FINISH_REASONS } from "../labels";
 import { currentTarget, useLive } from "../net/live";
 import { watchRandomGame } from "../net/watch";
 import type { PlayEnvelope } from "../protocol";
-import { perspective } from "../store";
+import { perspective, usePlay } from "../store";
 import { GameMenu, type SystemSubmit } from "./SystemUi";
 import { TutorialFinished, tutorialOf, useTutorial } from "./TutorialCoach";
 import { sendPreparation } from "../prep/model";
@@ -76,6 +76,7 @@ export function LiveBar({ envelope, onSubmit }: { envelope: PlayEnvelope | null;
         screen={
           <ScreenSection
             envelope={envelope}
+            onSubmit={onSubmit}
             onLog={() => {
               setMenuOpen(false);
               setLogOpen(true);
@@ -162,9 +163,48 @@ function NextWatchButton() {
   );
 }
 
-/** 메뉴 맨 위: 연결 상태, 연출 속도, 효과음, 기록, 나가기 */
-function ScreenSection({ envelope, onLog }: { envelope: PlayEnvelope | null; onLog: () => void }) {
+/** 항복을 보낸 뒤 게임이 끝났다는 상태가 올 때까지(길어야 3초) 기다린다. 그 전에 나가면 명령이 끊길 수 있다. */
+function waitForFinish(timeout = 3000): Promise<void> {
+  const finished = () => usePlay.getState().envelope?.engine_status.status === "finished";
+  if (finished()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, timeout);
+    const unsubscribe = usePlay.subscribe(() => {
+      if (finished()) done();
+    });
+    function done() {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    }
+  });
+}
+
+/** 메뉴 맨 위: 연결 상태, 연출 속도, 효과음, 기록, 항복, 나가기 */
+function ScreenSection({
+  envelope,
+  onLog,
+  onSubmit,
+}: {
+  envelope: PlayEnvelope | null;
+  onLog: () => void;
+  onSubmit: SystemSubmit;
+}) {
   const status = useLive((s) => s.status);
+  // 항복은 서버가 진행 중인 게임의 플레이어에게만 준다(선택·확인 중에도 쓸 수 있다).
+  const concede = envelope?.legal_actions.find((action) => action.type === "concede") ?? null;
+  // "concede": 항복만 확인, "exit": 나가기 전에 항복할지 묻기
+  const [confirm, setConfirm] = useState<"concede" | "exit" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const surrender = async (thenExit: boolean) => {
+    if (!concede) return;
+    onSubmit(concede);
+    setConfirm(null);
+    if (!thenExit) return;
+    setLeaving(true);
+    await waitForFinish();
+    location.assign(exitUrl());
+  };
   const presence = useLive((s) => s.presence);
   const speed = useFx((s) => s.speed);
   const setSpeed = useFx((s) => s.setSpeed);
@@ -181,10 +221,54 @@ function ScreenSection({ envelope, onLog }: { envelope: PlayEnvelope | null; onL
               {t("기록 보기")}
             </button>
           )}
-          <a className="btn-secondary" href={exitUrl()}>
+          {concede && (
+            <button type="button" className="btn-danger" disabled={leaving} onClick={() => setConfirm("concede")}>
+              {t("항복")}
+            </button>
+          )}
+          <a
+            className="btn-secondary"
+            href={exitUrl()}
+            onClick={(event) => {
+              // 진행 중인 게임에서 나가면 항복할지 먼저 묻는다. 그냥 나가도 게임은 이어진다.
+              if (!concede) return;
+              event.preventDefault();
+              setConfirm("exit");
+            }}
+          >
             {t("나가기")}
           </a>
         </div>
+        {confirm === "concede" && concede && (
+          <div className="menu-row is-danger menu-confirm" role="alertdialog" aria-label={t("항복")}>
+            <span>{t("정말 항복할까요? 되돌릴 수 없습니다.")}</span>
+            <div className="menu-buttons">
+              <button type="button" className="btn-ghost" onClick={() => setConfirm(null)}>
+                {t("취소")}
+              </button>
+              <button type="button" className="btn-danger" onClick={() => void surrender(false)}>
+                {t("항복")}
+              </button>
+            </div>
+          </div>
+        )}
+        {confirm === "exit" && concede && (
+          <div className="menu-row is-danger menu-confirm" role="alertdialog" aria-label={t("나가기")}>
+            <span>{t("나가기 전에 항복할까요? 항복하지 않고 나가면 게임은 계속 진행됩니다.")}</span>
+            <div className="menu-buttons">
+              <button type="button" className="btn-ghost" onClick={() => setConfirm(null)}>
+                {t("취소")}
+              </button>
+              <a className="btn-secondary" href={exitUrl()}>
+                {t("그냥 나가기")}
+              </a>
+              <button type="button" className="btn-danger" onClick={() => void surrender(true)}>
+                {t("항복하고 나가기")}
+              </button>
+            </div>
+          </div>
+        )}
+        {leaving && <p className="muted menu-confirm">{t("항복하고 나가는 중…")}</p>}
         {envelope && randomWatching(envelope) && <NextWatchButton />}
       </section>
       <section>

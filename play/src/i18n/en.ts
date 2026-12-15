@@ -749,4 +749,10 @@ export const EN: Record<string, string> = {
   "진행 중인 게임을 불러오지 못했습니다.": "Couldn't load games in progress.",
   "다른 게임 관전": "Watch another game",
   "다른 진행 중인 게임이 없습니다.": "No other games in progress.",
+  "항복": "Surrender",
+  "정말 항복할까요? 되돌릴 수 없습니다.": "Surrender this game? This can't be undone.",
+  "나가기 전에 항복할까요? 항복하지 않고 나가면 게임은 계속 진행됩니다.": "Surrender before leaving? If you leave without surrendering, the game keeps going.",
+  "그냥 나가기": "Just leave",
+  "항복하고 나가기": "Surrender and leave",
+  "항복하고 나가는 중…": "Surrendering and leaving…",
 };
