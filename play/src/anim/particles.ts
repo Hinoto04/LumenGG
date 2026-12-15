@@ -516,6 +516,43 @@ const PRESETS: Record<string, Spec[]> = {
     { shape: "glow", count: 1, speed: [2, 8], life: [0.16, 0.3], size: [1, 1.5], sizeEnd: [0.2, 0.4], colors: [[FIRE_HOT, FIRE]], drag: 4 },
     { shape: "smoke", count: 1, speed: [1, 5], life: [0.45, 0.8], size: [0.7, 1], sizeEnd: [2.2, 3.2], colors: [[[200, 200, 210], [110, 110, 125]]], g: -4, drag: 2, alpha: 0.4, jitter: 0.3 },
   ],
+  /** 브레이크: 카드가 조각나 떨어지고 먼지가 번진다(카드 크기만큼 scale을 준다) */
+  shatter: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.16, 0.18], size: [5, 6], sizeEnd: [12, 13], colors: [[WHITE, [255, 236, 210]]], alpha: 0.7 },
+    { shape: "shard", count: 28, speed: [18, 58], life: [0.6, 1.1], size: [0.8, 1.9], colors: [[[245, 240, 230], [150, 140, 130]], [WHITE, [180, 192, 210]]], g: 120, drag: 1.5, spin: 10, jitter: 4, alpha: 0.95 },
+    { shape: "spark", count: 10, speed: [40, 90], life: [0.2, 0.35], size: [0.25, 0.4], colors: [[WHITE, [255, 230, 200]]], drag: 3.5, trail: 0.03, jitter: 2 },
+    { shape: "smoke", count: 9, speed: [4, 14], life: [0.8, 1.3], size: [2, 3], sizeEnd: [5, 7], colors: [[[205, 200, 195], [120, 115, 110]]], g: -4, drag: 1.6, jitter: 3.5, alpha: 0.32, stagger: 0.05 },
+  ],
+  /** 회피: 비켜 선 자리를 스치는 바람 줄기(along으로 뿌린다) */
+  wind: [
+    { shape: "spark", count: 2, speed: [30, 70], life: [0.22, 0.42], size: [0.2, 0.35], colors: [[WHITE, [160, 220, 255]]], drag: 3, trail: 0.07, spread: 16, jitter: 3, alpha: 0.85 },
+    { shape: "smoke", count: 1, speed: [6, 16], life: [0.4, 0.7], size: [1.6, 2.3], sizeEnd: [3.5, 5], colors: [[[225, 238, 255], [150, 180, 225]]], drag: 2, jitter: 3, alpha: 0.2 },
+  ],
+  /** 캐치: 화면 가장자리에서 가운데로 빨려 드는 속도선 */
+  rush: [
+    { shape: "spark", count: 46, speed: [150, 240], life: [0.26, 0.36], size: [0.22, 0.42], colors: [[WHITE, GOLD], [WHITE, [255, 245, 220]]], trail: 0.08, implode: true, alpha: 0.9 },
+  ],
+  /** 캐치가 모인 순간: 섬광과 고리 */
+  rushHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.2, 0.22], size: [8, 9], sizeEnd: [20, 22], colors: [[WHITE, GOLD]], alpha: 0.75 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.36, 0.4], size: [3, 3], sizeEnd: [24, 26], colors: [[WHITE, GOLD]], alpha: 0.7 },
+  ],
+  /** FP가 0이 됨: 푸른 별빛이 흩어져 떨어진다 */
+  fpScatter: [
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.34, 0.36], size: [1, 1], sizeEnd: [7, 8], colors: [[[200, 230, 255], [60, 120, 255]]], alpha: 0.7 },
+    { shape: "star", count: 14, speed: [20, 55], life: [0.5, 0.9], size: [0.8, 1.5], sizeEnd: [0.1, 0.2], colors: [[WHITE, [90, 170, 255]]], g: 40, drag: 2.4, spin: 4 },
+    { shape: "glow", count: 10, speed: [10, 30], life: [0.5, 0.9], size: [0.6, 1], sizeEnd: [0.1, 0.15], colors: [[[200, 230, 255], [60, 120, 255]]], g: 30, drag: 2 },
+  ],
+  /** 불티 꼬리(린): 날아가는 불씨가 남기는 작은 불꽃과 잔불 */
+  cinder: [
+    { shape: "fire", count: 1, speed: [2, 6], life: [0.18, 0.32], size: [0.9, 1.3], sizeEnd: [0.2, 0.3], colors: [[FIRE_HOT, FIRE_DEEP]], drag: 3 },
+    { shape: "glow", count: 1, speed: [6, 16], life: [0.4, 0.8], size: [0.25, 0.45], sizeEnd: [0.05, 0.1], colors: [[FIRE_HOT, FIRE]], g: -10, drag: 1.5, wobble: 0.5 },
+  ],
+  /** 불씨가 켜짐(린) */
+  kindle: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.2, 0.22], size: [3, 3], sizeEnd: [7, 8], colors: [[FIRE_HOT, FIRE]], alpha: 0.9 },
+    { shape: "glow", count: 8, speed: [8, 22], life: [0.4, 0.8], size: [0.3, 0.6], sizeEnd: [0.05, 0.1], colors: [[FIRE_HOT, FIRE]], g: -20, drag: 2 },
+  ],
   /** 미사일 착탄: 작은 폭발 */
   blast: [
     { shape: "glow", count: 1, speed: [0, 0], life: [0.18, 0.2], size: [5, 5], sizeEnd: [13, 14], colors: [[WHITE, FIRE]], alpha: 1 },
@@ -687,6 +724,9 @@ interface Missile {
   last: { x: number; y: number };
   carry: number;
   onHit?: () => void;
+  trail: keyof typeof PRESETS;
+  impact: keyof typeof PRESETS | null;
+  head: number;
 }
 
 const missiles: Missile[] = [];
@@ -703,7 +743,19 @@ const bezier = (m: Missile, t: number) => ({
 export function missile(
   a: { x: number; y: number },
   b: { x: number; y: number },
-  options: EmitOptions & { ms?: number; arc?: number; onHit?: () => void } = {},
+  options: EmitOptions & {
+    ms?: number;
+    arc?: number;
+    onHit?: () => void;
+    /** 꼬리 프리셋(기본 분사 연기) */
+    trail?: keyof typeof PRESETS;
+    /** 닿을 때 터뜨릴 프리셋(기본 작은 폭발, null이면 없음) */
+    impact?: keyof typeof PRESETS | null;
+    /** 솟는 높이(거리 배율, 기본 0.12) */
+    lift?: number;
+    /** 머리 크기 배율 */
+    head?: number;
+  } = {},
 ): number {
   if (!surface()) return 0;
   const ms = options.ms ?? 520;
@@ -712,7 +764,7 @@ export function missile(
   const length = Math.hypot(dx, dy) || 1;
   const arc = options.arc ?? rand(-0.35, 0.35);
   // 중간점을 진행 방향의 옆으로 밀어 휘게 한다(조금 위로 솟는다)
-  const c = { x: a.x + dx * 0.45 - (dy / length) * length * arc, y: a.y + dy * 0.45 + (dx / length) * length * arc - length * 0.12 };
+  const c = { x: a.x + dx * 0.45 - (dy / length) * length * arc, y: a.y + dy * 0.45 + (dx / length) * length * arc - length * (options.lift ?? 0.12) };
   missiles.push({
     a, b, c,
     dur: ms / 1000,
@@ -724,6 +776,9 @@ export function missile(
     last: { ...a },
     carry: 0,
     onHit: options.onHit,
+    trail: options.trail ?? "exhaust",
+    impact: options.impact === undefined ? "blast" : options.impact,
+    head: options.head ?? 1,
   });
   start();
   return ms;
@@ -754,7 +809,7 @@ function stepMissiles(dt: number) {
         const k = (i + 1) / n;
         const px = mix(m.last.x, head.x, k);
         const py = mix(m.last.y, head.y, k);
-        for (const spec of PRESETS.exhaust) {
+        for (const spec of PRESETS[m.trail]) {
           if (reduced() && Math.random() > 0.4) continue;
           spawn(spec, px, py, { scale: m.scale, hue: m.hue, speed: m.ts, angle: back, spread: 60 }, 1);
         }
@@ -762,7 +817,7 @@ function stepMissiles(dt: number) {
     }
     m.last = head;
     if (t >= 1) {
-      burst("blast", m.b.x, m.b.y, { scale: m.scale, hue: m.hue, speed: m.ts });
+      if (m.impact) burst(m.impact, m.b.x, m.b.y, { scale: m.scale, hue: m.hue, speed: m.ts });
       m.onHit?.();
       continue;
     }
@@ -774,7 +829,7 @@ function stepMissiles(dt: number) {
 function drawMissiles(g: CanvasRenderingContext2D) {
   for (const m of missiles) {
     if (m.delay > 0 || !m.age) continue;
-    const u = unit() * m.scale;
+    const u = unit() * m.scale * m.head;
     const x = m.last.x;
     const y = m.last.y;
     const hot = m.hue == null ? FIRE_HOT : hsl(m.hue, 1, 0.85);

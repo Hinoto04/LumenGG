@@ -1,4 +1,5 @@
 import { burst } from "./particles";
+import { playDodgeWind } from "./boardFx";
 import type { Side } from "../protocol";
 import { playSound, type SoundName } from "../sound/sfx";
 
@@ -243,6 +244,7 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
         [target, -1],
       ] as const) {
         if (!element) continue;
+        playDodgeWind(element.getBoundingClientRect(), sign * from.h * 0.45, speed, CLASH_MS * 0.05);
         run(
           element,
           [
@@ -299,6 +301,8 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
         total,
       );
       if (target) {
+        // 비켜 서는 순간 바람 줄기가 스친다
+        playDodgeWind(target.getBoundingClientRect(), from.h * 0.55, speed, CLASH_MS * 0.2);
         run(
           target,
           [

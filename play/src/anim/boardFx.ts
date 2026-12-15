@@ -834,6 +834,86 @@ export function playMissile(from: DOMRect | null, toId: string | undefined, fall
   return MISSILE_MS;
 }
 
+// ---------------------------------------------------------------------------- 공통
+
+/** 카드 크기(높이)에 맞춘 파티클 배율. 파티클은 높이 약 12vmin 카드를 기준으로 짰다 */
+function cardScale(rect: { height: number }): number {
+  const vmin = Math.min(window.innerWidth, window.innerHeight) / 100;
+  return Math.max(0.45, Math.min(1.4, rect.height / (vmin * 12)));
+}
+
+/** 이 카드의 지금 자리(보드 어디든). 브레이크처럼 카드가 곧 옮겨질 때 미리 잡아 둔다 */
+export function cardSpot(instanceId: string | undefined): DOMRect | null {
+  if (!instanceId) return null;
+  for (const element of document.querySelectorAll<HTMLElement>(`[data-instance-id="${CSS.escape(instanceId)}"]`)) {
+    if (element.closest(".move-layer, .fx-layer")) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 4 && rect.height > 4) return rect;
+  }
+  return null;
+}
+
+/** 브레이크: 카드가 있던 자리에서 조각과 먼지가 흩어진다 */
+export function playShatter(rect: DOMRect | null, speed: number) {
+  if (!rect) return;
+  const c = centerOf(rect);
+  burst("shatter", c.x, c.y, { speed, scale: cardScale(rect) });
+}
+
+/**
+ * 린: 린 기술이 브레이크되면 그 자리에서 불티가 날아가 불씨 묶음에 닿는다.
+ * field: 린 쪽 화면(me·opp). 불씨 묶음이 화면에 없으면 하지 않는다.
+ */
+export function playCinder(from: DOMRect | null, field: "me" | "opp", speed: number, count = 1) {
+  const box = document.querySelector<HTMLElement>(`.passive-backdrop.is-${field} .ember-lights`)?.getBoundingClientRect();
+  if (!from || !box || box.width < 2) return;
+  const a = centerOf(from);
+  const b = centerOf(box);
+  for (let i = 0; i < Math.min(count, 4); i++) {
+    missile(a, { x: b.x + (i - (count - 1) / 2) * box.width * 0.18, y: b.y }, {
+      speed,
+      ms: 640,
+      delay: i * 110,
+      arc: (i % 2 ? 1 : -1) * (0.18 + i * 0.05),
+      lift: 0.2,
+      scale: 0.8,
+      head: 0.55,
+      trail: "cinder",
+      impact: "kindle",
+    });
+  }
+}
+
+/** 회피: 비켜 서는 카드 옆으로 바람 줄기가 스친다. dx: 비켜 서는 거리(px, 부호로 방향) */
+export function playDodgeWind(rect: DOMRect | null, dx: number, speed: number, delayMs = 0) {
+  if (!rect) return;
+  const c = centerOf(rect);
+  const scale = cardScale(rect);
+  for (const dy of [-0.28, 0, 0.28]) {
+    const y = c.y + rect.height * dy;
+    along("wind", { x: c.x - dx * 0.4, y }, { x: c.x + dx * 1.6, y }, { speed, scale, density: 2.2, delay: delayMs, delayMs: 160 });
+  }
+}
+
+/** 캐치: 가장자리에서 화면 가운데(CATCH! 글자)로 속도선이 빨려 들어 모인다. good이 아니면 붉게 */
+export function playCatchRush(speed: number, good: boolean) {
+  const x = window.innerWidth / 2;
+  const y = window.innerHeight / 2;
+  const hue = good ? undefined : 352;
+  burst("rush", x, y, { speed, hue });
+  burst("rushHit", x, y, { speed, hue, delay: 300 });
+}
+
+/** FP가 효과로 0이 됨: 초상의 FP 자리에서 푸른 별빛이 흩어진다 */
+export function playFpScatter(side: string, speed: number, delayMs = 0) {
+  const element = [...document.querySelectorAll<HTMLElement>(`.portrait.side-${side} .fp b`)].find(
+    (node) => node.getBoundingClientRect().width > 0 && !node.closest(".move-layer, .fx-layer"),
+  );
+  if (!element) return;
+  const c = centerOf(element.getBoundingClientRect());
+  burst("fpScatter", c.x, c.y, { speed, delay: delayMs });
+}
+
 /** 화면을 가로지르는 그림(베기·눈보라). sweep이면 왼쪽에서 오른쪽으로 쓸고 지나간다 */
 export function playScreenStroke(name: string, speed: number, options: { ms?: number; sweep?: boolean; angle?: number; height?: number } = {}): boolean {
   const k = 1 / Math.max(speed, 1);

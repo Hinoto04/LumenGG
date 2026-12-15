@@ -27,7 +27,25 @@ import {
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
 import { charCardAttached, charCardMoved, charFpChanged, charHpChanged, charJudged, type FxContext } from "./charFx";
-import { BEAM_MS, CLAW_MS, DART_MS, NEEDLE_MS, playBeam, playClaw, playDart, playFootGuard, playNeedles, playPawStamp, playRibbonToReady, RIBBON_MS } from "./boardFx";
+import {
+  BEAM_MS,
+  CLAW_MS,
+  DART_MS,
+  NEEDLE_MS,
+  cardSpot,
+  playBeam,
+  playCatchRush,
+  playCinder,
+  playClaw,
+  playDart,
+  playFootGuard,
+  playFpScatter,
+  playNeedles,
+  playPawStamp,
+  playRibbonToReady,
+  playShatter,
+  RIBBON_MS,
+} from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
 import { CLASH_MS, clashPlan, clearClash, playClash, settleClash } from "./clash";
@@ -332,7 +350,7 @@ function adaptManual(event: GameEvent, base: PlayEnvelope): GameEvent {
       return { ...event, type: "hp_changed", actor: target };
     case "fp":
     case "fp_reset":
-      return { ...event, type: "fp_changed", actor: target, payload: { ...payload, amount: delta(payload.before, payload.after) } };
+      return { ...event, type: "fp_changed", actor: target, payload: { ...payload, reset: true, amount: delta(payload.before, payload.after) } };
     case "set_phase":
     case "phase_advance":
       if (!payload.to_phase) return event;
@@ -629,6 +647,12 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         const more = nextIsRepeat((next) => next.type === "card_moved" && next.payload?.counter_token === counterKey);
         return { envelope, ms: more ? 70 : 200 };
       }
+      // 브레이크: 카드가 떠나기 전 자리에서 조각이 흩어진다. 린 기술이면 불티가 불씨 묶음으로 날아간다.
+      if (toZone === "break" && fromZone !== "break" && !isPrivate && speed < 4) {
+        const spot = cardSpot(payload.card_instance_id != null ? String(payload.card_instance_id) : undefined);
+        playShatter(spot, speed);
+        if (cardFx && players[from].passive_state?.ember != null) playCinder(spot, from === me ? "me" : "opp", speed);
+      }
       // 어느 카드가 어디로 갔는지 보이도록 영역 사이를 날아가 도착 영역 위에서 커졌다 작아진다(anim/moves.ts).
       // 4배속으로 밀린 이벤트를 따라잡을 때는 건너뛴다.
       if (speed < 4) {
@@ -808,6 +832,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (COMBO_FP_SOURCES.has(String(payload.source ?? ""))) return { envelope, ms: 0 };
       const chillFx = cardFx ? charFpChanged(fxContext, actor, payload) : 0;
       const arrive = flyStat({ side: actor, kind: "fp", before, after: players[actor].fp, ...statSource(envelope, payload), speed });
+      // 효과(네버모어·밤의 장막 등)로 FP가 0이 되면 FP 자리에서 별빛이 흩어진다. 배틀마다 하는 속도 초기화는 빼고.
+      const wiped = players[actor].fp === 0 && before > 0 && (payload.reset || payload.source === "effect");
+      if (wiped && speed < 4) playFpScatter(actor, speed, arrive * Math.max(speed, 1));
       if (arrive) return { envelope, ms: Math.max(arrive + 150, chillFx) };
       addFloat({ side: actor, text: `FP ${amount > 0 ? "+" : ""}${amount}`, tone: "fp" });
       return { envelope, ms: 380 };
@@ -927,7 +954,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     }
 
     case "catch_started":
-      return { envelope, ms: speed >= 4 ? 0 : catchBanner(payload, actor === me, dur) };
+      if (speed >= 4) return { envelope, ms: 0 };
+      playCatchRush(speed, actor === me);
+      return { envelope, ms: catchBanner(payload, actor === me, dur) };
 
     case "card_broken":
       if (players[actor]) addFloat({ side: actor, text: t("브레이크"), tone: "info" });

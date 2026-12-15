@@ -271,6 +271,23 @@ export function FxPreview() {
     const fp = Number(next.state.players[rival]?.fp ?? 10);
     send(next, [{ type: "fp_changed", actor: rival, payload: { before: fp, after: fp - 8, amount: -8, source: "effect", source_card_instance_id: mine } }]);
   };
+  /** 내 배틀 카드를 브레이크 존으로(린이면 불씨 묶음이 보이도록 불씨 상태를 붙인다) */
+  const breakMine = (rin = false) => {
+    const next = mineAs(undefined, undefined, rin ? { ember: { count: Math.max(1, counterNow("ember")), value: Math.max(1, counterNow("ember")) } } : undefined);
+    send(next, [
+      { type: "card_moved", actor: me, payload: { from_player: me, to_player: me, from_zone: "battle", to_zone: "break", card_instance_id: mine, reason: "break" } },
+      { type: "card_broken", actor: me, payload: { card_instance_id: mine, reason: "break" } },
+    ]);
+  };
+  const fpWipe = () => {
+    const next = mineAs();
+    const fp = Math.max(6, Number(next.state.players[rival]?.fp ?? 0));
+    next.state.players[rival]!.fp = fp;
+    usePlay.getState().setEnvelope(next);
+    const after = structuredClone(next);
+    after.state.players[rival]!.fp = 0;
+    send(after, [{ type: "fp_changed", actor: rival, payload: { before: fp, after: 0, amount: -fp, source: "effect", source_card_instance_id: mine } }]);
+  };
   /** 내 배틀 카드를 그 카드로 바꿔 owner의 루멘 존으로 옮긴다 */
   const toLumen = (code: string, name: string, owner: Side) => {
     const next = mineAs(code, name);
@@ -461,6 +478,28 @@ export function FxPreview() {
       </button>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => hits("RFS-AT-025", 6, 100, "핀프")}>
         효과 데미지 6연타(미사일)
+      </button>
+      <b className="fx-preview-group">공통</b>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => breakMine()}>
+        브레이크(조각)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => breakMine(true)}>
+        린 기술 브레이크(불티→불씨)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("RFS-AT-001", ["opponent_dodge", "dodge"])}>
+        회피(바람)
+      </button>
+      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("RFS-AT-001", ["dodge", "dodge"])}>
+        서로 회피
+      </button>
+      <button type="button" onClick={() => send(mineAs(), [{ type: "catch_started", actor: me, payload: { max_speed: 6 } }])}>
+        캐치(속도선)
+      </button>
+      <button type="button" onClick={() => send(mineAs(), [{ type: "catch_started", actor: rival, payload: { max_speed: 3 } }])}>
+        상대 캐치
+      </button>
+      <button type="button" onClick={fpWipe}>
+        효과로 상대 FP 0
       </button>
       <b className="fx-preview-group">미녕이 · CMYK</b>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => toLumen("CB03-AT-002", "너 내가 찍었어", rival)}>
