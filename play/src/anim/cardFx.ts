@@ -346,53 +346,9 @@ export function taoComboBeam(envelope: PlayEnvelope, side: Side, cardId: unknown
 
 // ---------------------------------------------------------------------------- 울프
 
-/** 펜리르 스틱스: 카운터·캐치 히트로 콤보를 열면 X자 발톱 */
-export const WOLF_FENRIR_CODE = "ST5-004";
-/** 제트 라이징: 히트·카운터(콤보로 써서 들어간 것 포함) 때 아래에서 긁어 올림 */
-export const WOLF_JET_CODE = "AWL-AT-038";
 /** 처형의 밤 ①: 그 턴 동안 배경이 붉은 밤. 이 효과로 이기면(win_game 사유) 마무리 연출 */
 export const WOLF_EXECUTION_ABILITY = "dfr-at-019-n1";
 export const WOLF_EXECUTION_REASON = "card_effect:dfr-at-019";
-
-export interface WolfClaw {
-  pattern: "x" | "up";
-  side: Side;
-  /** 긁을 상대 카드 */
-  other?: string;
-}
-
-function codeOf(envelope: PlayEnvelope, side: Side, id: unknown): string {
-  const card = envelope.state.players[side]?.zones.battle?.find((item) => !item.hidden && item.instance_id === String(id ?? "")) as VisibleCard | undefined;
-  return String(card?.code ?? "").toUpperCase();
-}
-
-function rivalCard(envelope: PlayEnvelope, side: Side): string | undefined {
-  const other = side === "p1" ? "p2" : "p1";
-  return envelope.state.players[other]?.zones.battle?.find((item) => !item.hidden)?.instance_id;
-}
-
-/** 배틀 판정: 제트 라이징이 들어갔으면 긁어 올리기 */
-export function wolfJudged(payload: Record<string, unknown>): WolfClaw[] {
-  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
-  const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
-  const found: WolfClaw[] = [];
-  for (const side of ["p1", "p2"] as const) {
-    if (String(cards[side]?.card_code ?? "").toUpperCase() !== WOLF_JET_CODE) continue;
-    if (!LANDED.has(String(result[side] ?? ""))) continue;
-    found.push({ pattern: "up", side, other: cards[side === "p1" ? "p2" : "p1"]?.card_instance_id });
-  }
-  return found;
-}
-
-/** 콤보 시작: 콤보를 연 카드가 펜리르 스틱스면 X자 */
-export function wolfComboStart(envelope: PlayEnvelope, side: Side, sourceId: unknown): WolfClaw | null {
-  return codeOf(envelope, side, sourceId) === WOLF_FENRIR_CODE ? { pattern: "x", side, other: rivalCard(envelope, side) } : null;
-}
-
-/** 콤보로 쓴 카드: 제트 라이징이면 긁어 올리기 */
-export function wolfComboCard(envelope: PlayEnvelope, side: Side, cardId: unknown): WolfClaw | null {
-  return codeOf(envelope, side, cardId) === WOLF_JET_CODE ? { pattern: "up", side, other: rivalCard(envelope, side) } : null;
-}
 
 export const WOLF_FINALE_MS = 2400;
 

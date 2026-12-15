@@ -3,7 +3,8 @@
 모든 카드에 연출을 붙이면서도 대전 화면 번들이 계속 커지지 않게, 연출을 **엔진(코드)** 과 **캐릭터별 묶음(데이터)** 으로 나눈다.
 한 판은 그 판에 나온 두 캐릭터의 묶음만 받는다.
 
-지금 상태: 리타를 시범으로 옮겼다(카드 3장, 레기온 상태 3개). 나머지 캐릭터는 아직 `anim/charFx.ts`·`anim/cardFx.ts`·`components/StateAuras.tsx` 코드에 있다.
+지금 상태: 연출이 있던 15명(리타, 루트, 레브, 미녕이, 이오몽, 핀프, 이제벨, 무영, 부쿠키, CMYK, 니아, 델피, 키스, 요한, 울프)을 묶음으로 옮겼다.
+`anim/charFx.ts`·`components/StateAuras.tsx`는 이제 묶음을 읽어 그리기만 한다. 코드로 남은 것은 아래 「데이터로 못 하는 연출」에 적었다.
 
 ## 구조
 
@@ -17,15 +18,17 @@ play/src/
 ```
 
 - 엔진은 `GameScreen` 청크에 있다. 카드가 늘어도 거의 커지지 않는다.
-- 묶음은 Vite가 파일마다 따로 나눈다(`chunks/rita-<해시>.js`, 리타 3.2KB · gzip 1.1KB). 해시가 붙어 있어 바뀐 캐릭터만 다시 받는다.
+- 묶음은 Vite가 파일마다 따로 나눈다(`chunks/rita-<해시>.js`). 지금 0.3~3.2KB이고 해시가 붙어 있어 바뀐 캐릭터만 다시 받는다.
 
 ## 불러오기
 
 - `ensureFxPacks(envelope)`: 두 플레이어의 `character.name`으로 `PACK_OF`를 찾아 받기 시작한다. 이미 받았으면 아무것도 안 한다.
   - `GameScreen`이 envelope가 바뀔 때마다 부른다 → 준비 화면에서 캐릭터가 정해지면 미리 받는다.
   - 재생기(`anim/playback.ts` applyEvent)도 이벤트마다 부른다(리플레이·관전·재접속 대비).
-- 받는 중이거나 받지 못하면 그 카드는 기존 코드 연출(없으면 공통 연출)로 넘어간다. 대전은 멈추지 않는다. 실패하면 다음 기회에 다시 받는다.
+- 받는 중이거나 받지 못하면 그 카드는 공통 연출로 넘어간다. 대전은 멈추지 않는다. 실패하면 다음 기회에 다시 받는다.
 - 받은 묶음의 `presets`는 `registerPresets`로 엔진에 더한다. 공통 프리셋과 이름이 겹치면 무시하고 개발 모드 콘솔에 알린다.
+- 묶음을 늦게 받아도 상태 오라가 시작되도록 `subscribeFxPacks`/`fxPacksVersion`으로 화면을 다시 그린다.
+- 개발 서버에서 `fx/loader.ts`를 고친 뒤에는 페이지를 새로 고쳐도 HMR 타임스탬프가 다른 로더가 두 벌 생길 수 있다(일부 연출만 안 나옴). 개발 서버를 다시 띄우면 된다. 빌드에는 없는 현상이다.
 
 ## 묶음 형식
 
@@ -41,16 +44,51 @@ export default definePack({
     "CB01-AT-028": {
       name: "별의 심판",         // 미리보기 버튼 이름
       aliases: [],              // 재판 코드
-      on: "landed",             // landed: 내 결과가 히트·카운터일 때 / any: 판정마다
-      replaceClash: true,       // 카드끼리 부딪히는 돌진 대신 이 연출로 맞힌다
-      steps: [{ do: "missile", from: "sky", to: "target", count: 7, gap: 85, ... }],
+      judged: {
+        when: "landed",         // landed: 내 결과가 히트·카운터일 때 / any: 판정마다
+        replaceClash: true,     // 카드끼리 부딪히는 돌진 대신 이 연출로 맞힌다
+        steps: [{ do: "missile", from: "sky", to: "target", count: 7, gap: 85, ... }],
+      },
     },
   },
+  moves: [/* 이름·카운터로 고르는 카드 이동 연출 */],
+  attached: { /* 이 캐릭터가 카드를 세트할 때 */ },
   states: {
     guardian: { name: "가디언 축복", onset: [{ do: "burst", at: "self", preset: "legionGuardian" }] },
   },
 });
 ```
+
+### 카드 연출 때(hook)
+
+카드 하나(`cards[코드]`)에 여러 때를 함께 적을 수 있다.
+
+| 때 | 언제 | 예 |
+|---|---|---|
+| `judged` | 배틀 판정. 맞는 순간에 맞춘다 | 별의 심판, 하이 볼티지, 설국 |
+| `hit` | 이 카드가 원인인 체력 감소마다. `skipFirst`면 첫 타격은 뺀다 | 폭우참 깃털, 스핀 드릴, 머시풀 럴러바이 |
+| `fpLoss` | 이 카드가 원인인 FP 감소 | 냉기 방출 |
+| `moved` | 이 카드가 옮겨질 때. `from`·`to`·`notTo`·`crossSide`(다른 플레이어 쪽으로)로 거르고 `afterLanding`이면 도착한 뒤 | 너 내가 찍었어 |
+| `comboOpen` | 이 카드로 콤보를 열 때 | 펜리르 스틱스 X자 |
+| `combo` | 이 카드를 콤보로 쓸 때. 연출 시간만큼 다음 이벤트를 기다린다 | 제트 라이징 |
+
+`hit`·`fpLoss`·`combo`·세트는 `hold`(ms, ×1) 만큼 다음 이벤트를 늦춘다. `projectile`은 날아가는 시간을 스스로 잡는다.
+
+### 이동 규칙(`moves`)과 세트(`attached`)
+
+- `moves`: 카드 코드로 고를 수 없는 이동. `namePattern`(카드 이름 정규식) 또는 `counterKey`(카운터 토큰, 예 `spider_token`)와 위 거르기 값을 함께 쓴다.
+  `throttle: { after, every }`이면 연달아 나올 때 `after`번째부터 `every`개 중 하나만 그린다(거미 30마리).
+- `attached`: 그 캐릭터가 카드를 세트할 때 숙주 카드에 그린다. `cycle`은 세트할 때마다 돌아가며 쓰는 색(hue), `null`이면 색 없이 `monoParticles` 프리셋을 쓴다(CMYK의 K).
+
+### 상태(`states`)
+
+| 값 | 뜻 |
+|---|---|
+| `onset` | 켜지는 순간 한 번(처음 그릴 때와 매혹이 풀릴 때는 빼고) |
+| `aura` | 켜져 있는 동안 계속 뿜는다: `{ preset, rate(초당), where, band }`. `where`: `edge` 배틀 카드 둘레, `lower` 아래·옆 아래, `inside` 카드 안(`band` 높이 범위), `field` 그쪽 필드(`band` 높이 범위) |
+| `arcs` | 가끔 배틀 카드 둘레에서 작은 번개: `every`(ms), `ms`, `scale`, `hues` |
+
+상태는 그 상태를 가진 플레이어 쪽에 그린다(서리처럼 상대에게 건 상태도 걸린 쪽).
 
 ### 기준 자리(anchor)
 
@@ -60,6 +98,7 @@ export default definePack({
 | `target` | 상대 카드. 못 찾으면 상대 배틀 존 |
 | `field` / `rivalField` | 이쪽 / 상대 필드 전체 |
 | `screen` | 화면 전체 |
+| `fromZone` / `toZone` | (이동 연출) 떠난 존 / 도착한 존 |
 | `sky` | (`from`에만) 목표 위쪽 화면 밖. `skew`(화면 너비 배율)만큼 옆에서 |
 
 ### 단계(steps)
@@ -69,6 +108,14 @@ export default definePack({
 | `burst` | 한 자리에서 프리셋을 터뜨린다 | `at`, `preset`, `scale`, `amount`, `hue` |
 | `missile` | 꼬리를 끌며 날아가 터진다. 여러 발이면 마지막 한 발만 가운데에 크게 | `from`, `to`, `count`, `gap`, `scatter`, `skew`, `ms`, `arc`, `lift`, `scale`, `lastScale`, `head`, `trail`, `impact` |
 | `bolt` | 번개가 내리꽂힌다 | `from`, `to`, `rise`, `ms`, `scale`, `branches`, `hue` |
+| `along` | 카드를 가로질러 프리셋을 흩뿌린다(눈바람) | `at`, `preset`, `y`, `reach`, `tilt`, `density`, `sweep`, `scale` |
+| `sprite` | 그림 연출(`boardFx` 버스트 그림) | `name`, `at`, `scale`, `ms`, `spin`, `shake`, `particles` |
+| `stamp` | 카드 위에 도장 그림 | `name`, `at`, `ratio`, `className` |
+| `stroke` | 화면을 가로지르는 참격 그림 | `name`, `ms`, `angle`, `height`, `sweep` |
+| `snowstorm` | 화면 전체 눈보라 | `ms` |
+| `projectile` | 원인 카드에서 대상에게 날아가는 그림(연타면 조금씩 비껴) | `name`, `spin`, `glow`, `sparkHue` |
+| `crawl` | 한 자리에서 다른 자리로 기어가는 그림 | `name`, `from`, `to` |
+| `claw` | 대상 카드에 발톱 자국 | `pattern`(`x`/`up`) |
 
 - `scale`은 기준 카드 크기(카드 높이 12vmin = 1)에 곱한다. 화면과 카드 크기가 달라도 비율이 같다.
 - 시간 기준은 **맞는 순간**(판정) 또는 **켜지는 순간**(상태)이다. `t`(ms, ×1)로 앞뒤로 옮긴다. 날아가는 단계는 엔진이 날아가는 시간만큼 먼저 쏴서 그 순간에 닿게 한다.
@@ -77,8 +124,8 @@ export default definePack({
 
 ## 연출 고르는 순서
 
-1. 카드 전용 연출(묶음의 `cards`) — 지금 동작
-2. 기존 코드 연출(`charFx.ts`·`cardFx.ts`) — 옮기기 전까지 남는다
+1. 카드 전용 연출(묶음의 `cards`, 이동이면 `moves`)
+2. 코드로 남은 특수 연출(`cardFx.ts`의 비올라·타오·컷인, 핀프 효과 데미지 미사일)
 3. **(2단계)** 캐릭터 테마 기본 연출: `theme.hue` 색으로 카드 종류(공격·방어·특수)와 데미지 크기에 맞춰 터진다
 4. 공통 연출(`clash.ts`의 부딪힘 등)
 
@@ -88,17 +135,25 @@ export default definePack({
 
 1. `fx/packs/<이름>.ts`를 만들고 `definePack`으로 적는다.
 2. `fx/loader.ts`의 `PACK_OF`에 `"<캐릭터 이름>": "<이름>"`을 더한다.
-3. `charFx.ts` 등에 있던 그 캐릭터 코드를 지우고, 그 캐릭터만 쓰던 프리셋을 `particles.ts`에서 묶음 `presets`로 옮긴다.
-4. 개발 서버의 연출 미리보기(`?fixtures`)를 연다. 받은 묶음마다 카드·상태 버튼이 자동으로 생긴다. 콘솔에 `[fx]` 경고가 없는지 본다(없는 프리셋, 겹치는 프리셋, 소문자 코드, PACK_OF 불일치).
+3. 그 캐릭터만 쓰는 프리셋은 묶음 `presets`에 둔다. `particles.ts`의 색 상수(WHITE 등)는 묶음 안에 값으로 적는다.
+4. 개발 서버의 연출 미리보기(`?fixtures`)를 연다. 받은 묶음마다 판정 카드·상태 버튼이 자동으로 생긴다(연타·FP·이동·콤보는 캐릭터별 수동 버튼으로 본다). 콘솔에 `[fx]` 경고가 없는지 본다(없는 프리셋, 겹치는 프리셋, 소문자 코드, PACK_OF 불일치).
 
 ## 데이터로 못 하는 연출
 
-울프 발톱, 타오 빔, 컷인처럼 특수한 연출은 아직 코드(`cardFx.ts` 등)에 둔다.
+아직 코드에 둔 것:
+
+- 비올라 블랙 다트·니들 스파이크: 방어 무시 연출이 배틀 판정 시간을 바꾼다(`cardFx.ts`).
+- 타오 젤리·발·빔: 「손」 기술 판정이 카드 본문 규칙이고 부딪힘 시간과 얽힌다(`cardFx.ts`).
+- 울프 처형의 밤 컷인·마무리, 얼티밋·콤보 컷인(`cardFx.ts`).
+- 핀프 효과 데미지 미사일: 루멘 존 파츠 중 R ARM부터 발사 자리를 고른다(`charFx.ts`).
+- 패시브 배경 그림·불씨·거미 장면(`backdrops.ts`, `PassiveBackdrop.tsx`).
+
+공통 프리셋 중 `voltHit`·`ice`는 엔진의 `bolt()`·`snowstorm()`이, `notes`·`notesMono`·`charm`은 공통 그림 연출이 쓰므로 `particles.ts`에 남긴다.
+
 옮길 때는 `fx/custom/<캐릭터>.ts`에 함수로 두고 단계 `{ do: "custom", fn: "..." }`로 부르게 할 계획이다(아직 없음). 이 파일도 동적 import로 그 캐릭터가 나온 판에서만 받는다.
 
 ## 다음 단계
 
-1. 나머지 캐릭터의 기존 연출을 묶음으로 옮긴다(단계 종류가 모자라면 `along`·`stream`·상태 오라를 단계로 더한다).
-2. 캐릭터 테마 기본 연출(위 3번).
-3. 검사 자동화: 묶음의 카드 코드가 카드 DB에 있는지, 프리셋 이름이 맞는지를 테스트로 확인한다(지금은 개발 모드 콘솔 경고뿐).
-4. 필요해지면 묶음을 DB에 두고 관리자 화면에서 고치게 한다. 형식은 그대로 쓴다.
+1. 캐릭터 테마 기본 연출(위 3번).
+2. 검사 자동화: 묶음의 카드 코드가 카드 DB에 있는지, 프리셋 이름이 맞는지를 테스트로 확인한다(지금은 개발 모드 콘솔 경고뿐).
+3. 필요해지면 묶음을 DB에 두고 관리자 화면에서 고치게 한다. 형식은 그대로 쓴다.

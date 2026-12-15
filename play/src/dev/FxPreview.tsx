@@ -512,7 +512,10 @@ export function FxPreview() {
       {packs.map((pack) => (
         <span key={pack.character} style={{ display: "contents" }}>
           <b className="fx-preview-group">{pack.character} (연출 묶음)</b>
-          {Object.entries(pack.cards).map(([code, fx]) => (
+          {Object.entries(pack.cards ?? {})
+            // 판정 연출만 자동 버튼(연타·FP·이동·콤보는 위 캐릭터별 버튼으로 본다)
+            .filter(([, fx]) => fx.judged)
+            .map(([code, fx]) => (
             <button key={code} type="button" disabled={!canBattle} title={battleHint ?? code} onClick={() => judged(code)}>
               {fx.name}
             </button>
@@ -524,43 +527,10 @@ export function FxPreview() {
           ))}
         </span>
       ))}
-      <b className="fx-preview-group">루트 · 레브 · 미녕이 · 이오몽</b>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB01-AT-010", ["hit", "grabbed"])}>
-        하이 볼티지(번개)
-      </button>
-      <button type="button" className={flagOn("charge") ? "is-on" : ""} onClick={() => toggleFlag("charge")}>
-        차지 상태
-      </button>
-      <button type="button" className={flagOn("dark_night") ? "is-on" : ""} onClick={() => toggleFlag("dark_night")}>
-        암야 상태
-      </button>
-      <button type="button" className={flagOn("high_tension") ? "is-on" : ""} onClick={() => toggleFlag("high_tension")}>
-        하이텐션 상태
-      </button>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB03-AT-006")}>
-        달빛화살
-      </button>
-      <button type="button" disabled={!canBattle} title={battleHint} onClick={() => judged("CB02-AT-007")}>
-        설풍비무(눈바람)
-      </button>
+      <b className="fx-preview-group">이동 연출</b>
       <button type="button" onClick={partFall}>
         핀프 파츠 떨어짐
       </button>
-      <b className="fx-preview-group">상태(켜고 끄기)</b>
-      {(
-        [
-          ["blue_flame", "무영 청염"],
-          ["over_limit", "니아 오버 리밋"],
-          ["down_stance", "델피 다운 스탠스"],
-          ["zero_suit", "핀프 제로 슈트"],
-          ["advance_notice", "키스 예고"],
-          ["disaster_one", "요한 디제스터 원"],
-        ] as const
-      ).map(([key, label]) => (
-        <button key={key} type="button" className={flagOn(key) ? "is-on" : ""} onClick={() => toggleFlag(key)}>
-          {label}
-        </button>
-      ))}
       <b className="fx-preview-group">공통</b>
       <button type="button" onClick={() => hpChange(me, 500)}>
         체력 회복

@@ -48,26 +48,32 @@ export default definePack({
   cards: {
     "CB01-AT-028": {
       name: "별의 심판",
-      on: "landed",
-      replaceClash: true,
-      steps: [
-        { do: "missile", from: "sky", to: "target", count: 7, gap: 85, scatter: [1.6, 0.9], skew: [0.18, 0.3], ms: 420, arc: 0.04, lift: 0, hue: 46, scale: [0.8, 1.1], lastScale: 1.5, head: 0.8, trail: "stardust", impact: "starHit" },
-      ],
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { do: "missile", from: "sky", to: "target", count: 7, gap: 85, scatter: [1.6, 0.9], skew: [0.18, 0.3], ms: 420, arc: 0.04, lift: 0, hue: 46, scale: [0.8, 1.1], lastScale: 1.5, head: 0.8, trail: "stardust", impact: "starHit" },
+        ],
+      },
     },
     "CB02-AT-035": {
       name: "슈팅스타",
-      on: "landed",
-      replaceClash: true,
-      steps: [{ do: "missile", from: "sky", to: "target", skew: -0.3, ms: 420, arc: -0.05, lift: 0, hue: 46, scale: 1.2, head: 0.8, trail: "stardust", impact: "starHit" }],
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [{ do: "missile", from: "sky", to: "target", skew: -0.3, ms: 420, arc: -0.05, lift: 0, hue: 46, scale: 1.2, head: 0.8, trail: "stardust", impact: "starHit" }],
+      },
     },
     "LMI-AT-006": {
       name: "스타라이트",
-      on: "landed",
-      replaceClash: true,
-      steps: [
-        { do: "burst", at: "target", preset: "starHit", scale: 0.8 },
-        { do: "burst", at: "target", preset: "starlight" },
-      ],
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { do: "burst", at: "target", preset: "starHit", scale: 0.8 },
+          { do: "burst", at: "target", preset: "starlight" },
+        ],
+      },
     },
   },
   states: {

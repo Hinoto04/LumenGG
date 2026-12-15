@@ -20,17 +20,13 @@ import {
   violaPierce,
   WOLF_EXECUTION_ABILITY,
   WOLF_EXECUTION_REASON,
-  wolfComboCard,
-  wolfComboStart,
   wolfFinaleCutIn,
-  wolfJudged,
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
 import { ensureFxPacks } from "../fx/loader";
-import { charCardAttached, charCardMoved, charFpChanged, charHpChanged, charJudged, type FxContext } from "./charFx";
+import { charCardAttached, charCardMoved, charComboCard, charComboOpened, charFpChanged, charHpChanged, charJudged, type FxContext } from "./charFx";
 import {
   BEAM_MS,
-  CLAW_MS,
   DART_MS,
   NEEDLE_MS,
   cardSpot,
@@ -776,19 +772,15 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         if (item.kind === "paw") later(dur(impact), () => playPawStamp(item.other, fieldOf(otherOf(item.side)), speed));
         if (item.kind === "foot") later(dur(impact), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
       }
+      // 캐릭터 연출 묶음(fx/packs)의 판정 연출(별똥별·번개·발톱 등)
       const charStaged = plan && cardFx ? charJudged(fxContext, payload, impact) : false;
-      // 울프: 제트 라이징이 들어가면 부딪히는 순간 상대 카드를 아래에서 긁어 올린다.
-      const claws = plan && cardFx ? wolfJudged(payload) : [];
-      for (const claw of claws) {
-        later(dur(impact), () => playClaw(claw.other, fieldOf(otherOf(claw.side)), speed, claw.pattern));
-      }
       if (plan) {
         const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
         const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
         // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
         const quiet = speed >= 4;
         // 기술 연출(빔·다트·젤리·발톱·눈보라 등)이 맞히는 장면을 대신하면 카드끼리 부딪히는 돌진은 하지 않고 결과만 보인다.
-        const still = !!pierce || !!beam || tao.length > 0 || claws.length > 0 || charStaged;
+        const still = !!pierce || !!beam || tao.length > 0 || charStaged;
         later(dur(pause), () => playClash(plan, ids, speed, quiet, still));
         later(dur(pause + CLASH_MS), settleClash);
       }
@@ -911,11 +903,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 동시 콤보 정리(mutual)는 실제 콤보가 아니다.
       if (payload.mutual) return { envelope, ms: 0 };
       if (actor !== "p1" && actor !== "p2") return { envelope, ms: 0 };
-      // 펜리르 스틱스가 카운터·캐치 히트로 콤보를 열면 상대 배틀 존을 X자로 벤다(콤보 컷인과 함께).
-      {
-        const claw = cardFx ? wolfComboStart(envelope, actor, payload.source_card_instance_id) : null;
-        if (claw) playClaw(claw.other, actor === me ? "opp" : "me", speed, claw.pattern);
-      }
+      // 콤보를 연 카드의 연출(펜리르 스틱스 X자 등, fx/packs). 콤보 컷인과 함께 나온다.
+      if (cardFx) charComboOpened(fxContext, actor, payload.source_card_instance_id);
       // 일반 콤보의 시작 카드는 히트·카운터로 콤보 타임을 연 공격 기술(1콤보)이다. 특수 콤보는 시작 카드를 세지 않는다.
       // 합계에는 콤보 타임을 연 기술이 준 데미지부터 넣는다.
       comboStart(
@@ -938,12 +927,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (comboBeam && playBeam(comboBeam.own, comboBeam.other, actor === me ? "opp" : "me", speed)) {
         return { envelope, ms: Math.max(base, BEAM_MS + 200) };
       }
-      // 제트 라이징을 콤보로 쓰면 긁어 올린다
-      const comboClaw = cardFx ? wolfComboCard(envelope, actor, payload.card_instance_id) : null;
-      if (comboClaw && playClaw(comboClaw.other, actor === me ? "opp" : "me", speed, comboClaw.pattern)) {
-        return { envelope, ms: Math.max(base, CLAW_MS) };
-      }
-      return { envelope, ms: base };
+      // 콤보로 쓴 카드의 연출(제트 라이징 긁어 올리기 등, fx/packs)
+      const comboFx = cardFx ? charComboCard(fxContext, actor, payload.card_instance_id) : 0;
+      return { envelope, ms: Math.max(base, comboFx) };
     }
 
     case "combo_ended":

@@ -1,11 +1,18 @@
 import { later } from "../anim/fx";
-import { cardRectAnywhere } from "../anim/boardFx";
-import { bolt, burst, missile } from "../anim/particles";
+import { cardRectAnywhere, playBurst, playClaw, playCrawl, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
+import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
+import type { Side } from "../protocol";
 import type { FxAnchor, FxStep, Range } from "./types";
 
 /**
  * 연출 묶음의 단계(steps)를 실제로 그린다. 자리는 그리는 순간에 찾는다(카드가 움직였어도 맞게).
  */
+
+export interface FxZone {
+  owner: Side;
+  zone: string;
+  field: "me" | "opp";
+}
 
 export interface FxPlace {
   /** self 쪽 필드 */
@@ -14,6 +21,14 @@ export interface FxPlace {
   source?: string;
   /** target 카드 */
   target?: string;
+  /** (이동) 떠난·들어간 영역 */
+  fromZone?: FxZone;
+  toZone?: FxZone;
+  /** 같은 카드가 연달아 주는 타격 순번(날아오는 그림을 조금씩 비껴 쏜다) */
+  index?: number;
+  /** 세트 색 순환: 숫자면 이 색, null이면 색 없이 monoParticles */
+  hue?: number | null;
+  monoParticles?: string;
 }
 
 const vmin = () => Math.min(window.innerWidth, window.innerHeight) / 100;
@@ -33,20 +48,28 @@ function visible(selector: string): DOMRect | null {
   return null;
 }
 
-const battleOf = (field: "me" | "opp") => visible(`.field-${field} .battle-zone .card`) ?? visible(`.field-${field} .battle-zone`);
+/** 그쪽 배틀 카드(없으면 배틀 존) */
+export const battleOf = (field: "me" | "opp") => visible(`.field-${field} .battle-zone .card`) ?? visible(`.field-${field} .battle-zone`);
+export const fieldRect = (field: "me" | "opp") => visible(`.field-${field}`);
+
+const zoneOf = (zone: FxZone | undefined) => (zone ? sideZoneRect(zone.owner, zone.zone, zone.field) : null);
 
 function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
   switch (anchor) {
     case "self":
-      return cardRectAnywhere(place.source) ?? battleOf(place.field);
+      return cardRectAnywhere(place.source) ?? zoneOf(place.toZone) ?? zoneOf(place.fromZone) ?? battleOf(place.field);
     case "target":
       return cardRectAnywhere(place.target) ?? battleOf(rival(place.field));
     case "field":
-      return visible(`.field-${place.field}`);
+      return fieldRect(place.field);
     case "rivalField":
-      return visible(`.field-${rival(place.field)}`);
+      return fieldRect(rival(place.field));
     case "screen":
       return new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+    case "fromZone":
+      return zoneOf(place.fromZone);
+    case "toZone":
+      return zoneOf(place.toZone);
   }
 }
 
@@ -56,19 +79,21 @@ function leadOf(step: FxStep): number {
   return 0;
 }
 
-function runStep(step: FxStep, place: FxPlace, speed: number) {
+/** 단계 하나를 지금 그린다. 기다려야 할 시간(ms, ×1)을 돌려준다 */
+function runStep(step: FxStep, place: FxPlace, speed: number): number {
+  const hold = step.hold ?? 0;
   switch (step.do) {
     case "burst": {
       const rect = rectOf(step.at, place);
-      if (!rect) return;
+      if (!rect) return 0;
       const c = centerOf(rect);
-      burst(step.preset, c.x, c.y, { speed, hue: step.hue, amount: step.amount, scale: (step.scale ?? 1) * cardScale(rect) });
-      return;
+      burst(step.preset, c.x, c.y + rect.height * (step.dy ?? 0), { speed, hue: step.hue, amount: step.amount, scale: (step.scale ?? 1) * cardScale(rect) });
+      return hold;
     }
     case "missile": {
       const to = rectOf(step.to, place);
       const fromRect = step.from === "sky" ? null : rectOf(step.from, place);
-      if (!to || (step.from !== "sky" && !fromRect)) return;
+      if (!to || (step.from !== "sky" && !fromRect)) return 0;
       const center = centerOf(to);
       const size = cardScale(to);
       const count = Math.max(1, step.count ?? 1);
@@ -90,19 +115,68 @@ function runStep(step: FxStep, place: FxPlace, speed: number) {
           impact: step.impact,
         });
       }
-      return;
+      return hold;
     }
     case "bolt": {
       const to = rectOf(step.to, place);
-      if (!to) return;
+      if (!to) return 0;
       const c = centerOf(to);
       const fromRect = step.from === "sky" ? null : rectOf(step.from, place);
       const from = fromRect
         ? centerOf(fromRect)
         : { x: c.x + (Math.random() - 0.5) * to.width * 0.8, y: Math.max(-vmin() * 4, c.y - to.height * (step.rise ?? 2.6)) };
       bolt(from, c, { speed, scale: (step.scale ?? 1) * cardScale(to), ms: step.ms, hue: step.hue, branches: step.branches });
-      return;
+      return hold;
     }
+    case "along": {
+      const rect = rectOf(step.at, place);
+      if (!rect) return 0;
+      const y = rect.top + rect.height * (step.y ?? 0.5);
+      const reach = rect.width * (step.reach ?? 0);
+      along(
+        step.preset,
+        { x: rect.left - reach, y },
+        { x: rect.right + reach, y: y - rect.height * (step.tilt ?? 0) },
+        { speed, hue: step.hue, scale: (step.scale ?? 1) * cardScale(rect), density: step.density, delayMs: step.sweep },
+      );
+      return hold;
+    }
+    case "sprite": {
+      const rect = rectOf(step.at, place);
+      if (!rect) return 0;
+      const mono = place.hue === null;
+      const ok = playBurst(step.name, rect, place.field, speed, {
+        scale: step.scale,
+        hue: place.hue ?? step.hue,
+        ms: step.ms,
+        spin: step.spin,
+        shake: step.shake,
+        particles: mono ? (place.monoParticles ?? step.particles) : step.particles,
+      });
+      return ok ? hold : 0;
+    }
+    case "stamp":
+      return playStamp(step.name, rectOf(step.at, place), speed, step.className, step.ratio) ? hold : 0;
+    case "stroke":
+      return playScreenStroke(step.name, speed, { ms: step.ms, angle: step.angle, height: step.height, sweep: step.sweep }) ? hold : 0;
+    case "snowstorm":
+      snowstorm(step.ms ?? 1800, { speed });
+      return hold;
+    case "projectile":
+      return Math.max(
+        hold,
+        playProjectile(step.name, place.source, place.target, rival(place.field), speed, {
+          index: place.index ?? 0,
+          hue: step.hue,
+          spin: step.spin,
+          glow: step.glow,
+          sparkHue: step.sparkHue,
+        }),
+      );
+    case "crawl":
+      return playCrawl(step.name, rectOf(step.from, place), rectOf(step.to, place), speed, 0) ? hold : 0;
+    case "claw":
+      return playClaw(place.target, rival(place.field), speed, step.pattern) ? hold : 0;
   }
 }
 
@@ -116,4 +190,18 @@ export function runSteps(steps: FxStep[], place: FxPlace, moment: number, speed:
     if (at <= 0) runStep(step, place, speed);
     else later(dur(at), () => runStep(step, place, speed));
   }
+}
+
+/** 단계를 지금 그리고(t가 있으면 그만큼 뒤에), 다음 이벤트가 기다릴 시간(ms, ×1)을 돌려준다 */
+export function runStepsNow(steps: FxStep[], place: FxPlace, speed: number, dur: (ms: number) => number): number {
+  let wait = 0;
+  for (const step of steps) {
+    const at = step.t ?? 0;
+    if (at <= 0) wait = Math.max(wait, runStep(step, place, speed));
+    else {
+      later(dur(at), () => runStep(step, place, speed));
+      wait = Math.max(wait, at + (step.hold ?? 0));
+    }
+  }
+  return wait;
 }

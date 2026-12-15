@@ -1,6 +1,6 @@
 import type { PlayEnvelope } from "../protocol";
 import { hasPreset, registerPresets } from "../anim/particles";
-import type { CardFx, FxPack, FxStep, StateFx } from "./types";
+import type { AttachFx, CardFx, FxPack, FxStep, MoveRule, StateFx } from "./types";
 
 /**
  * 캐릭터 연출 묶음 불러오기. 묶음마다 따로 나뉜 파일(chunks/<이름>-<해시>.js)이라
@@ -10,6 +10,20 @@ import type { CardFx, FxPack, FxStep, StateFx } from "./types";
 /** 서버가 주는 캐릭터 이름 → 묶음 파일(fx/packs/<이름>.ts) */
 const PACK_OF: Record<string, string> = {
   "리타": "rita",
+  "루트": "root",
+  "레브": "rev",
+  "미녕이": "minyeong",
+  "이오몽": "iomong",
+  "핀프": "finf",
+  "이제벨": "jezebel",
+  "무영": "muyoung",
+  "부쿠키": "bukuki",
+  CMYK: "cmyk",
+  "니아": "nia",
+  "델피": "delphi",
+  "키스": "kiss",
+  "요한": "yohan",
+  "울프": "wolf",
 };
 
 const LOADERS = import.meta.glob<{ default: FxPack }>("./packs/*.ts");
@@ -18,18 +32,40 @@ const requested = new Set<string>();
 const packs = new Map<string, FxPack>();
 const cardIndex = new Map<string, CardFx>();
 const stateIndex = new Map<string, StateFx>();
+const moveRules: MoveRule[] = [];
 let lastNames = "";
+/** 묶음을 새로 받을 때마다 오른다(받기 전에 그려진 화면이 다시 그려지게) */
+let version = 0;
+const listeners = new Set<() => void>();
 
 function install(slug: string, pack: FxPack) {
   if (packs.has(slug)) return;
   packs.set(slug, pack);
   const skipped = registerPresets(pack.presets ?? {});
-  for (const [code, fx] of Object.entries(pack.cards)) {
+  for (const [code, fx] of Object.entries(pack.cards ?? {})) {
     for (const key of [code, ...(fx.aliases ?? [])]) cardIndex.set(key.toUpperCase(), fx);
   }
   for (const [key, fx] of Object.entries(pack.states ?? {})) stateIndex.set(key, fx);
+  moveRules.push(...(pack.moves ?? []));
+  version += 1;
+  for (const listener of listeners) listener();
   if (import.meta.env.DEV) {
     for (const problem of validatePack(slug, pack, skipped)) console.warn(`[fx] ${problem}`);
+  }
+}
+
+/** 단계가 이름으로 부르는 파티클 프리셋 */
+function presetsOf(step: FxStep): (string | null | undefined)[] {
+  switch (step.do) {
+    case "burst":
+    case "along":
+      return [step.preset];
+    case "missile":
+      return [step.trail, step.impact];
+    case "sprite":
+      return [step.particles];
+    default:
+      return [];
   }
 }
 
@@ -40,15 +76,23 @@ export function validatePack(slug: string, pack: FxPack, skipped: string[] = [])
   for (const name of skipped) problems.push(`${slug}: 프리셋 "${name}"이 공통 프리셋과 겹쳐 무시됩니다`);
   const checkSteps = (where: string, steps: FxStep[] = []) => {
     for (const step of steps) {
-      const names = step.do === "burst" ? [step.preset] : step.do === "missile" ? [step.trail, step.impact] : [];
-      for (const name of names) if (name && !hasPreset(name)) problems.push(`${slug} ${where}: 프리셋 "${name}"이 없습니다`);
+      for (const name of presetsOf(step)) if (name && !hasPreset(name)) problems.push(`${slug} ${where}: 프리셋 "${name}"이 없습니다`);
     }
   };
-  for (const [code, fx] of Object.entries(pack.cards)) {
+  for (const [code, fx] of Object.entries(pack.cards ?? {})) {
     if (code !== code.toUpperCase()) problems.push(`${slug}: 카드 코드 "${code}"는 대문자로 적습니다`);
-    checkSteps(`${code}(${fx.name})`, fx.steps);
+    const where = `${code}(${fx.name})`;
+    for (const hook of [fx.judged, fx.hit, fx.fpLoss, fx.moved, fx.combo, fx.comboOpen]) checkSteps(where, hook?.steps);
   }
-  for (const [key, fx] of Object.entries(pack.states ?? {})) checkSteps(`${key}(${fx.name})`, fx.onset);
+  for (const rule of pack.moves ?? []) checkSteps(`이동(${rule.name})`, rule.steps);
+  if (pack.attached) {
+    checkSteps(`세트(${pack.attached.name})`, pack.attached.steps);
+    if (pack.attached.monoParticles && !hasPreset(pack.attached.monoParticles)) problems.push(`${slug} 세트: 프리셋 "${pack.attached.monoParticles}"이 없습니다`);
+  }
+  for (const [key, fx] of Object.entries(pack.states ?? {})) {
+    checkSteps(`${key}(${fx.name})`, fx.onset);
+    for (const emitter of fx.aura ?? []) if (!hasPreset(emitter.preset)) problems.push(`${slug} ${key}: 오라 프리셋 "${emitter.preset}"이 없습니다`);
+  }
   return problems;
 }
 
@@ -89,9 +133,30 @@ export function loadAllFxPacks(): Promise<FxPack[]> {
 }
 
 export function packCardFx(code: string): CardFx | undefined {
-  return cardIndex.get(code.toUpperCase());
+  return code ? cardIndex.get(code.toUpperCase()) : undefined;
 }
 
 export function packStateFx(key: string): StateFx | undefined {
   return stateIndex.get(key);
+}
+
+/** 받은 묶음들의 이름·카운터 이동 연출 */
+export function packMoveRules(): readonly MoveRule[] {
+  return moveRules;
+}
+
+/** 그 캐릭터의 세트 연출 */
+export function packAttachFx(characterName: unknown): AttachFx | undefined {
+  const slug = PACK_OF[String(characterName ?? "").trim()];
+  return slug ? packs.get(slug)?.attached : undefined;
+}
+
+/** useSyncExternalStore용: 묶음을 받을 때마다 알린다 */
+export function subscribeFxPacks(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function fxPacksVersion(): number {
+  return version;
 }
