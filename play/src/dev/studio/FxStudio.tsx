@@ -8,6 +8,7 @@ import { hueColor } from "./fields";
 import { setEffectImageOverrides } from "../../anim/boardFx";
 import { assetName, isImageFile, sizeKb, toWebp } from "./assets";
 import { StepInspector, TargetSettings, Tree } from "./Inspector";
+import { PresetTimeline } from "./PresetEditor";
 import { board, playHits, playJudged, playSteps, spanOf, stateOn, stopAll, toggleState, type PreviewSetup } from "./preview";
 import { KINDS, leadMs, summary, tailMs } from "./schema";
 import "./studio.css";
@@ -43,6 +44,8 @@ function pathLabel(pack: FxPack, path: TrackPath | null): string {
       return `세트 · ${pack.attached?.name ?? ""}`;
     case "move":
       return `이동 규칙 · ${pack.moves?.[path.index]?.name ?? ""}`;
+    case "preset":
+      return `프리셋 ${path.name}`;
   }
 }
 
@@ -234,6 +237,11 @@ export function FxStudio() {
           </div>
         )}
       </aside>
+      {path?.kind === "preset" ? (
+        <section className="fxs-timeline" aria-label="프리셋 층">
+          <PresetTimeline name={path.name} setMessage={setMessage} />
+        </section>
+      ) : (
       <Timeline
         pack={pack}
         path={path}
@@ -247,6 +255,7 @@ export function FxStudio() {
         onSelect={select}
         setMessage={setMessage}
       />
+      )}
     </div>
   );
 }

@@ -653,3 +653,39 @@ body.fx-studio-on .fx-preview-toggle {
 .fxs-asset button:first-of-type {
   right: 26px;
 }
+
+/* 프리셋 편집 */
+.fxs-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.fxs-color-pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fxs-color-pair input[type="color"] {
+  width: 30px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--fxs-line);
+  background: none;
+}
+
+.fxs-color-ramp {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.fxs-life-min {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.8);
+}

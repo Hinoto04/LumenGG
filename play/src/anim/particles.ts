@@ -660,6 +660,9 @@ const PRESETS: Record<string, Spec[]> = {
   ],
 };
 
+/** 처음부터 있는 공통 프리셋(묶음·편집기가 덮어쓰지 못한다) */
+const COMMON_PRESETS = new Set(Object.keys(PRESETS));
+
 /** 색상각으로 프리셋의 색을 바꾼다(밝은 쪽은 거의 흰색, 끝 색은 그 색) */
 function retint(pair: [Rgb, Rgb], hue: number): [Rgb, Rgb] {
   const bright = pair[0][0] + pair[0][1] + pair[0][2] > 700;
@@ -743,9 +746,30 @@ export function registerPresets(presets: Record<string, Spec[]>): string[] {
   return skipped;
 }
 
+/** 개발용(연출 편집기): 묶음 프리셋을 바로 바꾼다(다시 넣어도 덮어쓴다). 공통 프리셋 이름은 건너뛰고 돌려준다 */
+export function setStudioPresets(presets: Record<string, Spec[]>): string[] {
+  const skipped: string[] = [];
+  for (const [name, specs] of Object.entries(presets)) {
+    if (COMMON_PRESETS.has(name)) skipped.push(name);
+    else PRESETS[name] = specs;
+  }
+  return skipped;
+}
+
+export const isCommonPreset = (name: string) => COMMON_PRESETS.has(name);
+
+/** 개발용(연출 편집기): 프리셋 내용(복사해서 새 프리셋을 시작할 때) */
+export function presetSpecs(name: string): Spec[] | undefined {
+  return PRESETS[name];
+}
+
+export type { Rgb as SpecRgb, Shape as SpecShape };
+
 /** 개발용(연출 편집기): 지금 쓸 수 있는 프리셋 이름 */
 export function presetNames(): string[] {
-  return Object.keys(PRESETS).sort();
+  return Object.keys(PRESETS)
+    .filter((name) => !name.startsWith("__"))
+    .sort();
 }
 
 export function hasPreset(name: string): boolean {

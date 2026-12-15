@@ -1,5 +1,5 @@
 import type { PlayEnvelope } from "../protocol";
-import { hasPreset, registerPresets } from "../anim/particles";
+import { hasPreset, registerPresets, setStudioPresets } from "../anim/particles";
 import type { AttachFx, CardFx, FxPack, FxStep, MoveRule, StateFx } from "./types";
 
 /**
@@ -180,7 +180,7 @@ export function setStudioPack(pack: FxPack | null) {
   if (!pack) {
     studioCards = studioStates = null;
   } else {
-    registerPresets(pack.presets ?? {});
+    setStudioPresets(pack.presets ?? {});
     studioCards = new Map();
     for (const [code, fx] of Object.entries(pack.cards ?? {})) {
       for (const key of [code, ...(fx.aliases ?? [])]) studioCards.set(key.toUpperCase(), fx);

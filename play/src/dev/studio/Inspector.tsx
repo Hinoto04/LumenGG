@@ -3,6 +3,8 @@ import type { CardFx, ClipStep, FxPack, FxStep, MoveMatch } from "../../fx/types
 import { aspectOf } from "./assets";
 import { effectUrl } from "../../anim/boardFx";
 import { ClipEditor } from "./ClipEditor";
+import { LayerInspector, newLayer } from "./PresetEditor";
+import { isCommonPreset, presetNames, presetSpecs } from "../../anim/particles";
 import { HOOKS, newCard, samePath, stepsAt, useStudio, type CardHook, type TrackPath } from "./doc";
 import { FieldInput, JsonBox, Row, TextInput } from "./fields";
 import { fieldsOf, kindOf } from "./schema";
@@ -173,6 +175,46 @@ export function Tree() {
         </button>
       </div>
 
+      <b className="fxs-group">파티클 프리셋</b>
+      {Object.entries(pack.presets ?? {}).map(([name, layers]) =>
+        item({ kind: "preset", name }, `${isCommonPreset(name) ? "⚠ " : ""}${name}`, layers.length, () =>
+          edit((draft) => {
+            delete draft.presets![name];
+          }),
+        ),
+      )}
+      <div className="fxs-add">
+        <select
+          value=""
+          onChange={(event) => {
+            const source = event.target.value;
+            if (!source) return;
+            const suggested = source === "__new" ? "" : `${source}2`;
+            const name = prompt("새 프리셋 이름(영문, 공통 프리셋과 겹치지 않게)", suggested)?.trim();
+            if (!name || !/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return;
+            if (isCommonPreset(name) || pack.presets?.[name]) {
+              alert("이미 있는 이름입니다");
+              return;
+            }
+            const layers = source === "__new" ? [newLayer()] : structuredClone(presetSpecs(source) ?? [newLayer()]);
+            edit((draft) => {
+              draft.presets = { ...(draft.presets ?? {}), [name]: layers };
+            });
+            open({ kind: "preset", name });
+          }}
+        >
+          <option value="">+ 프리셋 만들기…</option>
+          <option value="__new">빈 프리셋</option>
+          {presetNames()
+            .filter((name) => !name.startsWith("__"))
+            .map((name) => (
+              <option key={name} value={name}>
+                {name} 복사해서
+              </option>
+            ))}
+        </select>
+      </div>
+
       <b className="fxs-group">세트 · 이동 규칙</b>
       {pack.attached ? (
         item({ kind: "attached" }, `세트: ${pack.attached.name}`, pack.attached.steps.length, () =>
@@ -330,6 +372,7 @@ export function TargetSettings() {
     );
   }
 
+  if (path.kind === "preset") return null;
   const rule = pack.moves?.[path.index];
   if (!rule) return null;
   const patchRule = (patch: Record<string, unknown>) => edit((draft) => assignClean(draft.moves![path.index], patch));
@@ -359,6 +402,7 @@ export function StepInspector({ presets, images }: { presets: string[]; images: 
   const selected = useStudio((s) => s.selected);
   const patchStep = useStudio((s) => s.patchStep);
   const replaceStep = useStudio((s) => s.replaceStep);
+  if (path?.kind === "preset") return <LayerInspector name={path.name} />;
   const steps = stepsAt(pack, path);
   const step = selected == null ? undefined : steps?.[selected];
   if (!step || selected == null) return <p className="fxs-note">타임라인에서 단계를 고르면 여기서 속성을 고칩니다.</p>;

@@ -22,7 +22,9 @@ export type TrackPath =
   | { kind: "card"; code: string; hook: CardHook }
   | { kind: "state"; key: string }
   | { kind: "attached" }
-  | { kind: "move"; index: number };
+  | { kind: "move"; index: number }
+  /** 묶음 파티클 프리셋(단계 대신 층(Spec) 목록을 편집한다) */
+  | { kind: "preset"; name: string };
 
 export const FILE_FORMAT = "lumen-fxpack";
 
@@ -43,6 +45,8 @@ export function stepsAt(pack: FxPack, path: TrackPath | null): FxStep[] | undefi
       return pack.attached?.steps;
     case "move":
       return pack.moves?.[path.index]?.steps;
+    case "preset":
+      return undefined;
   }
 }
 
@@ -70,6 +74,8 @@ function withSteps(pack: FxPack, path: TrackPath, steps: FxStep[]): FxPack {
       if (rule) rule.steps = steps;
       break;
     }
+    case "preset":
+      return pack;
   }
   return next;
 }
