@@ -1,0 +1,1 @@
+import{d as e}from"./types-CeP1O-t6.js";const s=e({character:"CMYK",theme:{hue:318},attached:{name:"세트(음표)",cycle:[188,318,52,null],monoParticles:"notesMono",steps:[{do:"sprite",name:"cmyk_notes",at:"self",scale:2,ms:1100,shake:!1,hold:500}]}});export{s as default};
