@@ -92,7 +92,7 @@ class PlayRoomTests(TestCase):
 
     def test_quick_match_menu_shows_how_many_players_are_waiting(self):
         status = Client().get(reverse('battlelog:playQuickStatus')).json()
-        self.assertEqual(status, {'ok': True, 'waiting': 0, 'formats': {'single': 0, 'bo3': 0, 'endless': 0}})
+        self.assertEqual(status, {'ok': True, 'waiting': 0, 'formats': {'single': 0, 'bo3': 0, 'endless': 0}, 'live': 0})
 
         waiting = self.post(Client(), 'playQuick', {'deck_id': self.decks[0].id}).json()
         self.assertEqual(waiting['room']['quick_waiting'], 1)
@@ -137,7 +137,7 @@ class PlayRoomTests(TestCase):
         self.assertNotIn('format', both['room']['options'])
         status = Client().get(reverse('battlelog:playQuickStatus')).json()
         # 여러 방식을 고른 사람은 방식별로 한 번씩, 전체로는 한 번 센다.
-        self.assertEqual(status, {'ok': True, 'waiting': 1, 'formats': {'single': 0, 'bo3': 1, 'endless': 1}})
+        self.assertEqual(status, {'ok': True, 'waiting': 1, 'formats': {'single': 0, 'bo3': 1, 'endless': 1}, 'live': 0})
         single = self.post(Client(), 'playQuick', {'deck_id': self.decks[1].id, 'formats': ['single']}).json()
         self.assertEqual(single['room']['status'], 'waiting')
         self.assertEqual(single['room']['quick_waiting'], 1)
