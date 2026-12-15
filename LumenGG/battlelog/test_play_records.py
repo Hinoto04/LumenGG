@@ -1,5 +1,7 @@
 """전적과 리플레이(play_records.py): 장면 기록, 게임 종료 시 압축, 목록·리플레이 API, 정리."""
 
+import gzip
+import json
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -145,6 +147,12 @@ class PlayRecordTests(TestCase):
         self.assertEqual((replay['seat'], replay['seats'], len(replay['frames'])), ('p2', ['p1', 'p2'], 2))
         self.assertEqual(replay['frames'][0]['role'], 'p2')
         self.assertEqual(self.client.get(reverse('battlelog:playReplay', args=['missing'])).status_code, 404)
+        # 긴 리플레이는 10MB를 넘으므로 압축을 받아들이는 클라이언트(앱 WebView 포함)에는 압축해 준다.
+        packed = self.client.get(
+            reverse('battlelog:playReplay', args=[record.token]), {'seat': 'p2'}, HTTP_ACCEPT_ENCODING='gzip',
+        )
+        self.assertEqual(packed['Content-Encoding'], 'gzip')
+        self.assertEqual(json.loads(gzip.decompress(packed.content))['seat'], 'p2')
 
         card_id = next(
             card['card_id'] for cards in replay['frames'][0]['state']['players']['p2']['zones'].values()

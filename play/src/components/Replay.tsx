@@ -96,10 +96,15 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const last = Math.max(frames.length - 1, 0);
   const logOpen = usePanels((s) => s.logOpen);
   const log = useMemo(() => replayLog(frames), [frames]);
+  // 시점은 페이지를 다시 열지 않고 바꾼다. 앱(WebView)에서 큰 리플레이를 새 페이지로 한 번 더 받으면
+  // 이전 페이지의 장면까지 메모리에 남아 화면이 죽을 수 있다.
+  const [seat, setSeat] = useState<Side | "">(target.seat);
+  // 시점을 바꿀 때 보던 장면 번호. 두 자리의 장면은 같은 순간에 함께 기록되므로 번호가 맞는다.
+  const keepIndex = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
-    const query = target.seat ? `?seat=${target.seat}` : "";
+    const query = seat ? `?seat=${seat}` : "";
     getJson<ReplayData>(`/battlelog/play/api/replays/${encodeURIComponent(target.token)}/${query}`)
       .then((loaded) => {
         if (cancelled) return;
@@ -110,13 +115,27 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
         syncReplayCatalog(target.token, loaded.frames);
         shown.current = null;
         setData(loaded);
-        setIndex(0);
+        setIndex(Math.min(keepIndex.current, loaded.frames.length - 1));
+        keepIndex.current = 0;
       })
       .catch((exception: Error) => !cancelled && setError(exception.message));
     return () => {
       cancelled = true;
     };
-  }, [target.seat, target.token]);
+  }, [seat, target.token]);
+
+  const switchSeat = (next: Side) => {
+    if (!data) return;
+    keepIndex.current = index;
+    setAutoplay(false);
+    setPanel(false);
+    // 이전 시점의 장면을 먼저 놓아 메모리를 비운다.
+    shown.current = null;
+    resetPlayback(null);
+    setData(null);
+    setSeat(next);
+    history.replaceState(history.state, "", replayUrl({ token: data.record.token, seat: next }));
+  };
 
   // 장면 올리기: 바로 다음 장면이면 이벤트를 재생하고, 아니면 그 장면으로 바로 간다.
   useEffect(() => {
@@ -259,7 +278,15 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
           {index + 1}/{frames.length}
         </span>
         {otherSeats.map((seat) => (
-          <a key={seat} className="replay-seat" href={replayUrl({ token: record.token, seat })}>
+          <a
+            key={seat}
+            className="replay-seat"
+            href={replayUrl({ token: record.token, seat })}
+            onClick={(event) => {
+              event.preventDefault();
+              switchSeat(seat);
+            }}
+          >
             {t("상대 시점")}
           </a>
         ))}

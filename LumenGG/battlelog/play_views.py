@@ -10,6 +10,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.gzip import gzip_page
 from django.views.decorators.http import require_GET, require_POST
 
 from common.language import (
@@ -503,8 +504,13 @@ def _replay_record(token):
 
 
 @require_GET
+@gzip_page
 def play_replay(req, token):
-    """리플레이 장면. ``?seat=p1|p2``로 시점을 고른다(그 자리에 사람이 앉았던 경우만)."""
+    """리플레이 장면. ``?seat=p1|p2``로 시점을 고른다(그 자리에 사람이 앉았던 경우만).
+
+    장면마다 전체 상태가 들어 있어 긴 게임은 10MB를 넘는다. 압축하면 수십 분의 1로 줄어
+    휴대폰(앱 WebView)에서도 받을 수 있다.
+    """
     from .play_records import replay_available, replay_payload
 
     record = _replay_record(token)
