@@ -6,6 +6,11 @@ import { ApiError } from "../src/api";
 import {
   chooseRoomDeck,
   createBattle,
+  createPractice,
+  fetchTutorials,
+  rememberTutorial,
+  startTutorial,
+  startedTutorials,
   createRoom,
   fetchAiDecks,
   fetchPublicDecks,
@@ -55,6 +60,13 @@ import {
   type RoomSeat,
   type RoomView,
 } from "../src/battle-room";
+import {
+  TUTORIAL_LEVEL_LABELS,
+  canStartPractice,
+  groupTutorials,
+  nextTutorial,
+  type TutorialLesson,
+} from "../src/battle-training";
 import { useApp } from "../src/provider";
 import {
   DECK_SCOPES,
@@ -89,7 +101,7 @@ interface DeckOption {
   note?: string;
 }
 
-type Tab = "ai" | RoomKind;
+type Tab = "ai" | RoomKind | "practice";
 
 const AI_ACCENT = "#5fc8c0";
 const TIMERS = [0, 10, 15, 30, 45, 60, 90, 120];
@@ -462,6 +474,13 @@ export default function Battle() {
   const [aiDeck, setAiDeck] = useState<AiDeck | null>(null);
   const [aiReadyTimer, setAiReadyTimer] = useState(10);
   const [aiEffectTimer, setAiEffectTimer] = useState(30);
+  // 훈련장: 내 덱과 상대 덱(내 덱·공개 덱 어느 것이든)을 골라 한 사람이 양쪽을 조작한다.
+  const [practiceOpponent, setPracticeOpponent] = useState<number | null>(null);
+  // 튜토리얼 단원 목록(null은 불러오는 중)과 이 기기에서 시작한 단원.
+  const [tutorials, setTutorials] = useState<TutorialLesson[] | null>(null);
+  const [tutorialsFailed, setTutorialsFailed] = useState(false);
+  const [tutorialsOpen, setTutorialsOpen] = useState(false);
+  const [tutorialsStarted, setTutorialsStarted] = useState<Record<string, number>>({});
   const [mode, setMode] = useState<BattleMode>("automatic");
   const [readyTimer, setReadyTimer] = useState(10);
   const [effectTimer, setEffectTimer] = useState(30);
@@ -689,6 +708,50 @@ export default function Battle() {
     if (tab === "ai") loadAiDecks();
   }, [tab, loadAiDecks]);
 
+  const loadTutorials = useCallback(() => {
+    setTutorialsFailed(false);
+    fetchTutorials(language)
+      .then(setTutorials)
+      .catch(() => setTutorialsFailed(true));
+    startedTutorials().then(setTutorialsStarted).catch(() => undefined);
+  }, [language]);
+  useEffect(() => {
+    loadTutorials();
+  }, [loadTutorials]);
+
+  const openTutorial = async (lesson: TutorialLesson) => {
+    setBusy(true);
+    setError("");
+    try {
+      const session = await startTutorial(lesson.id);
+      await rememberTutorial(lesson.id);
+      setTutorialsStarted(await startedTutorials());
+      await openSeat(session.urls.p1, `${t("튜토리얼")} · ${lesson.title}`);
+    } catch (exception) {
+      setError(errorText(exception));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startPractice = async () => {
+    if (!mine || !practiceOpponent) return;
+    setBusy(true);
+    setError("");
+    try {
+      const session = await createPractice(mine, practiceOpponent);
+      const opponentDeck = deckById(practiceOpponent);
+      await openSeat(
+        session.urls.p1,
+        `${characterName(deckById(mine)?.character_id ?? 0)} vs ${opponentDeck ? characterName(opponentDeck.character_id) : ""} · ${t("훈련장")}`,
+      );
+    } catch (exception) {
+      setError(errorText(exception));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startAi = async () => {
     if (!mine || !aiDeck) return;
     setBusy(true);
@@ -860,6 +923,105 @@ export default function Battle() {
       />
     </>
   );
+
+  const practiceTab = (
+    <>
+      {!user && <Notice text={t("훈련장은 로그인한 뒤 이용할 수 있습니다.")} />}
+      {user && !synced.length && <Notice text={t("서버에 저장된 덱이 없습니다. 덱 화면에서 덱을 만들어 주세요.")} />}
+      <View style={battleStyles.versus}>
+        {deckSlot("내 덱", mine, setMine)}
+        <Versus />
+        {deckSlot("상대 덱", practiceOpponent, setPracticeOpponent, AI_ACCENT)}
+      </View>
+      <View style={[styles.panel, { gap: 4 }]}>
+        <Text style={[styles.text, { fontWeight: "700" }]}>{t("훈련장")}</Text>
+        <Text style={styles.muted}>
+          {t("양쪽 카드를 모두 직접 조작합니다. 카드의 영역을 정하고, 양쪽 배틀 존에 기술을 1장씩 놓으면 자동 판정을 시작할 수 있습니다.")}
+        </Text>
+        <Text style={styles.muted}>{t("상대 덱은 내 덱이나 공개 덱에서 고를 수 있습니다.")}</Text>
+      </View>
+      {error ? <Notice text={error} /> : null}
+      <Button
+        label={busy ? "만드는 중…" : "훈련장 열기"}
+        icon="construct-outline"
+        variant="primary"
+        block
+        loading={busy}
+        disabled={!canStartPractice(!!user, mine, practiceOpponent)}
+        onPress={startPractice}
+      />
+    </>
+  );
+
+  const tutorialGroups = groupTutorials(tutorials ?? []);
+  const upcomingTutorial = nextTutorial(tutorials ?? [], tutorialsStarted);
+  const tutorialCard =
+    tutorialsFailed || (tutorials && !upcomingTutorial) ? null : (
+      <View style={[styles.panel, { marginBottom: space.md, gap: space.sm }]}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <Icon name="school-outline" size={22} color={colors.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.text, { fontWeight: "700" }]}>{t("튜토리얼")}</Text>
+            <Text style={styles.muted} numberOfLines={1}>
+              {upcomingTutorial
+                ? (tutorialsStarted[upcomingTutorial.id] ? t("다시 하기") : t("다음 단원")) + " · " + upcomingTutorial.title
+                : t("불러오는 중…")}
+            </Text>
+          </View>
+          {upcomingTutorial && (
+            <Button
+              label="시작"
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onPress={() => void openTutorial(upcomingTutorial)}
+            />
+          )}
+        </View>
+        {tutorials && tutorials.length > 1 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: tutorialsOpen }}
+            onPress={() => setTutorialsOpen((open) => !open)}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+          >
+            <Icon name={tutorialsOpen ? "chevron-up" : "chevron-down"} size={16} color={colors.muted} />
+            <Text style={styles.muted}>{tutorialsOpen ? t("단원 목록 접기") : t("모든 단원 보기")}</Text>
+          </Pressable>
+        )}
+        {tutorialsOpen &&
+          tutorialGroups.map((group) => (
+            <View key={group.level} style={{ gap: 2 }}>
+              <Text style={[styles.muted, { fontWeight: "700", marginTop: 4 }]}>
+                {t(TUTORIAL_LEVEL_LABELS[group.level] ?? group.level)}
+              </Text>
+              {group.lessons.map((lesson, index) => (
+                <Pressable
+                  key={lesson.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={lesson.title}
+                  disabled={busy}
+                  onPress={() => void openTutorial(lesson)}
+                  style={({ pressed }) => [battleStyles.lesson, pressed && { backgroundColor: colors.surface2 }]}
+                >
+                  <Text style={battleStyles.lessonNo}>{tutorialsStarted[lesson.id] ? "✓" : index + 1}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.text} numberOfLines={1}>
+                      {lesson.title}
+                    </Text>
+                    {!!lesson.summary && (
+                      <Text style={styles.muted} numberOfLines={2}>
+                        {lesson.summary}
+                      </Text>
+                    )}
+                  </View>
+                  <Icon name="play-outline" size={16} color={colors.accent} />
+                </Pressable>
+              ))}
+            </View>
+          ))}
+      </View>
+    );
 
   const roomLobby = (current: RoomView) => {
     const me = mySeat(current);
@@ -1208,16 +1370,19 @@ export default function Battle() {
         </View>
       )}
 
+      {tutorialCard}
+
       <Segmented
         values={[
           { key: "ai", label: "AI와 대전", icon: "hardware-chip-outline" },
           { key: "room", label: "방", icon: "people-outline" },
           { key: "quick", label: "퀵 매치", icon: "flash-outline" },
+          { key: "practice", label: "훈련장", icon: "construct-outline" },
         ]}
         value={tab}
         onChange={(v) => {
           // 방이나 퀵 매치에 참가 중이면 다른 사람 대전 탭으로는 옮기지 않는다(먼저 나가기).
-          if (joined && v !== joined.kind && v !== "ai") return;
+          if (joined && v !== joined.kind && v !== "ai" && v !== "practice") return;
           setTab(v as Tab);
           setError("");
         }}
@@ -1226,6 +1391,7 @@ export default function Battle() {
       {tab === "ai" && aiTab}
       {tab === "room" && roomTab}
       {tab === "quick" && quickTab}
+      {tab === "practice" && practiceTab}
 
       <RecordList characterOf={characterOf} />
 
@@ -1320,6 +1486,15 @@ const battleStyles = StyleSheet.create({
     paddingVertical: space.xs,
   },
   recordResult: { width: 44, fontSize: 13, fontWeight: "800", textAlign: "center" },
+  lesson: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingVertical: space.xs,
+    paddingHorizontal: space.xs,
+    borderRadius: radius.sm,
+  },
+  lessonNo: { width: 22, color: colors.accent, fontWeight: "800", textAlign: "center" },
   resume: {
     flexDirection: "row",
     alignItems: "center",

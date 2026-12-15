@@ -29,6 +29,8 @@ urlpatterns = [
     path('simulator/rooms/<str:code>/leave', simulator.room_leave),
     path('simulator/quick', simulator.quick),
     path('simulator/quick/status', simulator.quick_status),
+    path('simulator/tutorials', simulator.tutorials),
+    path('simulator/tutorial', simulator.tutorial),
     path('party/', party.create),
     path('party/<str:code>/join', party.join),
     path('party/<str:code>/state', party.state),

@@ -158,3 +158,27 @@ def records(request):
     for row in data['records']:
         row['replay_url'] = request.build_absolute_uri(row['replay_url'])
     return Response(data)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def tutorials(request):
+    """웹 로비와 같은 튜토리얼 단원 목록(battlelog/play_views.py play_tutorials). 로그인하지 않아도 된다."""
+    from battlelog.play_views import tutorial_rows
+
+    return Response({'tutorials': tutorial_rows(normalize_language(request.query_params.get('language') or 'ko'))})
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def tutorial(request):
+    """튜토리얼 단원 대전을 새로 만든다. 덱을 쓰지 않으므로 로그인이 필요 없다. 웹과 같은 횟수 제한을 쓴다."""
+    from battlelog.play_views import _tutorial_rate_limited, create_tutorial_play_session
+
+    if _tutorial_rate_limited(request._request):
+        return Response({'ok': False, 'error': '잠시 후 다시 시도해주세요.'}, status=429)
+    body = request.data if isinstance(request.data, dict) else {}
+    payload, status = create_tutorial_play_session(str(body.get('lesson') or 'basic-1'))
+    if payload.get('ok'):
+        payload['urls'] = {role: request.build_absolute_uri(url) for role, url in payload['urls'].items()}
+    return Response(payload, status=status)

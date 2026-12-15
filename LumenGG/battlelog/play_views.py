@@ -115,10 +115,14 @@ def _tutorial_rate_limited(req):
 @require_GET
 def play_tutorials(req):
     """튜토리얼 단원 목록과 지금 시작할 수 있는지(docs/TUTORIAL.md)."""
+    return JsonResponse({'tutorials': tutorial_rows(get_language(req))})
+
+
+def tutorial_rows(language):
+    """튜토리얼 단원 목록. 웹 로비와 앱 API(mobile_api/simulator.py)가 함께 쓴다."""
     from .automatic_services import automatic_mode_release
     from .tutorial import LESSONS, lesson_available
 
-    language = get_language(req)
     release = automatic_mode_release()
     rows = []
     for lesson in LESSONS.values():
@@ -133,7 +137,7 @@ def play_tutorials(req):
             'level': lesson.get('level') or 'basic',
             'available': available,
         })
-    return JsonResponse({'tutorials': rows})
+    return rows
 
 
 def create_tutorial_play_session(lesson_id):

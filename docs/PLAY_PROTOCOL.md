@@ -734,3 +734,6 @@ API(모두 POST, JSON). 자리 토큰은 주소에 싣지 않고 본문 `token`�
 | `simulator/rooms/public` (GET) | `rooms/public/` (JWT가 있으면 내 방에 `mine`) |
 | `simulator/quick` | `quick/` (본문 `formats` 목록, 예전 `format` 하나, 생략하면 endless. `rooms: true`면 공개 방 빈자리 배정, 생략하면 안 함) |
 | `simulator/quick/status` (GET) | `quick/status/` |
+| `simulator/sessions` (본문 `opponent: "practice"`, `p1_deck`, `p2_deck`) | `api/new/` 훈련장 (로그인 필요, p1 주소만 준다) |
+| `simulator/tutorials` (GET, `?language=`) | `api/tutorials/` |
+| `simulator/tutorial` (본문 `lesson`) | `api/tutorial/` (로그인 불필요, 웹과 같은 IP별 횟수 제한) |

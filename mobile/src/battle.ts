@@ -2,13 +2,15 @@ import { BASE_URL, request } from "./api";
 import type { JoinedRoom, MatchFormat, PublicRoom, QuickStatus, RoomResponse } from "./battle-room";
 import { preference, setPreference } from "./storage";
 import { deckListView, type DeckListView } from "./deck-list-view";
+import type { TutorialLesson } from "./battle-training";
 
 /**
  * 자동 판정 대전(시뮬레이터). 덱은 앱에서 고르고, 대전 화면은 사이트의 게임 클라이언트
  * (/battlelog/play/)를 WebView로 연다. 좌석 토큰이 주소에 들어 있어 WebView에 로그인이 필요 없다.
  */
 
-export type Opponent = "ai" | "human";
+/** practice: 훈련장(내 덱과 상대 덱을 한 사람이 모두 조작, battlelog/play_practice.py). 로그인이 필요하다. */
+export type Opponent = "ai" | "human" | "practice";
 
 export type BattleMode = "automatic" | "manual";
 
@@ -19,10 +21,10 @@ export interface BattleRequest {
   /** 운영진이 등록한 AI 상대(SimulatorAIDeck) id. 그 AI의 덱과 성향으로 대전한다. */
   ai_deck?: number;
   opponent: Opponent;
-  /** manual은 사람끼리만. 규칙 판정 없이 직접 조작하는 샌드박스 */
-  mode: BattleMode;
-  ready_timeout_seconds: number;
-  effect_timeout_seconds: number;
+  /** manual은 사람끼리만. 규칙 판정 없이 직접 조작하는 샌드박스. 훈련장은 보내지 않는다. */
+  mode?: BattleMode;
+  ready_timeout_seconds?: number;
+  effect_timeout_seconds?: number;
 }
 
 export interface BattleSession {
@@ -33,6 +35,30 @@ export interface BattleSession {
 
 export async function createBattle(body: BattleRequest): Promise<BattleSession> {
   return request("/simulator/sessions", { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 훈련장: p1 자리에서 양쪽을 조작하므로 p1 주소만 온다. */
+export function createPractice(p1Deck: number, p2Deck: number): Promise<BattleSession> {
+  return createBattle({ p1_deck: p1Deck, p2_deck: p2Deck, opponent: "practice" });
+}
+
+export async function fetchTutorials(language: string): Promise<TutorialLesson[]> {
+  const params = new URLSearchParams({ language });
+  const data = await request(`/simulator/tutorials?${params}`, {}, false);
+  return (data?.tutorials ?? []) as TutorialLesson[];
+}
+
+/** 튜토리얼 대전을 만든다. 덱이 필요 없어 로그인하지 않아도 된다. */
+export async function startTutorial(lesson: string): Promise<BattleSession> {
+  return request("/simulator/tutorial", { method: "POST", body: JSON.stringify({ lesson }) }, false);
+}
+
+/** 이 기기에서 시작한 튜토리얼 단원(완료 여부는 대전 화면 안에만 남으므로 시작 기록으로 표시한다). */
+const TUTORIAL_KEY = "battle.tutorialsStarted";
+export const startedTutorials = () => preference<Record<string, number>>(TUTORIAL_KEY, {});
+export async function rememberTutorial(lesson: string) {
+  const current = await startedTutorials().catch(() => ({}) as Record<string, number>);
+  await setPreference(TUTORIAL_KEY, { ...current, [lesson]: Date.now() });
 }
 
 /** 웹 로비와 같은 AI 상대 목록(서버 battlelog/play_views.py ai_deck_rows) */
