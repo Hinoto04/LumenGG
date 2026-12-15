@@ -3,6 +3,7 @@ import type { CardFx, ClipStep, FxPack, FxStep, MoveMatch } from "../../fx/types
 import { aspectOf } from "./assets";
 import { effectUrl } from "../../anim/boardFx";
 import { ClipEditor } from "./ClipEditor";
+import { CondEditor } from "./CondEditor";
 import { LayerInspector, newLayer } from "./PresetEditor";
 import { isCommonPreset, presetNames, presetSpecs } from "../../anim/particles";
 import { HOOKS, newCard, samePath, stepsAt, useStudio, type CardHook, type TrackPath } from "./doc";
@@ -431,6 +432,7 @@ export function StepInspector({ presets, images }: { presets: string[]; images: 
         />
       ))}
       {step.do === "clip" && <ClipEditor index={selected} step={step as ClipStep} presets={presets} />}
+      <CondEditor index={selected} step={step} />
       <details className="fxs-raw">
         <summary>JSON</summary>
         <JsonBox

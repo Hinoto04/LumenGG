@@ -9,7 +9,7 @@ import { setEffectImageOverrides } from "../../anim/boardFx";
 import { assetName, isImageFile, sizeKb, toWebp } from "./assets";
 import { StepInspector, TargetSettings, Tree } from "./Inspector";
 import { PresetTimeline } from "./PresetEditor";
-import { board, playHits, playJudged, playSteps, spanOf, stateOn, stopAll, toggleState, type PreviewSetup } from "./preview";
+import { board, playHits, playJudged, playSteps, RESULTS, spanOf, stateOn, stopAll, toggleState, usePreviewCond, type PreviewSetup } from "./preview";
 import { KINDS, leadMs, summary, tailMs } from "./schema";
 import "./studio.css";
 
@@ -342,7 +342,6 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
   const [zoom, setZoom] = useState(0.3); // px / ms
   const [speed, setSpeed] = useState(1);
   const [loop, setLoop] = useState(false);
-  const [side, setSide] = useState<"me" | "opp">("me");
   const [fromZone, setFromZone] = useState("list");
   const [toZone, setToZone] = useState("lumen");
   const [hitCount, setHitCount] = useState(3);
@@ -350,6 +349,11 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
   const [drag, setDrag] = useState<{ index: number; startX: number; t0: number; t: number } | null>(null);
   const [keyDrag, setKeyDrag] = useState<{ index: number; key: number; startX: number; at0: number; at: number } | null>(null);
   const selectedKey = useStudio((s) => s.selectedKey);
+  const condApply = usePreviewCond((s) => s.apply);
+  const condResult = usePreviewCond((s) => s.result);
+  const setCond = usePreviewCond((s) => s.set);
+  const side = usePreviewCond((s) => s.side);
+  const setSide = (value: "me" | "opp") => setCond({ side: value });
   const playToken = useRef(0);
   const [, rerender] = useState(0);
 
@@ -407,7 +411,7 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
   const playReal = () => {
     if (!path) return;
     if (path.kind === "card" && path.hook === "judged") {
-      const problem = playJudged(path.code);
+      const problem = playJudged(path.code, condResult);
       if (problem) setMessage(problem);
     } else if (path.kind === "card" && path.hook === "hit") {
       const problem = playHits(path.code, hitCount);
@@ -533,6 +537,17 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
             </option>
           ))}
         </select>
+        <label className="fxs-inline" title="켜면 단계 조건(if)을 지금 보드와 고른 판정 결과로 검사한다. 끄면 조건과 상관없이 모두 그린다">
+          <input type="checkbox" checked={condApply} onChange={(event) => setCond({ apply: event.target.checked })} />
+          조건
+        </label>
+        <select value={condResult} onChange={(event) => setCond({ result: event.target.value })} title="가정할 내 판정 결과(조건 검사와 실전 판정에 쓴다)">
+          {RESULTS.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
         <select value={side} onChange={(event) => setSide(event.target.value as "me" | "opp")} title="self가 될 쪽">
           <option value="me">내 카드가 쓴다</option>
           <option value="opp">상대 카드가 쓴다</option>
@@ -610,7 +625,7 @@ function Timeline({ pack, path, selected, hasBoard, onAdd, onRemove, onDuplicate
             return (
               <div key={index} className={`fxs-lane ${selected === index ? "is-on" : ""}`} onPointerDown={() => onSelect(index)}>
                 <span className="fxs-lane-label" style={{ width: LABEL_W }} title={summary(step)}>
-                  <span className="fxs-muted">{index + 1}</span> {summary(step)}
+                  <span className="fxs-muted">{index + 1}</span> {step.if && <span className="fxs-if" title="조건이 있는 단계">조건</span>} {summary(step)}
                 </span>
                 <span className="fxs-lane-body" style={{ width }}>
                   <span

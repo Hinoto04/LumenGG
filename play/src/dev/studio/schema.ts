@@ -1,3 +1,4 @@
+import { blinkGap, CARD_MOTION_MS, SCREEN_DEFAULTS } from "../../anim/boardFx";
 import { leadOf } from "../../fx/recipe";
 import type { FxAnchor, FxStep } from "../../fx/types";
 
@@ -35,7 +36,71 @@ const COMMON: Field[] = [
   { key: "hold", label: "다음 이벤트 대기(ms)", type: "number", min: 0, max: 4000, step: 10, hint: "체력·FP·콤보 이벤트에서만 쓴다" },
 ];
 
+export const SCREEN_EFFECTS: { value: string; label: string }[] = [
+  { value: "dim", label: "어둡게" },
+  { value: "flash", label: "밝게 번쩍" },
+  { value: "blink", label: "점멸" },
+  { value: "tint", label: "색 물들이기" },
+  { value: "vignette", label: "가장자리 어둡게" },
+  { value: "spotlight", label: "스포트라이트" },
+  { value: "bars", label: "영화 띠(위아래)" },
+  { value: "shake", label: "화면 흔들림" },
+  { value: "zoom", label: "당겨 보기(줌)" },
+  { value: "gray", label: "흑백" },
+  { value: "blur", label: "흐리게" },
+  { value: "invert", label: "색 반전" },
+];
+
+export const CARD_EFFECTS: { value: string; label: string }[] = [
+  { value: "shake", label: "흔들기" },
+  { value: "flash", label: "하얗게 번쩍" },
+  { value: "glow", label: "빛 테두리" },
+  { value: "pulse", label: "콩닥(커졌다 작아짐)" },
+  { value: "float", label: "떠오르기" },
+  { value: "dark", label: "어두워지기" },
+  { value: "spin", label: "한 바퀴 돌기" },
+  { value: "squash", label: "눌렸다 튀기" },
+];
+
 export const KINDS: { kind: StepKind; label: string; fields: Field[]; make: () => FxStep }[] = [
+  {
+    kind: "screen",
+    label: "화면 연출",
+    make: () => ({ do: "screen", effect: "dim" }),
+    fields: [
+      { key: "effect", label: "효과", type: "select", options: SCREEN_EFFECTS },
+      { key: "in", label: "나타나는 시간(ms)", type: "number", min: 0, max: 3000, step: 10 },
+      { key: "ms", label: "유지(ms)", type: "number", min: 0, max: 6000, step: 10, hint: "흔들림은 흔들리는 시간" },
+      { key: "out", label: "사라지는 시간(ms)", type: "number", min: 0, max: 3000, step: 10 },
+      { key: "strength", label: "세기(0~1)", type: "number", min: 0, max: 1, step: 0.05 },
+      { key: "hue", label: "색상", type: "hue", hint: "어둡게·번쩍·점멸·물들이기·가장자리·스포트라이트의 색" },
+      { key: "at", label: "중심(스포트라이트·줌)", type: "anchor", optional: true, hint: "기본 상대 카드" },
+      { key: "radius", label: "밝은 구멍 크기(스포트라이트)", type: "number", min: 0.2, max: 6, step: 0.05 },
+      { key: "count", label: "점멸 횟수", type: "number", min: 1, max: 12, step: 1 },
+      { key: "gap", label: "점멸 주기(ms)", type: "number", min: 40, max: 2000, step: 10, hint: "세기 0.3을 넘으면 빛 과민 반응을 막으려고 340ms보다 짧아지지 않는다" },
+      { key: "dark", label: "어둡게 점멸", type: "bool" },
+    ],
+  },
+  {
+    kind: "card",
+    label: "카드 움직임",
+    make: () => ({ do: "card", at: "target", effect: "shake" }),
+    fields: [
+      {
+        key: "at",
+        label: "카드",
+        type: "select",
+        options: [
+          { value: "self", label: "이 카드(self)" },
+          { value: "target", label: "상대 카드(target)" },
+        ],
+      },
+      { key: "effect", label: "움직임", type: "select", options: CARD_EFFECTS },
+      { key: "ms", label: "시간(ms)", type: "number", min: 60, max: 4000, step: 10 },
+      { key: "strength", label: "세기", type: "number", min: 0, max: 4, step: 0.05, hint: "돌기는 바퀴 수" },
+      { key: "hue", label: "색상(빛 테두리)", type: "hue" },
+    ],
+  },
   {
     kind: "clip",
     label: "그림 클립(키프레임)",
@@ -245,6 +310,15 @@ export function tailMs(step: FxStep): number {
       return 500;
     case "clip":
       return Math.max(100, ...step.keys.map((key) => key.at));
+    case "screen": {
+      const base = SCREEN_DEFAULTS[step.effect] ?? [0, 400, 0, 0.5];
+      const strength = step.strength ?? base[3];
+      if (step.effect === "blink") return Math.max(1, Math.round(step.count ?? 3)) * blinkGap(step.gap, strength);
+      if (step.effect === "shake") return Math.max(60, step.ms ?? base[1]);
+      return (step.in ?? base[0]) + (step.ms ?? base[1]) + (step.out ?? base[2]);
+    }
+    case "card":
+      return step.ms ?? CARD_MOTION_MS[step.effect] ?? 500;
   }
 }
 
@@ -252,6 +326,7 @@ export function tailMs(step: FxStep): number {
 export function summary(step: FxStep): string {
   const s = step as unknown as Record<string, unknown>;
   const label = KINDS.find((entry) => entry.kind === step.do)?.label ?? step.do;
-  const detail = s.preset ?? s.name ?? s.pattern ?? (s.to ? `${s.from}→${s.to}` : "");
+  const effect = step.do === "screen" ? SCREEN_EFFECTS.find((item) => item.value === step.effect)?.label : step.do === "card" ? `${step.at} ${CARD_EFFECTS.find((item) => item.value === step.effect)?.label ?? step.effect}` : undefined;
+  const detail = effect ?? s.preset ?? s.name ?? s.pattern ?? (s.to ? `${s.from}→${s.to}` : "");
   return detail ? `${label} · ${detail}` : label;
 }

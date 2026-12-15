@@ -121,11 +121,39 @@ export default definePack({
 | `crawl` | 한 자리에서 다른 자리로 기어가는 그림 | `name`, `from`, `to` |
 | `claw` | 대상 카드에 발톱 자국 | `pattern`(`x`/`up`) |
 | `clip` | 그림 하나를 키프레임으로 움직인다(연출 편집기에서 만든다). 키마다 `x`·`y`(자리 배율)·`travel`(at→to 비율)·`scale`·`rotate`·`opacity`·`ease`, 빠진 값은 앞 키에서 잇는다 | `name`, `at`, `to`, `size`, `aspect`, `glow`, `flip`, `keys`, `bursts` |
+| `screen` | 화면 전체 연출. `effect`: `dim` 어둡게, `flash` 번쩍, `blink` 점멸, `tint` 색 물들이기, `vignette` 가장자리 어둡게, `spotlight` 한 자리만 밝게, `bars` 위아래 영화 띠, `shake` 흔들림, `zoom` 당겨 보기, `gray` 흑백, `blur` 흐리게, `invert` 색 반전 | `effect`, `in`·`ms`·`out`(나타남·유지·사라짐), `strength`(0~1), `hue`, `at`(스포트라이트·줌 중심, 기본 target), `radius`, `count`·`gap`·`dark`(점멸) |
+| `card` | 카드 한 장(`self`/`target`)을 움직인다. `effect`: `shake`, `flash`, `glow`, `pulse`, `float`, `dark`, `spin`, `squash` | `at`, `effect`, `ms`, `strength`, `hue`(빛 테두리 색) |
 
 - `scale`은 기준 카드 크기(카드 높이 12vmin = 1)에 곱한다. 화면과 카드 크기가 달라도 비율이 같다.
 - 시간 기준은 **맞는 순간**(판정) 또는 **켜지는 순간**(상태)이다. `t`(ms, ×1)로 앞뒤로 옮긴다. 날아가는 단계는 엔진이 날아가는 시간만큼 먼저 쏴서 그 순간에 닿게 한다.
 - 범위 값(`Range`)은 숫자 하나 또는 `[최소, 최대]`(그 사이 무작위)다.
 - 배속, 연출 끄기 설정, 4배속 따라잡기 생략은 엔진이 처리한다. 묶음에서 신경 쓰지 않는다.
+- 화면 연출 중 어둡게·가장자리·스포트라이트·띠는 그림·파티클 **아래**에 깔리고(연출이 어둠 위에서 빛난다), 번쩍·점멸·물들이기·흑백·흐리게·반전은 맨 **위**에 덮인다.
+  흔들림·줌은 판(`.board`)과 카드가 날아가는 층만 움직인다. 움직임 줄이기(`prefers-reduced-motion`)를 켠 사람에게는 흔들림·줌·카드 움직임을 빼고 점멸은 한 번만 부드럽게 한다.
+- 밝은 점멸(세기 0.3 초과)은 빛 과민 반응을 막으려고 한 주기를 340ms보다 짧게 할 수 없다(초당 3번 이하, WCAG 2.3.1).
+
+### 조건(`if`)
+
+모든 단계에 `if`를 달면 그 조건이 **모두** 맞을 때만 그린다(`fx/conditions.ts`). self = 이 연출을 낸 쪽, rival = 그 상대. 조건은 단계를 예약하는 순간(이벤트가 일어난 때)의 판으로 본다.
+
+| 키 | 맞는 때 |
+|---|---|
+| `selfState` / `selfNoState` | 이쪽에 이 상태(passive_state 키)가 모두 켜져 있다 / 하나도 없다. 토글은 켜짐, 숫자는 0보다 클 때 켜진 것으로 본다 |
+| `rivalState` / `rivalNoState` | 상대에게 이 상태가 모두 켜져 있다 / 하나도 없다 |
+| `rivalCard` / `rivalNotCard` | 상대 배틀 카드가 이 중 하나다 / 하나도 아니다. 코드(정확히) 또는 이름 일부 |
+| `rivalType` | 상대 배틀 카드 분류(`type` 원문: 공격·수비 등) |
+| `rivalPos` / `selfPos` | 상대 / 이 카드 판정 위치에 이 글자(상·중·하 등)가 들어 있다 |
+| `result` | 이쪽 판정 결과가 이 중 하나다(판정 연출에서만): `hit`, `counter`, `guarded`(막힘), `guard`(방어함), `dodge`(회피함), `opponent_dodge`(피해짐), `clash`, `countered`, `grabbed`, `failed_defense`, `failed_attack`, `none` |
+| `selfHp` / `rivalHp` / `selfFp` / `rivalFp` | `[최소, 최대]` 안. 한쪽을 `null`로 두면 열린 범위 |
+| `hitIndex` | 같은 카드의 연타 순번(0부터) 범위 |
+| `viewer` | self가 화면 아래(`me`)일 때 / 위(`opp`)일 때 |
+| `chance` | 0~1 확률로만(매번 새로 뽑는다) |
+
+```ts
+// 상대가 서리 상태일 때만 화면을 푸르게 어둡게 하고 상대 카드를 흔든다
+{ do: "screen", effect: "dim", hue: 200, strength: 0.5, if: { rivalState: ["frost"] } },
+{ do: "card", at: "target", effect: "shake", t: 40, if: { rivalState: ["frost"], result: ["hit", "counter"] } },
+```
 
 ## 연출 고르는 순서
 

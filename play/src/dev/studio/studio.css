@@ -30,6 +30,14 @@ body.fx-studio-on .app {
   --cw: clamp(40px, min(calc(var(--fxs-free-w) * 0.068), calc(var(--fxs-free-h) * 0.126)), 200px);
 }
 
+/* 화면 연출(어둡게·번쩍 등)이 편집기 패널을 덮지 않게 대전 판 영역에만 그린다 */
+body.fx-studio-on .board-fx-screen {
+  right: auto;
+  bottom: auto;
+  width: var(--fxs-free-w);
+  height: var(--fxs-free-h);
+}
+
 body.fx-studio-on .fx-preview,
 body.fx-studio-on .fx-preview-toggle {
   display: none;
@@ -688,4 +696,95 @@ body.fx-studio-on .fx-preview-toggle {
   bottom: 0;
   width: 2px;
   background: rgba(255, 255, 255, 0.8);
+}
+
+/* 단계 조건 */
+.fxs-if {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #6a4bd8;
+  color: #fff;
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.fxs-cond {
+  margin-top: 10px;
+  border: 1px solid #ffffff22;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.fxs-cond > summary {
+  cursor: pointer;
+  font-weight: 600;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.fxs-cond-now {
+  font-weight: 400;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 8px;
+}
+
+.fxs-cond-now.is-yes {
+  background: #1f7a45;
+}
+
+.fxs-cond-now.is-no {
+  background: #8a2b2b;
+}
+
+.fxs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.fxs-chips input[type="text"] {
+  width: 90px;
+}
+
+.fxs-chip {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #ffffff1a;
+  font-size: 12px;
+}
+
+.fxs-chip button {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.fxs-chip-dot {
+  color: #ffffff44 !important;
+}
+
+.fxs-chip-dot.is-on {
+  color: #5fe08a !important;
+}
+
+.fxs-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 12px;
+}
+
+.fxs-checks label {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
 }

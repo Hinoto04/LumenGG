@@ -26,6 +26,46 @@ interface StepBase {
   hue?: number;
   /** 이 단계가 끝날 때까지 다음 이벤트를 기다리게 할 시간(ms, ×1). 체력·FP·콤보 이벤트에서만 쓴다 */
   hold?: number;
+  /** 이 조건이 모두 맞을 때만 그린다(fx/conditions.ts) */
+  if?: FxCond;
+}
+
+/** [최소, 최대]. 한쪽을 null로 두면 그쪽은 열려 있다 */
+export type Between = [number | null, number | null];
+
+/**
+ * 단계를 그릴 조건. 적은 것이 모두 맞아야 한다. self = 이 카드를 낸 쪽, rival = 그 상대.
+ * 상태 키는 passive_state 키(켜고 꺼지는 상태는 켜져 있을 때, 개수 상태는 있을 때 맞다).
+ * 카드는 코드(대문자, 정확히) 또는 이름 일부로 찾는다.
+ */
+export interface FxCond {
+  /** 이쪽에 이 상태가 모두 켜져 있다 / 하나도 없다 */
+  selfState?: string[];
+  selfNoState?: string[];
+  /** 상대에게 이 상태가 모두 켜져 있다 / 하나도 없다 */
+  rivalState?: string[];
+  rivalNoState?: string[];
+  /** 상대 배틀 카드가 이 중 하나다(코드 또는 이름 일부) / 이 중 하나도 아니다 */
+  rivalCard?: string[];
+  rivalNotCard?: string[];
+  /** 상대 배틀 카드 분류(공격·수비 등, 카드의 type 원문) / 판정 위치(상·중·하 등, pos에 들어 있으면) */
+  rivalType?: string[];
+  rivalPos?: string[];
+  /** 이 카드의 판정 위치 */
+  selfPos?: string[];
+  /** 이쪽 판정 결과가 이 중 하나다(판정 연출에서만: hit, counter, guard, guarded, dodge, clash ...) */
+  result?: string[];
+  /** 체력·FP 범위 */
+  selfHp?: Between;
+  rivalHp?: Between;
+  selfFp?: Between;
+  rivalFp?: Between;
+  /** 같은 카드의 연타 순번(0부터) 범위 */
+  hitIndex?: Between;
+  /** 이쪽이 화면 아래(내 쪽)일 때 me, 위(상대 쪽)일 때 opp */
+  viewer?: "me" | "opp";
+  /** 0~1 확률로만 */
+  chance?: number;
 }
 
 /** 한 자리에서 파티클 프리셋을 터뜨린다. scale은 기준 카드 크기에 곱한다. dy는 기준 높이 배율만큼 아래로 */
@@ -146,6 +186,48 @@ export interface ClawStep extends StepBase {
   pattern: "x" | "up";
 }
 
+/**
+ * 화면 전체 연출.
+ * dim 어둡게 / flash 밝게 번쩍 / blink 점멸(count번) / tint 색 물들이기 / vignette 가장자리 어둡게
+ * spotlight at 자리만 밝게 남기고 어둡게 / bars 영화 같은 위아래 띠 / shake 화면 흔들림 / zoom at 쪽으로 당겨 보기
+ * gray 흑백 / blur 흐리게 / invert 색 반전
+ * 시간: in(나타나는 시간) → ms(유지) → out(사라지는 시간). strength 0~1 세기
+ */
+export type ScreenEffect = "dim" | "flash" | "blink" | "tint" | "vignette" | "spotlight" | "bars" | "shake" | "zoom" | "gray" | "blur" | "invert";
+
+export interface ScreenStep extends StepBase {
+  do: "screen";
+  effect: ScreenEffect;
+  in?: number;
+  ms?: number;
+  out?: number;
+  strength?: number;
+  /** spotlight·zoom 중심(기본 target) */
+  at?: FxAnchor;
+  /** spotlight 밝은 구멍 크기(자리 크기 배율, 기본 1.2) */
+  radius?: number;
+  /** blink 횟수와 한 번 주기(ms). 빛 과민 반응을 막으려고 밝은 점멸은 초당 3번을 넘지 않게 늦춘다 */
+  count?: number;
+  gap?: number;
+  /** blink를 어둡게 깜박인다 */
+  dark?: boolean;
+}
+
+/**
+ * 카드 하나(self·target)에 거는 움직임.
+ * shake 흔들림 / flash 하얗게 번쩍 / glow 빛 테두리 / pulse 콩닥 커졌다 작아짐 / float 위로 떠올랐다 내려옴
+ * dark 어두워짐 / spin 한 바퀴 / squash 눌렸다 튐
+ */
+export type CardEffect = "shake" | "flash" | "glow" | "pulse" | "float" | "dark" | "spin" | "squash";
+
+export interface CardStep extends StepBase {
+  do: "card";
+  at: "self" | "target";
+  effect: CardEffect;
+  ms?: number;
+  strength?: number;
+}
+
 /** 키프레임 사이를 잇는 움직임 */
 export type ClipEase = "linear" | "in" | "out" | "inOut" | "backOut" | "backIn" | "elastic" | "hold";
 
@@ -188,6 +270,8 @@ export interface ClipStep extends StepBase {
 
 export type FxStep =
   | ClipStep
+  | ScreenStep
+  | CardStep
   | BurstStep
   | MissileStep
   | BoltStep

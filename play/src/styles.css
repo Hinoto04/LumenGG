@@ -7890,3 +7890,21 @@ a.record-row:focus-visible {
   gap: 0.6em;
   font-size: 0.9em;
 }
+
+/* 화면 연출(anim/boardFx.ts playScreen): is-under는 그림 연출 아래, is-over는 파티클 위 */
+.board-fx-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.board-fx-screen.is-over {
+  z-index: 44;
+}
+
+.board-fx-screen-node {
+  position: absolute;
+  inset: 0;
+}

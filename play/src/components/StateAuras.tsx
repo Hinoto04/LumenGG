@@ -2,7 +2,9 @@ import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { bolt, stream } from "../anim/particles";
 import { stateOn } from "../backdrops";
 import { fxPacksVersion, packStateFx, subscribeFxPacks } from "../fx/loader";
+import { condContext, type FxCondContext } from "../fx/conditions";
 import { battleOf, runSteps } from "../fx/recipe";
+import { perspective, usePlay } from "../store";
 import type { AuraEmitter, StateFx } from "../fx/types";
 import type { PlayerState } from "../protocol";
 
@@ -83,6 +85,14 @@ function Aura({ fx, field, box }: { fx: StateFx; field: "me" | "opp"; box: RefOb
   return null;
 }
 
+/** 켜지는 순간 연출의 조건 맥락: 지금 판에서 이 상태를 가진 쪽이 self */
+function onsetCond(player: PlayerState, mine: boolean): FxCondContext {
+  const envelope = usePlay.getState().envelope;
+  if (!envelope?.state?.players) return { self: player, viewer: mine ? "me" : "opp" };
+  const { me, opp } = perspective(envelope);
+  return { ...condContext(envelope, mine ? me : opp, me), self: player };
+}
+
 export function StateAuras({ player, mine, dim, box }: { player: PlayerState; mine: boolean; dim: boolean; box: RefObject<HTMLElement | null> }) {
   const field = mine ? "me" : "opp";
   // 묶음을 늦게 받아도 이미 켜진 상태의 연출이 시작되게 다시 그린다
@@ -107,7 +117,7 @@ export function StateAuras({ player, mine, dim, box }: { player: PlayerState; mi
     for (const key of now) {
       if (before.has(key)) continue;
       const onset = packStateFx(key)?.onset;
-      if (onset) runSteps(onset, { field }, 0, 1, (ms) => ms);
+      if (onset) runSteps(onset, { field, cond: onsetCond(player, mine) }, 0, 1, (ms) => ms);
     }
     // dim은 일부러 의존성에서 뺀다(풀릴 때 다시 터지지 않게)
     // eslint-disable-next-line react-hooks/exhaustive-deps

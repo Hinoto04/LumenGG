@@ -1,6 +1,9 @@
 import { clearFx } from "../../anim/fx";
 import { pushEnvelope, pushEvents } from "../../anim/playback";
+import { create } from "zustand";
+import { condContext, condMet, stateActive, type FxCondContext } from "../../fx/conditions";
 import { runSteps, type FxPlace, type FxZone } from "../../fx/recipe";
+import type { FxCond } from "../../fx/types";
 import type { FxStep } from "../../fx/types";
 import type { GameEvent, PlayEnvelope, Side } from "../../protocol";
 import { perspective, usePlay } from "../../store";
@@ -20,6 +23,33 @@ export interface PreviewSetup {
   hue?: number | null;
   monoParticles?: string;
 }
+
+/** 판정 결과(이쪽 → 상대) 미리보기 짝 */
+export const RESULTS: { value: string; rival: string; label: string }[] = [
+  { value: "hit", rival: "failed_defense", label: "히트" },
+  { value: "counter", rival: "failed_attack", label: "카운터" },
+  { value: "guarded", rival: "guard", label: "막힘(상대 방어)" },
+  { value: "opponent_dodge", rival: "dodge", label: "피해짐(상대 회피)" },
+  { value: "clash", rival: "clash", label: "상쇄" },
+  { value: "guard", rival: "guarded", label: "방어함" },
+  { value: "dodge", rival: "opponent_dodge", label: "회피함" },
+];
+
+/** 미리보기에서 단계 조건을 볼지와 가정할 판정 결과 */
+interface PreviewCond {
+  apply: boolean;
+  result: string;
+  /** self가 될 쪽(타임라인의 "내 카드가 쓴다/상대 카드가 쓴다") */
+  side: "me" | "opp";
+  set: (patch: Partial<Omit<PreviewCond, "set">>) => void;
+}
+
+export const usePreviewCond = create<PreviewCond>((set) => ({
+  apply: false,
+  result: "hit",
+  side: "me",
+  set: (patch) => set(patch),
+}));
 
 export interface Board {
   envelope: PlayEnvelope;
@@ -68,10 +98,68 @@ export function playSteps(steps: FxStep[], setup: PreviewSetup, speed: number): 
     toZone: zone(setup.toZone),
     hue: setup.hue,
     monoParticles: setup.monoParticles,
+    cond: usePreviewCond.getState().apply ? previewCond(setup.side) ?? undefined : undefined,
   };
   const moment = Math.max(0, -spanOf(steps).start);
   runSteps(steps, place, moment, speed, (ms) => ms / speed);
   return moment;
+}
+
+/** 지금 보드와 고른 판정 결과로 만든 조건 맥락. side: self가 될 쪽 */
+export function previewCond(side: "me" | "opp" = "me"): FxCondContext | null {
+  const b = board();
+  if (!b) return null;
+  const self = side === "me" ? b.me : b.rival;
+  return condContext(b.envelope, self, b.me, {
+    selfId: side === "me" ? b.mine : b.theirs,
+    rivalId: side === "me" ? b.theirs : b.mine,
+    result: usePreviewCond.getState().result,
+  });
+}
+
+/** 지금 보드에서 조건이 맞는지(확률은 빼고). 보드가 없으면 null */
+export function condNow(cond: FxCond | undefined, side: "me" | "opp" = "me"): boolean | null {
+  const ctx = previewCond(side);
+  if (!ctx) return null;
+  return condMet(cond ? { ...cond, chance: undefined } : cond, ctx);
+}
+
+/** 보드의 한쪽 패시브 상태를 켜고 끈다(조건 미리보기용). 바뀐 뒤 켜져 있으면 true */
+export function flipBoardState(who: "me" | "opp", key: string): boolean {
+  const b = board();
+  if (!b) return false;
+  const next = structuredClone(b.envelope);
+  const player = next.state.players[who === "me" ? b.me : b.rival]!;
+  const on = stateActive(player, key);
+  const states = { ...(player.passive_state ?? {}) } as Record<string, unknown>;
+  if (on) delete states[key];
+  else states[key] = { value: true };
+  player.passive_state = states as typeof player.passive_state;
+  usePlay.getState().setEnvelope(next);
+  return !on;
+}
+
+export function boardStateOn(who: "me" | "opp", key: string): boolean {
+  const b = board();
+  return !!b && stateActive(b.envelope.state.players[who === "me" ? b.me : b.rival], key);
+}
+
+/** 보드 양쪽에 있는 패시브 상태 키 */
+export function boardStateKeys(): string[] {
+  const b = board();
+  if (!b) return [];
+  const keys = new Set<string>();
+  for (const side of [b.me, b.rival]) for (const key of Object.keys(b.envelope.state.players[side]?.passive_state ?? {})) keys.add(key);
+  return [...keys].sort();
+}
+
+/** 보드 한쪽 체력·FP를 바꾼다 */
+export function setBoardStat(who: "me" | "opp", stat: "hp" | "fp", value: number) {
+  const b = board();
+  if (!b) return;
+  const next = structuredClone(b.envelope);
+  next.state.players[who === "me" ? b.me : b.rival]![stat] = value;
+  usePlay.getState().setEnvelope(next);
 }
 
 export function stopAll() {
@@ -97,7 +185,7 @@ function withMine(b: Board, code: string): PlayEnvelope {
 }
 
 /** 배틀 판정 이벤트로 실제 재생(카드 충돌·결과 표시까지). 할 수 없으면 이유를 돌려준다 */
-export function playJudged(code: string, result: "hit" | "counter" = "hit"): string | null {
+export function playJudged(code: string, result = "hit"): string | null {
   const b = board();
   if (!b?.mine || !b.theirs) return "양쪽 배틀 존에 카드가 있는 단계를 고르세요(위 픽스처 막대, 예: 20-battle)";
   send(withMine(b, code), [
@@ -106,7 +194,7 @@ export function playJudged(code: string, result: "hit" | "counter" = "hit"): str
       actor: "system",
       payload: {
         cards: { [b.me]: { card_code: code, card_instance_id: b.mine }, [b.rival]: { card_code: "", card_instance_id: b.theirs } },
-        result: { [b.me]: result, [b.rival]: result === "counter" ? "failed_attack" : "failed_defense" },
+        result: { [b.me]: result, [b.rival]: RESULTS.find((item) => item.value === result)?.rival ?? "failed_defense" },
       },
     },
   ]);

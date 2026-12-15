@@ -1,7 +1,8 @@
 import { later } from "../anim/fx";
-import { cardRectAnywhere, playBurst, playClip, playClaw, playCrawl, playProjectile, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
+import { cardRectAnywhere, playBurst, playCardMotion, playClip, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
 import type { Side } from "../protocol";
+import { condMet, type FxCondContext } from "./conditions";
 import type { FxAnchor, FxStep, Range } from "./types";
 
 /**
@@ -29,6 +30,8 @@ export interface FxPlace {
   /** 세트 색 순환: 숫자면 이 색, null이면 색 없이 monoParticles */
   hue?: number | null;
   monoParticles?: string;
+  /** 단계 조건(step.if)을 볼 판 정보. 없으면 조건을 보지 않는다(확률만) */
+  cond?: FxCondContext;
 }
 
 const vmin = () => Math.min(window.innerWidth, window.innerHeight) / 100;
@@ -197,6 +200,30 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
       );
       return hold;
     }
+    case "screen": {
+      const center = step.effect === "spotlight" || step.effect === "zoom" ? rectOf(step.at ?? "target", place) : null;
+      const total = playScreen(
+        {
+          effect: step.effect,
+          in: step.in,
+          ms: step.ms,
+          out: step.out,
+          strength: step.strength,
+          hue: place.hue ?? step.hue,
+          center,
+          radius: step.radius,
+          count: step.count,
+          gap: step.gap,
+          dark: step.dark,
+        },
+        speed,
+      );
+      return total ? hold : 0;
+    }
+    case "card": {
+      const id = step.at === "self" ? place.source : place.target;
+      return playCardMotion(id, step.effect, speed, { ms: step.ms, strength: step.strength, hue: place.hue ?? step.hue }) ? hold : 0;
+    }
   }
 }
 
@@ -206,6 +233,7 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
  */
 export function runSteps(steps: FxStep[], place: FxPlace, moment: number, speed: number, dur: (ms: number) => number) {
   for (const step of steps) {
+    if (!condMet(step.if, place.cond)) continue;
     const at = Math.max(0, moment + (step.t ?? 0) - leadOf(step));
     if (at <= 0) runStep(step, place, speed);
     else later(dur(at), () => runStep(step, place, speed));
@@ -216,6 +244,7 @@ export function runSteps(steps: FxStep[], place: FxPlace, moment: number, speed:
 export function runStepsNow(steps: FxStep[], place: FxPlace, speed: number, dur: (ms: number) => number): number {
   let wait = 0;
   for (const step of steps) {
+    if (!condMet(step.if, place.cond)) continue;
     const at = step.t ?? 0;
     if (at <= 0) wait = Math.max(wait, runStep(step, place, speed));
     else {

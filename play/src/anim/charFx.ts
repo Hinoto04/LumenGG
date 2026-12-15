@@ -1,6 +1,7 @@
 import type { BoardCard, PlayEnvelope, Side, VisibleCard } from "../protocol";
 import { cardRectAnywhere, playMissile, sideZoneRect } from "./boardFx";
 import { packAttachFx, packCardFx, packMoveRules } from "../fx/loader";
+import { condContext } from "../fx/conditions";
 import { runSteps, runStepsNow, type FxPlace } from "../fx/recipe";
 import type { FxStep, MoveMatch, MoveRule } from "../fx/types";
 
@@ -62,8 +63,10 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     if (!judged) continue;
     if (judged.when === "landed" && !LANDED.has(String(result[side] ?? ""))) continue;
     if (judged.replaceClash) staged = true;
-    const place = { field: fieldOf(ctx, side), source: cards[side]?.card_instance_id, target: cards[other(side)]?.card_instance_id };
-    runSteps(judged.steps, place, impact, ctx.speed, ctx.dur);
+    const source = cards[side]?.card_instance_id;
+    const target = cards[other(side)]?.card_instance_id;
+    const cond = condContext(ctx.envelope, side, ctx.me, { selfId: source, rivalId: target, result: String(result[side] ?? "") });
+    runSteps(judged.steps, { field: fieldOf(ctx, side), source, target, cond }, impact, ctx.speed, ctx.dur);
   }
   return staged;
 }
@@ -80,7 +83,9 @@ export function charHpChanged(ctx: FxContext, side: Side, payload: Record<string
   const hit = packCardFx(codeOf(found?.card))?.hit;
   if (hit) {
     if (hit.skipFirst && streak.count === 0) return 0;
-    return runStepsNow(hit.steps, { field: fieldOf(ctx, found?.side ?? other(side)), source: sourceId, target, index: streak.count }, ctx.speed, ctx.dur);
+    const by = found?.side ?? other(side);
+    const cond = condContext(ctx.envelope, by, ctx.me, { selfId: sourceId, rivalId: target, index: streak.count });
+    return runStepsNow(hit.steps, { field: fieldOf(ctx, by), source: sourceId, target, index: streak.count, cond }, ctx.speed, ctx.dur);
   }
   // 핀프의 효과 데미지(복서 건 100×2, 리니어 버스터, 아머 피어서 등): 파츠에서 미사일을 쏴 꽂는다
   if (found && found.side !== side && payload.source === "effect" && isFinf(ctx.envelope, found.side)) {
@@ -119,8 +124,10 @@ export function charFpChanged(ctx: FxContext, side: Side, payload: Record<string
   const found = findCard(ctx.envelope, payload.source_card_instance_id);
   const fpLoss = packCardFx(codeOf(found?.card))?.fpLoss;
   if (!fpLoss) return 0;
-  const place = { field: fieldOf(ctx, found?.side ?? other(side)), source: found?.card.instance_id, target: battleCardOf(ctx.envelope, side) };
-  return runStepsNow(fpLoss.steps, place, ctx.speed, ctx.dur);
+  const by = found?.side ?? other(side);
+  const target = battleCardOf(ctx.envelope, side);
+  const cond = condContext(ctx.envelope, by, ctx.me, { selfId: found?.card.instance_id, rivalId: target });
+  return runStepsNow(fpLoss.steps, { field: fieldOf(ctx, by), source: found?.card.instance_id, target, cond }, ctx.speed, ctx.dur);
 }
 
 interface Move {
@@ -152,6 +159,7 @@ export function charCardMoved(ctx: FxContext, move: Move, landing: number) {
     source: String(card.instance_id ?? ""),
     fromZone: { owner: from, zone: fromZone, field: fieldOf(ctx, from) },
     toZone: { owner: to, zone: toZone, field: fieldOf(ctx, to) },
+    cond: condContext(ctx.envelope, to, ctx.me, { selfId: String(card.instance_id ?? "") }),
   };
   const play = (steps: FxStep[], afterLanding?: boolean) => runSteps(steps, place, afterLanding ? landing : 0, ctx.speed, ctx.dur);
   const moved = packCardFx(codeOf(card))?.moved;
@@ -180,7 +188,8 @@ export function charCardAttached(ctx: FxContext, side: Side, payload: Record<str
   if (!attached) return 0;
   const hue = attached.cycle?.length ? attached.cycle[attachIndex++ % attached.cycle.length] : undefined;
   const host = payload.host_instance_id ? String(payload.host_instance_id) : undefined;
-  return runStepsNow(attached.steps, { field: fieldOf(ctx, side), source: host, hue, monoParticles: attached.monoParticles }, ctx.speed, ctx.dur);
+  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: host });
+  return runStepsNow(attached.steps, { field: fieldOf(ctx, side), source: host, hue, monoParticles: attached.monoParticles, cond }, ctx.speed, ctx.dur);
 }
 
 /** 콤보를 열었을 때: 연 카드의 comboOpen 연출(펜리르 스틱스 X자) */
@@ -188,7 +197,9 @@ export function charComboOpened(ctx: FxContext, side: Side, sourceId: unknown): 
   const found = findCard(ctx.envelope, sourceId);
   const comboOpen = packCardFx(codeOf(found?.card))?.comboOpen;
   if (!comboOpen) return 0;
-  return runStepsNow(comboOpen.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target: battleCardOf(ctx.envelope, other(side)) }, ctx.speed, ctx.dur);
+  const target = battleCardOf(ctx.envelope, other(side));
+  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: target });
+  return runStepsNow(comboOpen.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target, cond }, ctx.speed, ctx.dur);
 }
 
 /** 콤보로 쓴 카드: 그 카드의 combo 연출(제트 라이징 긁어 올리기) */
@@ -196,5 +207,7 @@ export function charComboCard(ctx: FxContext, side: Side, cardId: unknown): numb
   const found = findCard(ctx.envelope, cardId);
   const combo = packCardFx(codeOf(found?.card))?.combo;
   if (!combo) return 0;
-  return runStepsNow(combo.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target: battleCardOf(ctx.envelope, other(side)) }, ctx.speed, ctx.dur);
+  const target = battleCardOf(ctx.envelope, other(side));
+  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: target });
+  return runStepsNow(combo.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target, cond }, ctx.speed, ctx.dur);
 }

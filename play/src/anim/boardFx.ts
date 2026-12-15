@@ -1125,3 +1125,274 @@ export function playClip(options: ClipOptions, speed: number): number {
   remove(node, (start + total) * k + 80);
   return start + total;
 }
+// ---------------------------------------------------------------------------- 화면·카드 연출(묶음의 screen·card 단계)
+
+/** under: 그림·파티클 아래(어둡게·스포트라이트처럼 연출이 그 위에서 빛나게) / over: 맨 위(번쩍·색 반전·흑백) */
+const screenLayers: Partial<Record<"under" | "over", HTMLDivElement>> = {};
+
+function screenHost(over: boolean): HTMLDivElement {
+  const key = over ? "over" : "under";
+  const found = screenLayers[key];
+  if (found?.isConnected) return found;
+  const layer = document.createElement("div");
+  layer.className = `board-fx-screen ${over ? "is-over" : "is-under"}`;
+  layer.setAttribute("aria-hidden", "true");
+  document.body.appendChild(layer);
+  screenLayers[key] = layer;
+  return layer;
+}
+
+const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+
+/** 끝나면 스스로 빠지는 정리 목록 등록(clearBoardFx가 도중에 멈춘다) */
+function track(animation: Animation) {
+  const cancel = () => animation.cancel();
+  cleanups.push(cancel);
+  animation.addEventListener("finish", () => {
+    cleanups = cleanups.filter((fn) => fn !== cancel);
+  });
+}
+
+export interface ScreenOptions {
+  effect: string;
+  in?: number;
+  ms?: number;
+  out?: number;
+  strength?: number;
+  hue?: number | null;
+  /** spotlight·zoom 중심 */
+  center?: DOMRect | null;
+  radius?: number;
+  count?: number;
+  gap?: number;
+  dark?: boolean;
+}
+
+/** 효과마다 기본 [나타남, 유지, 사라짐, 세기] */
+export const SCREEN_DEFAULTS: Record<string, [number, number, number, number]> = {
+  dim: [180, 500, 320, 0.6],
+  flash: [40, 0, 280, 0.85],
+  blink: [0, 0, 0, 0.6],
+  tint: [140, 400, 320, 0.35],
+  vignette: [220, 600, 400, 0.8],
+  spotlight: [220, 700, 350, 0.75],
+  bars: [220, 900, 260, 0.6],
+  shake: [0, 380, 0, 0.5],
+  zoom: [160, 300, 280, 0.5],
+  gray: [160, 500, 320, 1],
+  blur: [160, 400, 300, 0.5],
+  invert: [20, 90, 140, 1],
+};
+
+/** 밝기가 크게 바뀌는 점멸은 초당 3번을 넘지 않게 한 주기를 이만큼 이상으로 둔다(WCAG 2.3.1) */
+export const SAFE_BLINK_MS = 340;
+
+/** 점멸의 한 주기(ms, ×1): 세기가 0.3을 넘으면 SAFE_BLINK_MS보다 짧게 못 한다 */
+export function blinkGap(gap: number | undefined, strength: number): number {
+  const value = Math.max(40, gap ?? 360);
+  return strength > 0.3 ? Math.max(SAFE_BLINK_MS, value) : value;
+}
+
+/** 화면 흔들림·당겨 보기를 함께 받을 것: 보드와 그 위 그림·파티클 층 */
+function stageNodes(): HTMLElement[] {
+  // .app 통째가 아니라 판(.board)과 카드가 날아가는 층만: 고정 위치 패널(연출 편집기 등)은 움직이지 않게
+  const list = [...document.querySelectorAll<HTMLElement>(".app > .board, .app > .fx-layer")];
+  if (!list.length) {
+    const app = document.querySelector<HTMLElement>(".app");
+    if (app) list.push(app);
+  }
+  for (const layer of Object.values(layers)) if (layer?.isConnected) list.push(layer);
+  const particles = document.querySelector<HTMLElement>(".fx-particles");
+  if (particles) list.push(particles);
+  return list;
+}
+
+/** 화면 전체 연출. 걸리는 시간(ms, ×1)을 돌려준다(그리지 않았으면 0) */
+export function playScreen(options: ScreenOptions, speed: number): number {
+  const base = SCREEN_DEFAULTS[options.effect];
+  if (!base) return 0;
+  const k = 1 / Math.max(speed, 0.05);
+  const fadeIn = Math.max(0, options.in ?? base[0]);
+  const hold = Math.max(0, options.ms ?? base[1]);
+  const fadeOut = Math.max(0, options.out ?? base[2]);
+  const strength = clamp01(options.strength ?? base[3]);
+  const hue = options.hue ?? null;
+  const total = Math.max(1, fadeIn + hold + fadeOut);
+  const light = (alpha: number) => (hue == null ? `rgba(255,255,255,${alpha})` : `hsla(${hue},100%,72%,${alpha})`);
+  const dark = (alpha: number) => (hue == null ? `rgba(0,0,0,${alpha})` : `hsla(${hue},70%,9%,${alpha})`);
+  const vmin = Math.min(window.innerWidth, window.innerHeight) / 100;
+  const envelope = (peak: number | string = 1, prop = "opacity", rest: number | string = 0): Keyframe[] => [
+    { [prop]: rest, offset: 0 },
+    { [prop]: peak, offset: fadeIn / total },
+    { [prop]: peak, offset: (fadeIn + hold) / total },
+    { [prop]: rest, offset: 1 },
+  ];
+  const overlay = (over: boolean, style: Partial<CSSStyleDeclaration>, frames: Keyframe[] = envelope(), duration = total) => {
+    const node = document.createElement("div");
+    node.className = "board-fx-screen-node";
+    Object.assign(node.style, { opacity: "0", ...style });
+    screenHost(over).appendChild(node);
+    nodes.push(node);
+    track(node.animate(frames, { duration: duration * k, fill: "forwards" }));
+    remove(node, duration * k + 60);
+    return node;
+  };
+  const centerPoint = () => {
+    const rect = options.center ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+    return { ...centerOf(rect), size: Math.max(rect.width, rect.height) };
+  };
+
+  switch (options.effect) {
+    case "dim":
+      overlay(false, { background: dark(strength) });
+      return total;
+    case "flash":
+      overlay(true, { background: light(strength) });
+      return total;
+    case "tint":
+      overlay(true, { background: hue == null ? `rgba(255,60,60,${strength * 0.6})` : `hsla(${hue},90%,55%,${strength * 0.6})` });
+      return total;
+    case "vignette":
+      overlay(false, { background: `radial-gradient(ellipse at center, transparent 42%, ${dark(strength)} 100%)` });
+      return total;
+    case "spotlight": {
+      const c = centerPoint();
+      const r = (c.size / 2) * (options.radius ?? 1.2);
+      overlay(false, { background: `radial-gradient(circle at ${c.x}px ${c.y}px, transparent ${r}px, ${dark(strength)} ${r * 1.7}px)` });
+      return total;
+    }
+    case "bars": {
+      const height = `${Math.round(strength * 16)}vh`;
+      for (const top of [true, false]) {
+        const out = top ? "0 -100%" : "0 100%";
+        overlay(false, { background: "#000", opacity: "1", height, inset: top ? "0 0 auto 0" : "auto 0 0 0", translate: out }, envelope("0 0", "translate", out));
+      }
+      return total;
+    }
+    case "gray":
+      overlay(true, { backdropFilter: `grayscale(${strength})` });
+      return total;
+    case "blur":
+      overlay(true, { backdropFilter: `blur(${(strength * 1.2 * vmin).toFixed(1)}px)` });
+      return total;
+    case "invert":
+      overlay(true, { backdropFilter: `invert(${strength})` });
+      return total;
+    case "blink": {
+      const count = Math.max(1, Math.min(12, Math.round(options.count ?? 3)));
+      const gap = blinkGap(options.gap, strength);
+      const color = options.dark ? dark(strength) : light(strength);
+      if (reducedMotion()) {
+        overlay(true, { background: color }, [{ opacity: 0 }, { opacity: 0.6, offset: 0.3 }, { opacity: 0 }], gap * 2);
+        return gap * 2;
+      }
+      const frames: Keyframe[] = [];
+      for (let i = 0; i < count; i++) {
+        frames.push({ opacity: 0, offset: i / count }, { opacity: 1, offset: (i + 0.2) / count }, { opacity: 0, offset: (i + 0.6) / count });
+      }
+      frames.push({ opacity: 0, offset: 1 });
+      overlay(!options.dark, { background: color }, frames, gap * count);
+      return gap * count;
+    }
+    case "shake": {
+      if (reducedMotion()) return 0;
+      const amp = strength * vmin * 2.2;
+      const steps = Math.max(4, Math.round(hold / 45));
+      const frames: Keyframe[] = [{ translate: "0px 0px" }];
+      for (let i = 1; i < steps; i++) {
+        const fall = 1 - i / steps;
+        frames.push({ translate: `${((Math.random() - 0.5) * 2 * amp * fall).toFixed(1)}px ${((Math.random() - 0.5) * 2 * amp * fall).toFixed(1)}px` });
+      }
+      frames.push({ translate: "0px 0px" });
+      const duration = Math.max(60, hold) * k;
+      for (const node of stageNodes()) track(node.animate(frames, { duration, composite: "add" }));
+      return Math.max(60, hold);
+    }
+    case "zoom": {
+      if (reducedMotion()) return 0;
+      const c = centerPoint();
+      const origin = `${c.x}px ${c.y}px`;
+      const peak = `${1 + strength * 0.25}`;
+      const frames = envelope(peak, "scale", "1").map((frame) => ({ ...frame, transformOrigin: origin, easing: "cubic-bezier(.3,0,.2,1)" }));
+      for (const node of stageNodes()) track(node.animate(frames, { duration: total * k }));
+      return total;
+    }
+  }
+  return 0;
+}
+
+function cardNode(instanceId: string | undefined): HTMLElement | null {
+  if (!instanceId) return null;
+  for (const element of document.querySelectorAll<HTMLElement>(`[data-instance-id="${CSS.escape(instanceId)}"]`)) {
+    if (element.closest(".move-layer, .fx-layer")) continue;
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 4 && rect.height > 4) return element;
+  }
+  return null;
+}
+
+/** 효과마다 기본 길이(ms, ×1) */
+export const CARD_MOTION_MS: Record<string, number> = { shake: 420, flash: 380, glow: 900, pulse: 600, float: 900, dark: 900, spin: 600, squash: 450 };
+
+/** 카드 하나를 움직인다(흔들기·번쩍·빛 테두리 등). 카드를 못 찾으면 false */
+export function playCardMotion(instanceId: string | undefined, effect: string, speed: number, options: { ms?: number; strength?: number; hue?: number | null } = {}): boolean {
+  const element = cardNode(instanceId);
+  if (!element || !(effect in CARD_MOTION_MS)) return false;
+  const k = 1 / Math.max(speed, 0.05);
+  const s = Math.max(0, options.strength ?? 1);
+  const duration = Math.max(60, options.ms ?? CARD_MOTION_MS[effect]) * k;
+  const glowColor = options.hue == null ? "rgba(255,236,160,0.95)" : `hsla(${options.hue},100%,65%,0.95)`;
+  const still = reducedMotion();
+  let frames: Keyframe[];
+  let add = true;
+  switch (effect) {
+    case "shake": {
+      if (still) return true;
+      const a = 7 * s;
+      frames = [0, a, -a, a * 0.7, -a * 0.6, a * 0.3, 0].map((x, i) => ({ translate: `${x}px ${i % 2 ? -a * 0.25 : 0}px` }));
+      break;
+    }
+    case "flash":
+      add = false;
+      frames = [{ filter: "brightness(1)" }, { filter: `brightness(${1 + 2.4 * s})`, offset: 0.25 }, { filter: "brightness(1)" }];
+      break;
+    case "dark":
+      add = false;
+      frames = [{ filter: "brightness(1)" }, { filter: `brightness(${Math.max(0.1, 1 - 0.7 * s)})`, offset: 0.3 }, { filter: `brightness(${Math.max(0.1, 1 - 0.7 * s)})`, offset: 0.7 }, { filter: "brightness(1)" }];
+      break;
+    case "glow":
+      add = false;
+      frames = [
+        { filter: `drop-shadow(0 0 0px ${glowColor})` },
+        { filter: `drop-shadow(0 0 ${Math.round(16 * s)}px ${glowColor}) brightness(${1 + 0.3 * s})`, offset: 0.35 },
+        { filter: `drop-shadow(0 0 0px ${glowColor})` },
+      ];
+      break;
+    case "pulse":
+      if (still) return true;
+      frames = [{ scale: "1" }, { scale: `${1 + 0.15 * s}`, offset: 0.25 }, { scale: "1", offset: 0.5 }, { scale: `${1 + 0.07 * s}`, offset: 0.72 }, { scale: "1" }];
+      break;
+    case "float":
+      if (still) return true;
+      frames = [{ translate: "0px 0px" }, { translate: `0px ${-14 * s}px`, offset: 0.35, easing: "ease-in-out" }, { translate: `0px ${-14 * s}px`, offset: 0.6, easing: "ease-in" }, { translate: "0px 0px" }];
+      break;
+    case "spin":
+      if (still) return true;
+      frames = [{ rotate: "0deg", easing: "cubic-bezier(.5,0,.3,1)" }, { rotate: `${360 * Math.max(1, Math.round(s))}deg` }];
+      break;
+    case "squash":
+      if (still) return true;
+      frames = [
+        { scale: "1 1" },
+        { scale: `${1 + 0.2 * s} ${1 - 0.25 * s}`, offset: 0.25 },
+        { scale: `${1 - 0.1 * s} ${1 + 0.12 * s}`, offset: 0.55 },
+        { scale: "1 1" },
+      ];
+      break;
+    default:
+      return false;
+  }
+  track(element.animate(frames, { duration, easing: "ease-out", composite: add ? "add" : "replace" }));
+  return true;
+}
