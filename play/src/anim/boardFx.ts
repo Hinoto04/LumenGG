@@ -88,8 +88,48 @@ function remove(node: HTMLElement, ms: number) {
   at(ms, () => node.remove());
 }
 
+// ---------------------------------------------------------------------------- 상대 몸(명치)
+
+/**
+ * 상대 플레이어를 맞히는 연출의 과녁: 그 플레이어의 손패 쪽(명치). 카드 데미지 타격과 같은 자리를 친다.
+ * 카드 id 대신 bodyId(쪽)을 넘기면 카드 자리를 찾는 함수들이 이 자리를 돌려준다.
+ */
+const BODY = "@body:";
+export const bodyId = (side: string) => `${BODY}${side}`;
+const bodySide = (id: string | undefined) => (id && id.startsWith(BODY) ? id.slice(BODY.length) : null);
+
+/** 그 쪽 손패 자리(상대 손패 줄, 내 손패면 카드 묶음) */
+export function handTarget(side: string): HTMLElement | null {
+  const zones = [...document.querySelectorAll<HTMLElement>(`[data-drop-owner="${side}"][data-drop-zone="hand"]`)].filter(
+    (element) => element.getBoundingClientRect().width > 0 && !element.closest(".fx-layer, .move-layer, .stat-layer"),
+  );
+  const zone = zones[0];
+  if (!zone) return null;
+  const cards = zone.querySelector<HTMLElement>(".hand-cards");
+  return cards && cards.getBoundingClientRect().width > 0 ? cards : zone;
+}
+
+/**
+ * 명치 자리: 손패 가운데에 카드 한 장 크기로 놓은 사각형. 상대 손패처럼 화면 위로 반쯤 나가 있으면
+ * 보이는 가장자리 쪽으로 당겨 넣는다(연출이 화면 밖에 그려지지 않게).
+ */
+export function bodyRect(side: string): DOMRect | null {
+  const hand = handTarget(side);
+  if (!hand) return null;
+  const rect = hand.getBoundingClientRect();
+  const sample = document.querySelector<HTMLElement>(".battle-zone .card")?.getBoundingClientRect();
+  const h = sample && sample.height > 4 ? sample.height : (Math.min(window.innerWidth, window.innerHeight) / 100) * 12;
+  const w = sample && sample.width > 4 ? sample.width : h * 0.72;
+  const cx = rect.left + rect.width / 2;
+  const margin = h * 0.3;
+  const cy = Math.min(window.innerHeight - margin, Math.max(margin, rect.top + rect.height / 2));
+  return new DOMRect(cx - w / 2, cy - h / 2, w, h);
+}
+
 function cardRect(instanceId: string | undefined): DOMRect | null {
   if (!instanceId) return null;
+  const bodyOf = bodySide(instanceId);
+  if (bodyOf) return bodyRect(bodyOf);
   const element = document.querySelector<HTMLElement>(`.battle-zone [data-instance-id="${CSS.escape(instanceId)}"]`);
   const rect = element?.getBoundingClientRect();
   return rect && rect.width > 0 && rect.height > 0 ? rect : null;
@@ -97,6 +137,8 @@ function cardRect(instanceId: string | undefined): DOMRect | null {
 
 function cardElement(instanceId: string | undefined): HTMLElement | null {
   if (!instanceId) return null;
+  const bodyOf = bodySide(instanceId);
+  if (bodyOf) return handTarget(bodyOf);
   return document.querySelector<HTMLElement>(`.battle-zone [data-instance-id="${CSS.escape(instanceId)}"]`);
 }
 
@@ -662,6 +704,8 @@ export function cardRectAnywhere(instanceId: string | undefined): DOMRect | null
 
 function anyCardRect(instanceId: string | undefined): DOMRect | null {
   if (!instanceId) return null;
+  const bodyOf = bodySide(instanceId);
+  if (bodyOf) return bodyRect(bodyOf);
   for (const element of document.querySelectorAll<HTMLElement>(`.field [data-instance-id="${CSS.escape(instanceId)}"]`)) {
     const rect = element.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) return rect;
@@ -1326,6 +1370,8 @@ export function playScreen(options: ScreenOptions, speed: number): number {
 
 function cardNode(instanceId: string | undefined): HTMLElement | null {
   if (!instanceId) return null;
+  const bodyOf = bodySide(instanceId);
+  if (bodyOf) return handTarget(bodyOf);
   for (const element of document.querySelectorAll<HTMLElement>(`[data-instance-id="${CSS.escape(instanceId)}"]`)) {
     if (element.closest(".move-layer, .fx-layer")) continue;
     const rect = element.getBoundingClientRect();

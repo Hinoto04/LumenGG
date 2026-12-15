@@ -1,5 +1,5 @@
 import { burst } from "./particles";
-import { playDodgeWind } from "./boardFx";
+import { handTarget, playDodgeWind, playScreen } from "./boardFx";
 import type { Side } from "../protocol";
 import { playSound, type SoundName } from "../sound/sfx";
 
@@ -416,7 +416,7 @@ export function playReady(ids: (string | undefined)[], speed: number) {
 export interface Strike {
   impact: number;
   total: number;
-  /** 맞은 자리(숫자를 띄울 곳). 맞을 카드가 없으면 상대 배틀 존 */
+  /** 부딪힌 점(숫자를 띄울 곳, 크기 0) */
   rect: DOMRect | null;
 }
 
@@ -432,13 +432,30 @@ function boardCard(instanceId: string): HTMLElement | null {
 }
 
 /** 그 쪽 배틀 존에서 맞을 카드(맨 위에 보이는 카드), 없으면 배틀 존 자리 */
-export function battleTarget(side: Side, preferId?: string): HTMLElement | null {
+function battleTarget(side: Side, preferId?: string): HTMLElement | null {
   const preferred = preferId ? cardElement(preferId) : null;
   if (preferred?.closest(`.battle-zone[data-drop-owner="${side}"]`) && preferred.getBoundingClientRect().width) return preferred;
   const zone = document.querySelector<HTMLElement>(`.battle-zone[data-drop-owner="${side}"]`);
   if (!zone) return null;
   const cards = [...zone.querySelectorAll<HTMLElement>("[data-instance-id]")].filter((element) => element.getBoundingClientRect().width > 0);
   return cards[cards.length - 1] ?? (zone.getBoundingClientRect().width ? zone : null);
+}
+
+/** 맞은 손패: 하얗게 번쩍이며 흔들린다(배틀 카드와 달리 흑백으로 남지 않는다). strong이면 크게 */
+function handStruck(element: HTMLElement, duration: number, strong: boolean) {
+  const amp = strong ? 12 : 6;
+  run(
+    element,
+    [
+      { translate: "0px 0px", filter: "brightness(1)" },
+      { translate: px(amp, -amp / 2), filter: "brightness(2)", offset: 0.12 },
+      { translate: px(-amp, amp / 2), filter: "brightness(1.5)", offset: 0.3 },
+      { translate: px(amp / 2, -amp / 3), filter: "brightness(1.2)", offset: 0.5 },
+      { translate: px(-amp / 3, 0), offset: 0.7 },
+      { translate: "0px 0px", filter: "brightness(1)" },
+    ],
+    duration * (strong ? 0.6 : 0.45),
+  );
 }
 
 /** 마무리 타격의 슬로 모션: 숨 고르기, 느린 접근, 부딪힘, 되돌아옴(×1, ms) */
@@ -457,11 +474,13 @@ export function playStrike(
   attackerId: string,
   targetSide: Side,
   speed: number,
-  options: { targetId?: string; strong?: boolean; final?: boolean; quiet?: boolean } = {},
+  options: { strong?: boolean; final?: boolean; quiet?: boolean } = {},
 ): Strike | null {
   if (typeof document === "undefined") return null;
   const attacker = boardCard(attackerId);
-  const target = battleTarget(targetSide, options.targetId);
+  // 상대 플레이어 쪽(손패)을 친다. 손패 자리를 못 찾으면 배틀 존
+  const hand = handTarget(targetSide);
+  const target = hand ?? battleTarget(targetSide);
   if (!attacker) return null;
   const scale = 1 / Math.max(speed, 1);
   const strong = !!options.strong || !!options.final;
@@ -522,7 +541,10 @@ export function playStrike(
         angle: sparkAngle,
         spread: 150,
       });
-      if (target && target.matches("[data-instance-id]")) struck(target, CLASH_MS * scale, strong);
+      if (hand) handStruck(hand, CLASH_MS * scale, strong);
+      else if (target && target.matches("[data-instance-id]")) struck(target, CLASH_MS * scale, strong);
+      // 센 타격(500 이상)은 보드도 짧게 흔들린다. 마무리는 마무리 화면이 흔든다.
+      if (strong && !options.final) playScreen({ effect: "shake", ms: 260, strength: 0.45 }, speed);
     }, realImpact),
   );
   // 돌진이 끝나면 들어 올린 카드를 내려놓는다(맞은 카드의 흑백은 남는다).
@@ -533,5 +555,6 @@ export function playStrike(
       lifted = lifted.filter((node) => !raised.includes(node));
     }, realTotal + 30),
   );
-  return { impact, total, rect: target?.getBoundingClientRect() ?? null };
+  // 숫자는 부딪힌 점(접점)에서 나온다
+  return { impact, total, rect: new DOMRect(contact.x, contact.y, 0, 0) };
 }

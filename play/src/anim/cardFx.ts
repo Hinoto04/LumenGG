@@ -105,11 +105,14 @@ export function ultimateHitCheck(
   me: Side,
   delay: number,
   dur: (ms: number) => number,
+  /** 이 쪽만 본다(데미지 때 타격하는 쪽마다 따로 부를 때) */
+  onlySide?: Side,
 ): number {
   const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
   const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
   const order = envelope.state.priority_player === "p2" ? (["p2", "p1"] as const) : (["p1", "p2"] as const);
   for (const side of order) {
+    if (onlySide && side !== onlySide) continue;
     if (!LANDED.has(String(result[side] ?? ""))) continue;
     const id = cards[side]?.card_instance_id;
     const card = envelope.state.players[side]?.zones.battle.find((item) => !item.hidden && item.instance_id === id) as VisibleCard | undefined;
@@ -172,10 +175,12 @@ export function executionCheck(
   me: Side,
   delay: number,
   dur: (ms: number) => number,
+  onlySide?: Side,
 ): number {
   const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
   const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
   for (const side of ["p1", "p2"] as const) {
+    if (onlySide && side !== onlySide) continue;
     if (String(cards[side]?.card_code ?? "").toUpperCase() !== EXECUTION_CODE) continue;
     if (result[side] !== "hit" && result[side] !== "counter") continue;
     const self = envelope.state.players[side];

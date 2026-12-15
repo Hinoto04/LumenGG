@@ -24,7 +24,7 @@ import {
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
 import { ensureFxPacks } from "../fx/loader";
-import { charCardAttached, charCardMoved, charComboCard, charComboOpened, charFpChanged, charHpChanged, charJudged, type FxContext } from "./charFx";
+import { charCardAttached, charCardMoved, charComboCard, charComboOpened, charFpChanged, charHpChanged, charJudged, judgedReplacesClash, type FxContext } from "./charFx";
 import {
   BEAM_MS,
   DART_MS,
@@ -44,13 +44,15 @@ import {
   playPawStamp,
   playRibbonToReady,
   playScreen,
+  bodyId,
+  bodyRect,
   playShatter,
   RIBBON_MS,
 } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat } from "./stats";
 import { playCardShatter } from "./shatter";
-import { battleTarget, CLASH_MS, clashPlan, clearClash, playClash, playReady, playStrike, settleClash } from "./clash";
+import { CLASH_MS, clashPlan, clearClash, playClash, playReady, playStrike, settleClash } from "./clash";
 import { clearFinish, FINISH_MS, finishWord, playFinish } from "./finish";
 import { soundForEvent } from "../sound/events";
 import { plainMarkup } from "../markup";
@@ -85,6 +87,8 @@ const cardDamage = new Map<string, number>();
  * 판정 시점에 데미지 이벤트가 이미 대기열에 있으면 여기에 넣고, 데미지 이벤트에서 꺼내 타격한다.
  */
 const deferredStrikes = new Set<string>();
+/** 미룬 타격이 부딪힐 때 낼 판정 연출·컷인(카드 id → 부딪히는 시각(ms ×1)을 받아 컷인 길이를 돌려준다) */
+const strikeHooks = new Map<string, (at: number) => number>();
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -118,6 +122,7 @@ export function resetPlayback(envelope: PlayEnvelope | null) {
   running = false;
   cardDamage.clear();
   deferredStrikes.clear();
+  strikeHooks.clear();
   clearFinish();
   clearFx();
   clearMoves();
@@ -517,6 +522,10 @@ const HIT_STEP_FAST_MS = 100;
 const HIT_STEP_RUSH_MS = 60;
 /** 연타 중인 쪽과 몇 번째인지(숫자 시작 자리를 흩는 데 쓴다) */
 let hpRun: { side: string; index: number } = { side: "", index: 0 };
+/** 연타 중 마지막 타격이 부딪힌 점(다음 대의 숫자도 거기서 나온다) */
+let strikePoint: DOMRect | null = null;
+/** 타격이 세게(크게 흔들리고 초상에 충격파) 들어가는 데미지 */
+const STRONG_STRIKE = 500;
 
 /** 재생기가 연출하는 이벤트. 나머지(damage_dealt 같은 기록)는 시간이 들지 않으므로 연타 판단에서 건너뛴다 */
 const ANIMATED_EVENTS = new Set([
@@ -798,6 +807,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
 
     case "battle_judged": {
       // 1) 판정 속도(FP 반영)를 카드에 보여 주고, 2) 잠시 뒤 두 카드가 돌진하는 연출을 한다.
+      // 앞 배틀에서 미뤄 두고 데미지가 오지 않은 타격은 버린다.
+      deferredStrikes.clear();
+      strikeHooks.clear();
       const showedSpeed = applyStatEvent(envelope, event.type, payload);
       const plan = clashPlan((payload.result ?? {}) as Partial<Record<Side, string>>);
       const shownPause = showedSpeed ? 700 : 150;
@@ -807,7 +819,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (pierce) {
         pierceMs = pierce.kind === "dart" ? DART_MS : NEEDLE_MS;
         later(dur(shownPause), () => {
-          (pierce.kind === "dart" ? playDart : playNeedles)(pierce.from, pierce.to, speed);
+          // 방어를 뚫고 상대 몸(손패 쪽, 명치)에 꽂힌다
+          const pierced = (payload.cards as Partial<Record<Side, { card_instance_id?: string }>> | undefined)?.p1?.card_instance_id === pierce.to ? "p1" : "p2";
+          (pierce.kind === "dart" ? playDart : playNeedles)(pierce.from, bodyId(pierced), speed);
         });
       }
       // 타오: 패왕포효권 -동-이 들어가면 돌진 전에 빔을 쏜다. 손 판정 적중의 젤리, -발- 방어의 젤리 두 손은 부딪히는 순간.
@@ -817,21 +831,22 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const otherOf = (side: Side) => (side === "p1" ? "p2" : "p1") as Side;
       if (beam && !pierce) {
         pierceMs = BEAM_MS;
-        later(dur(shownPause), () => playBeam(beam.own, beam.other, fieldOf(otherOf(beam.side)), speed));
+        later(dur(shownPause), () => playBeam(beam.own, bodyId(otherOf(beam.side)), fieldOf(otherOf(beam.side)), speed));
       }
       const pause = shownPause + pierceMs;
       // 공격 얼티밋 적중, 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 하나만 띄운다.
       const impact = pause + CLASH_MS * 0.45;
       for (const item of tao) {
-        if (item.kind === "paw") later(dur(impact), () => playPawStamp(item.other, fieldOf(otherOf(item.side)), speed));
+        if (item.kind === "paw") later(dur(impact), () => playPawStamp(bodyId(otherOf(item.side)), fieldOf(otherOf(item.side)), speed));
         if (item.kind === "foot") later(dur(impact), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
       }
-      // 캐릭터 연출 묶음(fx/packs)의 판정 연출(별똥별·번개·발톱 등)
-      const charStaged = plan && cardFx ? charJudged(fxContext, payload, impact) : false;
+      // 캐릭터 연출 묶음(fx/packs)의 판정 연출(별똥별·번개·발톱 등). 돌진을 대신하는 연출이면 돌진하지 않는다.
+      const charStaged = plan && cardFx ? judgedReplacesClash(payload) : false;
       let deferred = false;
+      let finisher = 0;
+      const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
+      const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
       if (plan) {
-        const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
-        const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
         // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
         const quiet = speed >= 4;
         // 기술 연출(빔·다트·젤리·발톱·눈보라 등)이 맞히는 장면을 대신하면 카드끼리 부딪히는 돌진은 하지 않고 결과만 보인다.
@@ -840,7 +855,20 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         const strikers = !still && speed < 4 ? battleDamageAhead(plan.kind, ids) : [];
         if (strikers.length) {
           deferred = true;
-          for (const id of strikers) deferredStrikes.add(id);
+          for (const id of strikers) {
+            deferredStrikes.add(id);
+            // 그 카드의 판정 연출(fx/packs)과 공격 얼티밋·이단처형 컷인도 그 카드가 타격하는 순간에 낸다.
+            const side = (ids.p1 === id ? "p1" : "p2") as Side;
+            strikeHooks.set(id, (at: number) => {
+              if (!cardFx) return 0;
+              charJudged(fxContext, payload, at, side);
+              return ultimateHitCheck(envelope, payload, me, at, dur, side) || executionCheck(envelope, payload, me, at, dur, side);
+            });
+          }
+          // 타격하지 않는 쪽의 판정 연출은 판정 때 낸다
+          for (const side of ["p1", "p2"] as const) {
+            if (cardFx && !strikers.includes(String(ids[side] ?? ""))) charJudged(fxContext, payload, impact, side);
+          }
           if (plan.kind === "clash") {
             // 상쇄는 가운데에서 부딪혀 튕겨 나는 판정 장면이다. 데미지 차이는 이긴 쪽이 이어서 타격한다.
             later(dur(pause), () => playClash(plan, ids, speed, quiet, false));
@@ -849,15 +877,12 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
             later(dur(pause), () => playReady(strikers, speed));
           }
         } else {
+          if (cardFx) charJudged(fxContext, payload, impact);
           later(dur(pause), () => playClash(plan, ids, speed, quiet, still));
           later(dur(pause + CLASH_MS), settleClash);
+          finisher = cardFx ? ultimateHitCheck(envelope, payload, me, impact, dur) || executionCheck(envelope, payload, me, impact, dur) : 0;
         }
       }
-      const finisher =
-        plan && cardFx
-          ? ultimateHitCheck(envelope, payload, me, impact, dur) ||
-            executionCheck(envelope, payload, me, impact, dur)
-          : 0;
       const clashMs = plan ? (deferred && plan.kind !== "clash" ? CLASH_MS * 0.6 : CLASH_MS + 250) : 400;
       return { envelope, ms: pause + clashMs + (finisher ? finisher * 0.6 : 0) };
     }
@@ -891,13 +916,26 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (amount < 0 && sourceId && STRIKE_SOURCES.has(source) && speed < 4 && (spread === 0 || finish)) {
         const battleSource = source === "battle" || source === "clash";
         if (!battleSource || deferredStrikes.has(sourceId)) {
-          strike = playStrike(sourceId, actor, speed, { final: !!finish, strong: lost >= 1000 });
+          strike = playStrike(sourceId, actor, speed, { final: !!finish, strong: lost >= STRONG_STRIKE });
         }
         deferredStrikes.delete(sourceId);
       }
-      // 판정 때 이미 맞혔거나 연타의 다음 대면 맞은 카드 자리에서 바로 숫자를 띄운다.
+      // 미뤄 둔 판정 연출(fx/packs)·얼티밋 컷인을 타격이 부딪히는 순간에 낸다
+      let hookMs = 0;
+      const hook = sourceId ? strikeHooks.get(sourceId) : undefined;
+      if (hook && amount < 0) {
+        strikeHooks.delete(sourceId);
+        const cut = hook(strike ? strike.impact : 0);
+        if (cut) hookMs = (strike ? strike.impact : 0) + cut * 0.6;
+      }
+      // 연타의 다음 대는 앞 타격이 부딪힌 점에서, 판정 연출이 이미 맞힌 데미지는 맞은 몸(명치) 자리에서 바로 숫자를 띄운다.
+      if (strike) strikePoint = strike.rect;
+      else if (spread === 0) strikePoint = null;
       const struckAt =
-        strike?.rect ?? (amount < 0 && STRIKE_SOURCES.has(source) && speed < 4 ? battleTarget(actor)?.getBoundingClientRect() ?? null : null);
+        strike?.rect ??
+        (amount < 0 && STRIKE_SOURCES.has(source) && speed < 4
+          ? (spread > 0 ? strikePoint : null) ?? bodyRect(actor)
+          : null);
       const impactDelay = strike ? dur(strike.impact) : 0;
       if (finish) {
         // 마무리: 숫자를 띄우지 않는다. 부딪히는 순간 체력이 0이 되고 화면이 바뀌며 글자가 나온다.
@@ -915,7 +953,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         flyStat({ side: actor, kind: "hp", before, after: players[actor].hp, sourceId: null, at: struckAt ?? new DOMRect(), speed, delay: dur(lead), silent: true });
         later(dur(lead), () => playFinish(word, speed));
         hpRun = { side: "", index: 0 };
-        return { envelope, ms: Math.max(lead + FINISH_MS * 0.8, hitFx) };
+        return { envelope, ms: Math.max(lead + FINISH_MS * 0.8, hitFx, hookMs) };
       }
       // 원인 카드 자리에서 숫자를 크게 띄워 체력으로 날려 보낸다(anim/stats.ts). 원인을 모르면 초상 위에 띄운다.
       const arrive = flyStat({
@@ -929,15 +967,15 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         at: struckAt,
         delay: impactDelay,
       });
-      // 숫자가 체력에 닿는 순간: 회복이면 게이지에서 빛이 피어오르고, 1000 이상 한 방이면 초상에서 충격파
+      // 숫자가 체력에 닿는 순간: 회복이면 게이지에서 빛이 피어오르고, 1000 이상(타격이면 500 이상) 한 방이면 초상에서 충격파
       if (speed < 4 && !repeat && spread === 0) {
         const delay = arrive * Math.max(speed, 1);
         if (players[actor].hp > before) playHeal(actor, speed, delay);
-        else if (lost >= 1000) playHeavyHit(actor, speed, delay);
+        else if (lost >= (strike ? STRONG_STRIKE : 1000)) playHeavyHit(actor, speed, delay);
       }
       // 연타의 첫 대는 타격이 부딪힐 때까지 기다린 뒤 다음 숫자로 넘어간다.
       if (arrive && repeat) return { envelope, ms: (strike ? strike.impact : 0) + (spread >= 12 ? HIT_STEP_RUSH_MS : spread >= 6 ? HIT_STEP_FAST_MS : HIT_STEP_MS) };
-      if (arrive) return { envelope, ms: Math.max(arrive + 350, hitFx, strike ? strike.total + 100 : 0) };
+      if (arrive) return { envelope, ms: Math.max(arrive + 350, hitFx, strike ? strike.total + 100 : 0, hookMs) };
       addFloat({ side: actor, text: String(Math.abs(amount)), tone: amount < 0 ? "damage" : "heal" });
       if (amount < 0) shake(actor);
       return { envelope, ms: 650 };
@@ -976,8 +1014,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 패왕포효권 -동- ①(방어되면 브레이크하고 500): 빔을 쏜 뒤에 브레이크 이동이 이어진다.
       if (cardFx && payload.ability_id === TAO_BEAM_ABILITY && (actor === "p1" || actor === "p2")) {
         const other = actor === "p1" ? "p2" : "p1";
-        const target = players[other]?.zones.battle?.find((item) => !item.hidden);
-        if (playBeam(String(payload.card_instance_id ?? ""), target?.instance_id, actor === me ? "opp" : "me", speed)) {
+        // 방어당해도 500 데미지가 상대 몸(명치)에 들어간다
+        if (playBeam(String(payload.card_instance_id ?? ""), bodyId(other), actor === me ? "opp" : "me", speed)) {
           return { envelope, ms: BEAM_MS + 250 };
         }
       }
@@ -1040,7 +1078,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       comboHit(actor, actor === me, card);
       // 패왕포효권 -동-을 콤보로 쓰면 빔
       const comboBeam = cardFx ? taoComboBeam(envelope, actor, payload.card_instance_id) : null;
-      if (comboBeam && playBeam(comboBeam.own, comboBeam.other, actor === me ? "opp" : "me", speed)) {
+      if (comboBeam && playBeam(comboBeam.own, bodyId(actor === "p1" ? "p2" : "p1"), actor === me ? "opp" : "me", speed)) {
         return { envelope, ms: Math.max(base, BEAM_MS + 200) };
       }
       // 콤보로 쓴 카드의 연출(제트 라이징 긁어 올리기 등, fx/packs)

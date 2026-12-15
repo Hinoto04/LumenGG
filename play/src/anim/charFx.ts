@@ -1,5 +1,5 @@
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard } from "../protocol";
-import { cardRectAnywhere, playMissile, sideZoneRect } from "./boardFx";
+import { bodyId, cardRectAnywhere, playMissile, sideZoneRect } from "./boardFx";
 import { packAttachFx, packCardFx, packMoveRules } from "../fx/loader";
 import { condContext } from "../fx/conditions";
 import { runSteps, runStepsNow, type FxPlace } from "../fx/recipe";
@@ -70,21 +70,36 @@ function battleCardOf(envelope: PlayEnvelope, side: Side): string | undefined {
 }
 
 /** 배틀 판정: 부딪히는 순간(impact, ms ×1)에 낼 연출을 예약한다. 돌진 대신 이 연출로 맞히면 true */
-export function charJudged(ctx: FxContext, payload: Record<string, unknown>, impact: number): boolean {
+export function charJudged(ctx: FxContext, payload: Record<string, unknown>, impact: number, onlySide?: Side): boolean {
   let staged = false;
   const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string; card_instance_id?: string }>>;
   const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
   for (const side of ["p1", "p2"] as const) {
+    if (onlySide && side !== onlySide) continue;
     const judged = packCardFx(String(cards[side]?.card_code ?? ""))?.judged;
     if (!judged) continue;
     if (judged.when === "landed" && !LANDED.has(String(result[side] ?? ""))) continue;
     if (judged.replaceClash) staged = true;
     const source = cards[side]?.card_instance_id;
-    const target = cards[other(side)]?.card_instance_id;
-    const cond = condContext(ctx.envelope, side, ctx.me, { selfId: source, rivalId: target, result: String(result[side] ?? ""), ...damageAhead(ctx, other(side)) });
+    const rivalCard = cards[other(side)]?.card_instance_id;
+    // 상대에게 들어간 판정(히트·카운터)의 연출은 상대 배틀 카드가 아니라 상대 몸(손패 쪽, 명치)을 친다.
+    // 방어·회피 같은 다른 판정은 상대 카드를 겨눈다.
+    const target = LANDED.has(String(result[side] ?? "")) ? bodyId(other(side)) : rivalCard;
+    const cond = condContext(ctx.envelope, side, ctx.me, { selfId: source, rivalId: rivalCard, result: String(result[side] ?? ""), ...damageAhead(ctx, other(side)) });
     runSteps(judged.steps, { field: fieldOf(ctx, side), source, target, cond }, impact, ctx.speed, ctx.dur);
   }
   return staged;
+}
+
+/** 판정 연출이 카드 돌진을 대신하는지(replaceClash). 그리지 않고 보기만 한다 */
+export function judgedReplacesClash(payload: Record<string, unknown>): boolean {
+  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string }>>;
+  const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
+  return (["p1", "p2"] as const).some((side) => {
+    const judged = packCardFx(String(cards[side]?.card_code ?? ""))?.judged;
+    if (!judged?.replaceClash) return false;
+    return judged.when !== "landed" || LANDED.has(String(result[side] ?? ""));
+  });
 }
 
 /** 체력 변화: 원인 카드의 hit 연출(폭우참 깃털, 스핀 드릴, 럴러바이 거미 등). 다음 이벤트가 기다릴 시간(ms ×1), 없으면 0 */
@@ -95,14 +110,16 @@ export function charHpChanged(ctx: FxContext, side: Side, payload: Record<string
   const found = findCard(ctx.envelope, sourceId);
   streak = streak.id === sourceId ? { id: sourceId, count: streak.count + 1 } : { id: sourceId, count: 0 };
   moveStreak = { rule: null, count: 0 };
-  const target = battleCardOf(ctx.envelope, side);
+  const rivalCard = battleCardOf(ctx.envelope, side);
+  // 데미지 연출은 맞은 플레이어의 몸(손패 쪽, 명치)에 꽂힌다
+  const target = bodyId(side);
   const hit = packCardFx(codeOf(found?.card))?.hit;
   if (hit) {
     if (hit.skipFirst && streak.count === 0) return 0;
     const by = found?.side ?? other(side);
     const cond = condContext(ctx.envelope, by, ctx.me, {
       selfId: sourceId,
-      rivalId: target,
+      rivalId: rivalCard,
       index: streak.count,
       damage: -Number(payload.amount ?? 0),
       lethal: Number(payload.after ?? 1) <= 0,
@@ -219,8 +236,10 @@ export function charComboOpened(ctx: FxContext, side: Side, sourceId: unknown): 
   const found = findCard(ctx.envelope, sourceId);
   const comboOpen = packCardFx(codeOf(found?.card))?.comboOpen;
   if (!comboOpen) return 0;
-  const target = battleCardOf(ctx.envelope, other(side));
-  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: target });
+  // 콤보를 여는 일격·콤보 기술의 연출은 상대 몸(명치)을 친다
+  const rivalCard = battleCardOf(ctx.envelope, other(side));
+  const target = bodyId(other(side));
+  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: rivalCard });
   return runStepsNow(comboOpen.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target, cond }, ctx.speed, ctx.dur);
 }
 
@@ -229,7 +248,8 @@ export function charComboCard(ctx: FxContext, side: Side, cardId: unknown): numb
   const found = findCard(ctx.envelope, cardId);
   const combo = packCardFx(codeOf(found?.card))?.combo;
   if (!combo) return 0;
-  const target = battleCardOf(ctx.envelope, other(side));
-  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: target });
+  const rivalCard = battleCardOf(ctx.envelope, other(side));
+  const target = bodyId(other(side));
+  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: rivalCard });
   return runStepsNow(combo.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target, cond }, ctx.speed, ctx.dur);
 }
