@@ -65369,7 +65369,12 @@ def _run_dfr_at_026_list_use_scenario(
         item for item in engine.engine_state.get('modifiers') or []
         if item.get('op') == 'modify_combo'
     ]
-    grants = list(engine.engine_state.get('granted_catches') or [])
+    grants = [
+        item for item in engine.engine_state.get('modifiers') or []
+        if item.get('op') == 'catch_zone_grant'
+    ]
+    # 이후 생기는 FP 캐치(최대 10속도)에서 리스트 카드를 쓸 수 있는지 본다.
+    fp_catch = {'owner': owner, 'source': 'fp', 'max_speed': 10}
     combo_state = {
         'owner': owner, 'source': previous['instance_id'],
         'used': [source['instance_id']],
@@ -65389,12 +65394,11 @@ def _run_dfr_at_026_list_use_scenario(
         ]
 
     def catch_ids():
-        if not grants:
-            return []
         return [
             (item.get('card') or {}).get('instance_id')
-            for item in engine._legal_catch_options(owner, grants[0])
+            for item in engine._legal_catch_options(owner, fp_catch)
             if (item.get('card') or {}).get('instance_id')
+            and item.get('zone_grant')
         ]
 
     before_combo = combo_ids()
@@ -65483,7 +65487,7 @@ def _review_dfr_at_026_definition(definition, card_snapshot, extra_root):
         'player': {'controller': True}, 'allow_zones': ['list'],
         'where': matching, 'max_uses': 1,
         'usage_scope': 'turn', 'duration': 'turn',
-        'contexts': ['combo'],
+        'contexts': ['combo', 'catch'],
     }]
     valid = bool(
         extra_root == set() and len(abilities) == 2
@@ -65601,18 +65605,18 @@ def _review_dfr_at_026_definition(definition, card_snapshot, extra_root):
         expected_ids = {ids['paladin'], ids['saintess']} if available else set()
         before_ok = (
             set(first['before_combo']) == expected_ids
-            and first['before_catch'] == []
+            and set(first['before_catch']) == expected_ids
         )
         after_ids = expected_ids if after_available else set()
         after_ok = (
             set(first['after_combo']) == after_ids
-            and first['after_catch'] == []
+            and set(first['after_catch']) == after_ids
         )
         use_scenarios.append({
             'name': name,
             'passed': bool(
                 deterministic and first['modifier_count'] == grant_count
-                and first['catch_grant_count'] == 0
+                and first['catch_grant_count'] == grant_count
                 and first['resolved_count'] == resolved_count
                 and before_ok and after_ok
                 and ids['wrong'] not in first['before_combo']
@@ -119410,7 +119414,7 @@ def _run_cb03_at_032_set_scenario(
     candidate_count=1, candidate_zone='hand', select_index=0,
     choose_source_host=False, token_count=2, select_token_count=2,
     initial_protected=False, protect_after_choice=False,
-    protect_tokens_after_choice=False,
+    protect_tokens_after_choice=False, host_attached=False,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     source = _cb03_at_032_source(
@@ -119423,6 +119427,9 @@ def _run_cb03_at_032_set_scenario(
         'name': '세트 대상 CMYK 기술', 'character_key': 'cmyk',
         'type': '공격', 'frame': 8,
     })
+    if host_attached:
+        # 다른 기술에 세트된 채 배틀 존에 있는 CMYK 기술(잼 데이 세트 등)
+        host['attached_to'] = source['instance_id']
     opposing = _card(
         'REVIEW-SLAP-CRASH-OPPONENT', other,
         f'{other}-slap-crash-opponent',
@@ -119499,7 +119506,7 @@ def _run_cb03_at_032_set_scenario(
             f'{candidate_count}:{candidate_zone}:{select_index}:'
             f'{choose_source_host}:{token_count}:{select_token_count}:'
             f'{initial_protected}:{protect_after_choice}:'
-            f'{protect_tokens_after_choice}'
+            f'{protect_tokens_after_choice}:{host_attached}'
         ),
         now=datetime(2026, 8, 20, tzinfo=timezone.utc),
     )
@@ -119726,6 +119733,8 @@ def _review_cb03_at_032_definition(definition, card_snapshot, extra_root):
         and len(set_requests) == 3
         and (set_requests[0].get('selector') or {}).get('where')
         == cmyk_technique
+        and (set_requests[0].get('selector') or {}).get('include_attached')
+        is True
         and (set_requests[1].get('selector') or {}).get('as_operation')
         == 'move_card'
         and (set_requests[2].get('selector') or {}).get('where')
@@ -119821,6 +119830,12 @@ def _review_cb03_at_032_definition(definition, card_snapshot, extra_root):
                 'token_count': 2, 'select_token_count': 1,
             }, {'selected_zone': 'battle',
                 'token_zones': ['hand', 'list'], 'attached_event': True,
+                'resolved': 1, 'pending': False}),
+            ('attached-battle-cmyk-technique-can-be-host', 'p2', {
+                'host_attached': True,
+            }, {'selected_host_id': 'p2-slap-crash-host',
+                'attached_to': 'p2-slap-crash-host',
+                'selected_zone': 'battle', 'attached_event': True,
                 'resolved': 1, 'pending': False}),
             ('player-may-decline-entire-set-effect', 'p1', {
                 'accept': False,

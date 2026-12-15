@@ -5432,3 +5432,98 @@ class PowerGauntletCatchTests(SimpleTestCase):
         ]
         self.assertEqual(dealt[0][1], 600, dealt)
         self.assertEqual([amount for _, amount in dealt[1:]], [500], dealt)
+
+
+class SlapAndCrashJamDaySetHostTests(SimpleTestCase):
+    """슬랩&크래시 ③: 잼 데이로 세트되어 아직 콤보에 쓰지 않은 기술도 배틀 존의 CMYK 기술이다."""
+
+    TEXT = (
+        '①[[token:bass]]: (<[[character:cmyk]]> 기술에 세트된 경우, 히트 및 카운터 시 '
+        '1FP를 얻는다. 이 효과는 중첩되지 않는다.)\n'
+        '②판정 전, 세트된 기술 중 [[token:drum]]효과가 있다면 이 기술의 속도가 2 빨라진다.\n'
+        '③콤보 시, 패 또는 리스트에서 <[[character:cmyk]]> 기술 하나를 배틀 존의 '
+        '<[[character:cmyk]]> 기술에 세트할 수 있다. 그 경우, 리스트의 '
+        '[[token:new_single]] 토큰을 2장까지 획득할 수 있다.'
+    )
+
+    def test_set_technique_still_attached_is_offered_as_host(self):
+        from .game.drafts import build_effect_draft
+
+        rising = attack('rising', 'p1', code='DFR-AT-009')
+        slap = attack('slap', 'p1', code='CB03-AT-032')
+        waiting = attack('waiting', 'p1', code='DFR-AT-004')
+        candidate = attack('candidate', 'p1', code='DFR-AT-002')
+        for card in (rising, slap, waiting, candidate):
+            card['character_key'] = 'cmyk'
+        # 잼 데이로 라이징 텐션에 세트된 기술. 슬랩&크래시는 콤보에 쓰여 세트에서 벗어났다.
+        waiting['attached_to'] = rising['instance_id']
+        state = base_state([candidate], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [rising, slap, waiting]
+        release = ruleset(rising, slap, waiting, candidate)
+        release['cards']['CB03-AT-032']['effect_definition'] = build_effect_draft('CB03-AT-032', self.TEXT)
+        engine = AutomaticGameEngine(state, release, seed='slap-jam-day-host')
+        engine._fire('combo', {
+            'controller': 'p1', 'source_card': slap,
+            'source_card_instance_id': slap['instance_id'], 'source_only_event': True,
+        })
+        accept = engine.engine_state['pending_decision']
+        engine._submit_decision('p1', accept['id'], ['accept'])
+        engine._continue()
+        host_choice = engine.engine_state['pending_decision']
+        offered = {str(option['id']) for option in host_choice['options']}
+        self.assertEqual(offered, {'rising', 'slap', 'waiting'})
+
+
+class SacredCircleListCatchTests(SimpleTestCase):
+    """세이크리드 서클 ②(팔라딘): 사용 후 이번 턴 리스트의 성녀·팔라딘 기술 1장을 쓸 수 있다.
+    리플레이 8bgB…: 서클 사용 후 9FP 캐치에서 리스트의 블레이드 오브 상투스(8속도)를 쓰지 못했다."""
+
+    TEXT = (
+        '② [[state:paladin]]: 사용 후, 이번 턴 리스트에서 [[state:paladin]] 혹은 '
+        '[[state:saintess]] 효과가 있는 기술을 1장 사용할 수 있다.'
+    )
+
+    def make_engine(self):
+        from .game.drafts import build_effect_draft
+
+        circle = attack('circle', 'p1', code='DFR-AT-026', frame=9, damage=500)
+        blade = attack('blade', 'p1', code='LMI-AT-004', frame=8, damage=500)
+        blade['text'] = '②[[state:paladin]]: 히트 시, 테스트'
+        second = attack('second', 'p1', code='LMI-AT-005', frame=8, damage=500)
+        second['text'] = '①[[state:saintess]]: 테스트'
+        plain = attack('plain', 'p1', code='PLAIN-LIST', frame=8, damage=500)
+        opposing = attack('opposing', 'p2', frame=12)
+        state = base_state([], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [circle]
+        state['players']['p1']['zones']['list'] = [blade, second, plain]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        rules = ruleset(circle, blade, second, plain, opposing)
+        rules['cards']['DFR-AT-026']['effect_definition'] = build_effect_draft(
+            'DFR-AT-026', self.TEXT, qna_ids=[643],
+        )
+        engine = AutomaticGameEngine.initialize(state, rules, seed='sacred-catch')
+        engine.state['phase'] = 'battle'
+        engine.set_passive('p1', 'paladin', value=True)
+        engine._fire('after_use', {
+            'controller': 'p1', 'source_card_instance_id': 'circle',
+            'source_card': circle, 'use_context': 'ready',
+        })
+        return engine
+
+    def catch_ids(self, engine):
+        catch = {'owner': 'p1', 'source': 'fp', 'max_speed': 9}
+        return sorted(
+            option['card']['instance_id']
+            for option in engine._legal_catch_options('p1', catch)
+        )
+
+    def test_list_technique_is_offered_in_fp_catch_once(self):
+        engine = self.make_engine()
+        self.assertEqual(self.catch_ids(engine), ['blade', 'second'])
+        engine.engine_state['catch'] = {'owner': 'p1', 'source': 'fp', 'max_speed': 9}
+        engine._play_catch('p1', 'blade')
+        self.assertEqual(engine._find_location('blade')[1], 'battle')
+        # 1장만: 남은 리스트 기술은 더는 캐치·콤보에 쓸 수 없다.
+        self.assertEqual(self.catch_ids(engine), [])

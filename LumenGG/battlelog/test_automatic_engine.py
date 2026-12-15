@@ -20088,7 +20088,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertTrue(result.passed, result.as_dict())
         self.assertEqual(len(result.abilities), 3)
         self.assertEqual(
-            sum(len(item.scenarios) for item in result.abilities), 25,
+            sum(len(item.scenarios) for item in result.abilities), 26,
         )
         self.assertTrue(all(
             item.passed and len(item.scenarios) >= 3
@@ -20144,6 +20144,10 @@ class AutomaticEngineTests(SimpleTestCase):
                 'first_kind'
             ],
         )
+        # 다른 기술에 세트된 배틀 존의 CMYK 기술도 세트 대상으로 고를 수 있다.
+        attached_host = setting['attached-battle-cmyk-technique-can-be-host']
+        self.assertEqual(attached_host['selected_host_id'], 'p2-slap-crash-host')
+        self.assertEqual(attached_host['attached_to'], 'p2-slap-crash-host')
         n3 = next(
             item for item in definition['abilities']
             if item['id'] == 'cb03-at-032-n3'
@@ -21784,7 +21788,7 @@ class AutomaticEngineTests(SimpleTestCase):
             validate_effect_definition(definition, card_has_text=True), [],
         )
 
-    def test_dfr_at_026_reviews_hand_reveal_and_qna_643_list_combo_only(self):
+    def test_dfr_at_026_reviews_hand_reveal_and_qna_643_list_combo_and_catch(self):
         text = (
             '①히트 시, 자신의 패를 상대에게 보여준다. 그 중 '
             '[[state:paladin]] 혹은 [[state:saintess]] 효과가 있는 기술 '
@@ -21838,7 +21842,11 @@ class AutomaticEngineTests(SimpleTestCase):
             set(granted['before_combo']),
             {granted['ids']['paladin'], granted['ids']['saintess']},
         )
-        self.assertEqual(granted['before_catch'], [])
+        # 리스트 허가는 이후 FP 캐치에도 쓰인다(콤보와 1회 공유).
+        self.assertEqual(
+            set(granted['before_catch']),
+            {granted['ids']['paladin'], granted['ids']['saintess']},
+        )
         consumed = list_use['one-list-combo-use-consumes-permission']
         self.assertEqual(consumed['after_combo'], [])
         self.assertEqual(consumed['after_catch'], [])
@@ -21853,7 +21861,7 @@ class AutomaticEngineTests(SimpleTestCase):
             definition['source_refs']['qna_ids'], [643],
         )
         self.assertEqual(
-            definition['abilities'][1]['effects'][0]['contexts'], ['combo'],
+            definition['abilities'][1]['effects'][0]['contexts'], ['combo', 'catch'],
         )
         self.assertEqual(
             validate_effect_definition(definition, card_has_text=True), [],

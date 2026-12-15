@@ -2558,9 +2558,13 @@ class EffectResolver:
                     'duration': effect.get('duration') or 'turn', **shared,
                 })
             if 'catch' in contexts:
-                self.state['engine'].setdefault('granted_catches', []).append({
-                    'owner': side, 'allow_zones': allow_zones, 'where': where,
-                    'source': context.get('source_card_instance_id'), **shared,
+                # 새 캐치 기회를 주는 것이 아니라, 이후 생기는 캐치(FP 캐치 등)에서 이 존의
+                # 카드도 쓸 수 있게 하는 허가다(세이크리드 서클 ②). 콤보 허가와 사용 횟수를 공유한다.
+                self.engine.add_modifier({
+                    'op': 'catch_zone_grant', 'controller': controller, 'player': side,
+                    'allow_zones': allow_zones, 'where': where,
+                    'source': context.get('source_card_instance_id'),
+                    'duration': effect.get('duration') or 'turn', **shared,
                 })
             self.engine.emit('flexible_use_granted', side, {
                 'allow_zones': allow_zones, 'usage_key': usage_key,

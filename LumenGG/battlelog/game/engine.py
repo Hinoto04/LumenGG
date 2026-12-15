@@ -6207,6 +6207,7 @@ class AutomaticGameEngine:
         ) or None
         options = []
         base_zones = set(catch.get('allow_zones') or ['hand'])
+        zone_grants = self._catch_zone_grants(role)
         for zone in self.state['players'][role]['zones']:
             for card in self._zone(role, zone):
                 if not _is_attack(card) or _is_special(card):
@@ -6220,8 +6221,19 @@ class AutomaticGameEngine:
                     for rule in catch_rules
                     for allowed_zone in (rule.get('allow_zones') or [])
                 }
+                zone_grant = None
                 if zone not in base_zones and zone not in card_zones:
-                    continue
+                    zone_grant = next((
+                        grant for grant in zone_grants
+                        if zone in (grant.get('allow_zones') or [])
+                        and card_matches(
+                            card, grant.get('where'), self.state,
+                            {'controller': role, 'source_card': card},
+                        )
+                    ), None)
+                    if zone_grant is None:
+                        continue
+                grant_extra = {'zone_grant': zone_grant} if zone_grant else {}
                 ignore_cost = card.get('instance_id') == ignore_cost_for
                 use_allowed = self._card_use_allowed(
                     card, role, 'catch', ignore_cost=ignore_cost,
@@ -6272,6 +6284,7 @@ class AutomaticGameEngine:
                         'card': card, 'catch_rule_index': None,
                         'fixed_speed': choice,
                         **({'original_speed': True} if choice is None and fixed_speed is not None else {}),
+                        **grant_extra,
                     })
                 for rule_index, rule in enumerate(catch_rules):
                     optional_speed = rule.get('optional_fixed_speed')
@@ -6296,8 +6309,18 @@ class AutomaticGameEngine:
                         'counter_cost': fast_deepcopy(
                             rule.get('counter_cost') or {},
                         ),
+                        **grant_extra,
                     })
         return options
+
+    def _catch_zone_grants(self, role):
+        """효과로 받은 캐치 존 허가(세이크리드 서클 ②: 이번 턴 리스트의 기술 1장)."""
+        return [
+            modifier for modifier in self.engine_state.get('modifiers') or []
+            if modifier.get('op') == 'catch_zone_grant'
+            and (modifier.get('player') or modifier.get('controller')) == role
+            and self._limited_grant_available(modifier, role)
+        ]
 
     @staticmethod
     def _granted_catch_counter_exemptions(catch):
@@ -6433,7 +6456,10 @@ class AutomaticGameEngine:
             for rule in resolved_catch_rules
             for zone in (rule.get('allow_zones') or [])
         }
-        if found_zone not in set(catch.get('allow_zones') or ['hand']) | card_rule_zones:
+        if (
+            found_zone not in set(catch.get('allow_zones') or ['hand']) | card_rule_zones
+            and not (selected_option or {}).get('zone_grant')
+        ):
             card = None
         if not card or not selected_option:
             raise IllegalAction('캐치에 사용할 수 없는 카드입니다.')
@@ -6491,6 +6517,8 @@ class AutomaticGameEngine:
             return
         catch['performed'] = True
         self.engine_state.pop('preserve_negative_fp_through_recovery', None)
+        if selected_option.get('zone_grant'):
+            self._consume_limited_grant(selected_option['zone_grant'], role)
         counter_cost = selected_option.get('counter_cost') or {}
         if counter_cost:
             counter_key = str(counter_cost.get('counter') or '')
@@ -10545,7 +10573,9 @@ class AutomaticGameEngine:
                     if attached_target is not None:
                         if card.get('attached_to') != attached_target:
                             continue
-                    elif card.get('attached_to'):
+                    elif card.get('attached_to') and not selector.get('include_attached'):
+                        # 세트된 카드는 보통 따로 고르지 않는다. include_attached는 "배틀 존의
+                        # 기술"처럼 세트 여부와 무관하게 존의 카드를 고르는 효과(슬랩&크래시 ③)용이다.
                         continue
                     if history_ids is not None and card.get('instance_id') not in history_ids:
                         continue

@@ -15637,7 +15637,9 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 if item.get('op') == 'grant_flexible_use'
             ), None)
             if effect:
-                effect['contexts'] = ['combo']
+                # "리스트에서 … 1장 사용할 수 있다": 콤보(Q&A 643)와 캐치 모두에 쓴다.
+                # 두 허가는 사용 횟수 1회를 공유한다.
+                effect['contexts'] = ['combo', 'catch']
                 list_use['draft_compiled'] = True
     if normalized_code == 'DFR-AT-027':
         by_id = {ability.get('id'): ability for ability in abilities}
@@ -16516,10 +16518,13 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'effects': [{
                     'op': 'request_choice', 'player': {'controller': True},
                     'prompt': '세트 대상이 될 배틀 존의 CMYK 기술을 선택하세요.',
+                    # 배틀 존의 CMYK 기술이면 다른 기술에 세트된 기술(잼 데이로 세트되어
+                    # 아직 콤보에 쓰지 않은 기술 등)도 대상으로 고를 수 있다.
                     'selector': {
                         'kind': 'card', 'player': {'controller': True},
                         'zones': ['battle'], 'min': 1, 'max': 1,
                         'where': copy.deepcopy(cmyk_technique),
+                        'include_attached': True,
                     },
                     'selection_key': host_key, 'default': [],
                     'then': [{

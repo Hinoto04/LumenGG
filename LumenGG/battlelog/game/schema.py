@@ -347,7 +347,7 @@ def _validate_selector(value, path, issues):
             issues, f'{path}.exclude_combo_proposed',
             '동시에 제시한 콤보 카드 제외 여부는 불리언이어야 합니다.',
         )
-    for field_name in ('attached_to_source', 'attached_to_event'):
+    for field_name in ('attached_to_source', 'attached_to_event', 'include_attached'):
         if field_name in value and not isinstance(value.get(field_name), bool):
             _issue(issues, f'{path}.{field_name}', '세트 대상 선택기 플래그는 불리언이어야 합니다.')
 
