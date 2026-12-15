@@ -837,7 +837,9 @@ class AutomaticGameEngine:
                 # 있으면 끝낼 수 없다.
                 if not (
                     combo_actions
-                    and self._required_combo_followup_rules(role, combo)
+                    and self._required_combo_followup_rules(
+                        role, combo, strict_only=True,
+                    )
                 ):
                     actions.append(self._action('end_combo', label='콤보 종료'))
         elif phase == 'battle' and step == 'catch':
@@ -4935,7 +4937,13 @@ class AutomaticGameEngine:
                 caps.append(max(
                     1, _number(modifier.get('max_combo_cap'), 1),
                 ))
-            if modifier in required_followups and maximum is not None:
+            if (
+                modifier in required_followups and maximum is not None
+                and not (
+                    modifier.get('optional_followup')
+                    and getattr(self, '_exclude_optional_followups', False)
+                )
+            ):
                 maximum = max(maximum, self._next_combo_number(combo))
             extension = _number(modifier.get('extend_combo_by'))
             if extension > 0:
@@ -5137,7 +5145,7 @@ class AutomaticGameEngine:
         if not _is_attack(card) or _is_special(card):
             return False
         rules = self._combo_rules(role, card, combo)
-        required_followups = self._required_combo_followup_rules(role, combo)
+        required_followups = self._enforced_combo_followup_rules(role, combo)
         if required_followups:
             found_owner, found_zone, _index, _live = self._find_location(
                 (card or {}).get('instance_id'),
@@ -5843,8 +5851,34 @@ class AutomaticGameEngine:
             return negated_projected, negated_rules, None
         return projected, rules, initial_borrow
 
+    def _enforced_combo_followup_rules(self, role, combo):
+        """Return follow-up rules that restrict the next Combo card.
+
+        ``optional_followup`` grants (LMI-AT-008 ②: "리스트에서 … 사용할 수
+        있다") only permit a card from another zone; hand cards stay legal and
+        the Combo may end.  They restrict the next card only when the slot
+        exists solely because of that grant (beyond an explicit Combo cap).
+        """
+        rules = self._required_combo_followup_rules(role, combo)
+        strict = [rule for rule in rules if not rule.get('optional_followup')]
+        optional = [rule for rule in rules if rule.get('optional_followup')]
+        if not optional:
+            return strict
+        previous = getattr(self, '_exclude_optional_followups', False)
+        self._exclude_optional_followups = True
+        try:
+            base_maximum = self._combo_maximum(role, combo)
+        finally:
+            self._exclude_optional_followups = previous
+        if (
+            base_maximum is not None
+            and self._next_combo_number(combo) > base_maximum
+        ):
+            return [*strict, *optional]
+        return strict
+
     def _required_combo_followup_rules(
-        self, role, combo, *, include_previews=False,
+        self, role, combo, *, include_previews=False, strict_only=False,
     ):
         if role not in PLAYER_SIDES or not combo:
             return []
@@ -5863,6 +5897,7 @@ class AutomaticGameEngine:
             if (
                 modifier.get('op') != 'modify_combo'
                 or not modifier.get('requires_followup')
+                or (strict_only and modifier.get('optional_followup'))
                 or (modifier.get('proposal_preview') and not include_previews)
                 or (modifier.get('player') or modifier.get('controller')) not in {
                     None, role,

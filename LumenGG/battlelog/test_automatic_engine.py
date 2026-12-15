@@ -22797,14 +22797,18 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(five['scheduled_after_matching'], 0)
         counter = hit['owner-p2-counter-selects-second']
         self.assertIn(counter['candidate_ids'][1], counter['moved_ids'])
+        # Q-AUTO-034: 0장을 골라도(사이드 덱에 귀섬이 없어도) 데미지+100을 예약한다.
+        declined = hit['optional-hit-placement-may-be-declined']
+        self.assertEqual(declined['scheduled_before_catch'], 1)
+        self.assertEqual(declined['matching_damage'], 200)
         self.assertEqual(
-            hit['optional-hit-placement-may-be-declined'][
+            hit['no-guisum-skips-choice-but-keeps-bonus'][
                 'scheduled_before_catch'
             ],
-            0,
+            1,
         )
         self.assertTrue(
-            hit['protection-after-choice-cancels-followup']['move_ignored'],
+            hit['protection-after-choice-keeps-bonus']['move_ignored'],
         )
         self.assertFalse(
             hit['numbered-negation-does-not-trigger-hit-effect']['resolved'],
@@ -37446,7 +37450,7 @@ class AutomaticEngineTests(SimpleTestCase):
         by_id = {ability.ability_id: ability for ability in result.abilities}
         self.assertEqual(
             {key: len(value.scenarios) for key, value in by_id.items()},
-            {'lmi-at-008-n1': 15, 'lmi-at-008-n2': 10},
+            {'lmi-at-008-n1': 15, 'lmi-at-008-n2': 11},
         )
         scenarios = {
             scenario['name']: scenario

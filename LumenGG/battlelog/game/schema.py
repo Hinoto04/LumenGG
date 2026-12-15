@@ -1413,7 +1413,7 @@ def _validate_effect(value, path, issues):
             'where_event_attached',
             'negate_effects',
             'end_after_use', 'return_to_hand_after_use', 'exclude_source',
-            'numbered_effect', 'requires_followup',
+            'numbered_effect', 'requires_followup', 'optional_followup',
             'reopen_combo', 'allow_reuse', 'respect_speed_window',
             'break_on_optional_ignore_damage_penalty', 'use_together',
         ):

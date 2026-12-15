@@ -5527,3 +5527,101 @@ class SacredCircleListCatchTests(SimpleTestCase):
         self.assertEqual(engine._find_location('blade')[1], 'battle')
         # 1장만: 남은 리스트 기술은 더는 캐치·콤보에 쓸 수 없다.
         self.assertEqual(self.catch_ids(engine), [])
+
+
+class PromisedVictoryOptionalListComboTests(SimpleTestCase):
+    """약속된 승리를 위하여 ②(팔라딘): 콤보 시 리스트의 성녀 기술 1장을 '사용할 수 있다'.
+    수락하면 다음 카드를 리스트 카드로 강제해, 리스트 카드로 이어 갈 수 없는 패에서는
+    거절하면 가능한 패 콤보까지 통째로 건너뛰었다(normal_combo_requires_two_cards)."""
+
+    TEXT = (
+        '①[[state:paladin]]: 판정 전, 패에서 '
+        '[[state:guardian]]효과가 있는 기술을 1장 버린다면 '
+        '이 기술의 데미지+200\n '
+        '추가로 [[state:assassin]]효과가 있는 기술을 1장 버릴 경우, '
+        '상대는 이 기술을 회피할 수 없고 자신은 2FP를 얻는다.\n '
+        '이 효과로 버린 기술은 이번 턴, 겟 페이즈에서 가져올 수 없다.\n '
+        '②[[state:paladin]]: 콤보 시, 리스트에서 '
+        '[[state:saintess]]효과가 있는 기술 1장을 사용할 수 있다.'
+    )
+
+    def run_to_combo(self, hand_frames, list_frames, answer):
+        from .game.drafts import build_effect_draft
+
+        pv = attack('pv', 'p1', code='LMI-AT-008', frame=12, damage=500, hit='콤보')
+        pv['counter'] = '콤보'
+        hand = [
+            attack(f'h{index}', 'p1', frame=frame, damage=300, hit='콤보')
+            for index, frame in enumerate(hand_frames)
+        ]
+        listed = []
+        for index, frame in enumerate(list_frames):
+            card = attack(f'l{index}', 'p1', frame=frame, damage=300, hit='콤보')
+            card['text'] = '①[[state:saintess]]: 테스트'
+            listed.append(card)
+        guard = defense('guard', 'p2', top=None, mid=None, bottom=None)
+        state = base_state([pv, *hand], [guard])
+        state['players']['p1']['zones']['list'] = listed
+        rules = ruleset(pv, *hand, *listed, guard)
+        rules['cards']['LMI-AT-008']['effect_definition'] = build_effect_draft(
+            'LMI-AT-008', self.TEXT, qna_ids=[242, 442, 536],
+        )
+        engine = AutomaticGameEngine.initialize(state, rules, seed='pv-list', run_startup=False)
+        engine.set_passive('p1', 'paladin', value=True)
+
+        def act(role, kind, card_id=None):
+            action = next(
+                item for item in engine.legal_actions(role)
+                if item['type'] == kind and (
+                    card_id is None
+                    or item['payload'].get('card_instance_id') == card_id
+                )
+            )
+            engine.submit_action(role, action['action_id'])
+
+        act('p1', 'pass_phase')
+        act('p2', 'pass_phase')
+        act('p1', 'ready_card', 'pv')
+        act('p2', 'ready_card')
+        for _ in range(10):
+            decision = engine.engine_state.get('pending_decision') or {}
+            if decision.get('kind') == 'optional_effect' and decision.get('player') in {None, 'p1'}:
+                submit = next(
+                    item for item in engine.legal_actions('p1')
+                    if item['type'] == 'submit_decision'
+                )
+                engine.submit_action('p1', submit['action_id'], {'selected': [answer]})
+                break
+            act('p2', next(
+                item['type'] for item in engine.legal_actions('p2')
+                if item['type'] not in {'concede', 'pause_clock', 'resume_clock', 'request_rewind'}
+            ))
+        return engine
+
+    def combo_choices(self, engine):
+        return [
+            (item['type'], item['payload'].get('card_instance_id'))
+            for item in engine.legal_actions('p1')
+            if item['type'] in {'select_combo_first', 'end_combo'}
+        ]
+
+    def test_accepting_keeps_hand_combo_when_list_card_cannot_lead(self):
+        engine = self.run_to_combo([12, 13, 14], [15], 'accept')
+        skipped = [event for event in engine.events if event['type'] == 'combo_skipped']
+        self.assertEqual(skipped, [])
+        choices = self.combo_choices(engine)
+        self.assertIn(('select_combo_first', 'h0'), choices)
+        self.assertIn(('end_combo', None), choices)
+
+    def test_accepting_still_offers_list_saintess_after_source(self):
+        engine = self.run_to_combo([10, 11], [9], 'accept')
+        choices = self.combo_choices(engine)
+        self.assertIn(('select_combo_first', 'l0'), choices)
+        self.assertIn(('select_combo_first', 'h0'), choices)
+        self.assertIn(('end_combo', None), choices)
+
+    def test_declining_keeps_list_illegal(self):
+        engine = self.run_to_combo([12, 13], [9], 'decline')
+        choices = self.combo_choices(engine)
+        self.assertNotIn(('select_combo_first', 'l0'), choices)
+        self.assertIn(('select_combo_first', 'h0'), choices)

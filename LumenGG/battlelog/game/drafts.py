@@ -9173,7 +9173,7 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                     'where': copy.deepcopy(saintess_selector['where']),
                     'allow_zones': ['list'],
                     'after_source': True,
-                    'requires_followup': True,
+                    'requires_followup': True, 'optional_followup': True,
                     'duration': 'battle',
                 }],
             })
@@ -11262,31 +11262,21 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             'op': 'move_card', 'selection_key': selection_key,
                             'to_zone': 'lumen', 'result_key': moved_key,
                         },
+                        # Q-AUTO-034: 귀섬을 0장 옮겨도(사이드 덱에 없어도)
+                        # 이번 턴 귀섬 캐치의 데미지+100은 적용된다.
                         {
-                            'op': 'conditional',
-                            'condition': {
-                                'op': 'gte',
-                                'left': {
-                                    'op': 'selection_count',
-                                    'selection_key': moved_key,
-                                },
-                                'right': 1,
+                            'op': 'schedule',
+                            'when': {
+                                'event': 'catch', 'controller': 'self',
+                                'where_event_card': {'code': 'RFS-AT-002'},
                             },
-                            'then': [{
-                                'op': 'schedule',
-                                'when': {
-                                    'event': 'catch', 'controller': 'self',
-                                    'where_event_card': {'code': 'RFS-AT-002'},
-                                },
-                                'duration': 'turn',
-                                'effect': {
-                                    'op': 'modify_stat',
-                                    'player': {'controller': True},
-                                    'stat': 'damage', 'amount': 100,
-                                    'duration': 'battle',
-                                },
-                            }],
-                            'else': [],
+                            'duration': 'turn',
+                            'effect': {
+                                'op': 'modify_stat',
+                                'player': {'controller': True},
+                                'stat': 'damage', 'amount': 100,
+                                'duration': 'battle',
+                            },
                         },
                     ],
                 }],

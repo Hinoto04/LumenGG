@@ -106192,7 +106192,7 @@ def _lmi_at_008_combo_action_ids(engine, owner):
 def _run_lmi_at_008_combo_scenario(
     definition, card_snapshot, owner, *, paladin=True, accept=True,
     negated=False, event='combo', source_zone='battle', mid_combo=False,
-    fast_frame=13, play_fast=False,
+    fast_frame=13, play_fast=False, hand_card=False,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     actual_source_zone = 'hand' if mid_combo else source_zone
@@ -106244,6 +106244,14 @@ def _run_lmi_at_008_combo_scenario(
         copy.deepcopy(fast), copy.deepcopy(slow), copy.deepcopy(second),
         copy.deepcopy(plain), copy.deepcopy(passive),
     ]
+    # 리스트 사용은 허가일 뿐이다: 받아들여도 패의 기술로 잇거나 콤보를 끝낼 수 있다.
+    in_hand = _lmi_at_008_technique(
+        owner, f'{owner}-promise-combo-hand',
+        code='REVIEW-PROMISE-COMBO-HAND', frame=14,
+        text='①히트 시, 1FP를 얻는다.',
+    )
+    if hand_card:
+        state['players'][owner]['zones']['hand'].append(copy.deepcopy(in_hand))
     if paladin:
         state['players'][owner]['passive_state']['paladin'] = {
             'value': True, 'label': 'paladin',
@@ -106258,6 +106266,7 @@ def _run_lmi_at_008_combo_scenario(
         second['code']: _lmi_at_008_ruleset_entry(second, no_effect),
         plain['code']: _lmi_at_008_ruleset_entry(plain, no_effect),
         passive['code']: _lmi_at_008_ruleset_entry(passive, no_effect),
+        in_hand['code']: _lmi_at_008_ruleset_entry(in_hand, no_effect),
     }
     engine = AutomaticGameEngine(
         state, {'version': AUTOMATIC_SCENARIO_VERSION, 'cards': cards},
@@ -106323,6 +106332,10 @@ def _run_lmi_at_008_combo_scenario(
             owner, source=source['instance_id'], trigger_event=False,
         )
     legal_ids = _lmi_at_008_combo_action_ids(engine, owner)
+    end_combo_legal = any(
+        action.get('type') == 'end_combo'
+        for action in engine.legal_actions(owner)
+    )
     fast_action = next((
         action for action in engine.legal_actions(owner)
         if action.get('type') == 'play_combo_card'
@@ -106347,6 +106360,8 @@ def _run_lmi_at_008_combo_scenario(
         'second_legal': second['instance_id'] in legal_ids,
         'plain_legal': plain['instance_id'] in legal_ids,
         'passive_legal': passive['instance_id'] in legal_ids,
+        'hand_legal': in_hand['instance_id'] in legal_ids,
+        'end_combo_legal': end_combo_legal,
         'played_fast': played_fast,
         'second_legal_after_fast': second['instance_id'] in after_play_ids,
         'n2_resolved': _lmi_at_008_resolution_count(
@@ -106506,7 +106521,7 @@ def _review_lmi_at_008_definition(definition, card_snapshot, extra_root):
             'player': {'controller': True},
             'where': copy.deepcopy(saintess_selector['where']),
             'allow_zones': ['list'], 'after_source': True,
-            'requires_followup': True,
+            'requires_followup': True, 'optional_followup': True,
             'duration': 'battle',
         }]
         and all((card_snapshot or {}).get(key) == value for key, value in {
@@ -106707,6 +106722,13 @@ def _review_lmi_at_008_definition(definition, card_snapshot, extra_root):
                 'fast_frame': 12,
             }, {'fast_legal': False, 'slow_legal': False,
                 'n2_resolved': 1}),
+            ('accepting-keeps-hand-combo-and-ending-available', 'p1', {
+                'hand_card': True,
+            }, {
+                'first_kind': 'optional_effect', 'fast_legal': True,
+                'hand_legal': True, 'end_combo_legal': True,
+                'n2_resolved': 1, 'pending': False,
+            }),
             ('permission-applies-to-only-immediate-next-card', 'p2', {
                 'play_fast': True,
             }, {'fast_legal': True, 'played_fast': True,
@@ -109937,30 +109959,18 @@ def _review_rfs_at_001_definition(definition, card_snapshot, extra_root):
                 'to_zone': 'lumen', 'result_key': hit_moved_key,
             },
             {
-                'op': 'conditional',
-                'condition': {
-                    'op': 'gte',
-                    'left': {
-                        'op': 'selection_count',
-                        'selection_key': hit_moved_key,
-                    },
-                    'right': 1,
+                'op': 'schedule',
+                'when': {
+                    'event': 'catch', 'controller': 'self',
+                    'where_event_card': {'code': 'RFS-AT-002'},
                 },
-                'then': [{
-                    'op': 'schedule',
-                    'when': {
-                        'event': 'catch', 'controller': 'self',
-                        'where_event_card': {'code': 'RFS-AT-002'},
-                    },
-                    'duration': 'turn',
-                    'effect': {
-                        'op': 'modify_stat',
-                        'player': {'controller': True},
-                        'stat': 'damage', 'amount': 100,
-                        'duration': 'battle',
-                    },
-                }],
-                'else': [],
+                'duration': 'turn',
+                'effect': {
+                    'op': 'modify_stat',
+                    'player': {'controller': True},
+                    'stat': 'damage', 'amount': 100,
+                    'duration': 'battle',
+                },
             },
         ],
     }]
@@ -110093,13 +110103,13 @@ def _review_rfs_at_001_definition(definition, card_snapshot, extra_root):
         ('optional-hit-placement-may-be-declined', 'p1', {
             'candidate_count': 3, 'decline': True,
         }, 0, ['effect_choice'], (0, 3)),
-        ('no-guisum-skips-choice-and-followup', 'p2', {
+        ('no-guisum-skips-choice-but-keeps-bonus', 'p2', {
             'candidate_count': 0,
         }, 0, [], None),
         ('initially-protected-guisum-is-not-offered', 'p1', {
             'candidate_count': 2, 'candidate_protected': True,
         }, 0, [], None),
-        ('protection-after-choice-cancels-followup', 'p2', {
+        ('protection-after-choice-keeps-bonus', 'p2', {
             'protect_after_choice': True,
         }, 0, ['effect_choice'], (0, 3)),
         ('numbered-negation-does-not-trigger-hit-effect', 'p1', {
@@ -110128,20 +110138,22 @@ def _review_rfs_at_001_definition(definition, card_snapshot, extra_root):
                 and len(first['moved_ids']) == expected_moved
                 and first['wrong_offered'] is False
                 and first['opponent_offered'] is False
+                # Q-AUTO-034: 옮긴 귀섬 수와 관계없이 발동하면 보너스를 예약한다.
                 and first['scheduled_before_catch'] == (
-                    1 if expected_moved else 0
+                    1 if should_resolve else 0
                 )
                 and first['scheduled_after_wrong'] == (
-                    1 if expected_moved else 0
+                    1 if should_resolve else 0
                 )
                 and first['scheduled_after_opponent'] == (
-                    1 if expected_moved else 0
+                    1 if should_resolve else 0
                 )
-                and first['scheduled_after_matching'] == 0
+                and first['scheduled_after_matching'] == (
+                    1 if should_resolve and not first['candidate_ids'] else 0
+                )
                 and first['matching_damage'] == (
-                    200 if expected_moved else (
-                        100 if first['candidate_ids'] else None
-                    )
+                    (200 if should_resolve else 100)
+                    if first['candidate_ids'] else None
                 )
                 and first['move_ignored'] is bool(
                     kwargs.get('protect_after_choice')
