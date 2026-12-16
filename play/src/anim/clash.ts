@@ -458,11 +458,17 @@ function handStruck(element: HTMLElement, duration: number, strong: boolean) {
   );
 }
 
-/** 마무리 타격의 슬로 모션: 숨 고르기, 느린 접근, 부딪힘, 되돌아옴(×1, ms) */
-const FINAL_WINDUP_MS = 380;
-const FINAL_APPROACH_MS = 1250;
-const FINAL_SNAP_MS = 110;
-const FINAL_RECOIL_MS = 520;
+/** 마무리 타격: 천천히 커지며 물러나는 숨 고르기만 느리고, 출발부터는 보통 타격과 같은 속도(×1, ms) */
+const FINAL_WINDUP_MS = 1000;
+const FINAL_APPROACH_MS = CLASH_MS * 0.18;
+const FINAL_RECOIL_MS = CLASH_MS * 0.7;
+
+/** 카드의 앞(내 쪽 카드는 위, 상대 쪽 카드는 아래)이 목표를 바라보게 돌릴 각도(도, 시계 방향) */
+function aimAngle(dx: number, dy: number): number {
+  const angle = dy <= 0 ? Math.atan2(dx, -dy) : Math.atan2(-dx, dy);
+  const deg = (angle * 180) / Math.PI;
+  return Math.max(-75, Math.min(75, deg));
+}
 
 /**
  * 카드 데미지를 넣는 순간의 타격: 공격 카드가 상대 배틀 존의 카드에 돌진해 맞히고 돌아온다.
@@ -493,21 +499,23 @@ export function playStrike(
   const back = (k: number) => px(-dx * k, -dy * k);
   const toward = (k: number) => px(dx * k, dy * k);
   const rushEasing = "cubic-bezier(.5,0,.9,.6)";
+  // 카드는 상대 손패 중앙을 바라보고 친다(옆에 놓인 콤보·캐치 카드도 비스듬히 미끄러지지 않게)
+  const aim = aimAngle(dx, dy);
+  const turn = (extra: number) => `${aim + extra}deg`;
   let impact: number;
   let total: number;
   let frames: Keyframe[];
   if (options.final) {
-    total = FINAL_WINDUP_MS + FINAL_APPROACH_MS + FINAL_SNAP_MS + FINAL_RECOIL_MS;
-    impact = FINAL_WINDUP_MS + FINAL_APPROACH_MS + FINAL_SNAP_MS;
+    total = FINAL_WINDUP_MS + FINAL_APPROACH_MS + FINAL_RECOIL_MS;
+    impact = FINAL_WINDUP_MS + FINAL_APPROACH_MS;
     const at = (ms: number) => ms / total;
     frames = [
-      { translate: "0px 0px", rotate: "0deg", scale: "1", easing: "ease-out" },
-      // 느린 접근은 거의 일정한 속도로(멈춰 보이지 않게) 다가간다
-      { translate: back(0.14), rotate: "-5deg", scale: "1.08", offset: at(FINAL_WINDUP_MS), easing: "cubic-bezier(.3,.2,.7,.8)" },
-      // 슬로 모션: 닿기 직전까지 천천히 다가간다
-      { translate: toward(reach * 0.82), rotate: "2deg", scale: "1.12", offset: at(FINAL_WINDUP_MS + FINAL_APPROACH_MS), easing: "cubic-bezier(.7,0,1,.5)" },
-      { translate: toward(reach), rotate: "4deg", scale: "1.1", offset: at(impact), easing: "ease-out" },
-      { translate: toward(reach - 0.08), rotate: "0deg", scale: "1.04", offset: at(impact + FINAL_RECOIL_MS * 0.4), easing: "ease-in-out" },
+      { translate: "0px 0px", rotate: "0deg", scale: "1", easing: "cubic-bezier(.25,.1,.25,1)" },
+      // 숨 고르기만 느리게: 목표를 향해 돌며 천천히 커지면서 물러난다
+      { translate: back(0.16), rotate: turn(-5), scale: "1.16", offset: at(FINAL_WINDUP_MS), easing: rushEasing },
+      // 출발부터는 보통 타격과 같은 속도
+      { translate: toward(reach), rotate: turn(4), scale: "1.12", offset: at(impact), easing: "ease-out" },
+      { translate: toward(reach - 0.08), rotate: turn(0), scale: "1.04", offset: at(impact + FINAL_RECOIL_MS * 0.2), easing: "ease-in-out" },
       { translate: "0px 0px", rotate: "0deg", scale: "1" },
     ];
   } else {
@@ -515,9 +523,9 @@ export function playStrike(
     impact = CLASH_MS * 0.3;
     frames = [
       { translate: "0px 0px", rotate: "0deg", easing: rushEasing },
-      { translate: back(strong ? 0.12 : 0.08), rotate: strong ? "-4deg" : "0deg", offset: 0.12, easing: rushEasing },
-      { translate: toward(reach), rotate: strong ? "3deg" : "0deg", offset: 0.3, easing: "ease-out" },
-      { translate: toward(reach - 0.06), rotate: "0deg", offset: 0.45, easing: "ease-in-out" },
+      { translate: back(strong ? 0.12 : 0.08), rotate: turn(strong ? -4 : 0), offset: 0.12, easing: rushEasing },
+      { translate: toward(reach), rotate: turn(strong ? 3 : 0), offset: 0.3, easing: "ease-out" },
+      { translate: toward(reach - 0.06), rotate: turn(0), offset: 0.45, easing: "ease-in-out" },
       { translate: "0px 0px", rotate: "0deg" },
     ];
   }
@@ -526,7 +534,7 @@ export function playStrike(
   lift(attacker);
   run(attacker, frames, realTotal);
   if (!options.quiet) {
-    timers.push(setTimeout(() => playSound("rush"), options.final ? (FINAL_WINDUP_MS + FINAL_APPROACH_MS * 0.6) * scale : 0));
+    timers.push(setTimeout(() => playSound("rush"), options.final ? FINAL_WINDUP_MS * 0.85 * scale : 0));
     timers.push(setTimeout(() => playSound(strong ? "counter" : "hit"), realImpact));
   }
   const contactK = Math.max(0, 1 - (from.h * 0.32) / distance);
