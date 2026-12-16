@@ -248,3 +248,88 @@ class SafetyDistanceTurnDeclineTests(SimpleTestCase):
         decision = engine.engine_state['pending_decision']
         engine._submit_decision('p1', decision['id'], ['accept'])
         self.assertNotIn('safety_distance_auto_declined', engine.engine_state)
+
+
+X05_TEXT = (
+    '[[character:pinp]]는 덱에 [[token:parts]]를 4장까지 추가로 넣을 수 있다.\n'
+    '게임 시작 시, 사이드 덱에서 루멘 존에 [[token:parts]]를 4장까지 배치할 수 있다.\n'
+    '①500데미지 이상 받을 경우, 루멘 존의 [[token:parts]] 1장을 사이드 덱으로 보낸다.\n'
+    '그 후, 100데미지를 받는다.\n'
+    '②루멘 존에 [[token:parts]]가 없는 동안, 자신에게 [[state:zero_suit]] 상태를 부여한다.\n'
+    '③[[state:zero_suit]]: 자신의 모든 기술 데미지-500'
+)
+
+
+X05_SLOTS = ('L ARM', 'R ARM', 'LEG', 'OPTION')
+
+
+def x05_engine(part_count, *, extra_zone=None, slots=X05_SLOTS):
+    """p1 패시브 존에 X-05 솔다트를, 사이드 덱에 Parts ``part_count``장을 두고 게임을 시작한다.
+
+    Parts는 ``slots`` 순서대로 부위 이름을 가지며, 같은 부위는 루멘 존에 1장만 둘 수 있다.
+    """
+    source = attack('x05', 'p1', code='RFS-PS-002')
+    source.update({'type': '특성', 'frame': None, 'damage': None, 'face_up': True})
+    parts = []
+    for index in range(part_count):
+        part = attack(f'parts-{index}', 'p1', code=f'PARTS-{index}')
+        part.update({
+            'name': f'{slots[index % len(slots)]}: 파츠 {index}',
+            'token_key': 'parts', 'face_up': True,
+        })
+        parts.append(part)
+    state = base_state([], [])
+    state['players']['p1']['zones']['passive'] = [source]
+    state['players']['p1']['zones']['side'] = list(parts)
+    if extra_zone:
+        moved = parts.pop()
+        state['players']['p1']['zones']['side'].remove(moved)
+        state['players']['p1']['zones'][extra_zone].append(moved)
+    rules = ruleset(source, *parts)
+    rules['cards']['RFS-PS-002']['effect_definition'] = build_effect_draft('RFS-PS-002', X05_TEXT)
+    for index, part in enumerate(parts):
+        slot = slots[index % len(slots)]
+        rules['cards'][part['code']]['effect_definition'] = {
+            'schema_version': 1, 'token_key': 'parts', 'abilities': [],
+            'zone_limits': [{'zone': 'lumen', 'max': 1, 'where': {'name_contains': slot}}],
+        }
+    engine = AutomaticGameEngine(state, rules, seed='x05-parts')
+    engine._fire('game_start', {'turn': 1})
+    return engine
+
+
+class X05AutoEquipConvenienceTests(SimpleTestCase):
+    """X-05 자동 장착: 덱의 Parts가 4장뿐이면 게임 시작 시 4장을 모두 고르는 힌트를 준다."""
+
+    def test_four_parts_are_all_selected(self):
+        engine = x05_engine(4)
+        decision = engine.observe('p1')['pending_decision']
+        self.assertEqual(decision['kind'], 'effect_choice')
+        self.assertEqual(decision.get('convenience_rule'), 'x05_parts')
+        self.assertEqual(sorted(decision['convenience_select']), [f'parts-{i}' for i in range(4)])
+        engine._submit_decision('p1', decision['id'], decision['convenience_select'])
+        engine._continue()
+        lumen = engine.state['players']['p1']['zones']['lumen']
+        self.assertEqual(sum(card.get('token_key') == 'parts' for card in lumen), 4)
+        self.assertIsNone(engine.engine_state.get('pending_decision'))
+
+    def test_fewer_parts_get_no_hint(self):
+        for count in (1, 3):
+            decision = x05_engine(count).observe('p1')['pending_decision']
+            self.assertEqual(decision['kind'], 'effect_choice', count)
+            self.assertNotIn('convenience_select', decision, count)
+
+    def test_part_outside_side_deck_gets_no_hint(self):
+        decision = x05_engine(4, extra_zone='hand').observe('p1')['pending_decision']
+        self.assertEqual(len(decision['options']), 3)
+        self.assertNotIn('convenience_select', decision)
+
+    def test_duplicate_slot_gets_no_hint(self):
+        """LEG가 2장이면 4장을 함께 둘 수 없으므로 어느 것을 둘지 직접 고른다."""
+        decision = x05_engine(4, slots=('L ARM', 'LEG', 'LEG', 'OPTION')).observe('p1')['pending_decision']
+        self.assertEqual(len(decision['options']), 4)
+        self.assertNotIn('convenience_select', decision)
+
+    def test_opponent_sees_no_hint(self):
+        decision = x05_engine(4).observe('p2')['pending_decision']
+        self.assertNotIn('convenience_select', decision)

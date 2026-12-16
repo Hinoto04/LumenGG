@@ -426,6 +426,11 @@ const CONVENIENCE_ITEMS: { key: ConvenienceItem; card: string; rules: string[] }
       "루멘 존에서의 효과는 \"디제스터 원\" 상태가 아니면 자동으로 발동하고, \"디제스터 원\" 상태라면 \"발동하지 않기\"로 고릅니다.",
     ],
   },
+  {
+    key: "x05_parts",
+    card: "X-05 자동 장착",
+    rules: ["덱의 Parts가 4장뿐이고 부위(L ARM·R ARM·LEG·OPTION)가 모두 다르면, 게임 시작 시 X-05 솔다트의 효과로 4장을 모두 루멘 존에 배치합니다."],
+  },
 ];
 
 function ConvenienceDetail({ onBack }: { onBack: () => void }) {

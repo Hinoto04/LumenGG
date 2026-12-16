@@ -298,6 +298,13 @@ export function DecisionPanel({
     kind === "effect_order" &&
     options.length > 0 &&
     options.every((option) => option.trigger_event === "game_start");
+  // X-05 자동 장착: 서버가 고른 카드 목록을 그대로 보낸다.
+  const hintedSelect =
+    hintRule && hintRule in convenienceItems && !convenienceItems[hintRule]
+      ? undefined
+      : decision?.convenience_select;
+  const autoSelection =
+    convenienceOn && Array.isArray(hintedSelect) && hintedSelect.length ? hintedSelect.map(String) : null;
   const autoChoice = !convenienceOn
     ? null
     : kind === "optional_effect" && hinted && options.some((option) => option.id === hinted)
@@ -312,6 +319,11 @@ export function DecisionPanel({
     autoSent.current = decisionId;
     onSubmit(action, { selected: [autoChoice] });
   }, [autoChoice, busy, decisionId, action, onSubmit]);
+  useEffect(() => {
+    if (!autoSelection || busy || autoSent.current === decisionId) return;
+    autoSent.current = decisionId;
+    onSubmit(action, { selected: autoSelection });
+  }, [autoSelection, busy, decisionId, action, onSubmit]);
   const destination = options.find((option) => option.ui?.to_zone)?.ui.to_zone;
   const fromPile = options.some((option) => option.ui?.card && !["hand", "list", "battle"].includes(option.ui.card.zone));
   const hintText = onBoard
@@ -349,7 +361,7 @@ export function DecisionPanel({
 
   // 자동 발동을 보내기 전·보내는 중에는 선택 창을 띄우지 않는다. 보내기에 실패해 같은 선택이
   // 남아 있으면(보낸 뒤 busy가 풀림) 창을 띄워 직접 고르게 한다.
-  if (autoChoice && (autoSent.current !== decisionId || busy)) return null;
+  if ((autoChoice || autoSelection) && (autoSent.current !== decisionId || busy)) return null;
   if (hidden) return null;
 
   return (

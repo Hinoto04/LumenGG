@@ -12622,6 +12622,45 @@ class AutomaticGameEngine:
             return None
         return None
 
+    def _convenience_selection(self, decision, options):
+        """설정 · 편의성: 카드를 고르는 선택에 화면이 대신 고를 카드 id 목록.
+
+        - X-05 자동 장착(RFS-PS-002): 덱의 Parts가 정확히 4장이고 그 4장을 모두
+          고를 수 있으면, 게임 시작 시 4장을 모두 루멘 존에 배치한다.
+        """
+        if (decision or {}).get('kind') != 'effect_choice':
+            return None
+        source = decision.get('source') or {}
+        if source.get('ability_id') != 'rfs-ps-002-function-2':
+            return None
+        owner = decision.get('owner')
+        if owner not in PLAYER_SIDES:
+            return None
+        zones = (self.state['players'].get(owner) or {}).get('zones') or {}
+        parts = [
+            card for cards in zones.values() if isinstance(cards, list)
+            for card in cards
+            if isinstance(card, dict) and card.get('token_key') == 'parts'
+        ]
+        ids = [str(option.get('id')) for option in options or []]
+        if len(parts) != 4 or len(ids) != 4 or int(decision.get('maximum') or 0) < 4:
+            return None
+        # 같은 부위(LEG 등)는 루멘 존에 1장만 둘 수 있다. 4장을 함께 둘 수 없으면
+        # 어느 것을 둘지 직접 고르게 한다.
+        placed = [*(zones.get('lumen') or []), *parts]
+        for part in parts:
+            for limit in self._definition_for_card(part).get('zone_limits') or []:
+                if not isinstance(limit, dict) or limit.get('zone') != 'lumen':
+                    continue
+                where = limit.get('where')
+                matching = sum(
+                    1 for card in placed
+                    if not where or card_matches(card, where, self.state, {})
+                )
+                if matching > max(0, _number(limit.get('max'))):
+                    return None
+        return ids
+
     def observe(self, role, *, include_state=True, include_memory=False):
         """Return the role-filtered automatic overlay for humans or AI.
 
@@ -12668,6 +12707,12 @@ class AutomaticGameEngine:
                     )
                     if rule:
                         decision_payload['convenience_rule'] = rule
+                selection = self._convenience_selection(
+                    decision, decision_payload.get('options'),
+                )
+                if selection:
+                    decision_payload['convenience_select'] = selection
+                    decision_payload['convenience_rule'] = 'x05_parts'
         observation = {
             'state': self._observation_state(role) if include_state else None,
             'legal_actions': self._with_action_ui(role, self.player_actions(role)),
