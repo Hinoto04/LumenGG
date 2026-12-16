@@ -65,6 +65,8 @@ export const EN: Record<string, string> = {
   "곧 시작합니다": "Starting soon",
   "공": "Atk",
   "공개": "Reveal",
+  "확인": "OK",
+  "공개된 손패": "Revealed hands",
   "공개된 상대 손패": "Revealed card from your opponent's hand",
   "상대에게 공개된 내 손패": "Card from your hand revealed to your opponent",
   "공개됨": "Revealed",

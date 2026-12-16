@@ -3717,6 +3717,12 @@ button.prep-tile-name {
   justify-content: center;
 }
 
+/* 효과로 한꺼번에 공개된 손패(샤프 마인드 등): 손패 주인별로 나눠 보여 준다 */
+.reveal-panel .reveal-group {
+  display: grid;
+  gap: 0.6em;
+}
+
 /* 카운터이면서 상태로 켜진 패시브(타오 음/양): 분홍색 */
 .passive-badges i.is-active {
   border-color: #ff7eb6;

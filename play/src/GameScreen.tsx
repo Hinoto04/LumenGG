@@ -5,6 +5,7 @@ import { DecisionPanel, stageCombo, stageDecision, type SubmitAction } from "./c
 import { DecisionFrames } from "./components/DecisionFrames";
 import { DragMask } from "./components/DragMask";
 import { OpeningReview } from "./components/OpeningReview";
+import { RevealPanel } from "./components/RevealPanel";
 import { FxLayer } from "./components/FxLayer";
 import { TutorialCoach } from "./components/TutorialCoach";
 import { PlayerSheet } from "./components/Manual";
@@ -134,6 +135,7 @@ export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }>
           {!compact && <SelectionPopover envelope={board ?? envelope} onAction={onAction} />}
           <FxLayer me={perspective(envelope).me} />
           <OpeningReview envelope={envelope} onAction={onAction} />
+          <RevealPanel me={perspective(envelope).me} />
           <TutorialCoach envelope={envelope} onAction={onAction} />
           <PauseNotice envelope={envelope} onSubmit={onSubmit} />
           <RewindPrompt envelope={envelope} onSubmit={onSubmit} />

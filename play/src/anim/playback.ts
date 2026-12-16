@@ -3,7 +3,7 @@ import { withPending } from "../net/optimistic";
 import { PHASE_LABELS, PHASE_ORDER, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
-import { addFloat, clearFx, comboDamage, comboHit, comboStart, shake, showActivation, showBanner, showRibbon, useFx } from "./fx";
+import { addFloat, clearFx, comboDamage, comboHit, comboStart, shake, showActivation, showBanner, showReveal, showRibbon, useFx } from "./fx";
 import {
   abilityCutIn,
   BALLARE_ABILITY,
@@ -91,6 +91,8 @@ const deferredStrikes = new Set<string>();
 const strikeHooks = new Map<string, (at: number) => number>();
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** 한꺼번에 공개 창(showReveal)이 닫히기를 기다리는 약속. 재생기가 다음 이벤트 전에 기다린다. */
+let revealWait: Promise<void> | null = null;
 
 /** 재생 세대가 바뀌면(초기화) 실행하지 않는 지연 호출 */
 function later(ms: number, run: () => void) {
@@ -192,7 +194,11 @@ async function run(runGeneration: number) {
         const { envelope, ms } = applyEvent(current, next, speed * fast);
         show(envelope);
         flushMoves(speed * fast);
-        if (ms > 0) await sleep(ms / (speed * fast));
+        if (revealWait) {
+          const wait = revealWait;
+          revealWait = null;
+          await wait;
+        } else if (ms > 0) await sleep(ms / (speed * fast));
         continue;
       }
       if (!target) break;
@@ -326,6 +332,35 @@ function takeFrom(envelope: PlayEnvelope, side: Side, zone: ZoneName, preferHidd
 
 function hiddenStub(side: Side, zone: ZoneName): BoardCard {
   return { hidden: true, kind: "card", owner: side, zone, face_up: false, name: "" };
+}
+
+/** 새로 앞면이 된 카드 공개 이벤트인지 */
+function isNewReveal(event: GameEvent): boolean {
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  return event.type === "card_visibility_changed" && !!payload.face_up && !payload.was_face_up;
+}
+
+/** 공개된 손패를 손패에 앞면으로 두고, 공개 창에 보여 줄 카드를 돌려준다(손패가 아니면 null). */
+function revealInHand(envelope: PlayEnvelope, event: GameEvent): VisibleCard | null {
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const owner = event.actor as Side;
+  const players = envelope.state.players;
+  if (!players[owner]) return null;
+  const detail = { ...((payload.card as Record<string, unknown> | undefined) ?? {}) };
+  const found = locate(envelope, payload.card_instance_id);
+  if (found?.zone && found.zone !== "hand") return null;
+  const hand = players[owner].zones.hand;
+  if (found) {
+    const { stat_changes: _ignored, ...card } = hand[found.index] as VisibleCard;
+    hand[found.index] = { ...(hand[found.index] as VisibleCard), face_up: true };
+    return { ...card, face_up: true };
+  }
+  // 상대 손패는 뒷면 자리만 있으므로 그중 하나를 공개된 카드로 바꾼다(최종 상태가 다시 맞춘다).
+  const shown = { ...visibleStub(owner, "hand", payload), ...detail, face_up: true } as VisibleCard;
+  const slot = hand.map((card) => card.hidden).lastIndexOf(true);
+  if (slot >= 0) hand[slot] = shown;
+  if (payload.card_id != null) requestCards([payload.card_id as number]);
+  return shown;
 }
 
 function visibleStub(side: Side, zone: ZoneName, payload: Record<string, unknown>): VisibleCard {
@@ -738,6 +773,26 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     }
 
     case "card_visibility_changed": {
+      // 손패 여러 장이 연달아 공개되면(샤프 마인드 등) 한 장씩 띄우지 않고 시작 패 확인처럼 한 창에 모아 보여 준다.
+      if (speed < 4 && isNewReveal(event) && queue[0] && isNewReveal(queue[0])) {
+        const group = [event];
+        while (queue[0] && isNewReveal(queue[0])) group.push(queue.shift()!);
+        envelope.event_count = group[group.length - 1].seq;
+        const groups: { side: Side; cards: VisibleCard[] }[] = [];
+        for (const item of group) {
+          const card = revealInHand(envelope, item);
+          if (!card) continue;
+          const side = item.actor as Side;
+          const entry = groups.find((candidate) => candidate.side === side);
+          if (entry) entry.cards.push(card);
+          else groups.push({ side, cards: [card] });
+        }
+        if (!groups.length) return { envelope, ms: 0 };
+        // 상대 손패를 먼저 보여 준다.
+        groups.sort((left, right) => Number(left.side === me) - Number(right.side === me));
+        revealWait = showReveal(groups, dur(8000));
+        return { envelope, ms: 0 };
+      }
       // 효과로 공개된 손패(요한 예지 등): 카드를 효과 발동처럼 한 번 띄워 강조하고, 손패에도 앞면으로 둔다.
       const owner = actor as Side;
       if (!payload.face_up || payload.was_face_up || !players[owner]) return { envelope, ms: 0 };

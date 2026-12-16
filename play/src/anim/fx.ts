@@ -50,6 +50,15 @@ export interface Activation {
  * - last_word: 핀프 「라스트 워드」 사용 후 파츠 해제(장갑이 터져 나간다)
  * - combo_start / combo_end: 콤보 시작 띠, 콤보가 끝나면 쓴 카드를 띠 위에 늘어놓는다
  */
+/**
+ * 효과로 여러 장의 손패가 한꺼번에 공개될 때(샤프 마인드 등) 시작 패 확인처럼 한 창에 모아 보여 준다.
+ * groups는 손패 주인별 공개된 카드.
+ */
+export interface Reveal {
+  id: number;
+  groups: { side: Side; cards: VisibleCard[] }[];
+}
+
 export type CutInKind = "ultimate" | "night_veil" | "execution" | "last_word" | "combo_start" | "combo_end" | "custom";
 
 export interface CutIn {
@@ -96,6 +105,7 @@ interface FxStore {
   activation: Activation | null;
   cutin: CutIn | null;
   combo: ComboMeter | null;
+  reveal: Reveal | null;
   /** side → 마지막으로 맞은 시각 id. 값이 바뀌면 초상이 흔들린다. */
   shake: Partial<Record<Side, number>>;
   /**
@@ -141,6 +151,7 @@ export const useFx = create<FxStore>((set) => ({
   ribbon: null,
   activation: null,
   cutin: null,
+  reveal: null,
   combo: null,
   shake: {},
   statHold: {},
@@ -256,9 +267,37 @@ export function shake(side: Side) {
 }
 
 /** 초기화(첫 접속, 시점 전환 등) 때 남은 연출을 모두 지운다. */
+let revealDone: (() => void) | null = null;
+
+/**
+ * 공개 창을 띄우고, 확인을 누르거나 ms가 지나 창이 닫히면 끝나는 약속을 돌려준다.
+ * 재생기는 이 약속을 기다렸다가 다음 이벤트로 넘어간다.
+ */
+export function showReveal(groups: Reveal["groups"], ms: number): Promise<void> {
+  closeReveal();
+  const id = fxId();
+  useFx.setState({ reveal: { id, groups }, activation: null });
+  const done = new Promise<void>((resolve) => {
+    revealDone = resolve;
+  });
+  later(ms, () => {
+    if (useFx.getState().reveal?.id === id) closeReveal();
+  });
+  return done;
+}
+
+/** 공개 창을 닫는다(확인 버튼, 시간 초과, 재생 초기화). */
+export function closeReveal() {
+  const done = revealDone;
+  revealDone = null;
+  if (useFx.getState().reveal) useFx.setState({ reveal: null });
+  done?.();
+}
+
 export function clearFx() {
   timers.forEach(clearTimeout);
   timers.clear();
+  closeReveal();
   clearClash();
   clearBoardFx();
   useFx.setState({ banner: null, floats: [], ribbon: null, activation: null, cutin: null, combo: null, statHold: {} });
