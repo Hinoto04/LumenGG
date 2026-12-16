@@ -110,6 +110,34 @@ def get_findings(observation, role, action):
             },
             observation,
         ))
+    # 상대가 다음 레디에 낼 수 있는 카드(아는 손패, 상대 겟이 남았으면 리스트) 중 겟한 뒤 손패 전부가 지는
+    # 카드가 남았는데, 다른 겟(또는 패스)이면 그런 카드가 더 적었다. 불리 프레임의 가드 공백.
+    from .ai import get_hole_keys
+    from .ai_preview import fp_values, hand_holes, next_ready_threats
+
+    keys = get_hole_keys(observation, role, legal)
+    chosen_key = keys.get(action.get('action_id'))
+    if keys and chosen_key is not None and chosen_key > min(keys.values()):
+        best = min(keys.values())
+        better = [
+            _name(_action_card(observation, role, item)) if item.get('type') == 'select_get_card' else item.get('type')
+            for item in legal if keys.get(item.get('action_id')) == best
+        ]
+        holes = hand_holes(observation, role, after, next_ready_threats(observation, role))
+        my_fp, their_fp = fp_values(observation, role)
+        findings.append(Finding(
+            'get_leaves_hole', role, turn,
+            f'FP {my_fp:g}:{their_fp:g}, {choice} 뒤 손패 전부가 '
+            f'{", ".join(f"{_name(threat)}({source})" for threat, source in holes)}에 짐. '
+            f'구멍 {chosen_key} → {best}: {", ".join(better)}',
+            {
+                'threat': ','.join(sorted(_code(threat) for threat, _source in holes)),
+                'choice': _code(taken) if taken else action.get('type'),
+                'better': better, 'fp': [my_fp, their_fp],
+                'hand': [_code(card) for card in after],
+            },
+            observation,
+        ))
     if not any(_is_defense(card) for card in after) and any(_is_defense(card) for card in gettable):
         findings.append(Finding(
             'no_defense_in_hand', role, turn,
@@ -322,7 +350,7 @@ def run_audit_game(
             profile = profiles.get(side)
             neural = neural_setting(profile)
             if neural:
-                decision = choose_neural_action(engine, observation, side, neural, seed=f'{seed}:{index}')
+                decision = choose_neural_action(engine, observation, side, neural, seed=f'{seed}:{index}', profile=profile)
                 if decision:
                     decisions.append((side, decision, observation))
                     continue

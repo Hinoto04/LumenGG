@@ -123,7 +123,7 @@ def compute_decision(job):
     # 덱 설정에 [neural]이 켜져 있으면 신경망이 둔다. 고르지 못하면 아래 TOML 규칙 AI로 돌아간다.
     neural = neural_setting(job['profile'])
     if neural:
-        decision = choose_neural_action(engine, observation, role, neural, seed=job['seed'])
+        decision = choose_neural_action(engine, observation, role, neural, seed=job['seed'], profile=job['profile'])
         if decision is not None:
             return decision
     # 레디 결과표: 기본은 카드별 수치표(table). 판정을 바꾸는 카드의 칸을 엔진으로 다시 볼지는

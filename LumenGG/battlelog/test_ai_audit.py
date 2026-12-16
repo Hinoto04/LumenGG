@@ -31,7 +31,9 @@ class GetFindingTests(SimpleTestCase):
         return sorted(finding.kind for finding in get_findings(self.obs, 'p1', action))
 
     def test_taking_another_card_misses_the_threat_and_defense(self):
-        self.assertEqual(self.kinds(get_action(self.other)), ['get_ignores_threat', 'no_defense_in_hand'])
+        self.assertEqual(
+            self.kinds(get_action(self.other)), ['get_ignores_threat', 'get_leaves_hole', 'no_defense_in_hand'],
+        )
 
     def test_passing_is_flagged_too(self):
         finding = get_findings(self.obs, 'p1', PASS)[0]
@@ -114,8 +116,11 @@ class RecorderTests(SimpleTestCase):
             guard_test.obs['state']['turn'] = turn
             recorder.before(engine, 'p1', guard_test.obs, SimpleNamespace(action=PASS))
 
-        # 패스하면 위협도 못 막고 손에 수비도 없다: 두 종류가 각각 한 번씩, 3턴 반복으로 남는다.
-        self.assertEqual(sorted(finding.kind for finding in recorder.findings), ['get_ignores_threat', 'no_defense_in_hand'])
+        # 패스하면 위협도 못 막고(구멍도 남고) 손에 수비도 없다: 종류마다 한 번씩, 3턴 반복으로 남는다.
+        self.assertEqual(
+            sorted(finding.kind for finding in recorder.findings),
+            ['get_ignores_threat', 'get_leaves_hole', 'no_defense_in_hand'],
+        )
         self.assertEqual({finding.detail['repeats'] for finding in recorder.findings}, {3})
 
 

@@ -12,7 +12,7 @@ Normalized shape (pinned into the session as ``document['ai_deck']``)::
         'situations': [{'name': ..., 'when': {...}, 'prefer': {...}, 'weights': {...}}],
         'combos': [{'name': ..., 'cards': [...], 'bonus': 3.0, 'when': {...}}],
         'counter': {'enabled': True, 'bonus': 2.0, 'scope': 'hand', 'guard_bonus': 6.0, 'guard_fp': 3.0, 'require': True},
-        'safety': {'avoid_certain_loss': True},
+        'safety': {'avoid_certain_loss': True, 'close_holes': True},
         'hand': {'enabled': True, 'bonus': 8.0, 'keep': 3, 'swap_margin': 0.1, 'min_defense': 1},
     }
 """
@@ -593,7 +593,10 @@ def normalize_profile(raw, *, allowed_codes=None):
             'guard_fp': guard_fp if guard_fp is not None else DEFAULT_GUARD_FP,
             'require': bool(counter_raw.get('require', True)),
         },
-        'safety': {'avoid_certain_loss': bool(safety_raw.get('avoid_certain_loss', True))},
+        'safety': {
+            'avoid_certain_loss': bool(safety_raw.get('avoid_certain_loss', True)),
+            'close_holes': bool(safety_raw.get('close_holes', True)),
+        },
         'ready': {'repetition': repetition if repetition is not None else DEFAULT_REPETITION},
         'hand': {
             'enabled': bool(hand_raw.get('enabled', True)),
@@ -621,7 +624,7 @@ DEFAULT_COUNTER = {
     'enabled': True, 'bonus': DEFAULT_COUNTER_BONUS, 'scope': 'hand',
     'guard_bonus': DEFAULT_GUARD_BONUS, 'guard_fp': DEFAULT_GUARD_FP, 'require': True,
 }
-DEFAULT_SAFETY = {'avoid_certain_loss': True}
+DEFAULT_SAFETY = {'avoid_certain_loss': True, 'close_holes': True}
 DEFAULT_READY = {'repetition': DEFAULT_REPETITION}
 DEFAULT_HAND = {
     'enabled': True, 'bonus': DEFAULT_HAND_BONUS, 'keep': DEFAULT_HAND_KEEP, 'swap_margin': DEFAULT_SWAP_MARGIN,
@@ -643,7 +646,8 @@ def ready_settings(profile):
 
 
 def safety_settings(profile):
-    return (profile or {}).get('safety') or DEFAULT_SAFETY
+    # 예전에 고정된 프로필(세션 문서)에는 나중에 생긴 키(close_holes)가 없으므로 기본값을 채운다.
+    return {**DEFAULT_SAFETY, **((profile or {}).get('safety') or {})}
 
 
 def _number(value):

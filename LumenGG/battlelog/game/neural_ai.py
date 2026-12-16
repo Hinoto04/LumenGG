@@ -86,14 +86,23 @@ def _agent(model, search):
         return agent
 
 
-def choose_neural_action(engine, observation, role, neural, *, seed):
-    """``ai.AIDecision``을 돌려준다. 고르지 못하면 ``None``(부르는 쪽이 TOML AI로 고른다)."""
-    from .ai import AIDecision
+def choose_neural_action(engine, observation, role, neural, *, seed, profile=None):
+    """``ai.AIDecision``을 돌려준다. 고르지 못하면 ``None``(부르는 쪽이 TOML AI로 고른다).
+
+    겟 페이즈에는 규칙 AI와 같은 안전 거름(``ai.close_holes``)을 먼저 거친다: 상대가 다음 레디에 반드시
+    이기는 카드가 남는 겟은 후보에서 빼고 신경망이 나머지 중에서 고른다. 패 한도 버리기도 신경망이 고른
+    카드가 구멍을 열면 규칙 AI의 버리기로 바꾼다. ``profile``의 ``safety.close_holes``로 끌 수 있다.
+    """
+    from .ai import AIDecision, close_holes
 
     model = str(neural.get('model') or DEFAULT_MODEL)
     agent = _agent(model, neural.get('search', True))
     if agent is None:
         return None
+    legal = list(observation.get('legal_actions') or [])
+    safe = close_holes(observation, role, legal, profile)
+    if len(safe) < len(legal):
+        observation = {**observation, 'legal_actions': safe}
     try:
         decision = agent.select_action(engine, observation, role, 0, seed)
     except Exception:
@@ -111,7 +120,33 @@ def choose_neural_action(engine, observation, role, neural, *, seed):
         return None
     details = dict(decision.details or {})
     details['ai'] = f'neural:{model}' + ('' if neural.get('search', True) else ':policy')
+    if len(safe) < len(legal):
+        details['hole_filtered'] = len(legal) - len(safe)
+    selections = _safe_discard(observation, role, decision.action, dict(decision.selections or {}), profile)
+    if selections is not None:
+        details['hole_discard'] = True
     return AIDecision(
-        action=decision.action, selections=dict(decision.selections or {}), score=float(decision.score),
-        details=details,
+        action=decision.action, selections=selections if selections is not None else dict(decision.selections or {}),
+        score=float(decision.score), details=details,
     )
+
+
+def _safe_discard(observation, role, action, selections, profile):
+    """패 한도 버리기에서 신경망이 고른 카드가 구멍(``ai.close_holes``)을 더 열면 규칙 AI의 선택을 돌려준다."""
+    if (observation.get('pending_decision') or {}).get('kind') != 'hand_limit_discard':
+        return None
+    from .ai import _hand_limit_discard, discard_hole_penalty
+    from .ai_hand import hand_cards
+
+    penalty = discard_hole_penalty(observation, role, profile)
+    rule = _hand_limit_discard(observation, role, action, profile)
+    if penalty is None or not rule:
+        return None
+    by_id = {str(card.get('instance_id')): card for card in hand_cards(observation, role)}
+
+    def key(chosen):
+        return penalty([by_id[item] for item in chosen.get('selected') or [] if item in by_id])
+
+    if key(rule) < key(selections):
+        return rule
+    return None

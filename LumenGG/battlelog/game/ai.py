@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from .ai_decisions import common_defaults_enabled, decide
 from .ai_hand import HandValue, hand_cards, is_defense_card
 from .ai_matrix import SCORE_PER_VALUE, choose_ready
-from .ai_preview import _number, battle_outlook, certain_loss, fp_values, minimum_answer_cards, own_card
+from .ai_preview import (
+    _number, battle_outlook, certain_loss, fp_values, hand_holes, hole_key, minimum_answer_cards, next_ready_threats,
+    own_card,
+)
 from .ai_profile import (
     counter_settings, hand_settings, profile_bonus, profile_weights, ready_settings, safety_settings,
 )
@@ -500,7 +503,24 @@ def _hand_limit_discard(observation, role, action, profile):
     count = max(0, int(action.get('minimum') or 0))
     if count <= 0 or len(cards) < count:
         return None
-    return {'selected': [str(card.get('instance_id')) for card in hand.best_discard(cards, count)]}
+    penalty = discard_hole_penalty(observation, role, profile)
+    return {'selected': [str(card.get('instance_id')) for card in hand.best_discard(cards, count, penalty=penalty)]}
+
+
+def discard_hole_penalty(observation, role, profile=None):
+    """패 버리기용: 버린 뒤 손패의 구멍 크기(``hole_key``)를 돌려주는 함수. 볼 위협이 없으면 ``None``."""
+    if not safety_settings(profile).get('close_holes', True):
+        return None
+    threats = next_ready_threats(observation, role)
+    if not threats:
+        return None
+    hand = hand_cards(observation, role)
+
+    def penalty(dropped):
+        rest = [card for card in hand if all(card is not item for item in dropped)]
+        return hole_key(hand_holes(observation, role, rest, threats))
+
+    return penalty
 
 
 def _get_plan(observation, role, candidates, profile):
@@ -676,6 +696,7 @@ def choose_action(
         candidates = rewind_decline
     candidates = _avoid_empty_hand(observation, role, candidates)
     candidates = _drop_certain_losses(observation, role, candidates, profile)
+    candidates = close_holes(observation, role, candidates, profile)
     answered = _require_answer(observation, role, candidates, profile)
     candidates = answered if answered is not candidates else _require_defense(observation, role, candidates, profile)
     counter_bonus = _counter_bonus(observation, role, candidates, profile)
@@ -791,6 +812,51 @@ def _drop_certain_losses(observation, role, candidates, profile):
     if not losing or len(losing) == len(ready):
         return candidates
     return [action for action in candidates if id(action) not in losing]
+
+
+GET_OPTION_TYPES = ('select_get_card', 'select_ultimate', 'pass_phase')
+
+
+def get_hole_keys(observation, role, candidates):
+    """겟 페이즈 행동별 겟한 뒤 손패의 구멍 크기(``ai_preview.hole_key``). 겟이 없으면 ``{}``.
+
+    패가 가득 차 버려야 해도 가져온 카드를 뺀 손패 전체로 본다: 버릴 카드는 구멍을 열지 않게 고른다
+    (``_hand_limit_discard``).
+    """
+    if not any(action.get('type') == 'select_get_card' for action in candidates):
+        return {}
+    threats = next_ready_threats(observation, role)
+    if not threats:
+        return {}
+    hand = hand_cards(observation, role)
+    keys = {}
+    for action in candidates:
+        kind = action.get('type')
+        if kind not in GET_OPTION_TYPES:
+            continue
+        card = _full_card(observation, role, action) if kind == 'select_get_card' else None
+        after = [*hand, card] if card else hand
+        keys[action.get('action_id')] = hole_key(hand_holes(observation, role, after, threats))
+    return keys
+
+
+def close_holes(observation, role, candidates, profile=None):
+    """겟 페이즈: 상대가 다음 레디에 반드시 이기는 카드(손패 전부가 지는 카드)가 가장 적게 남는 겟만 남긴다.
+
+    불리 프레임에서 스탠딩 가드만 쥐고 하단 공격을 막을 카드를 두고 오는 식의 공백을 막는다. 상대 손패에
+    있는 위협을 먼저, 상대가 리스트에서 가져올 수 있는 위협을 다음으로 센다. 모든 선택이 같으면 그대로 둔다.
+    ``safety.close_holes = false``면 하지 않는다. 신경망 AI도 같은 거름을 거친 행동 중에서 고른다.
+    """
+    if not safety_settings(profile).get('close_holes', True):
+        return candidates
+    keys = get_hole_keys(observation, role, candidates)
+    if not keys or len(set(keys.values())) <= 1:
+        return candidates
+    best = min(keys.values())
+    return [
+        action for action in candidates
+        if action.get('action_id') not in keys or keys[action.get('action_id')] == best
+    ]
 
 
 def _require_answer(observation, role, candidates, profile):

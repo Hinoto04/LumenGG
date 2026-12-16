@@ -437,6 +437,66 @@ def certain_loss(observation, role, card):
     return all(is_loss(card, other, my_fp=my_fp, their_fp=their_fp) for other in options)
 
 
+def rival_get_pending(observation, role):
+    """겟 페이즈에서 상대의 겟이 아직 남았다(내가 우선권이라 먼저 고른다)."""
+    state = observation.get('state') or {}
+    return state.get('phase') == 'get' and state.get('priority_player') == role
+
+
+def next_ready_threats(observation, role):
+    """``[(card, source)]``: 다음 레디에 상대가 낼 수 있는 카드(``source``는 ``'hand'``·``'list'``).
+
+    상대 손패는 공개·기억한 카드만 본다. 상대의 겟이 아직 남았으면 리스트 카드도 한 장 더해질 수
+    있으므로 넣는다. 사용 조건이 안 되는 카드는 빼고, 효과로 빨라지는 카드는 빨라진 속도로 본다.
+    """
+    _own, rival = _players(observation, role)
+    pools = [('hand', rival_hand_view(observation, role)[0])]
+    if rival_get_pending(observation, role):
+        pools.append(('list', _zone(rival, 'list')))
+    threats, seen = [], set()
+    for source, cards in pools:
+        for card in cards:
+            if not is_ready_candidate(card):
+                continue
+            key = card.get('instance_id') or id(card)
+            if key in seen:
+                continue
+            seen.add(key)
+            threat = threat_card(observation, rival, card)
+            if threat is not None:
+                threats.append((threat, source))
+    return threats
+
+
+def hand_holes(observation, role, hand, threats):
+    """``threats`` 중 ``hand``의 어떤 카드로도 받지 못하는 것(지금 FP 기준).
+
+    불리 프레임(상대 FP 우위)에서는 내 공격이 상대의 빠른 공격에 지므로, 그 위치를 막는 가드·회피가
+    손에 없으면 상대는 그 카드 하나로 반드시 이긴다. 내 카드도 사용 조건이 안 되면 없는 것으로 보고,
+    치를 수 없는 수비 비용(차징 배리어)은 판정이 실패한 것으로 본다.
+    """
+    own, _rival = _players(observation, role)
+    my_fp, their_fp = fp_values(observation, role)
+    ready = [threat_card(observation, own, card) for card in hand if is_ready_candidate(card)]
+    ready = [card for card in ready if card is not None]
+    return [
+        (threat, source) for threat, source in threats
+        if not any(
+            answers(card, threat, my_fp=my_fp, their_fp=their_fp)
+            and not defense_cost_blocked(observation, card, threat, hand)
+            for card in ready
+        )
+    ]
+
+
+def hole_key(holes):
+    """구멍의 크기: 상대 손패에 있는 카드가 먼저, 리스트(겟해야 쓰는) 카드가 다음."""
+    return (
+        sum(1 for _threat, source in holes if source == 'hand'),
+        sum(1 for _threat, source in holes if source != 'hand'),
+    )
+
+
 def minimum_answer_cards(observation, role, candidates, *, scope='hand', max_size=3, rival_fp_lead=None):
     """Smallest sets of ``candidates`` that answer every unanswered threat.
 

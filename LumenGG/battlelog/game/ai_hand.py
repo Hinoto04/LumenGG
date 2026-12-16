@@ -92,8 +92,12 @@ class HandValue:
         depth = sum(best) / self.keep
         return coverage + depth
 
-    def best_discard(self, cards, count=1):
-        """Cards to throw back so the rest keeps the highest value."""
+    def best_discard(self, cards, count=1, *, penalty=None):
+        """Cards to throw back so the rest keeps the highest value.
+
+        ``penalty(dropped)``(작을수록 좋음)이 있으면 그것을 먼저 본다: 겟 뒤 버리기에서 상대가 반드시 이기는
+        카드가 생기지 않게 막는 카드를 남긴다(``ai.close_holes``).
+        """
         cards = list(cards)
         dropped = []
         for _ in range(max(0, count)):
@@ -104,6 +108,7 @@ class HandValue:
             if not options:
                 break
             worst = max(options, key=lambda card: (
+                tuple(-part for part in penalty([*dropped, card])) if penalty else (),
                 self.value([other for other in cards if other is not card]),
                 -self.matchup(card),
                 str(card.get('instance_id')),
