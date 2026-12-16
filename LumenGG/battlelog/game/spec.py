@@ -74,7 +74,7 @@ CONDITION_OPS = {
     'all', 'any', 'not', 'equals', 'not_equals', 'gt', 'gte', 'lt', 'lte',
     'in', 'contains', 'exists', 'card_matches', 'zone_count', 'has_state',
     'counter_at_least', 'once_available', 'phase_is', 'result_is',
-    'used_card', 'ability_resolved', 'battle_result',
+    'used_card', 'ability_resolved', 'battle_result', 'in_own_combo_time',
 }
 
 VALUE_OPS = {

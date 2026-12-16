@@ -464,6 +464,21 @@ def condition_matches(condition, state, context):
         entry = state_path(state, f'players.{side}.passive_state.{key}', {}) or {}
         derived = state_path(state, f'engine.continuous_states.{side}.{key}', []) or []
         return bool(entry.get('value', entry.get('count', False)) or derived)
+    if op == 'in_own_combo_time':
+        # 그 플레이어 자신의 콤보 타임인가(콤보 진행 중이거나, 자신의 콤보 판정 공격이
+        # 히트·카운터해 콤보 타임이 시작된 뒤의 남은 처리). 상대의 콤보 타임은 아니다
+        # (섭리의 궤 ①, Q-AUTO-035).
+        side = resolve_value(condition.get('player', {'controller': True}), state, context)
+        combo = state_path(state, 'engine.combo', None)
+        if isinstance(combo, dict) and combo.get('owner') == side:
+            return True
+        if not state_path(state, 'engine.combo_time', False):
+            return False
+        sides = state_path(state, 'engine.combo_time_sides', None)
+        if sides is None and not isinstance(combo, dict):
+            # 주체를 기록하기 전의 상태: 예전처럼 콤보 타임으로 본다.
+            return True
+        return side in (sides or [])
     if op == 'counter_at_least':
         side = resolve_value(condition.get('player', {'controller': True}), state, context)
         key = str(condition.get('counter') or '')

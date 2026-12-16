@@ -5625,3 +5625,77 @@ class PromisedVictoryOptionalListComboTests(SimpleTestCase):
         choices = self.combo_choices(engine)
         self.assertNotIn(('select_combo_first', 'l0'), choices)
         self.assertIn(('select_combo_first', 'h0'), choices)
+
+
+class ProvidenceOpponentComboBreakTests(SimpleTestCase):
+    """섭리의 궤 ①: 자신의 기술이 브레이크될 때 리스트에서 1장 획득(자신의 콤보 타임 중 제외).
+    키메라 파워풀 스윕 vs 울프 펜리르 스틱스(카운터 <콤보>): 파워풀 스윕이 사용 후 브레이크돼도
+    울프의 콤보 타임이라는 이유로 유발되지 않았다(Q-AUTO-035)."""
+
+    PROVIDENCE_TEXT = (
+        '루멘 존의 이 기술은 다른 기술의 효과를 받지 않는다.\n'
+        '이 기술을 덱에 편성할 경우, 특수 기술은 [[character:chimera]]의 기술만 편성할 수 있다. \n'
+        '게임 시작 시, 사이드 덱에서 루멘 존에 배치한다. \n'
+        '①이 기술이 루멘 존에 있는 동안 이하의 효과를 적용한다. \n'
+        '- 자신의 기술이 브레이크 될 때마다 리스트에서 1장을 획득할 수 있다. '
+        '이 효과는 콤보 타임 중에는 적용하지 않는다. \n'
+        '-패  매수 상한이 1장 늘어난다.'
+    )
+
+    def make_engine(self, *, own_combo=False):
+        from .game.drafts import build_effect_draft
+
+        providence = attack('providence', 'p1', code='CB02-AT-002', special='특수')
+        if own_combo:
+            # 자신의 콤보: 자신의 카운터 <콤보> 공격이 사용 후 브레이크된다.
+            sweep = attack('sweep', 'p1', code='SWEEP', frame=8, damage=500, hit='콤보', counter='콤보')
+            fenrir = attack('fenrir', 'p2', code='FENRIR', frame=11, damage=500)
+        else:
+            sweep = attack('sweep', 'p1', code='SWEEP', frame=11, damage=500)
+            fenrir = attack('fenrir', 'p2', code='FENRIR', frame=8, damage=500, hit='콤보', counter='콤보')
+        loot = attack('loot', 'p1', code='LOOT', frame=6)
+        state = base_state([sweep], [fenrir])
+        state['players']['p1']['zones']['lumen'] = [providence]
+        state['players']['p1']['zones']['list'] = [loot]
+        rules = ruleset(providence, sweep, fenrir, loot)
+        rules['cards']['CB02-AT-002']['effect_definition'] = build_effect_draft(
+            'CB02-AT-002', self.PROVIDENCE_TEXT,
+        )
+        rules['cards']['SWEEP']['effect_definition'] = {
+            'abilities': [{
+                'id': 'sweep-after-use-break', 'kind': 'effect', 'mode': 'mandatory',
+                'timing': 'after_use', 'trigger': {'event': 'after_use'},
+                'active_zones': ['battle'],
+                'effects': [{'op': 'break_card'}],
+            }],
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='providence-combo', run_startup=False)
+
+        def act(role, kind):
+            action = next(item for item in engine.legal_actions(role) if item['type'] == kind)
+            engine.submit_action(role, action['action_id'])
+
+        act('p1', 'pass_phase')
+        act('p2', 'pass_phase')
+        act('p1', 'ready_card')
+        act('p2', 'ready_card')
+        return engine
+
+    def providence_offer(self, engine):
+        decision = engine.engine_state.get('pending_decision') or {}
+        return [
+            option.get('card_instance_id') for option in decision.get('options') or []
+            if option.get('id') == 'accept'
+        ]
+
+    def test_break_during_opponent_combo_offers_acquisition(self):
+        engine = self.make_engine()
+        broken = [e for e in engine.events if e['type'] == 'card_broken']
+        self.assertTrue(broken, [e['type'] for e in engine.events][-20:])
+        self.assertEqual(self.providence_offer(engine), ['providence'])
+
+    def test_break_during_own_combo_time_does_not_trigger(self):
+        engine = self.make_engine(own_combo=True)
+        broken = [e for e in engine.events if e['type'] == 'card_broken']
+        self.assertTrue(broken, [e['type'] for e in engine.events][-20:])
+        self.assertEqual(self.providence_offer(engine), [])

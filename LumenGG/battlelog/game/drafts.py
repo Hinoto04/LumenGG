@@ -5296,15 +5296,14 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             'card': {'path': 'context.event_card'},
                             'where': {'is_technique': True},
                         },
+                        # 자신의 콤보 타임 중에만 적용하지 않는다. 자신의 1콤보 기술의 남은
+                        # 처리(사용 후 브레이크 등)도 콤보 타임 중이다(룰 8.1.1). 상대의 콤보
+                        # 타임 중 자신의 기술이 브레이크되면 획득할 수 있다(Q-AUTO-035).
                         {
-                            'op': 'equals', 'left': {'path': 'engine.combo'},
-                            'right': None,
-                        },
-                        # 콤보 판정이 난 1콤보 기술의 남은 처리(사용 후 브레이크 등)도
-                        # 콤보 타임 중이다(룰 8.1.1).
-                        {
-                            'op': 'not_equals', 'left': {'path': 'engine.combo_time'},
-                            'right': True,
+                            'op': 'not', 'condition': {
+                                'op': 'in_own_combo_time',
+                                'player': {'controller': True},
+                            },
                         },
                     ],
                 },

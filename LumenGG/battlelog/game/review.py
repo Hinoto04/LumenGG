@@ -128444,9 +128444,10 @@ def _run_cb02_at_002_acquire_scenario(
     definition, card_snapshot, owner, *, list_count=2, select_index=0,
     accept_effect=True, event_owner='self', event_technique=True,
     combo_active=False, source_zone='lumen', event_type='card_broken',
-    numbered_negated=False, combo_time=False,
+    numbered_negated=False, combo_time=False, combo_owner='self',
 ):
     other = 'p2' if owner == 'p1' else 'p1'
+    combo_side = owner if combo_owner == 'self' else other
     engine, source, opposing = _st2_battle_engine(
         definition, card_snapshot, owner, source_zone=source_zone,
         numbered_negated=numbered_negated, source_type='특수',
@@ -128479,11 +128480,12 @@ def _run_cb02_at_002_acquire_scenario(
         event_card.update({'kind': 'token', 'type': '토큰'})
     if combo_active:
         engine.engine_state['combo'] = {
-            'owner': owner, 'source': 'review-combo', 'used': [],
+            'owner': combo_side, 'source': 'review-combo', 'used': [],
         }
     if combo_time:
         # 콤보 판정이 났지만 1콤보 기술의 사용 후 처리 중이라 콤보가 아직 열리지 않았다.
         engine.engine_state['combo_time'] = True
+        engine.engine_state['combo_time_sides'] = [combo_side]
     engine._fire(event_type, {
         'controller': event_side,
         'source_card_instance_id': event_card['instance_id'],
@@ -128549,12 +128551,10 @@ def _review_cb02_at_002_definition(definition, card_snapshot, extra_root):
                 'where': {'is_technique': True},
             },
             {
-                'op': 'equals', 'left': {'path': 'engine.combo'},
-                'right': None,
-            },
-            {
-                'op': 'not_equals', 'left': {'path': 'engine.combo_time'},
-                'right': True,
+                'op': 'not', 'condition': {
+                    'op': 'in_own_combo_time',
+                    'player': {'controller': True},
+                },
             },
         ],
     }
@@ -128696,6 +128696,15 @@ def _review_cb02_at_002_definition(definition, card_snapshot, extra_root):
             ('one-combo-after-use-break-does-not-trigger', 'p2', {
                 'combo_time': True,
             }, {'outer_kind': None, 'resolved': 0}),
+            # Q-AUTO-035: 상대의 콤보 타임 중 자신의 기술 브레이크는 획득할 수 있다.
+            ('opponent-combo-after-use-break-still-acquires', 'p1', {
+                'combo_time': True, 'combo_owner': 'other',
+            }, {'outer_kind': 'optional_effect', 'selected_zone': 'hand',
+                'resolved': 1, 'pending': False}),
+            ('opponent-combo-break-still-acquires', 'p2', {
+                'combo_active': True, 'combo_owner': 'other',
+            }, {'outer_kind': 'optional_effect', 'selected_zone': 'hand',
+                'resolved': 1, 'pending': False}),
             ('source-outside-lumen-is-inactive', 'p2', {
                 'source_zone': 'side',
             }, {'outer_kind': None, 'hand_limit': 5, 'resolved': 0}),

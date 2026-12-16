@@ -1471,6 +1471,7 @@ class AutomaticGameEngine:
         ending = engine.get('pipeline') or {}
         if ending.get('kind') in {'combo_end', 'mutual_combo_end'}:
             self.engine_state.pop('combo_time', None)
+            self.engine_state.pop('combo_time_sides', None)
             for side in PLAYER_SIDES:
                 self.set_fp(side, 0, source='combo_cleanup')
             for ended in (
@@ -2180,6 +2181,10 @@ class AutomaticGameEngine:
         battle['combo_judged'] = combo_judged
         if combo_judged:
             self.engine_state['combo_time'] = True
+            self.engine_state['combo_time_sides'] = sorted({
+                *(self.engine_state.get('combo_time_sides') or []),
+                *combo_judged,
+            })
         # 공격끼리의 특수 판정 회피는 결과가 카운터지만 "회피 시"가 유발되는
         # 회피다. "이번 턴 상대 공격을 회피했다면"(푸른 연꽃)도 이를 회피로 본다.
         special_dodges = {
@@ -2793,6 +2798,7 @@ class AutomaticGameEngine:
                 return True
             # 효과로 콤보 타임이 끝났다(열리지 않는다).
             self.engine_state.pop('combo_time', None)
+            self.engine_state.pop('combo_time_sides', None)
             return False
         missed_catches = list(self.engine_state.get('granted_catches') or [])
         self.engine_state['granted_catches'] = []
@@ -3158,6 +3164,7 @@ class AutomaticGameEngine:
         for side in PLAYER_SIDES:
             self.set_fp(side, 0, source='combo_cleanup')
         self.engine_state.pop('combo_time', None)
+        self.engine_state.pop('combo_time_sides', None)
         self._return_borrowed_combo_cards(combo)
         self._expire_modifiers('combo')
         self.engine_state['pipeline'] = None
@@ -3220,6 +3227,7 @@ class AutomaticGameEngine:
         for side in PLAYER_SIDES:
             self.set_fp(side, 0, source='mutual_combo_cleanup')
         self.engine_state.pop('combo_time', None)
+        self.engine_state.pop('combo_time_sides', None)
         self._expire_modifiers('combo')
         self.engine_state['pipeline'] = None
         self._cleanup_battle()
@@ -6756,6 +6764,9 @@ class AutomaticGameEngine:
             if str(card.get('hit') or '') == '콤보':
                 # 8.7.2: 캐치 공격의 히트 판정이 콤보면 콤보 타임에 진입한다.
                 self.engine_state['combo_time'] = True
+                self.engine_state['combo_time_sides'] = sorted({
+                    *(self.engine_state.get('combo_time_sides') or []), role,
+                })
             self._fire('hit', context)
             pipeline['stage'] = 'opponent_hit'
             return not self.is_waiting
@@ -6776,6 +6787,9 @@ class AutomaticGameEngine:
             if str(card.get('hit') or '') == '콤보':
                 # 히트 시 효과(서풍의 제피르)가 판정을 콤보로 바꾼 경우에도 콤보 타임에 진입한다.
                 self.engine_state['combo_time'] = True
+                self.engine_state['combo_time_sides'] = sorted({
+                    *(self.engine_state.get('combo_time_sides') or []), role,
+                })
             if (
                 not pipeline.get('continue_after_source_left')
                 and not self._find_card(
@@ -7211,6 +7225,7 @@ class AutomaticGameEngine:
             self.engine_state['granted_catches'] = []
             self.engine_state['combo'] = None
             self.engine_state.pop('combo_time', None)
+            self.engine_state.pop('combo_time_sides', None)
             self.engine_state.pop('combo_source_ids', None)
             self.engine_state.pop('catch_source_ids', None)
             self._reset_usage('battle')
@@ -9925,6 +9940,7 @@ class AutomaticGameEngine:
             ]
             if not battle['combo_judged']:
                 self.engine_state.pop('combo_time', None)
+                self.engine_state.pop('combo_time_sides', None)
         self.emit('judgment_modified', side, {
             'card_instance_id': instance_id, 'field': field,
             'before': before, 'after': value, 'source': source, 'mode': mode,

@@ -131,6 +131,7 @@ CONDITION_DETAILS = {
     'used_card': '현재 턴 카드 사용 이력에서 player/where/use_context/현재 카드 조건을 만족하는 항목이 min개 이상인지 확인한다.',
     'ability_resolved': '현재 턴 능력 해결 이력에서 ability_id가 해결되었는지 확인한다. same_source로 같은 카드 인스턴스를 요구할 수 있다.',
     'battle_result': '현재 턴 배틀 결과 이력에서 player의 result(s)와 상대 카드 opponent_where를 함께 확인한다.',
+    'in_own_combo_time': 'player 자신의 콤보 타임인지 확인한다. 그 플레이어가 콤보를 진행 중이거나, 그 플레이어의 콤보 판정 공격이 히트·카운터해 콤보 타임이 시작된 뒤의 남은 처리 중이면 참이다. 상대의 콤보 타임은 거짓이다.',
 }
 
 
