@@ -95,6 +95,21 @@ function release(key: string, value: number) {
   });
 }
 
+/**
+ * 연출을 나중에 할 변화의 초상 값을 지금 값(value)으로 붙잡아 둔다. 돌려준 함수를 부르면 놓는다.
+ * 놓기 직전에 flyStat을 부르면 그 숫자가 닿을 때까지 계속 붙잡힌다.
+ */
+export function holdStat(side: Side, kind: StatKind, value: number): () => void {
+  const key = statKey(side, kind);
+  hold(key, value);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    release(key, value);
+  };
+}
+
 /** 숫자가 도착한 자리를 잠깐 튀게 한다. HP는 게이지째(숫자만 키우면 게이지 안에서 잘린다). */
 function bump(element: HTMLElement | null, kind: StatKind) {
   const subject = kind === "hp" ? element?.parentElement : element;

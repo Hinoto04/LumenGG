@@ -50,7 +50,7 @@ import {
   RIBBON_MS,
 } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
-import { flyStat } from "./stats";
+import { flyStat, holdStat } from "./stats";
 import { playCardShatter } from "./shatter";
 import { CLASH_MS, clashPlan, clearClash, playClash, playReady, playStrike, settleClash } from "./clash";
 import { clearFinish, FINISH_MS, finishWord, playFinish } from "./finish";
@@ -89,6 +89,24 @@ const cardDamage = new Map<string, number>();
 const deferredStrikes = new Set<string>();
 /** 미룬 타격이 부딪힐 때 낼 판정 연출·컷인(카드 id → 부딪히는 시각(ms ×1)을 받아 컷인 길이를 돌려준다) */
 const strikeHooks = new Map<string, (at: number) => number>();
+/**
+ * 히트·카운터로 얻은 FP처럼 그 카드의 타격과 함께 보일 변화(카드 id → 연출들).
+ * 각 연출은 부딪히는 순간까지의 지연(실제 ms)을 받아 숫자가 닿는 시각(ms ×1)을 돌려준다.
+ */
+const strikeStats = new Map<string, ((delay: number) => number)[]>();
+
+/** 그 카드의 타격에 묶어 둔 변화를 지금(delay 뒤 부딪히는 순간에) 보인다. 숫자가 닿는 시각(ms ×1) */
+function runStrikeStats(id: string, delay: number): number {
+  const list = strikeStats.get(id);
+  if (!list) return 0;
+  strikeStats.delete(id);
+  return Math.max(0, ...list.map((run) => run(delay)));
+}
+
+/** 타격이 오지 않고 끝난 묶음은 바로 보인다(붙잡아 둔 초상 값을 놓는다) */
+function flushStrikeStats() {
+  for (const id of [...strikeStats.keys()]) runStrikeStats(id, 0);
+}
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** 한꺼번에 공개 창(showReveal)이 닫히기를 기다리는 약속. 재생기가 다음 이벤트 전에 기다린다. */
@@ -125,6 +143,7 @@ export function resetPlayback(envelope: PlayEnvelope | null) {
   cardDamage.clear();
   deferredStrikes.clear();
   strikeHooks.clear();
+  strikeStats.clear();
   clearFinish();
   clearFx();
   clearMoves();
@@ -865,6 +884,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       // 앞 배틀에서 미뤄 두고 데미지가 오지 않은 타격은 버린다.
       deferredStrikes.clear();
       strikeHooks.clear();
+      flushStrikeStats();
       const showedSpeed = applyStatEvent(envelope, event.type, payload);
       const plan = clashPlan((payload.result ?? {}) as Partial<Record<Side, string>>);
       const shownPause = showedSpeed ? 700 : 150;
@@ -983,6 +1003,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         const cut = hook(strike ? strike.impact : 0);
         if (cut) hookMs = (strike ? strike.impact : 0) + cut * 0.6;
       }
+      // 히트·카운터로 얻은 FP도 이 타격이 부딪히는 순간 함께 오른다
+      const statMs = sourceId && amount < 0 ? runStrikeStats(sourceId, strike ? dur(strike.impact) : 0) : 0;
+      if (statMs) hookMs = Math.max(hookMs, statMs + 150);
       // 연타의 다음 대는 앞 타격이 부딪힌 점에서, 판정 연출이 이미 맞힌 데미지는 맞은 몸(명치) 자리에서 바로 숫자를 띄운다.
       if (strike) strikePoint = strike.rect;
       else if (spread === 0) strikePoint = null;
@@ -1043,6 +1066,24 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       players[actor].fp = Number(payload.after ?? players[actor].fp);
       // 콤보 타임에 얻은 FP는 콤보 타임이 끝나면 초기화되므로 얻을 때도, 초기화될 때도 연출하지 않는다.
       if (COMBO_FP_SOURCES.has(String(payload.source ?? ""))) return { envelope, ms: 0 };
+      // 히트·카운터로 얻는 FP: 데미지처럼 그 카드가 타격하는 순간에 오른다. 그때까지 초상은 이전 값
+      const judgedBy = String(payload.source_card_instance_id ?? "");
+      if (payload.source === "judgment" && amount > 0 && deferredStrikes.has(judgedBy)) {
+        const after = players[actor].fp;
+        const sourceInfo = statSource(envelope, payload);
+        const release = holdStat(actor, "fp", before);
+        const list = strikeStats.get(judgedBy) ?? [];
+        list.push((delay) => {
+          const arrive = flyStat({ side: actor, kind: "fp", before, after, ...sourceInfo, speed, delay });
+          release();
+          if (arrive) return arrive;
+          if (delay > 0) later(delay, () => addFloat({ side: actor, text: `FP +${amount}`, tone: "fp" }));
+          else addFloat({ side: actor, text: `FP +${amount}`, tone: "fp" });
+          return delay * Math.max(speed, 1) + 380;
+        });
+        strikeStats.set(judgedBy, list);
+        return { envelope, ms: 0 };
+      }
       const chillFx = cardFx ? charFpChanged(fxContext, actor, payload) : 0;
       const arrive = flyStat({ side: actor, kind: "fp", before, after: players[actor].fp, ...statSource(envelope, payload), speed });
       // 효과(네버모어·밤의 장막 등)로 FP가 0이 되면 FP 자리에서 별빛이 흩어진다. 배틀마다 하는 속도 초기화는 빼고.
