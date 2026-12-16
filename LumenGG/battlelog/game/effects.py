@@ -1286,7 +1286,13 @@ class EffectResolver:
     def drain(self):
         engine_state = self.state['engine']
         steps = 0
-        while engine_state.get('resolution_queue') and not engine_state.get('pending_decision'):
+        while (
+            engine_state.get('resolution_queue')
+            and not engine_state.get('pending_decision')
+            # 9.2.1: 대기 중인 브레이크 보충을 모두 마친 뒤 유발 효과를 해결한다.
+            # 보충으로 카드가 이동해 유발한 이벤트가 남은 보충을 앞지르지 않게 한다.
+            and not engine_state.get('break_replenishment_queue')
+        ):
             steps += 1
             engine_state['resolution_steps'] = int(engine_state.get('resolution_steps') or 0) + 1
             if steps > MAX_RESOLUTION_STEPS or engine_state['resolution_steps'] > MAX_RESOLUTION_STEPS:

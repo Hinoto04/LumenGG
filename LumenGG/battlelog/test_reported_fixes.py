@@ -5699,3 +5699,72 @@ class ProvidenceOpponentComboBreakTests(SimpleTestCase):
         broken = [e for e in engine.events if e['type'] == 'card_broken']
         self.assertTrue(broken, [e['type'] for e in engine.events][-20:])
         self.assertEqual(self.providence_offer(engine), [])
+
+
+class ZeroSumProvidenceReplenishOrderTests(SimpleTestCase):
+    """제로-섬(LMI-AT-050)으로 리스트 2장을 브레이크하면 보충 2번을 모두 마친 뒤
+    섭리의 궤 ① 획득 2번을 해결한다(9.2.1). 첫 보충의 카드 이동이 남은 보충보다
+    섭리의 궤를 먼저 해결시키던 문제의 회귀 테스트."""
+
+    ZERO_SUM_TEXT = (
+        '①판정 전, 자신의 리스트에서 2장까지 브레이크할 수 있다.\n'
+        ' 그 후, 브레이크한 기술 1장당 자신은 2FP를 얻는다.'
+    )
+
+    def test_both_replenishments_precede_providence_acquisitions(self):
+        from .game.drafts import build_effect_draft
+
+        providence = attack('providence', 'p1', code='CB02-AT-002', special='특수')
+        zero_sum = attack('zero-sum', 'p1', code='LMI-AT-050', frame=11)
+        foe = attack('foe', 'p2', code='FOE', frame=11)
+        listed = [attack(f'list-{i}', 'p1', code=f'LIST-{i}') for i in range(3)]
+        side = [attack(f'side-{i}', 'p1', code=f'SIDE-{i}') for i in range(2)]
+        state = base_state([zero_sum], [foe])
+        zones = state['players']['p1']['zones']
+        zones['lumen'] = [providence]
+        zones['list'] = listed
+        zones['side'] = side
+        rules = ruleset(providence, zero_sum, foe, *listed, *side)
+        rules['cards']['CB02-AT-002']['effect_definition'] = build_effect_draft(
+            'CB02-AT-002', ProvidenceOpponentComboBreakTests.PROVIDENCE_TEXT,
+        )
+        rules['cards']['LMI-AT-050']['effect_definition'] = build_effect_draft(
+            'LMI-AT-050', self.ZERO_SUM_TEXT,
+        )
+        engine = AutomaticGameEngine.initialize(state, rules, seed='zero-sum-providence', run_startup=False)
+
+        def act(role, kind):
+            action = next(item for item in engine.legal_actions(role) if item['type'] == kind)
+            engine.submit_action(role, action['action_id'])
+
+        act('p1', 'pass_phase')
+        act('p2', 'pass_phase')
+        act('p1', 'ready_card')
+        act('p2', 'ready_card')
+
+        kinds = []
+        for _ in range(20):
+            decision = engine.engine_state.get('pending_decision')
+            if not decision:
+                break
+            ids = [option['id'] for option in decision['options']]
+            if decision['kind'] == 'effect_choice' and 'list-0' in ids:
+                selected = ['list-0', 'list-1']
+                kinds.append('zero_sum')
+            elif decision['kind'] == 'break_replenish':
+                selected = [ids[0]]
+                kinds.append('replenish')
+            elif decision['kind'] == 'effect_choice':
+                selected = [ids[0]]
+                kinds.append('acquire')
+            else:
+                selected = ['accept'] if 'accept' in ids else [ids[0]]
+            action = next(
+                item for item in engine.legal_actions(decision['owner'])
+                if item['type'] == 'submit_decision'
+            )
+            engine.submit_action(decision['owner'], action['action_id'], {'selected': selected})
+
+        self.assertEqual(
+            kinds, ['zero_sum', 'replenish', 'replenish', 'acquire', 'acquire'],
+        )
