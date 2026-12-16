@@ -1290,21 +1290,9 @@ export default function Battle() {
             );
           })}
         </View>
-        <Text style={[styles.muted, { marginTop: 8 }]}>
-          {quickFormats.length === MATCH_FORMATS.length
-            ? t("어느 방식이든 매칭됩니다.")
-            : quickFormats.length > 1
-              ? `${t(matchFormatsLabel(quickFormats))} ${t("중 어느 방식이든 매칭됩니다.")}`
-            : t("상관없다면 여러 방식을 함께 고르세요. 더 빨리 매칭됩니다.")}
-        </Text>
-        <Text style={[styles.muted, { marginTop: 4 }]}>
-          {t("덱과 진행 방식을 정하면 고른 방식 중 하나로 기다리는 다른 플레이어와 자동 판정으로 대전합니다(레디 10초 · 효과 선택 30초).")}
-        </Text>
-        <Text style={[styles.muted, { marginTop: 4 }]}>
-          {t("기다리는 상대가 없으면 공개 방의 빈자리에 들어가고, 공개 방도 없으면 새로 기다립니다.")}
-        </Text>
+        {/* 화면이 작은 기기에서도 시작 버튼이 바로 보이도록 설명은 대기 인원만 남긴다. */}
         {quickCounts != null && (
-          <Text style={[styles.muted, { marginTop: 4 }]}>
+          <Text style={[styles.muted, { marginTop: 8 }]}>
             {t("지금 매칭 중인 플레이어")} {quickCounts.waiting}
             {t("명")}
           </Text>
