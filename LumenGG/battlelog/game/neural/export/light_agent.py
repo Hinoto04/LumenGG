@@ -37,6 +37,30 @@ from battlelog.game.neural.play_ai.tactical_search import (
 
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
 
+# 정책만 쓰는 레디에서 확률로 뽑을 때, 이보다 낮은 선택지는 빼고 남은 것끼리 다시 나눈다.
+READY_SAMPLE_MIN_PROB = 0.05
+# 뽑기 온도. 1이면 정책 확률 그대로, 낮을수록 1순위에 몰린다(확률을 1/온도 제곱한 뒤 다시 나눔).
+READY_SAMPLE_TEMPERATURE = 0.3  # 2026-12-16 gen21 정책 레디 132판: 1순위만 0.591, 온도 0.3 0.659, 0.5 0.614, 1.0 0.515
+
+
+def sample_policy_index(
+    probs: np.ndarray, key: str, min_prob: float | None = None, temperature: float | None = None,
+) -> int:
+    """``probs``에서 한 칸을 뽑는다. 온도를 적용한 뒤 ``min_prob`` 미만은 빼고(1순위는 늘 남김), ``key``로 시드를 정한다."""
+    min_prob = READY_SAMPLE_MIN_PROB if min_prob is None else min_prob
+    temperature = READY_SAMPLE_TEMPERATURE if temperature is None else temperature
+    p = np.asarray(probs, dtype=np.float64)
+    if temperature != 1.0:
+        p = np.power(np.clip(p, 1e-12, None), 1.0 / max(temperature, 1e-3))
+        p = p / p.sum()
+    best = int(np.argmax(p))
+    keep = [i for i in range(len(p)) if p[i] >= min_prob or i == best]
+    if len(keep) == 1:
+        return best
+    digest = hashlib.sha256(key.encode('utf-8')).hexdigest()
+    rng = random.Random(int(digest[:16], 16))
+    return rng.choices(keep, weights=[float(p[i]) for i in keep], k=1)[0]
+
 
 def _gelu(x: np.ndarray) -> np.ndarray:
     """Exact Gaussian Error Linear Unit matching torch.nn.GELU(approximate='none')."""
@@ -379,6 +403,7 @@ class LightweightLumenAgent:
         use_lookahead_get: bool = True,
         use_lookahead_effect: bool = True,
         lookahead_k: int = 4,
+        ready_sample: bool = False,
     ) -> None:
         self.name = name
         self.model, self.catalog, self.meta = NumpyLumenNet.load(export_dir)
@@ -397,6 +422,8 @@ class LightweightLumenAgent:
         self.use_lookahead_get = use_lookahead_get
         self.use_lookahead_effect = use_lookahead_effect
         self.lookahead_k = lookahead_k
+        # True면 정책만 쓰는 레디(ready_mode='policy')에서 1순위만 내지 않고 확률대로 뽑는다(사람이 수를 읽지 못하게).
+        self.ready_sample = ready_sample
 
     def _score_candidates(
         self,
@@ -489,12 +516,16 @@ class LightweightLumenAgent:
                         details = dict(sol.details)
                         details['state_value'] = state_val
                         return AgentDecision(action=sol.action, selections={}, score=float(sol.score), details=details)
-            best_i = int(np.argmax(pol_logits))
+            if self.ready_sample:
+                best_i = sample_policy_index(pol_probs, f'{seed}:{side}:ready:{step_index}')
+            else:
+                best_i = int(np.argmax(pol_logits))
             return AgentDecision(
                 action=candidates[best_i].action,
                 selections=candidates[best_i].selections,
                 score=float(pol_probs[best_i]),
-                details={'mode': 'light_neural_ready', 'state_value': state_val},
+                details={'mode': 'light_neural_ready', 'state_value': state_val,
+                         'ready_prob': round(float(pol_probs[best_i]), 3)},
             )
 
         step_seed = f'{seed}:{step_index}'

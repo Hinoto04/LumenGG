@@ -83,6 +83,23 @@ class NeuralDecisionTests(SimpleTestCase):
 
         self.assertEqual(first.action['action_id'], second.action['action_id'])
 
+    def test_policy_ready_is_drawn_by_probability(self):
+        """정책만 쓰는 레디는 1순위만 내지 않는다: 같은 국면도 시드(판·버전)마다 다른 패가 나올 수 있다."""
+        from .game.neural.export.light_agent import sample_policy_index
+
+        neural = {'enabled': True, 'model': '', 'search': False}
+        picks = set()
+        for index in range(40):
+            engine = ready_engine()
+            decision = neural_ai.choose_neural_action(engine, observe(engine), 'p1', neural, seed=f'v{index}')
+            picks.add(decision.action['action_id'])
+        self.assertGreater(len(picks), 1)
+        # 아주 낮은 확률(5% 미만)은 뽑지 않고, 1순위만 남으면 늘 1순위다.
+        probs = [0.9, 0.06, 0.04]
+        drawn = {sample_policy_index(probs, f'k{i}', temperature=1.0) for i in range(200)}
+        self.assertEqual(drawn, {0, 1})
+        self.assertEqual({sample_policy_index([0.97, 0.02, 0.01], f'k{i}') for i in range(50)}, {0})
+
     def test_agent_error_returns_none(self):
         engine = ready_engine()
         agent = neural_ai._agent(neural_ai.DEFAULT_MODEL, False)

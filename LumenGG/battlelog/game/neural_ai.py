@@ -28,6 +28,8 @@ SEARCH_OPTIONS = {'ready_mode': 'value_nash', 'max_rollouts': 10, 'combo_focus':
 POLICY_OPTIONS = {
     'ready_mode': 'policy', 'max_rollouts': 0, 'use_combo_search': False, 'use_catch_search': False,
     'use_lookahead_get': False, 'use_lookahead_effect': False,
+    # 레디는 1순위만 내지 않고 확률대로 뽑는다(온도 0.3, 5% 미만 선택지는 뺌). 같은 국면에 늘 같은 패를 내면 사람이 읽는다.
+    'ready_sample': True,
 }
 
 _agents = {}
