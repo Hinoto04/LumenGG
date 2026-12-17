@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
+{% load language_tags %}
 {% block title %}태그 목록{% endblock title %}
 {% block style %}
 {% endblock style %}
@@ -21,7 +22,7 @@
             <tbody>
                 {% for comment in comments %}
                 <tr class="태그정보 배경색1">
-                    <td><a href="{% url "card:comment" comment.card.id %}">{{ comment.card.name }}</a></td>
+                    <td><a href="{% url "card:comment" comment.card.id %}">{{ comment.card|card_name:current_language }}</a></td>
                     <td><a href="{% url "common:legacyUserpage" comment.author.id %}">{{ comment.author.username }}</a></td>
                     <td>{{ comment.score }}</td>
                     <td>{{ comment.comment }}</td>

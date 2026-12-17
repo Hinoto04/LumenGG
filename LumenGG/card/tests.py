@@ -265,6 +265,23 @@ class CardPrintingDetailTests(TestCase):
         self.assertContains(response, 'data-card-edition-option', count=3)
 
 
+class CardCommentPageTests(TestCase):
+    def test_comment_page_renders_converted_card_text(self):
+        character = Character.objects.create(
+            name='니아', description='', group='루멘콘덴서', datas={}, img='',
+        )
+        card = Card.objects.create(
+            name='평점 테스트', code='TST-002', character=character,
+            text='[[state:frost]] 상태를 부여한다.',
+        )
+
+        response = self.client.get(reverse('card:comment', args=[card.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '「서리」 상태를 부여한다.')
+        self.assertNotContains(response, '[[state:frost]]')
+
+
 class CardEffectReviewTests(TestCase):
     def setUp(self):
         self.character = Character.objects.create(
