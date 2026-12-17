@@ -341,6 +341,24 @@ def _guard_result(card, position):
     return 'hit'
 
 
+def _broken_card_info(card):
+    """브레이크 보충 결정에 붙일 브레이크된 카드 요약."""
+    if not isinstance(card, dict):
+        return None
+    return {
+        'instance_id': card.get('instance_id'),
+        'code': card.get('code'),
+        'name': card.get('name'),
+    }
+
+
+def _replenish_entry(entry):
+    """보충 대기열 항목 → (owner, broken). 예전 상태의 owner 문자열도 받는다."""
+    if isinstance(entry, dict):
+        return entry.get('owner'), entry.get('broken')
+    return entry, None
+
+
 def _decision_source(continuation):
     """``{'ability_id', 'card_code'}`` of the effect that asked a decision."""
     continuation = continuation or {}
@@ -1251,8 +1269,8 @@ class AutomaticGameEngine:
             replenishments = self.engine_state.get('break_replenishment_queue') or []
             if replenishments:
                 # 9.2.1: 대기 중인 브레이크 보충은 유발 효과 해결보다 먼저 처리한다.
-                owner = replenishments.pop(0)
-                self._start_break_replenishment(owner)
+                entry = replenishments.pop(0)
+                self._start_break_replenishment(*_replenish_entry(entry))
                 if self.is_waiting:
                     return
                 continue
@@ -9173,7 +9191,7 @@ class AutomaticGameEngine:
             # 9.2.1: 브레이크 직후 보충 처리를 즉시 끼워 넣는다. 섭리의 궤처럼
             # 브레이크 시 유발하는 효과는 보충을 마친 뒤 해결한다.
             if was_normal:
-                self._offer_break_replenishment(owner)
+                self._offer_break_replenishment(owner, broken=_broken_card_info(moved))
             self._fire('card_broken', broken_context)
         return moved
 
@@ -9271,11 +9289,11 @@ class AutomaticGameEngine:
             if moved is not None:
                 moved_cards.append(moved)
                 if was_normal:
-                    replenish_owners.append(owner)
+                    replenish_owners.append((owner, _broken_card_info(moved)))
 
         # 9.2.1: 보충을 먼저 끼워 넣고, 브레이크로 유발한 효과는 그 뒤에 해결한다.
-        for owner in replenish_owners:
-            self._offer_break_replenishment(owner)
+        for owner, broken in replenish_owners:
+            self._offer_break_replenishment(owner, broken=broken)
         for event_type, context in trigger_queue:
             self._fire(event_type, context)
         return moved_cards
@@ -9361,14 +9379,14 @@ class AutomaticGameEngine:
             self._fire('card_discarded', discarded_context)
         return moved
 
-    def _offer_break_replenishment(self, owner):
+    def _offer_break_replenishment(self, owner, broken=None):
         queue = self.engine_state.setdefault('break_replenishment_queue', [])
-        queue.append(owner)
+        # 어떤 카드가 브레이크되어 보충하는지도 함께 둔다(보충할 카드를 고르는 근거).
+        queue.append({'owner': owner, 'broken': broken} if broken else owner)
         if not self.engine_state.get('pending_decision'):
-            queued_owner = queue.pop(0)
-            self._start_break_replenishment(queued_owner)
+            self._start_break_replenishment(*_replenish_entry(queue.pop(0)))
 
-    def _start_break_replenishment(self, owner):
+    def _start_break_replenishment(self, owner, broken=None):
         if len(self._zone(owner, 'list')) >= 14:
             return
         options = [
@@ -9384,6 +9402,8 @@ class AutomaticGameEngine:
                 default=['decline'], optional=True,
                 continuation={'type': 'break_replenish'},
             )
+            # 보충을 부른 브레이크 카드(턴 끝 보충처럼 특정 카드가 없으면 None)
+            self.engine_state['pending_decision']['broken_card'] = fast_deepcopy(broken) if broken else None
 
     def draw_cards(self, side, count, *, from_zone='list'):
         for _ in range(max(0, _number(count))):

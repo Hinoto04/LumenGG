@@ -272,6 +272,12 @@ class BreakReplenishBeforeProvidenceTests(SimpleTestCase):
     def assert_replenish_then_providence(self, engine):
         decision = engine.engine_state.get('pending_decision') or {}
         self.assertEqual(decision.get('kind'), 'break_replenish')
+        # 어떤 카드가 브레이크되어 보충하는지 결정에 담고, 선택자의 관찰에도 보인다
+        self.assertEqual(decision.get('broken_card'), {
+            'instance_id': 'chimera-broken', 'code': 'CHIMERA-BROKEN', 'name': decision['broken_card'].get('name'),
+        })
+        observed = engine.observe('p1')['pending_decision']
+        self.assertEqual(observed['broken_card']['code'], 'CHIMERA-BROKEN')
         engine._submit_decision('p1', decision['id'], ['chimera-spare'])
         engine._continue()
         list_ids = [c['instance_id'] for c in engine.state['players']['p1']['zones']['list']]
