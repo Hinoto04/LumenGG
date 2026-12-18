@@ -1598,6 +1598,16 @@ def _validate_effect(value, path, issues):
                 issues, f'{path}.duration',
                 '카드 사용 금지는 battle/phase/turn/game/continuous 지속 시간이 필요합니다.',
             )
+        except_contexts = value.get('except_use_contexts')
+        if except_contexts is not None and (
+            kind != 'use_card'
+            or not isinstance(except_contexts, list)
+            or any(item not in {'ready', 'combo', 'catch'} for item in except_contexts)
+        ):
+            _issue(
+                issues, f'{path}.except_use_contexts',
+                'except_use_contexts는 use_card 금지에서 ready/combo/catch 목록만 쓸 수 있습니다.',
+            )
         durations = {None, 'event', 'battle', 'phase', 'turn', 'game', 'continuous'}
         if kind == 'card_effects':
             # 효과 사용 금지는 "다음 턴까지"처럼 다음 턴 종료까지 갈 수 있다.

@@ -11800,7 +11800,7 @@ class AutomaticGameEngine:
             card, owner, use_context, original_speed=original_speed,
         ):
             return False
-        return not self._rule_blocked('use_card', owner, card)
+        return not self._rule_blocked('use_card', owner, card, use_context=use_context)
 
     def _project_card_for_use(self, card, owner, use_context):
         """Project source-card continuous changes after entering Battle.
@@ -12011,23 +12011,30 @@ class AutomaticGameEngine:
 
     def _rule_blocked(
         self, kind, side, card=None, against_card=None, *, zone=None,
-        effect_controller=None, direct_controller=None,
+        effect_controller=None, direct_controller=None, use_context=None,
     ):
         return self._rule_blocking_replacement(
             kind, side, card, against_card, zone=zone,
             effect_controller=effect_controller,
             direct_controller=direct_controller,
+            use_context=use_context,
         ) is not None
 
     def _rule_blocking_replacement(
         self, kind, side, card=None, against_card=None, *, zone=None,
-        effect_controller=None, direct_controller=None,
+        effect_controller=None, direct_controller=None, use_context=None,
     ):
         """The prevent/negate replacement that blocks this rule action, if any."""
         for replacement in self.engine_state.get('replacements') or []:
             if replacement.get('op') not in {'prevent', 'negate'}:
                 continue
             if replacement.get('kind', replacement.get('target')) != kind:
+                continue
+            # 세이프티 디스턴스: "추가로 카드를 사용할 수 없다"는 레디에는 적용하지 않는다
+            # (운영진 재정). 엔드리스 발라레로 레디 페이즈를 다시 진행하면 레디할 수 있다.
+            if use_context and use_context in (
+                replacement.get('except_use_contexts') or []
+            ):
                 continue
             player = replacement.get('player')
             if player and player != side:

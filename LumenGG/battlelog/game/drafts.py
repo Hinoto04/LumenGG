@@ -16757,6 +16757,9 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                                         'kind': 'use_card',
                                         'player': {'opponent': True},
                                         'duration': 'turn',
+                                        # 운영진 재정: 레디는 막지 않는다(엔드리스
+                                        # 발라레의 레디 페이즈 재진행).
+                                        'except_use_contexts': ['ready'],
                                     }],
                                     'else': [],
                                 },

@@ -120386,6 +120386,8 @@ def _run_cb03_at_034_distance_scenario(
         engine._find_location(selected_id)[1] if selected_id else None
     )
     use_blocked = not engine._card_use_allowed(next_card, other, 'combo')
+    # 레디 페이즈를 다시 진행할 때(엔드리스 발라레)의 레디는 막지 않는다.
+    ready_allowed = engine._card_use_allowed(next_card, other, 'ready')
     replacement_count = sum(
         replacement.get('op') == 'prevent'
         and replacement.get('kind') == 'use_card'
@@ -120404,6 +120406,7 @@ def _run_cb03_at_034_distance_scenario(
             for card in candidates
         ],
         'use_blocked': use_blocked,
+        'ready_allowed': ready_allowed,
         'use_allowed_after_expiry': engine._card_use_allowed(
             next_card, other, 'combo',
         ),
@@ -120470,6 +120473,7 @@ def _review_cb03_at_034_definition(definition, card_snapshot, extra_root):
                             'op': 'prevent', 'kind': 'use_card',
                             'player': {'opponent': True},
                             'duration': 'turn',
+                            'except_use_contexts': ['ready'],
                         }],
                         'else': [],
                     },
@@ -120550,6 +120554,7 @@ def _review_cb03_at_034_definition(definition, card_snapshot, extra_root):
                 'activation_kind': 'optional_effect',
                 'choice_kind': 'effect_choice', 'source_zone': 'break',
                 'selected_zone': 'list', 'use_blocked': True,
+                'ready_allowed': True,
                 'replacement_count': 1,
                 'current_battle_card_preserved': True,
                 'resolved': 1, 'pending': False,

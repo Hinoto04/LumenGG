@@ -5774,3 +5774,58 @@ class ZeroSumProvidenceReplenishOrderTests(SimpleTestCase):
         self.assertEqual(
             kinds, ['zero_sum', 'replenish', 'replenish', 'acquire', 'acquire'],
         )
+
+
+class SafetyDistanceReadyExemptionTests(SimpleTestCase):
+    """세이프티 디스턴스 ①의 카드 사용 금지는 레디에는 적용하지 않는다(Q-AUTO-036).
+    엔드리스 발라레로 레디 페이즈를 다시 진행하면 레디할 수 있어야 한다."""
+
+    SAFETY_DISTANCE_TEXT = (
+        '게임 시작 시, 사이드 덱에서 루멘 존에 배치한다. ①기술의 사용 시, 상대 기술의 가드 판정이 '
+        '<-7> 이상이라면 패에서 수비 기술 1장을 버리고 이 기술을 브레이크할 수 있다. '
+        '그 경우, 이번 턴 상대는 추가로 카드를 사용할 수 없다.'
+    )
+
+    def _prevent_effect(self):
+        from .game.drafts import build_effect_draft
+
+        definition = build_effect_draft('CB03-AT-034', self.SAFETY_DISTANCE_TEXT)
+        ability = next(a for a in definition['abilities'] if a['id'] == 'cb03-at-034-n1')
+        found = []
+
+        def walk(effects):
+            for effect in effects or []:
+                if effect.get('op') == 'prevent':
+                    found.append(effect)
+                for key in ('then', 'else'):
+                    walk(effect.get(key))
+
+        walk(ability['effects'])
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def make_engine(self, effect):
+        card = attack('next', 'p2', code='NEXT', frame=5)
+        state = base_state([attack('own', 'p1', code='OWN')], [card])
+        engine = AutomaticGameEngine.initialize(
+            state, ruleset(card, attack('own', 'p1', code='OWN')),
+            seed='safety-ready', run_startup=False,
+        )
+        engine.resolver.continue_effects([effect], {
+            'controller': 'p1', 'opponent': 'p2', 'source_card_instance_id': 'safety',
+        })
+        return engine, card
+
+    def test_ready_is_allowed_but_other_use_is_blocked(self):
+        effect = self._prevent_effect()
+        self.assertEqual(effect.get('except_use_contexts'), ['ready'])
+        engine, card = self.make_engine(effect)
+        self.assertTrue(engine._card_use_allowed(card, 'p2', 'ready'))
+        self.assertFalse(engine._card_use_allowed(card, 'p2', 'combo'))
+        self.assertFalse(engine._card_use_allowed(card, 'p2', 'catch'))
+
+    def test_legacy_prevention_still_blocks_ready(self):
+        effect = dict(self._prevent_effect())
+        effect.pop('except_use_contexts')
+        engine, card = self.make_engine(effect)
+        self.assertFalse(engine._card_use_allowed(card, 'p2', 'ready'))
