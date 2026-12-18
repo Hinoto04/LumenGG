@@ -38,31 +38,54 @@ class RivalComboThreatTests(SimpleTestCase):
 
         self.assertIsNone(rival_combo_threat(battle_observation(slow, fast), 'p1'))
 
-    def guarded(self, starter_frame):
+    def test_combo_card_that_loses_the_judgment_is_not(self):
+        """상대가 콤보 기술을 냈어도 내가 판정에서 이기면 콤보가 시작되지 않는다."""
+        fast = attack('fast', 'p1', frame=5)
+        combo = attack('combo', 'p2', frame=9, hit='콤보', counter='콤보')
+
+        self.assertIsNone(rival_combo_threat(battle_observation(fast, combo), 'p1'))
+
+    def guarded(self, guard, starter_frame=6):
         poke = attack('poke', 'p1', frame=4)
-        poke['guard'] = '-6'
+        poke['guard'] = guard
         starter = attack('starter', 'p2', frame=starter_frame, hit='콤보')
         return battle_observation(poke, defense('block', 'p2'), rival_hand=[starter])
 
-    def test_guard_fp_catch_with_a_combo_starter_is_a_threat(self):
-        self.assertEqual(rival_combo_threat(self.guarded(6), 'p1'), 'catch_combo')
+    def test_guard_fp_catch_of_8_with_a_combo_starter_is_a_threat(self):
+        self.assertEqual(rival_combo_threat(self.guarded('-8'), 'p1'), 'catch_combo')
 
-    def test_catch_starter_too_slow_is_not(self):
-        self.assertIsNone(rival_combo_threat(self.guarded(7), 'p1'))
+    def test_catch_below_8_is_not(self):
+        self.assertIsNone(rival_combo_threat(self.guarded('-7'), 'p1'))
+
+    def test_known_hand_without_a_fast_enough_starter_is_not(self):
+        self.assertIsNone(rival_combo_threat(self.guarded('-8', starter_frame=9), 'p1'))
+
+    def test_simultaneous_hit_with_8_fp_opens_no_catch(self):
+        """둘 다 히트해 상대가 +8 FP를 받아도 동시 히트라 캐치가 열리지 않는다."""
+        mine = attack('mine', 'p1', frame=7, hit='8')
+        theirs = attack('theirs', 'p2', frame=7, hit='8')
+        starter = attack('starter', 'p2', frame=5, hit='콤보')
+
+        self.assertIsNone(rival_combo_threat(battle_observation(mine, theirs, rival_hand=[starter]), 'p1'))
 
     def test_effect_cards(self):
-        mine = attack('mine', 'p1', frame=5)
-        theirs = attack('theirs', 'p2', code='CATCHER', frame=9)
+        slow = attack('mine', 'p1', frame=9)
+        fast = attack('mine', 'p1', frame=5)
+        catcher = attack('theirs', 'p2', code='CATCHER', frame=7)
         codes = {'start_combo': ['OPENER'], 'grant_catch': ['CATCHER']}
 
-        self.assertEqual(rival_combo_threat(battle_observation(mine, theirs, effect_codes=codes), 'p1'), 'effect_combo')
-        plain = attack('theirs', 'p2', code='PLAIN', frame=9)
+        self.assertEqual(rival_combo_threat(battle_observation(slow, catcher, effect_codes=codes), 'p1'), 'effect_combo')
+        # 상대가 판정에서 지면 효과로 콤보를 시작할 수 없다.
+        self.assertIsNone(rival_combo_threat(battle_observation(fast, catcher, effect_codes=codes), 'p1'))
+
+        plain = attack('theirs', 'p2', code='PLAIN', frame=7)
         opener = attack('opener', 'p2', code='OPENER', frame=12)
-        self.assertIsNone(rival_combo_threat(battle_observation(mine, plain, effect_codes=codes), 'p1'))
-        self.assertEqual(
-            rival_combo_threat(battle_observation(mine, plain, rival_hand=[opener], effect_codes=codes), 'p1'),
-            'effect_combo',
-        )
+        self.assertIsNone(rival_combo_threat(battle_observation(slow, plain, effect_codes=codes), 'p1'))
+        # 패에 있는 카드는 이번 배틀에서 콤보를 열지 못한다.
+        self.assertIsNone(rival_combo_threat(battle_observation(slow, plain, rival_hand=[opener], effect_codes=codes), 'p1'))
+        lumen = battle_observation(slow, plain, effect_codes=codes)
+        lumen['state']['players']['p2']['zones']['lumen'] = [opener]
+        self.assertEqual(rival_combo_threat(lumen, 'p1'), 'effect_combo')
 
     def test_effect_codes_come_from_the_ruleset(self):
         rules = {'cards': {

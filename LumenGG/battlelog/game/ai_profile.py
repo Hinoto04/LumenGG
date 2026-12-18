@@ -148,7 +148,7 @@ CONDITION_KEYS = {
     'hand_attack_max': ('number', '내 손패의 공격 기술 장수 이하'),
     'hand_defense_min': ('number', '내 손패의 수비 기술 장수 이상'),
     'hand_defense_max': ('number', '내 손패의 수비 기술 장수 이하'),
-    'rival_combo_threat': ('bool', '상대가 이번 배틀에서 콤보를 낼 수 있어 보이면 true(콤보 판정 히트 예측, 판정 FP로 콤보 시동기 캐치, 효과로 콤보·캐치). 레디 공개 뒤에만 의미가 있음'),
+    'rival_combo_threat': ('bool', '상대가 이번 배틀 결과로 실제로 콤보를 시작할 수 있으면 true(콤보 판정 히트 예측, 판정 FP로 속도 8 이상 캐치, 판정에서 지지 않은 효과 콤보·캐치). 레디 공개 뒤에만 의미가 있음'),
     'my_lumen_min': ('number', '내 루멘 존 카드 장수 이상'),
     'my_lumen_max': ('number', '내 루멘 존 카드 장수 이하'),
     'speed_lead_min': ('number', '속도 우위(상대의 가장 빠른 공개 공격 속도 - 내 손패의 가장 빠른 공격 속도, FP 반영) 이상. '

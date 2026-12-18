@@ -231,17 +231,25 @@ def _starts_combo(card, result):
     return result in DAMAGING and str(card.get(result) or '').strip() == '콤보'
 
 
+# 상대가 이 판정 결과를 받으면 판정에서 진 것이다(내 공격이 카운터·히트했거나 내 가드에 막혔다).
+RIVAL_LOST = {'countered', 'failed_defense', 'guarded'}
+# 판정 FP로 열린 캐치가 이 속도 이상일 때 콤보 시동 캐치로 본다.
+COMBO_CATCH_SPEED = 8.0
+
+
 def rival_combo_threat(observation, role):
-    """Why the opponent may get a Combo out of this battle, or ``None``.
+    """Why the opponent can really start a Combo out of this battle, or ``None``.
 
     Looks at the two face-up battle cards before the judgment:
 
-    * ``combo_hit``: the opponent's card is predicted to hit/counter with a Combo judgment;
-    * ``catch_combo``: the judgment FP opens a Catch for the opponent and a known
-      card of theirs with a Combo hit is fast enough for it;
-    * ``effect_combo``: their battle card starts a Combo or grants a Catch by its
-      effect, or a visible card of theirs (hand, Lumen, passive) can start a Combo
-      by its effect. Needs ``observation['effect_combo_codes']`` (``annotate_effect_codes``).
+    * ``combo_hit``: the opponent's card is predicted to hit/counter with a Combo
+      judgment (not when I win the judgment);
+    * ``catch_combo``: the judgment FP opens a Catch of speed 8+ for the opponent
+      (a simultaneous hit opens none). When their whole hand is known it must
+      also hold a Combo starter fast enough for it;
+    * ``effect_combo``: their battle card, or a Lumen/passive card of theirs,
+      starts a Combo or grants a Catch by its effect, and they do not lose the
+      judgment. Needs ``observation['effect_combo_codes']`` (``annotate_effect_codes``).
     """
     own, rival = _players(observation, role)
     theirs = next((card for card in _zone(rival, 'battle') if isinstance(card, dict) and not card.get('hidden')), None)
@@ -250,24 +258,27 @@ def rival_combo_threat(observation, role):
     effect_codes = observation.get('effect_combo_codes') or {}
     starters = set(effect_codes.get('start_combo') or [])
     catchers = set(effect_codes.get('grant_catch') or [])
-    if theirs.get('code') in starters | catchers:
-        return 'effect_combo'
     mine = next((card for card in _zone(own, 'battle') if isinstance(card, dict)), None)
+    theirs_result = None
     if mine is not None and is_ready_candidate(mine) and is_ready_candidate(theirs):
         my_fp, their_fp = fp_values(observation, role)
         mine_result, theirs_result = preview_battle(mine, theirs, my_fp=my_fp, their_fp=their_fp)
         if _starts_combo(theirs, theirs_result):
             return 'combo_hit'
         catch = catch_after(_fp_gain(mine, mine_result), _fp_gain(theirs, theirs_result))
-        if catch and catch[0] == 'theirs':
-            known, _unknown = rival_hand_view(observation, role)
-            if any(
+        if catch and catch[0] == 'theirs' and catch[1] >= COMBO_CATCH_SPEED:
+            known, unknown = rival_hand_view(observation, role)
+            if unknown or any(
                 _is_attack(card) and _number(card.get('frame'), 99.0) <= catch[1] and _starts_combo(card, 'hit')
                 for card in known
             ):
                 return 'catch_combo'
-    visible = [*rival_hand_view(observation, role)[0], *_zone(rival, 'lumen'), *_zone(rival, 'passive')]
-    if any(isinstance(card, dict) and card.get('code') in starters for card in visible):
+    if theirs_result in RIVAL_LOST:
+        return None
+    if theirs.get('code') in starters | catchers:
+        return 'effect_combo'
+    passive = [*_zone(rival, 'lumen'), *_zone(rival, 'passive')]
+    if any(isinstance(card, dict) and card.get('code') in starters for card in passive):
         return 'effect_combo'
     return None
 
