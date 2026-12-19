@@ -24,7 +24,7 @@ import {
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
 import { ensureFxPacks } from "../fx/loader";
-import { charCardAttached, charCardMoved, charComboCard, charComboOpened, charFpChanged, charHpChanged, charJudged, judgedReplacesClash, type FxContext } from "./charFx";
+import { charCardAttached, charCardMoved, charComboCard, charComboOpened, charFpChanged, charHpChanged, charJudged, judgedReplacesClashOf, type FxContext } from "./charFx";
 import {
   BEAM_MS,
   DART_MS,
@@ -911,38 +911,50 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       const pause = shownPause + pierceMs;
       // 공격 얼티밋 적중, 이단처형 마무리 등 판정에 걸린 카드 연출은 카드가 부딪히는 순간에 하나만 띄운다.
       const impact = pause + CLASH_MS * 0.45;
-      for (const item of tao) {
-        if (item.kind === "paw") later(dur(impact), () => playPawStamp(bodyId(otherOf(item.side)), fieldOf(otherOf(item.side)), speed));
-        if (item.kind === "foot") later(dur(impact), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
-      }
-      // 캐릭터 연출 묶음(fx/packs)의 판정 연출(별똥별·번개·발톱 등). 돌진을 대신하는 연출이면 돌진하지 않는다.
-      const charStaged = plan && cardFx ? judgedReplacesClash(payload) : false;
-      let deferred = false;
-      let finisher = 0;
+      // 카드끼리 실제로 부딪히는 순간(playClash의 접촉)
+      const contactAt = pause + CLASH_MS * 0.3;
       const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_instance_id?: string }>>;
       const ids = { p1: cards.p1?.card_instance_id, p2: cards.p2?.card_instance_id };
+      const sideOf = (id: string | undefined): Side | null => (id && ids.p1 === id ? "p1" : id && ids.p2 === id ? "p2" : null);
+      // 기술 연출(다트·니들·빔·캐릭터 판정 연출)이 맞히는 장면을 대신하는 쪽. 그 쪽 카드만 돌진하지 않는다.
+      const replaced = new Set<Side>();
+      if (pierce) {
+        const side = sideOf(pierce.from);
+        if (side) replaced.add(side);
+      }
+      if (beam && !pierce) replaced.add(beam.side);
+      if (plan && cardFx) for (const side of ["p1", "p2"] as const) if (judgedReplacesClashOf(payload, side)) replaced.add(side);
+      // 손 판정 적중의 젤리 도장은 그 카드가 맞히는 순간 몸(명치)에 찍힌다. 막은 -발-의 젤리 두 손은 카드가 부딪히기 직전에 펼쳐진다.
+      const paws = tao.filter((item) => item.kind === "paw");
+      for (const item of tao) {
+        if (item.kind === "foot") later(dur(Math.max(pause, contactAt - 250)), () => playFootGuard(item.own, item.other, fieldOf(item.side), speed));
+      }
+      let deferred = false;
+      let finisher = 0;
       if (plan) {
         // 4배속으로 밀린 이벤트를 따라잡을 때는 소리를 내지 않는다.
         const quiet = speed >= 4;
-        // 기술 연출(빔·다트·젤리·발톱·눈보라 등)이 맞히는 장면을 대신하면 카드끼리 부딪히는 돌진은 하지 않고 결과만 보인다.
-        const still = !!pierce || !!beam || tao.length > 0 || charStaged;
         // 카드 데미지가 이어지면 지금은 맞히지 않고, 데미지를 처리하는 순간(hp_changed)에 타격한다.
-        const strikers = !still && speed < 4 ? battleDamageAhead(plan.kind, ids) : [];
+        // 기술 연출이 대신 맞힌 쪽은 타격하지 않는다(숫자는 맞은 몸 자리에서 나온다).
+        const strikers = speed < 4 ? battleDamageAhead(plan.kind, ids).filter((id) => !replaced.has(sideOf(id) as Side)) : [];
         if (strikers.length) {
           deferred = true;
           for (const id of strikers) {
             deferredStrikes.add(id);
             // 그 카드의 판정 연출(fx/packs)과 공격 얼티밋·이단처형 컷인도 그 카드가 타격하는 순간에 낸다.
-            const side = (ids.p1 === id ? "p1" : "p2") as Side;
+            const side = sideOf(id) as Side;
             strikeHooks.set(id, (at: number) => {
               if (!cardFx) return 0;
               charJudged(fxContext, payload, at, side);
+              for (const item of paws) if (item.side === side) later(dur(at), () => playPawStamp(bodyId(otherOf(side)), fieldOf(otherOf(side)), speed));
               return ultimateHitCheck(envelope, payload, me, at, dur, side) || executionCheck(envelope, payload, me, at, dur, side);
             });
           }
           // 타격하지 않는 쪽의 판정 연출은 판정 때 낸다
           for (const side of ["p1", "p2"] as const) {
-            if (cardFx && !strikers.includes(String(ids[side] ?? ""))) charJudged(fxContext, payload, impact, side);
+            if (strikers.includes(String(ids[side] ?? ""))) continue;
+            if (cardFx) charJudged(fxContext, payload, impact, side);
+            for (const item of paws) if (item.side === side) later(dur(impact), () => playPawStamp(bodyId(otherOf(side)), fieldOf(otherOf(side)), speed));
           }
           if (plan.kind === "clash") {
             // 상쇄는 가운데에서 부딪혀 튕겨 나는 판정 장면이다. 데미지 차이는 이긴 쪽이 이어서 타격한다.
@@ -952,7 +964,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
             later(dur(pause), () => playReady(strikers, speed));
           }
         } else {
+          // 기술 연출이 맞히는 장면을 모두 대신하면 카드는 제자리에서 결과만 보인다.
+          // 동시 히트에서 한쪽만 대신하면 다른 쪽 카드는 그대로 돌진한다.
+          const still = replaced.size > 0 && (plan.kind !== "trade" || replaced.size === 2);
           if (cardFx) charJudged(fxContext, payload, impact);
+          for (const item of paws) later(dur(still ? impact : contactAt), () => playPawStamp(bodyId(otherOf(item.side)), fieldOf(otherOf(item.side)), speed));
           later(dur(pause), () => playClash(plan, ids, speed, quiet, still));
           later(dur(pause + CLASH_MS), settleClash);
           finisher = cardFx ? ultimateHitCheck(envelope, payload, me, impact, dur) || executionCheck(envelope, payload, me, impact, dur) : 0;

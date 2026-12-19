@@ -93,13 +93,16 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
 
 /** 판정 연출이 카드 돌진을 대신하는지(replaceClash). 그리지 않고 보기만 한다 */
 export function judgedReplacesClash(payload: Record<string, unknown>): boolean {
+  return (["p1", "p2"] as const).some((side) => judgedReplacesClashOf(payload, side));
+}
+
+/** 그 쪽 카드의 판정 연출이 그 카드의 돌진(맞히는 장면)을 대신하는지 */
+export function judgedReplacesClashOf(payload: Record<string, unknown>, side: Side): boolean {
   const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string }>>;
   const result = (payload.result ?? {}) as Partial<Record<Side, string>>;
-  return (["p1", "p2"] as const).some((side) => {
-    const judged = packCardFx(String(cards[side]?.card_code ?? ""))?.judged;
-    if (!judged?.replaceClash) return false;
-    return judged.when !== "landed" || LANDED.has(String(result[side] ?? ""));
-  });
+  const judged = packCardFx(String(cards[side]?.card_code ?? ""))?.judged;
+  if (!judged?.replaceClash) return false;
+  return judged.when !== "landed" || LANDED.has(String(result[side] ?? ""));
 }
 
 /** 체력 변화: 원인 카드의 hit 연출(폭우참 깃털, 스핀 드릴, 럴러바이 거미 등). 다음 이벤트가 기다릴 시간(ms ×1), 없으면 0 */

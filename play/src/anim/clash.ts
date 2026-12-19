@@ -106,8 +106,8 @@ function px(x: number, y: number) {
   return `${Math.round(x)}px ${Math.round(y)}px`;
 }
 
-/** 맞은 카드: 하얗게 번쩍이고 흔들린 뒤 흑백으로 남는다. */
-function struck(element: HTMLElement, duration: number, strong: boolean) {
+/** 맞은 카드: 하얗게 번쩍이고 흔들린 뒤 흑백으로 남는다. gray가 false면(동시 히트) 흑백으로 남기지 않는다 */
+function struck(element: HTMLElement, duration: number, strong: boolean, gray = true) {
   const amp = strong ? 9 : 6;
   run(
     element,
@@ -120,6 +120,10 @@ function struck(element: HTMLElement, duration: number, strong: boolean) {
     ],
     duration * 0.5,
   );
+  if (!gray) {
+    run(element, [{ filter: "brightness(1)" }, { filter: "brightness(2.2)", offset: 0.15 }, { filter: "brightness(1)" }], duration * 0.45);
+    return;
+  }
   run(
     element,
     [
@@ -233,7 +237,8 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
           ],
           total * 0.75,
         );
-        timers.push(setTimeout(() => struck(element, total, false), impactAt));
+        // 둘 다 맞았으니 어느 쪽도 진 것이 아니다: 번쩍이며 흔들리기만 하고 흑백으로 남지 않는다
+        timers.push(setTimeout(() => struck(element, total, false, false), impactAt));
       }
       return;
     }
@@ -361,8 +366,10 @@ function settleStill(plan: ClashPlan, attacker: HTMLElement, target: HTMLElement
     case "clash":
       return;
     case "trade":
-      gray(attacker);
-      gray(target);
+      // 동시 히트: 둘 다 번쩍이기만 하고 흑백으로 남지 않는다
+      for (const element of [attacker, target]) {
+        if (element) run(element, [{ filter: "brightness(1)" }, { filter: "brightness(1)", offset: 0.27 }, { filter: "brightness(2.2)", offset: 0.34 }, { filter: "brightness(1)", offset: 0.6 }, { filter: "brightness(1)" }], total);
+      }
       return;
     case "guarded":
       if (target) run(target, [{ filter: "brightness(1)" }, { filter: "brightness(1)", offset: 0.29 }, { filter: "brightness(1.8)", offset: 0.36 }, { filter: "brightness(1)", offset: 0.6 }], total);
