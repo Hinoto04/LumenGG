@@ -1010,12 +1010,16 @@ def _ready_timed_out_since_ready_phase(events, role):
     return False
 
 
-def reconcile_automatic_session(session, *, both_players_disconnected=False):
-    """Lazily settle an elapsed deadline on reconnect/read/command boundaries."""
+def reconcile_automatic_session(session, *, both_players_disconnected=False, received_at=None):
+    """Lazily settle an elapsed deadline on reconnect/read/command boundaries.
+
+    ``received_at``은 명령이 서버에 도착한 시각이다. 주면 잠금을 기다린 시간과 상관없이
+    그 시각을 기준으로 마감을 판정한다(마감 직전에 낸 레디가 무응답으로 처리되지 않도록).
+    """
     if session.mode != LumenSimulatorSession.MODE_AUTOMATIC or (session.document or {}).get('preparation', {}).get('status') == 'editing':
         return session
     if not _automatic_document_needs_reconcile(
-        session.document or {}, now=timezone.now(),
+        session.document or {}, now=received_at or timezone.now(),
         both_players_disconnected=both_players_disconnected,
     ):
         return session
@@ -1050,7 +1054,7 @@ def reconcile_automatic_session(session, *, both_players_disconnected=False):
                 clock and not clock.get('paused')
                 and not both_players_disconnected
                 and deadline is not None
-                and timezone.now() >= deadline
+                and (received_at or timezone.now()) >= deadline
             )
             if not clock_due and not needs_auto_advance:
                 if upgraded:
@@ -1066,7 +1070,7 @@ def reconcile_automatic_session(session, *, both_players_disconnected=False):
                 events=document.get('events') or [], seed=f'session:{locked.id}',
             )
             reconciled = engine.reconcile_clock(
-                both_disconnected=both_players_disconnected,
+                both_disconnected=both_players_disconnected, at=received_at,
             ) if clock_due else False
             if needs_auto_advance and not engine.is_waiting:
                 engine._continue()

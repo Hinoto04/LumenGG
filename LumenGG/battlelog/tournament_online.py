@@ -10,6 +10,8 @@
 - 좌석 링크는 그 자리 플레이어 본인에게만 준다. 다른 사람은 관전 링크로 들어간다.
 - 운영자는 운영자 관전 링크(``judge_watch_url``)로 들어간다. 카드 공개를 켜면 양쪽 플레이어가 보는 카드를
   모두 보고, 끄면 일반 관전 화면과 같다. 화면에서 같은 라운드의 이전·다음 테이블로 바로 옮겨 간다.
+- 카드 공개 관전과 저지 화면(양쪽 카드가 보인다)은 대회 생성자만 쓴다(``can_reveal_cards``). 스태프 운영자도
+  카드 비공개로만 관전한다. 공개·비공개 링크는 토큰이 달라 주소의 자리만 바꿔서는 카드를 볼 수 없다.
 """
 
 import copy
@@ -25,7 +27,6 @@ logger = logging.getLogger(__name__)
 
 # 라운드 시간이 끝난 뒤에도 마무리할 수 있게 세션을 이만큼 더 살려 둔다.
 SESSION_GRACE = timedelta(minutes=60)
-TOURNAMENT_READY_SECONDS = 10
 
 # 운영자 관전 좌석. 'judge'는 양쪽 카드를 모두 보고, 'judge-hidden'은 일반 관전과 같은 화면을 본다.
 JUDGE_SEAT = 'judge'
@@ -96,8 +97,9 @@ def _create_session(match):
         player1_controller=controllers['p1'],
         player2_controller=controllers['p2'],
         regulation_version=tournament.regulation_version,
-        # 대회 플로어룰 5.1: 상대가 레디한 뒤 10초 안에 레디해야 한다.
-        ready_timeout_seconds=TOURNAMENT_READY_SECONDS,
+        # 대회 설정의 제한 시간(기본: 레디 10초 - 플로어룰 5.1, 효과 발동 60초). 0은 제한 없음.
+        ready_timeout_seconds=tournament.online_ready_timeout_seconds,
+        effect_timeout_seconds=tournament.online_effect_timeout_seconds,
         seat_users={side: None if participant.ai_deck_id else participant.user_id for side, participant in seats.items()},
     )
     document = copy.deepcopy(session.document)
@@ -179,6 +181,11 @@ def is_operator(user, tournament):
     return bool(user and user.is_authenticated and (user.id == tournament.organizer_id or user.is_staff))
 
 
+def can_reveal_cards(user, tournament):
+    """관전 중 비공개 카드(손패·덱 등)를 볼 수 있는 사람: 대회 생성자뿐이다."""
+    return bool(user and user.is_authenticated and user.id == tournament.organizer_id)
+
+
 def entry_url(match, user):
     """플레이어는 자기 좌석, 운영자는 운영자 관전, 그 밖의 사람은 관전 화면 주소. 세션이 없으면 None."""
     from .play_start import play_url
@@ -191,29 +198,35 @@ def entry_url(match, user):
         return play_url(session.view_token, 'p1', session.player1_token)
     if seat == 'p2':
         return play_url(session.view_token, 'p2', session.player2_token)
-    if is_operator(user, match.round.tournament):
-        return judge_watch_url(session)
+    tournament = match.round.tournament
+    if is_operator(user, tournament):
+        return judge_watch_url(session, reveal=can_reveal_cards(user, tournament))
     return play_url(session.view_token)
 
 
-def judge_token(session):
-    """운영자 관전 토큰. 세션마다 다르고 서버 비밀키 없이는 만들 수 없다(관전 토큰으로 추측할 수 없다)."""
-    return salted_hmac('battlelog.tournament_online.judge', session.view_token).hexdigest()
+def judge_token(session, reveal=True):
+    """운영자 관전 토큰. 세션마다 다르고 서버 비밀키 없이는 만들 수 없다(관전 토큰으로 추측할 수 없다).
+
+    카드 공개 토큰과 비공개 토큰은 서로 다르다. 비공개 링크의 자리만 'judge'로 바꿔서는 카드를 볼 수 없다.
+    """
+    salt = 'battlelog.tournament_online.judge.reveal' if reveal else 'battlelog.tournament_online.judge.hidden'
+    return salted_hmac(salt, session.view_token).hexdigest()
 
 
 def judge_watch_mode(session, seat='', token=''):
     """운영자 관전 접속이면 'reveal'(카드 공개) 또는 'hidden', 아니면 None."""
     if seat not in JUDGE_SEATS or not token or not (session.document or {}).get('tournament'):
         return None
-    if not secrets.compare_digest(str(token), judge_token(session)):
+    reveal = seat == JUDGE_SEAT
+    if not secrets.compare_digest(str(token), judge_token(session, reveal)):
         return None
-    return 'reveal' if seat == JUDGE_SEAT else 'hidden'
+    return 'reveal' if reveal else 'hidden'
 
 
 def judge_watch_url(session, reveal=True):
     from .play_start import play_url
 
-    return play_url(session.view_token, JUDGE_SEAT if reveal else JUDGE_HIDDEN_SEAT, judge_token(session))
+    return play_url(session.view_token, JUDGE_SEAT if reveal else JUDGE_HIDDEN_SEAT, judge_token(session, reveal))
 
 
 def neighbour_matches(match):
@@ -242,6 +255,7 @@ def judge_navigation(session, mode):
         return None
     reveal = mode == 'reveal'
     previous, following = neighbour_matches(match)
+    watch_url = reverse('tournament:judgeWatch', kwargs={'id': match.round.tournament_id, 'match_id': match.id})
 
     def link(other):
         # 운영자 로그인을 확인하고 세션이 없으면 만든 뒤 그 테이블의 운영자 관전으로 보낸다(tournament:judgeWatch).
@@ -252,7 +266,8 @@ def judge_navigation(session, mode):
 
     return {
         'reveal': reveal,
-        'toggle_url': judge_watch_url(session, not reveal),
+        # 카드 공개로 바꾸는 링크도 로그인을 확인하는 화면을 거친다(대회 생성자만 공개로 들어간다).
+        'toggle_url': f'{watch_url}?reveal={0 if reveal else 1}',
         'judge_url': reverse('tournament:judge', kwargs={'id': match.round.tournament_id, 'match_id': match.id}),
         'previous': link(previous),
         'next': link(following),

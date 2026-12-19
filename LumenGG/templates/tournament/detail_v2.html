@@ -25,6 +25,8 @@
         {% if tournament.format != "swiss" %}<span class="v2-chip">{{ tournament.get_elimination_mode_display|ui:current_language }}</span>{% endif %}
         <span class="v2-chip">{% tr "동률" %} {{ tournament.get_tiebreaker_display|ui:current_language }}</span>
         <span class="v2-chip">{{ tournament.round_set_count }} {% tr "세트" %} / {{ tournament.win_points }}-{{ tournament.draw_points }}-{{ tournament.loss_points }}{% tr "점" %}</span>{% if tournament.later_round_from %}<span class="v2-chip">{{ tournament.later_round_label|ui:current_language }} Bo{{ tournament.later_round_set_count }}</span>{% endif %}
+        {% if tournament.third_place_match and tournament.format != "swiss" and tournament.elimination_mode == "single" %}<span class="v2-chip">{% tr "3·4위전" %}</span>{% endif %}
+        {% if tournament.is_online %}<span class="v2-chip">{% tr "레디" %} {{ tournament.get_online_ready_timeout_seconds_display|ui:current_language }} · {% tr "효과" %} {{ tournament.get_online_effect_timeout_seconds_display|ui:current_language }}</span>{% endif %}
         {% if elimination_winner %}<span class="v2-chip">{% tr "우승" %} {{ elimination_winner.name }}</span>{% endif %}
         {% if is_operator and tournament.visibility == "unlisted" %}
         <span class="v2-chip">{% tr "참가 코드" %} {{ tournament.join_code }}</span>
@@ -173,6 +175,14 @@
             {% endif %}
         </div>
         {% endif %}
+        {% if can_add_third_place %}
+        <form action="{% url "tournament:addThirdPlace" tournament.id %}" method="post" class="v2-panel v2-tournament-join" onsubmit="return confirm('{% tr "준결승 패자끼리 3·4위전을 결승 라운드에 추가할까요?" %}');">
+            {% csrf_token %}
+            <h2>{% tr "3·4위전" %}</h2>
+            <p class="v2-tournament-note">{{ third_place_pair.0.name }} vs {{ third_place_pair.1.name }}</p>
+            <button class="v2-button v2-button-primary" type="submit">{% tr "3·4위전 만들기" %}</button>
+        </form>
+        {% endif %}
         {% if elimination_winner %}
         <div class="v2-panel v2-tournament-join">
             <h2>{% tr "라운드 시작" %}</h2>
@@ -281,7 +291,15 @@
                         {% for row in standings %}
                         <tr class="{% if row.in_top_cut %}v2-tournament-top-cut-row{% endif %}">
                             <td>{{ row.rank }}</td>
-                            <td>{{ row.participant.name }}</td>
+                            <td>
+                                {{ row.participant.name }}
+                                {% if can_kick_participants %}
+                                <form action="{% url "tournament:kickParticipant" tournament.id row.participant.id %}" method="post" class="v2-tournament-kick-form" onsubmit="return confirm('{{ row.participant.name|escapejs }}{% tr "을(를) 대회에서 내보낼까요? 참가 신청과 제출 덱이 지워집니다." %}');">
+                                    {% csrf_token %}
+                                    <button class="v2-chip v2-tournament-kick" type="submit">{% tr "참가 제외" %}</button>
+                                </form>
+                                {% endif %}
+                            </td>
                             <td>
                                 {% if tournament.decklist_required_count %}
                                 {% if show_decklists %}
@@ -358,7 +376,7 @@
                             data-battle-p2-initial-hp="{{ match.battle_summary.p2_initial_hp|default_if_none:"" }}"
                             data-battle-p2-character-img="{{ match.battle_summary.p2_character_img|default_if_none:"" }}"
                             {% endif %}>
-                            <div class="v2-tournament-table-no">{{ match.table_label }}</div>
+                            <div class="v2-tournament-table-no">{{ match.table_label }}{% if match.is_third_place %} · {% tr "3·4위전" %}{% endif %}</div>
                             <div class="v2-tournament-players">
                                 <span class="{% if match.winner_id == match.player1_id %}is-winner{% endif %}">
                                     <strong>{{ match.player1.name }}</strong>
@@ -400,7 +418,7 @@
                             {% else %}
                             <span class="v2-chip">{% tr "입장 대기" %}</span>
                             {% endif %}
-                            {% if is_operator and not match.is_bye %}
+                            {% if can_reveal_cards and not match.is_bye %}
                             <a class="v2-button" href="{% url "tournament:judge" tournament.id match.id %}">{% tr "저지" %}</a>
                             {% endif %}
                             {% elif match.can_open_battle %}

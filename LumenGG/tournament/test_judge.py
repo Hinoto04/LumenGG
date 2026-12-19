@@ -4,6 +4,7 @@ import copy
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase
 from django.urls import reverse
@@ -222,9 +223,14 @@ class JudgeWatchTests(OnlineTournamentFixture, TestCase):
 
         token = judge_token(self.session)
         revealed = serialize_simulator_session(self.session, 'judge', token)
-        hidden = serialize_simulator_session(self.session, 'judge-hidden', token)
+        hidden_token = judge_token(self.session, reveal=False)
+        hidden = serialize_simulator_session(self.session, 'judge-hidden', hidden_token)
         spectator = serialize_simulator_session(self.session)
         forged = serialize_simulator_session(self.session, 'judge', 'x' * 64)
+        # 카드 비공개 링크의 자리만 'judge'로 바꿔서는 카드를 볼 수 없다.
+        swapped = serialize_simulator_session(self.session, 'judge', hidden_token)
+        self.assertNotEqual(token, hidden_token)
+        self.assertNotIn('judge', swapped['tournament'])
 
         for side in ('p1', 'p2'):
             self.assertTrue(self.hand(revealed, side))
@@ -232,6 +238,7 @@ class JudgeWatchTests(OnlineTournamentFixture, TestCase):
             self.assertTrue(all(card['hidden'] for card in self.hand(spectator, side)))
             self.assertEqual(self.hand(hidden, side), self.hand(spectator, side))
             self.assertEqual(self.hand(forged, side), self.hand(spectator, side))
+            self.assertEqual(self.hand(swapped, side), self.hand(spectator, side))
         # 운영자 관전은 관전자일 뿐 조작할 수 없다.
         self.assertEqual(revealed['role'], 'viewer')
         self.assertFalse(revealed['can_submit_commands'])
@@ -256,10 +263,11 @@ class JudgeWatchTests(OnlineTournamentFixture, TestCase):
         judge = serialize_simulator_session(first, 'judge', judge_token(first))['tournament']['judge']
         self.assertIsNone(judge['previous'])
         self.assertEqual(judge['next'], {'table': self.matches[1].table_label, 'url': watch(self.matches[1], 1)})
-        self.assertEqual(judge['toggle_url'], judge_watch_url(first, False))
+        self.assertEqual(judge['toggle_url'], watch(self.matches[0], 0))
         self.assertEqual(judge['judge_url'], reverse('tournament:judge', kwargs={'id': self.event.id, 'match_id': self.matches[0].id}))
 
-        judge = serialize_simulator_session(second, 'judge-hidden', judge_token(second))['tournament']['judge']
+        judge = serialize_simulator_session(second, 'judge-hidden', judge_token(second, reveal=False))['tournament']['judge']
+        self.assertEqual(judge['toggle_url'], watch(self.matches[1], 1))
         self.assertEqual(judge['previous'], {'table': self.matches[0].table_label, 'url': watch(self.matches[0], 0)})
         self.assertIsNone(judge['next'])
         # 다른 세션의 운영자 토큰으로는 들어갈 수 없다.
@@ -285,3 +293,39 @@ class JudgeWatchTests(OnlineTournamentFixture, TestCase):
         self.assertContains(response, judge_watch_url(self.matches[0].simulator_session, False).replace('&', '&amp;'))
         self.assertContains(response, reverse('tournament:judge', kwargs={'id': self.event.id, 'match_id': self.matches[1].id}))
         self.assertContains(response, '이전 테이블 없음')
+
+    def test_only_the_organizer_sees_hidden_cards(self):
+        """스태프 운영자도 관전은 카드 비공개로만, 양쪽 카드가 보이는 저지 화면은 대회 생성자만."""
+        from battlelog.tournament_online import judge_watch_url
+
+        staff = User.objects.create_user('staff-judge', is_staff=True)
+        match = self.matches[0]
+        session = match.simulator_session
+        watch = reverse('tournament:judgeWatch', kwargs={'id': self.event.id, 'match_id': match.id})
+        entry = reverse('tournament:battleEntry', kwargs={'id': self.event.id, 'match_id': match.id})
+        judge = reverse('tournament:judge', kwargs={'id': self.event.id, 'match_id': match.id})
+        detail = reverse('tournament:detail', kwargs={'id': self.event.id})
+
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(f'{watch}?reveal=1')['Location'], judge_watch_url(session, False))
+        self.assertEqual(self.client.get(entry)['Location'], judge_watch_url(session, False))
+        self.assertEqual(self.client.get(judge).status_code, 403)
+        self.assertNotContains(self.client.get(detail), judge)
+        from rest_framework.test import APIClient
+
+        api = APIClient()
+        api.force_authenticate(staff)
+        response = api.post(f'/api/mobile/v1/tournaments/{self.event.id}/matches/{match.id}/watch', {'reveal': True}, format='json')
+        self.assertTrue(response.data['url'].endswith(judge_watch_url(session, False)))
+
+        # 다른 참가자는 일반 관전 화면(카드 비공개)으로만 들어간다.
+        other = User.objects.create_user('spectator')
+        self.client.force_login(other)
+        location = self.client.get(entry)['Location']
+        self.assertNotIn('judge', location)
+
+        self.client.force_login(self.organizer)
+        self.assertEqual(self.client.get(f'{watch}?reveal=1')['Location'], judge_watch_url(session, True))
+        self.assertEqual(self.client.get(entry)['Location'], judge_watch_url(session, True))
+        self.assertEqual(self.client.get(judge).status_code, 200)
+        self.assertContains(self.client.get(detail), judge)

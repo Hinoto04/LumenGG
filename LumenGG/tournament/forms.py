@@ -34,6 +34,8 @@ class TournamentForm(forms.ModelForm):
         fields = [
             'name',
             'play_mode',
+            'online_ready_timeout_seconds',
+            'online_effect_timeout_seconds',
             'regulation_version',
             'event_date',
             'venue',
@@ -49,6 +51,7 @@ class TournamentForm(forms.ModelForm):
             'later_round_set_count',
             'swiss_round_count',
             'top_cut_count',
+            'third_place_match',
             'tiebreaker',
             'win_points',
             'draw_points',
@@ -59,6 +62,8 @@ class TournamentForm(forms.ModelForm):
         labels = {
             'name': '대회명',
             'play_mode': '진행 방식',
+            'online_ready_timeout_seconds': '레디 제한 시간',
+            'online_effect_timeout_seconds': '효과 발동 제한 시간',
             'venue': '장소',
             'format': '운영 방식',
             'elimination_mode': '토너먼트 방식',
@@ -72,6 +77,7 @@ class TournamentForm(forms.ModelForm):
             'later_round_set_count': '변경 후 세트 수',
             'swiss_round_count': '스위스 라운드 수',
             'top_cut_count': '토너먼트 진출자 수',
+            'third_place_match': '3·4위전 진행',
             'tiebreaker': '동률 처리 기준',
             'win_points': '승리 점수',
             'draw_points': '무승부 점수',
@@ -118,10 +124,26 @@ class TournamentForm(forms.ModelForm):
             field.widget.attrs.setdefault('class', 'v2-tournament-input')
             if 'placeholder' in field.widget.attrs:
                 field.widget.attrs['placeholder'] = ui_text(field.widget.attrs['placeholder'], language)
-            if field_name in ['join_code', 'swiss_round_count', 'top_cut_count', 'max_players', 'later_round_from']:
+            if field_name in [
+                'join_code', 'swiss_round_count', 'top_cut_count', 'max_players', 'later_round_from',
+                'online_ready_timeout_seconds', 'online_effect_timeout_seconds',
+            ]:
                 field.required = False
             if getattr(field, 'choices', None):
                 field.choices = _translated_choices(field.choices, language)
+
+    def _timeout_or_current(self, field_name):
+        """제한 시간을 보내지 않으면(예전 화면·앱) 지금 값, 새 대회는 기본값을 쓴다. 0은 제한 없음."""
+        value = self.cleaned_data.get(field_name)
+        if value in (None, ''):
+            return getattr(self.instance, field_name)
+        return value
+
+    def clean_online_ready_timeout_seconds(self):
+        return self._timeout_or_current('online_ready_timeout_seconds')
+
+    def clean_online_effect_timeout_seconds(self):
+        return self._timeout_or_current('online_effect_timeout_seconds')
 
     def clean_regulation_version(self):
         value = self.cleaned_data.get('regulation_version')

@@ -29,6 +29,7 @@ def match_payload(match, user):
     return {
         'id': match.id, 'tournament_id': tournament.id, 'round_id': match.round_id,
         'round_number': match.round.number, 'stage': match.round.stage, 'table': match.table_label,
+        'third_place': match.is_third_place,
         'round_status': match.round.status, 'round_ends_at': match.round.ends_at.isoformat(),
         'set_count': match.round.set_count, 'status': match.status, 'is_bye': match.is_bye,
         'me': 'p1' if match.player1.user_id == user.id else 'p2',

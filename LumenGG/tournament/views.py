@@ -34,12 +34,15 @@ from .models import (
 from .operations import report_match, save_entry, sudden_death_round
 from .services import (
     set_match_result as _set_match_result,
+    add_third_place_match,
     build_standings,
     complete_round_if_ready,
     create_round,
     get_elimination_winner,
+    kick_participant,
     lock_submitted_decks,
     tag_submitted_decks,
+    third_place_pairing,
 )
 
 
@@ -423,6 +426,10 @@ def detailV2(req, id):
         'current_round': current_round,
         'elimination_winner': elimination_winner,
         'is_operator': is_operator,
+        # 대회 시작 전(첫 라운드 전)에만 운영자가 참가자를 내보낼 수 있다(노쇼 정리).
+        'can_kick_participants': is_operator and tournament.status == Tournament.STATUS_REGISTRATION and not rounds,
+        # 양쪽 카드가 보이는 저지 화면·카드 공개 관전은 대회 생성자만
+        'can_reveal_cards': req.user.is_authenticated and req.user.id == tournament.organizer_id,
         'join_code_url': _join_code_url(req, tournament),
         'can_delete_tournament': _can_delete_tournament(req.user, tournament),
         'delete_requires_superuser': _delete_requires_superuser(tournament),
@@ -433,6 +440,13 @@ def detailV2(req, id):
         'round_character_stats': round_character_stats,
         'now': timezone.now(),
     }
+    if is_operator and tournament.status != Tournament.STATUS_FINISHED:
+        final_round = next((r for r in rounds if r.stage == TournamentRound.STAGE_ELIMINATION), None)
+        try:
+            context['third_place_pair'] = third_place_pairing(tournament, final_round)
+            context['can_add_third_place'] = True
+        except ValueError:
+            pass
     if is_operator and tournament.is_online:
         from battlelog.play_start import active_ai_decks
 
@@ -764,6 +778,27 @@ def dropV2(req, id):
 
 
 @login_required(login_url='common:login', redirect_field_name='next')
+def kickParticipantV2(req, id, participant_id):
+    """운영자: 대회 시작 전에 참가자(노쇼 등)를 내보낸다."""
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    if not _is_operator(req.user, tournament):
+        raise PermissionDenied()
+    if req.method != 'POST':
+        return redirect('tournament:detail', id=tournament.id)
+    participant = get_object_or_404(
+        TournamentParticipant.objects.select_related('user'), id=participant_id, tournament=tournament,
+    )
+    name = participant.name
+    try:
+        kick_participant(tournament, participant)
+    except ValueError as exc:
+        messages.error(req, str(exc))
+    else:
+        messages.success(req, f'{name}을(를) 대회에서 내보냈습니다.')
+    return redirect('tournament:detail', id=tournament.id)
+
+
+@login_required(login_url='common:login', redirect_field_name='next')
 def startRoundV2(req, id):
     tournament = get_object_or_404(Tournament, id=id)
     if not _is_operator(req.user, tournament):
@@ -910,6 +945,24 @@ def reportRoundV2(req, id, round_id):
         complete_round_if_ready(round_obj)
 
     messages.success(req, f'{round_obj.number}라운드 결과 {len(matches)}건을 저장했습니다.')
+    return redirect('tournament:detail', id=tournament.id)
+
+
+@login_required(login_url='common:login', redirect_field_name='next')
+def addThirdPlaceV2(req, id):
+    tournament = get_object_or_404(Tournament, id=id)
+    if not _is_operator(req.user, tournament):
+        raise PermissionDenied()
+    if req.method != 'POST':
+        return redirect('tournament:detail', id=tournament.id)
+    try:
+        match = add_third_place_match(tournament)
+    except ValueError as exc:
+        messages.error(req, str(exc))
+        return redirect('tournament:detail', id=tournament.id)
+    messages.success(req, f'3·4위전을 만들었습니다: {match.player1.name} vs {match.player2.name}')
+    for error in getattr(match, 'online_errors', None) or []:
+        messages.error(req, f'온라인 대전을 만들지 못했습니다: {error}')
     return redirect('tournament:detail', id=tournament.id)
 
 

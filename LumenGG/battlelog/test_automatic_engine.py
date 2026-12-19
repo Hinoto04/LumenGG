@@ -28,7 +28,7 @@ from qna.models import QNA, QNARelation
 from qna.admin import QNAAdmin
 
 from .admin import SimulatorAIPolicyAdmin
-from .game.engine import CLOCK_GRACE_SECONDS, AutomaticGameEngine, IllegalAction, StaleState
+from .game.engine import CLOCK_GRACE_SECONDS, READY_CLOCK_GRACE_SECONDS, AutomaticGameEngine, IllegalAction, StaleState
 from .game.schema import validate_effect_definition
 from .game.drafts import (
     build_effect_draft,
@@ -1766,7 +1766,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.act(engine, 'p1', 'ready_card')
         engine.state['engine']['no_response']['p2'] = 2
         deadline = datetime.fromisoformat(engine.state['engine']['clock']['deadline'])
-        engine.now = deadline + timedelta(seconds=1 + CLOCK_GRACE_SECONDS)
+        engine.now = deadline + timedelta(seconds=1 + READY_CLOCK_GRACE_SECONDS)
 
         self.assertTrue(engine.reconcile_clock())
         self.assertEqual(engine.state['engine']['no_response']['p2'], 3)
@@ -1795,7 +1795,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.enter_ready(engine)
         self.act(engine, 'p1', 'ready_card')
         deadline = datetime.fromisoformat(engine.engine_state['clock']['deadline'])
-        engine.now = deadline + timedelta(seconds=1 + CLOCK_GRACE_SECONDS)
+        engine.now = deadline + timedelta(seconds=1 + READY_CLOCK_GRACE_SECONDS)
 
         engine.reconcile_clock()
         self.assertEqual(engine.engine_state['pending_decision']['kind'], 'optional_effect')
@@ -1812,7 +1812,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.enter_ready(engine)
         self.act(engine, 'p1', 'ready_card')
         deadline = datetime.fromisoformat(engine.engine_state['clock']['deadline'])
-        engine.now = deadline + timedelta(seconds=1 + CLOCK_GRACE_SECONDS)
+        engine.now = deadline + timedelta(seconds=1 + READY_CLOCK_GRACE_SECONDS)
 
         engine.reconcile_clock()
 
@@ -46300,10 +46300,17 @@ class AutomaticPersistenceTests(TestCase):
         readied = perform_automatic_command(session, {**p1_body, 'command_id': 'ready-p1-b'})
         document = copy.deepcopy(readied.document)
         document['state']['engine']['clock']['deadline'] = (
-            datetime.now(timezone.utc) - timedelta(seconds=CLOCK_GRACE_SECONDS + 5)
+            datetime.now(timezone.utc) - timedelta(seconds=READY_CLOCK_GRACE_SECONDS + 5)
         ).isoformat()
         readied.document = document
         readied.save(update_fields=['document'])
+        # 마감 안에 도착한 명령은 잠금을 기다리느라 늦게 처리되어도 무응답으로 정산하지 않는다.
+        arrived = datetime.fromisoformat(document['state']['engine']['clock']['deadline']) + timedelta(seconds=1)
+        on_time = reconcile_automatic_session(readied, received_at=arrived)
+        self.assertEqual(
+            on_time.document['state']['engine']['clock']['id'],
+            document['state']['engine']['clock']['id'],
+        )
         settled = reconcile_automatic_session(readied)
         self.assertEqual(settled.document['state']['phase'], 'ready')
         with self.assertRaisesMessage(StaleState, '레디 제한 시간이 지나 무응답으로 처리되었습니다.'):

@@ -9,7 +9,7 @@ from battlelog.game.engine import EngineError
 from battlelog.realtime import broadcast_simulator_session
 from battlelog.tournament_ai import kick_tournament_ai
 from battlelog.tournament_judge import JudgeError, judge_view, perform_judge_action
-from battlelog.tournament_online import ensure_online_session, judge_watch_url, neighbour_matches
+from battlelog.tournament_online import can_reveal_cards, ensure_online_session, judge_watch_url, neighbour_matches
 
 from .models import Tournament, TournamentMatch
 
@@ -20,11 +20,16 @@ def _operator(user, tournament):
     return user.is_authenticated and (user == tournament.organizer or user.is_staff)
 
 
-def _judge_match(req, id, match_id):
-    """운영자가 다룰 매치와 그 세션. 세션이 없거나 만료됐으면 만든다. 쓸 수 없으면 (매치, None, 돌려보낼 응답)."""
+def _judge_match(req, id, match_id, *, reveal=False):
+    """운영자가 다룰 매치와 그 세션. 세션이 없거나 만료됐으면 만든다. 쓸 수 없으면 (매치, None, 돌려보낼 응답).
+
+    ``reveal``: 양쪽 카드가 보이는 화면(저지 화면)이면 대회 생성자만 들어온다.
+    """
     tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
     if not _operator(req.user, tournament) or not tournament.is_online:
         raise PermissionDenied()
+    if reveal and not can_reveal_cards(req.user, tournament):
+        raise PermissionDenied('양쪽 카드가 보이는 저지 화면은 대회 생성자만 쓸 수 있습니다.')
     match = get_object_or_404(
         TournamentMatch.objects.select_related('round', 'player1', 'player2', 'simulator_session'),
         id=match_id, round__tournament=tournament,
@@ -47,15 +52,17 @@ def _judge_match(req, id, match_id):
 @login_required(login_url='common:login', redirect_field_name='next')
 def watch(req, id, match_id):
     """운영자 관전으로 들어간다(대전 화면의 이전·다음 테이블 링크). reveal=0이면 카드 비공개."""
-    _, _, session, failed = _judge_match(req, id, match_id)
+    tournament, _, session, failed = _judge_match(req, id, match_id)
     if failed:
         return failed
-    return redirect(judge_watch_url(session, reveal=req.GET.get('reveal', '1') != '0'))
+    # 카드 공개 관전은 대회 생성자만. 다른 운영자는 카드 비공개로 들어간다.
+    reveal = req.GET.get('reveal', '1') != '0' and can_reveal_cards(req.user, tournament)
+    return redirect(judge_watch_url(session, reveal=reveal))
 
 
 @login_required(login_url='common:login', redirect_field_name='next')
 def judge(req, id, match_id):
-    tournament, match, session, failed = _judge_match(req, id, match_id)
+    tournament, match, session, failed = _judge_match(req, id, match_id, reveal=True)
     if failed:
         return failed
 

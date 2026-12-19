@@ -33,6 +33,10 @@ class EngineError(ValueError):
 
 # 제한 시간이 0이 된 뒤에도 이만큼은 행동을 받아 준다(통신 지연 여유).
 CLOCK_GRACE_SECONDS = 2
+# 레디는 끝나기 직전에 내는 일이 잦다. 화면의 마감은 서버보다 받는 지연만큼 늦게 잡히고
+# 명령은 다시 보내는 지연만큼 늦게 도착하므로, 화면에서 0이 되기 전에 낸 레디는
+# 느린 모바일 연결에서도 받아 주도록 넉넉히 기다린다.
+READY_CLOCK_GRACE_SECONDS = 6
 # 두 플레이어가 함께 진행하는 페이즈. 한쪽만 스킵하면 그 플레이어만 처리를 건너뛴다.
 PER_PLAYER_SKIP_PHASES = frozenset({'lumen', 'recovery'})
 # 디펜스 오버 연속 횟수를 0으로 되돌릴 수 있는 이벤트. 실제로 되돌리는지는
@@ -47,6 +51,11 @@ CLOCK_ACK_WAIT_SECONDS = 15
 ACTION_CLOCK_SYSTEM_TYPES = {
     'pause_clock', 'resume_clock', 'request_rewind', 'answer_rewind', 'concede',
 }
+
+
+def _clock_grace_seconds(kind):
+    """마감이 지난 뒤에도 행동을 받아 주는 시간(초)."""
+    return READY_CLOCK_GRACE_SECONDS if kind == 'ready' else CLOCK_GRACE_SECONDS
 
 
 def acknowledge_clock(engine_state, role, clock_id, now):
@@ -7522,7 +7531,7 @@ class AutomaticGameEngine:
                 self.now + timedelta(seconds=int(seconds) + CLOCK_ACK_WAIT_SECONDS)
             ).isoformat(),
             'seen': False,
-            'grace_seconds': CLOCK_GRACE_SECONDS,
+            'grace_seconds': _clock_grace_seconds(kind),
             'paused': False, 'pause_reason': '', 'paused_by': None,
         }
         if kind != 'action':
@@ -7540,14 +7549,23 @@ class AutomaticGameEngine:
                 clock['remaining_ms'] = max(0, int((deadline - self.now).total_seconds() * 1000))
         return clock
 
-    def reconcile_clock(self, *, both_disconnected=False):
+    def reconcile_clock(self, *, both_disconnected=False, at=None):
+        """지난 마감을 정산한다. ``at``은 판정 기준 시각(명령이 서버에 도착한 때)이다.
+
+        명령이 세션 잠금을 기다리는 동안 마감이 지나도, 도착한 때가 마감 안이면 받아 준다.
+        """
         clock = self.engine_state.get('clock') or {}
         if not clock or clock.get('paused') or both_disconnected:
             return False
         deadline = _as_datetime(clock.get('deadline'))
         # 표시된 시간이 0이 되기 직전에 낸 행동이 통신 지연으로 늦게 도착해도 받아 준다.
-        grace = timedelta(seconds=_number(clock.get('grace_seconds'), 0))
-        if not deadline or self.now < deadline + grace:
+        # 이전에 저장된 시계도 지금 기준의 여유를 쓴다.
+        grace = timedelta(seconds=max(
+            _number(clock.get('grace_seconds'), 0),
+            _clock_grace_seconds(clock.get('kind')),
+        ))
+        moment = _as_datetime(at) or self.now
+        if not deadline or moment < deadline + grace:
             return False
         kind = clock.get('kind')
         owner = clock.get('owner')

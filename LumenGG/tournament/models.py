@@ -78,10 +78,27 @@ class Tournament(models.Model):
         (3, 'Bo3 (3판 2선승)'),
         (5, 'Bo5 (5판 3선승)'),
     ]
+    # 온라인(시뮬레이터) 대회의 대전 제한 시간. 0은 제한 없음. 바꾸면 그 뒤에 만들어지는 대전부터 적용된다.
+    # 고를 수 있는 값은 자동 판정 엔진이 지원하는 값(battlelog.automatic_services.AUTOMATIC_TIMER_CHOICES)이다.
+    ONLINE_TIMEOUT_CHOICES = [
+        (10, '10초'),
+        (15, '15초'),
+        (30, '30초'),
+        (45, '45초'),
+        (60, '60초'),
+        (90, '90초'),
+        (120, '120초'),
+        (0, '제한 없음'),
+    ]
+    # 대회 플로어룰 5.1: 상대가 레디한 뒤 10초 안에 레디해야 한다.
+    online_ready_timeout_seconds = models.PositiveSmallIntegerField(choices=ONLINE_TIMEOUT_CHOICES, default=10)
+    online_effect_timeout_seconds = models.PositiveSmallIntegerField(choices=ONLINE_TIMEOUT_CHOICES, default=60)
     later_round_from = models.SmallIntegerField(default=0)
     later_round_set_count = models.PositiveSmallIntegerField(choices=LATER_SET_COUNT_CHOICES, default=3)
     swiss_round_count = models.PositiveSmallIntegerField(default=0)
     top_cut_count = models.PositiveSmallIntegerField(default=0)
+    # 싱글 엘리미네이션: 결승 라운드를 시작할 때 준결승 패자끼리 3·4위전을 함께 만든다.
+    third_place_match = models.BooleanField(default=False)
     tiebreaker = models.CharField(max_length=16, choices=TIEBREAKER_CHOICES, default=TIEBREAKER_BUCHHOLZ)
     win_points = models.PositiveSmallIntegerField(default=3)
     draw_points = models.PositiveSmallIntegerField(default=1)
@@ -281,10 +298,13 @@ class TournamentMatch(models.Model):
     BRACKET_NONE = ''
     BRACKET_WINNERS = 'W'
     BRACKET_LOSERS = 'L'
+    # 싱글 엘리미네이션 3·4위전. 결승과 같은 라운드에 두고, 우승자 판정·다음 대진에서는 뺀다.
+    BRACKET_THIRD_PLACE = '3'
     BRACKET_CHOICES = [
         (BRACKET_NONE, '일반'),
         (BRACKET_WINNERS, '승자조'),
         (BRACKET_LOSERS, '패자조'),
+        (BRACKET_THIRD_PLACE, '3·4위전'),
     ]
 
     round = models.ForeignKey(TournamentRound, on_delete=models.CASCADE, related_name='matches')
@@ -331,8 +351,12 @@ class TournamentMatch(models.Model):
         return self.player2_id is None
 
     @property
+    def is_third_place(self):
+        return self.bracket == self.BRACKET_THIRD_PLACE
+
+    @property
     def table_label(self):
-        if self.bracket:
+        if self.bracket and not self.is_third_place:
             if self.pk:
                 bracket_table_no = (
                     TournamentMatch.objects.filter(

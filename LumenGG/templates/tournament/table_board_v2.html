@@ -45,7 +45,7 @@
         data-battle-p2-character-img="{{ match.battle_summary.p2_character_img|default_if_none:"" }}"
         {% endif %}>
         <div class="v2-table-board-top">
-            <div class="v2-table-board-number">{{ match.table_label }}</div>
+            <div class="v2-table-board-number">{{ match.table_label }}{% if match.is_third_place %} · {% tr "3·4위전" %}{% endif %}</div>
             {% if match.is_bye %}
             <span class="v2-table-board-result is-win">BYE {% tr "승" %}</span>
             {% elif match.status == "reported" %}

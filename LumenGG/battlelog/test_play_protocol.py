@@ -918,6 +918,37 @@ class ClockGraceAndTimerChoiceTests(SimpleTestCase):
         self.assertTrue(engine.reconcile_clock())
         self.assertIsNone(engine.engine_state['pending_decision'])
 
+    def test_ready_clock_waits_longer_after_zero(self):
+        """레디는 화면에서 0이 되기 직전에 낸 것이 지연으로 늦게 도착해도 받아 준다."""
+        from datetime import timedelta
+        from .game.engine import CLOCK_GRACE_SECONDS, READY_CLOCK_GRACE_SECONDS
+
+        self.assertGreater(READY_CLOCK_GRACE_SECONDS, CLOCK_GRACE_SECONDS)
+        p1, p2 = attack('p1-a', 'p1'), attack('p2-a', 'p2')
+        engine = AutomaticGameEngine.initialize(
+            base_state([p1], [p2]), ruleset(p1, p2), seed='ready-grace',
+            settings={'ready_timeout_seconds': 10},
+        )
+        for role in ('p1', 'p2'):
+            action = next(item for item in engine.legal_actions(role) if item['type'] == 'pass_phase')
+            engine.submit_action(role, action['action_id'])
+        self.assertEqual(engine.state['phase'], 'ready')
+        action = next(item for item in engine.legal_actions('p2') if item['type'] == 'ready_card')
+        engine.submit_action('p2', action['action_id'])
+        clock = engine.engine_state['clock']
+        self.assertEqual((clock['kind'], clock['grace_seconds']), ('ready', READY_CLOCK_GRACE_SECONDS))
+        deadline = datetime.fromisoformat(clock['deadline'])
+        engine.now = deadline + timedelta(seconds=READY_CLOCK_GRACE_SECONDS - 0.5)
+        self.assertFalse(engine.reconcile_clock())
+        # 이전 여유(2초)로 저장된 시계도 레디면 지금 기준으로 기다린다.
+        clock['grace_seconds'] = CLOCK_GRACE_SECONDS
+        self.assertFalse(engine.reconcile_clock())
+        # 명령이 마감 안에 도착했다면, 잠금을 기다리다 처리 시각이 늦어도 받아 준다.
+        engine.now = deadline + timedelta(seconds=READY_CLOCK_GRACE_SECONDS + 20)
+        self.assertFalse(engine.reconcile_clock(at=deadline + timedelta(seconds=1)))
+        self.assertEqual(engine.state['phase'], 'ready')
+        self.assertTrue(engine.reconcile_clock())
+
     def test_ten_second_ready_and_thirty_second_effect_are_allowed(self):
         from .automatic_services import automatic_session_settings
 

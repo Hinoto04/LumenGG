@@ -114,12 +114,13 @@ def _player(participant):
 
 
 def _round_payload(round_obj, tournament, user, operator):
-    from battlelog.tournament_online import online_summary
+    from battlelog.tournament_online import can_reveal_cards, online_summary
 
     matches = []
     for match in round_obj.matches.all():
         row = {
             'id': match.id, 'table': match.table_label, 'status': match.status, 'is_bye': match.is_bye,
+            'third_place': match.is_third_place,
             'players': {'p1': _player(match.player1), 'p2': _player(match.player2)},
             'score': {'p1': match.player1_score, 'p2': match.player2_score},
             'winner': 'draw' if match.is_draw else 'p1' if match.winner_id and match.winner_id == match.player1_id
@@ -129,8 +130,8 @@ def _round_payload(round_obj, tournament, user, operator):
         }
         if tournament.is_online and not match.is_bye:
             row['online'] = online_summary(match)
-            if operator:
-                # 웹 저지 화면(로그인한 브라우저에서 연다). 관전은 watch 경로로 WebView 주소를 받는다.
+            if operator and can_reveal_cards(user, tournament):
+                # 웹 저지 화면(양쪽 카드가 보여 대회 생성자만, 로그인한 브라우저에서 연다). 관전은 watch 경로로 WebView 주소를 받는다.
                 row['judge_url'] = reverse('tournament:judge', kwargs={'id': tournament.id, 'match_id': match.id})
         matches.append(row)
     return {
@@ -216,6 +217,9 @@ def overview_payload(tournament, request):
             'later_round_set_count': tournament.later_round_set_count if tournament.later_round_from else None,
             'points': {'win': tournament.win_points, 'draw': tournament.draw_points, 'loss': tournament.loss_points},
             'decklist_required_count': tournament.decklist_required_count,
+            # 온라인 대회 대전 제한 시간(초, 0은 제한 없음)
+            'ready_timeout_seconds': tournament.online_ready_timeout_seconds,
+            'effect_timeout_seconds': tournament.online_effect_timeout_seconds,
             'regulation': {'id': regulation.pk, 'name': regulation.regulation.name, 'version': regulation.version} if regulation else None,
         },
         'registration': {
@@ -392,7 +396,7 @@ def finish(request, tournament_id):
 @api_view(['POST'])
 def watch(request, tournament_id, match_id):
     """운영자: 온라인 대회 테이블을 관전하는 대전 화면 주소(앱은 WebView로 연다). body.reveal=false면 카드 비공개."""
-    from battlelog.tournament_online import ensure_online_session, judge_watch_url
+    from battlelog.tournament_online import can_reveal_cards, ensure_online_session, judge_watch_url
 
     tournament, denied = _operator_tournament(request, tournament_id)
     if denied:
@@ -412,4 +416,6 @@ def watch(request, tournament_id, match_id):
     if session is None:
         return _error('이 매치에는 대전 세션이 없습니다.')
     reveal = (request.data or {}).get('reveal', True) is not False if isinstance(request.data, dict) else True
+    # 카드 공개 관전은 대회 생성자만. 다른 운영자는 카드 비공개 주소를 받는다.
+    reveal = reveal and can_reveal_cards(request.user, tournament)
     return Response({'url': request.build_absolute_uri(judge_watch_url(session, reveal=reveal))})

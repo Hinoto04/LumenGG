@@ -7,6 +7,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import JsonWebsocketConsumer
 from channels.consumer import get_handler_name
 from django.core.exceptions import PermissionDenied
+from django.utils import timezone
 
 from common.language import normalize_language, ui_text
 from tournament.models import Tournament
@@ -288,6 +289,8 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
             self.broadcast_presence()
 
     def receive_json(self, content, **kwargs):
+        # 마감 판정은 명령이 도착한 시각으로 한다. 세션 잠금을 기다리는 시간은 셈하지 않는다.
+        received_at = timezone.now()
         message_type = content.get('type')
         request_id = content.get('request_id')
         self.maybe_send_rate_warning(message_type)
@@ -337,7 +340,9 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
             if message_type == 'command':
                 was_automatic = session.mode == LumenSimulatorSession.MODE_AUTOMATIC
                 version_before = session.version
-                session = reconcile_automatic_session(session, both_players_disconnected=False)
+                session = reconcile_automatic_session(
+                    session, both_players_disconnected=False, received_at=received_at,
+                )
                 if was_automatic and session.mode != LumenSimulatorSession.MODE_AUTOMATIC:
                     self.send_error(
                         '타이머 정산 오류로 세션을 수동 모드로 전환했습니다.',

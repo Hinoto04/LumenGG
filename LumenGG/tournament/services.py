@@ -302,12 +302,19 @@ def _elimination_loss_map(tournament):
     return losses
 
 
+def _main_matches(round_obj):
+    """3·4위전을 뺀 라운드 매치. 우승자 판정과 다음 라운드 대진은 이 매치들로만 정한다."""
+    return round_obj.matches.exclude(bracket=TournamentMatch.BRACKET_THIRD_PLACE)
+
+
 def get_elimination_winner(tournament):
     elimination_rounds = _elimination_rounds(tournament)
-    if not elimination_rounds.exists() or elimination_rounds.filter(status=TournamentRound.STATUS_RUNNING).exists():
+    if not elimination_rounds.exists():
         return None
 
     if tournament.elimination_mode == Tournament.ELIMINATION_DOUBLE:
+        if elimination_rounds.filter(status=TournamentRound.STATUS_RUNNING).exists():
+            return None
         losses = _elimination_loss_map(tournament)
         active_players = [
             participant
@@ -316,15 +323,99 @@ def get_elimination_winner(tournament):
         ]
         return active_players[0] if len(active_players) == 1 else None
 
+    # 결승과 같은 라운드의 3·4위전이 아직 진행 중이어도 결승이 끝났으면 우승자가 정해진다.
     latest_round = elimination_rounds.order_by('-number').first()
-    if not latest_round or latest_round.matches.filter(status=TournamentMatch.STATUS_PENDING).exists():
+    if not latest_round or _main_matches(latest_round).filter(status=TournamentMatch.STATUS_PENDING).exists():
         return None
     winners = [
         match.winner
-        for match in latest_round.matches.select_related('winner').order_by('table_no')
+        for match in _main_matches(latest_round).select_related('winner').order_by('table_no')
         if match.winner_id
     ]
     return winners[0] if len(winners) == 1 else None
+
+
+def _match_loser(match):
+    if not match.player2_id or not match.winner_id:
+        return None
+    if match.winner_id == match.player1_id:
+        return match.player2
+    if match.winner_id == match.player2_id:
+        return match.player1
+    return None
+
+
+def third_place_pairing(tournament, final_round):
+    """결승 라운드(``final_round``)에 넣을 3·4위전 대진: 바로 앞 토너먼트 라운드(준결승) 두 경기의 패자.
+
+    싱글 엘리미네이션에서, 준결승이 BYE 없는 두 경기였을 때만 만든다. 만들 수 없으면 ValueError.
+    """
+    if tournament.format == Tournament.FORMAT_SWISS or tournament.elimination_mode != Tournament.ELIMINATION_SINGLE:
+        raise ValueError('3·4위전은 싱글 엘리미네이션 토너먼트에서만 진행할 수 있습니다.')
+    if final_round is None or final_round.stage != TournamentRound.STAGE_ELIMINATION:
+        raise ValueError('결승 라운드를 시작한 뒤 3·4위전을 만들 수 있습니다.')
+    if TournamentMatch.objects.filter(
+        round__tournament=tournament, bracket=TournamentMatch.BRACKET_THIRD_PLACE,
+    ).exists():
+        raise ValueError('이미 3·4위전이 있습니다.')
+    final_matches = list(_main_matches(final_round))
+    if len(final_matches) != 1 or final_matches[0].is_bye:
+        raise ValueError('결승 라운드에서만 3·4위전을 만들 수 있습니다.')
+    semifinal = (
+        _elimination_rounds(tournament).filter(number__lt=final_round.number).order_by('-number').first()
+    )
+    if semifinal is None:
+        raise ValueError('준결승이 없어 3·4위전 대진을 정할 수 없습니다.')
+    semifinal_matches = list(
+        _main_matches(semifinal).select_related('player1', 'player2').order_by('table_no')
+    )
+    losers = [_match_loser(match) for match in semifinal_matches]
+    if len(semifinal_matches) != 2 or any(loser is None for loser in losers):
+        raise ValueError('준결승 두 경기의 패자가 정해져 있어야 3·4위전을 만들 수 있습니다.')
+    return losers[0], losers[1]
+
+
+def _create_third_place_match(round_obj, player1, player2):
+    last = round_obj.matches.order_by('-table_no').first()
+    return TournamentMatch.objects.create(
+        round=round_obj,
+        table_no=(last.table_no if last else 0) + 1,
+        bracket=TournamentMatch.BRACKET_THIRD_PLACE,
+        player1=player1,
+        player2=player2,
+    )
+
+
+def _ensure_round_sessions(tournament, round_obj):
+    if tournament.is_online:
+        from battlelog.tournament_online import ensure_online_sessions_for_round
+
+        # 만들지 못한 매치는 플레이어가 입장할 때 다시 만든다.
+        return ensure_online_sessions_for_round(round_obj)
+    from battlelog.services import ensure_tournament_sessions_for_round
+
+    ensure_tournament_sessions_for_round(round_obj)
+    return []
+
+
+def add_third_place_match(tournament):
+    """운영자가 결승 라운드에 3·4위전을 더한다. 결승이 이미 끝났으면 그 라운드를 다시 연다."""
+    with transaction.atomic():
+        tournament = Tournament.objects.select_for_update().get(pk=tournament.pk)
+        if tournament.status == Tournament.STATUS_FINISHED:
+            raise ValueError('종료된 대회에는 3·4위전을 만들 수 없습니다.')
+        final_round = _elimination_rounds(tournament).order_by('-number').first()
+        if final_round is not None:
+            final_round = TournamentRound.objects.select_for_update().get(pk=final_round.pk)
+        player1, player2 = third_place_pairing(tournament, final_round)
+        match = _create_third_place_match(final_round, player1, player2)
+        if final_round.status == TournamentRound.STATUS_FINISHED:
+            final_round.status = TournamentRound.STATUS_RUNNING
+            final_round.ended_at = None
+            final_round.started_at = timezone.now()
+            final_round.save(update_fields=['status', 'ended_at', 'started_at'])
+    match.online_errors = _ensure_round_sessions(tournament, final_round)
+    return match
 
 
 def _swiss_pair_cost(player1, player2, row_by_id, rank_by_id, opponent_map):
@@ -474,7 +565,7 @@ def _pair_single_elimination_players(tournament):
     if previous_elimination_round:
         players = [
             match.winner
-            for match in previous_elimination_round.matches.select_related('winner').order_by('table_no')
+            for match in _main_matches(previous_elimination_round).select_related('winner').order_by('table_no')
             if match.winner_id
         ]
     else:
@@ -664,17 +755,23 @@ def _create_round_unlocked(
     if bye_player:
         _create_bye(round_obj, table_no, bye_player)
 
+    if (
+        stage == TournamentRound.STAGE_ELIMINATION
+        and tournament.third_place_match
+        and len(pairs) == 1
+        and not bye_player
+    ):
+        # 결승 라운드: 대회 설정에 따라 준결승 패자끼리 3·4위전을 함께 연다. 대진을 정할 수 없으면 건너뛴다.
+        try:
+            _create_third_place_match(round_obj, *third_place_pairing(tournament, round_obj))
+        except ValueError:
+            pass
+
     tournament.status = Tournament.STATUS_RUNNING
     tournament.save(update_fields=['status', 'updated_at'])
+    errors = _ensure_round_sessions(tournament, round_obj)
     if tournament.is_online:
-        from battlelog.tournament_online import ensure_online_sessions_for_round
-
-        # 만들지 못한 매치는 플레이어가 입장할 때 다시 만든다.
-        round_obj.online_errors = ensure_online_sessions_for_round(round_obj)
-        return round_obj
-    from battlelog.services import ensure_tournament_sessions_for_round
-
-    ensure_tournament_sessions_for_round(round_obj)
+        round_obj.online_errors = errors
     return round_obj
 
 
@@ -745,3 +842,20 @@ def revalidate_submissions(tournament, *, require_all=False):
             submission.snapshot = snapshot
             submission.save(update_fields=['snapshot', 'validation'])
     return errors
+
+
+def kick_participant(tournament, participant):
+    """운영자가 대회 시작 전에 참가자를 내보낸다(노쇼 등). 참가 신청과 제출 덱 기록을 지운다.
+
+    대회가 시작되면(첫 라운드 이후) 대진·전적에 남아야 하므로 내보낼 수 없다. AI 참가자는 전용 계정도 지운다.
+    """
+    if participant.tournament_id != tournament.id:
+        raise ValueError('이 대회의 참가자가 아닙니다.')
+    if tournament.status != Tournament.STATUS_REGISTRATION or tournament.rounds.exists():
+        raise ValueError('대회가 시작된 뒤에는 참가자를 내보낼 수 없습니다.')
+    if participant.is_ai:
+        from .ai_entries import remove_ai_participant
+
+        remove_ai_participant(tournament, participant)
+        return
+    participant.delete()

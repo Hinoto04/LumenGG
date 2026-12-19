@@ -5760,6 +5760,21 @@ body.v2-card-edition-open {
     display: grid;
 }
 
+/* 운영자: 대회 시작 전 참가자 내보내기(순위표 이름 옆) */
+.v2-tournament-kick-form {
+    display: inline-block;
+    margin-left: 6px;
+}
+
+.v2-tournament-kick {
+    min-height: 24px;
+    padding: 2px 8px;
+    color: var(--v2-red);
+    border-color: color-mix(in srgb, var(--v2-red) 55%, transparent);
+    cursor: pointer;
+    font-size: .76rem;
+}
+
 .v2-tournament-ai-entry {
     display: flex;
     align-items: center;
