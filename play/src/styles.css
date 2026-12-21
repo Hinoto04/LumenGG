@@ -7492,6 +7492,28 @@ a.record-row:focus-visible {
   color: var(--muted);
 }
 
+.practice-outside-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.practice-outside-search {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.2em 0 0.4em;
+  padding: 0.35em 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 0.4em;
+  background: var(--bg-2);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+}
+
 .practice-row {
   display: flex;
   gap: 0.5em;

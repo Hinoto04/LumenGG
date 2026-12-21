@@ -1,11 +1,11 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import { useCardView } from "../catalog";
+import { useCardView, useCatalog } from "../catalog";
 import { ZONE_LABELS } from "../labels";
 import { sendManual, sendPractice, useLive } from "../net/live";
 import type { BoardCard, OutsideCard, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
-import { t } from "../i18n";
+import { LANGUAGE, t } from "../i18n";
 
 /**
  * 훈련장(battlelog/play_practice.py): 한 사람이 양쪽 카드를 조작해 자동 판정을 시험한다.
@@ -114,7 +114,7 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
             </header>
             <p className="muted">{t("카드마다 놓을 영역을 고르세요. 양쪽 배틀 존에 기술이 1장씩 있으면 자동 판정을 시작할 수 있습니다.")}</p>
             {envelope.practice?.outside && (
-              <p className="muted">{t("게임 바깥에는 그 캐릭터가 쓸 수 있는 카드가 넣을 수 있는 장수만큼 있습니다. 영역을 고르면 한 장을 꺼냅니다.")}</p>
+              <p className="muted">{t("게임 바깥에는 그 캐릭터가 쓸 수 있는 카드가 넣을 수 있는 장수만큼 있습니다. 게임 바깥을 눌러 펼치고 찾은 카드의 영역을 고르면 한 장을 꺼냅니다.")}</p>
             )}
             <div className="practice-columns">
               {[me, opp].map((side) => (
@@ -150,17 +150,63 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
   );
 }
 
-/** 게임 바깥: 같은 카드끼리 묶어 남은 장수를 보이고, 영역을 고르면 한 장을 꺼낸다. */
+/** 세츠메이(중립 카드)의 캐릭터 id. 게임 바깥에서 항상 캐릭터 카드 아래에 둔다. */
+const NEUTRAL_CHARACTER_ID = 1;
+
+/** 게임 바깥의 정렬: 캐릭터(세츠메이는 맨 아래) → 속도(빠른 순, 속도 없는 카드는 뒤) → 카드명 */
+function sortOutside(cards: OutsideCard[], names: (card: OutsideCard) => string): OutsideCard[] {
+  const characterRank = (card: OutsideCard) => {
+    const id = Number(card.character_id ?? 0);
+    return id === NEUTRAL_CHARACTER_ID ? Number.MAX_SAFE_INTEGER : id;
+  };
+  const speed = (card: OutsideCard) => (typeof card.frame === "number" ? card.frame : Number.MAX_SAFE_INTEGER);
+  return [...cards].sort(
+    (a, b) => characterRank(a) - characterRank(b) || speed(a) - speed(b) || names(a).localeCompare(names(b), LANGUAGE),
+  );
+}
+
+/**
+ * 게임 바깥: 같은 카드끼리 묶어 남은 장수를 보이고, 영역을 고르면 한 장을 꺼낸다.
+ * 제목을 누르면 펼쳐지고, 입력란으로 카드명·종류·카드 번호를 찾는다.
+ */
 function OutsideZone({ cards, side }: { cards: OutsideCard[]; side: Side }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const catalog = useCatalog((state) => state.cards);
   const total = cards.reduce((sum, card) => sum + (card.count || 0), 0);
+  // 다른 언어에서는 카탈로그(card-metadata)의 이름으로 찾고 정렬한다.
+  const nameOf = (card: OutsideCard) => String(catalog[String(card.card_id)]?.name ?? card.name ?? "");
+  const needle = query.trim().toLowerCase();
+  const shown = sortOutside(cards, nameOf).filter((card) => {
+    if (!needle) return true;
+    return [nameOf(card), card.name, card.type, catalog[String(card.card_id)]?.type, card.code].some((value) =>
+      String(value ?? "").toLowerCase().includes(needle),
+    );
+  });
   return (
     <div className="practice-zone practice-outside">
       <h4>
-        {t("게임 바깥")} <span className="muted">{total}</span>
+        <button type="button" className="practice-outside-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "▾" : "▸"} {t("게임 바깥")} <span className="muted">{total}</span>
+        </button>
       </h4>
-      {cards.map((card) => (
-        <OutsideRow key={String(card.card_id ?? card.instance_id)} card={card} side={side} />
-      ))}
+      {open && (
+        <>
+          <input
+            type="search"
+            className="practice-outside-search"
+            value={query}
+            autoFocus
+            placeholder={t("카드명·종류 검색")}
+            aria-label={t("게임 바깥 카드 검색")}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {shown.map((card) => (
+            <OutsideRow key={String(card.card_id ?? card.instance_id)} card={card} side={side} />
+          ))}
+          {shown.length === 0 && <p className="muted">{t("찾는 카드가 없습니다.")}</p>}
+        </>
+      )}
     </div>
   );
 }

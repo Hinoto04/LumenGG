@@ -640,6 +640,8 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
   다른 캐릭터 기술을 들여오는 특성(키메라 등)의 타 캐릭터 카드는 넣지 않는다. 엔진의 영역이 아니므로 판정에는 끼지 않는다.
   envelope `practice.outside`는 `{p1: [..], p2: [..]}`로 같은 카드끼리 묶은 카드(`count`장 남음, `instance_id`는 다음에 꺼낼 카드)이고,
   이 기능 전에 만든 훈련장은 `null`이다.
+  화면("카드 배치" 표)은 게임 바깥을 접어 두고, 제목을 누르면 검색 입력란(카드명·종류·카드 번호)과 함께 펼친다.
+  정렬은 캐릭터 → 속도(빠른 순, 속도 없는 카드는 뒤) → 카드명이고, 세츠메이(중립) 카드는 항상 캐릭터 카드 아래에 둔다.
   배치 중에만 `{type: "practice_take", payload: {card_instance_id, to_zone}}`로 한 장을 그 카드 주인의 영역(캐릭터·패시브 제외)에 꺼내고,
   `{type: "practice_put_back", payload: {card_instance_id}}`로 영역의 카드(덱에 있던 카드 포함)를 게임 바깥에 되돌린다(`*_ack`).
   수동 모드 상태는 `initial_state`에 이벤트를 다시 적용한 결과이므로, 이때 지금 상태를 새 기준점으로 삼는다(그 전 수동 행동은 되돌릴 수 없다).
