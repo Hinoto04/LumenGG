@@ -1,0 +1,121 @@
+"""AI 난이도: 사람 상대 승률을 50% 근처로 맞추기 위한 강도 조절.
+
+강도(strength)는 0~1이다. 1이 지금까지의 AI(기본 샘플링·레디 행렬)이고, 낮을수록 점수가 낮은 후보도 고르고
+(온도·후보 폭이 커진다) 0.7 미만이면 레디 행렬 대신 점수 후보에서 뽑는다. 실수를 일부러 넣지 않고, 점수상
+그럴듯한 후보 안에서 덜 정확하게 고르게 해서 사람처럼 보이게 한다.
+
+- 쉬움: 강도 0.4
+- 보통: 강도 1.0 (지금 AI)
+- 어려움: 강도 1.0 + 상대(사람)가 최근 거듭 낸 카드 읽기(``ready.repetition``). AI끼리는 오히려 손해였지만
+  (ai_profile.DEFAULT_REPETITION), 사람은 같은 카드를 거듭 낸다(사람끼리 직전 카드 반복 15%).
+- 자동: 그 플레이어가 최근 AI를 상대한 전적으로 강도를 정한다(``auto_difficulty``). 잘 이기는 사람에게는 어려움,
+  자주 지는 사람에게는 강도를 낮춘다. 전적이 없으면 보통.
+"""
+
+AUTO = 'auto'
+EASY = 'easy'
+NORMAL = 'normal'
+HARD = 'hard'
+LEVELS = (EASY, NORMAL, HARD)
+CHOICES = (AUTO, *LEVELS)
+LABELS = {AUTO: '자동', EASY: '쉬움', NORMAL: '보통', HARD: '어려움'}
+LEVEL_STRENGTH = {EASY: 0.4, NORMAL: 1.0, HARD: 1.0}
+MIN_STRENGTH = 0.3
+HARD_REPETITION = 1.0
+
+# 자동: 최근 AUTO_WINDOW판의 플레이어 승률을 (승 + 2) / (판 + 4)로 평활해 쓴다.
+AUTO_WINDOW = 20
+AUTO_PRIOR_GAMES = 4
+AUTO_HARD_AT = 0.55      # 이 이상이면 어려움
+AUTO_NORMAL_AT = 0.40    # 이 이상이면 보통, 아래로는 0.1당 강도 0.3씩 낮춘다
+AUTO_SLOPE = 3.0
+
+# 강도 1의 값(ai.SAMPLING_TEMPERATURE, SHORTLIST_MARGIN, SHORTLIST_SIZE와 같다).
+BASE_TEMPERATURE = 0.75
+BASE_MARGIN = 2.5
+BASE_TOP_K = 3
+MATRIX_MIN_STRENGTH = 0.7
+
+
+def _clamp(value, low, high):
+    return max(low, min(high, value))
+
+
+def level_for_strength(strength):
+    return EASY if strength < 0.7 else NORMAL
+
+
+def fixed_difficulty(level):
+    level = level if level in LEVELS else NORMAL
+    return {'requested': level, 'level': level, 'strength': LEVEL_STRENGTH[level]}
+
+
+def auto_difficulty(games, player_wins):
+    """최근 AI 상대 전적(판 수, 플레이어 승 수)으로 정한 난이도."""
+    games = max(0, int(games or 0))
+    player_wins = _clamp(int(player_wins or 0), 0, games)
+    rate = (player_wins + AUTO_PRIOR_GAMES / 2) / (games + AUTO_PRIOR_GAMES)
+    basis = {'games': games, 'player_wins': player_wins, 'player_rate': round(rate, 3)}
+    if rate >= AUTO_HARD_AT:
+        return {'requested': AUTO, 'level': HARD, 'strength': 1.0, 'basis': basis}
+    if rate >= AUTO_NORMAL_AT:
+        return {'requested': AUTO, 'level': NORMAL, 'strength': 1.0, 'basis': basis}
+    strength = round(_clamp(1.0 - (AUTO_NORMAL_AT - rate) * AUTO_SLOPE, MIN_STRENGTH, 1.0), 3)
+    return {'requested': AUTO, 'level': level_for_strength(strength), 'strength': strength, 'basis': basis}
+
+
+def resolve_difficulty(requested, record=None):
+    """``requested``(auto/easy/normal/hard)와 ``record``=(판, 플레이어 승)로 세션에 고정할 난이도."""
+    requested = requested if requested in CHOICES else AUTO
+    if requested != AUTO:
+        return fixed_difficulty(requested)
+    if record is None:
+        return {'requested': AUTO, 'level': NORMAL, 'strength': 1.0}
+    return auto_difficulty(*record)
+
+
+def decision_knobs(difficulty):
+    """``choose_action`` 인자와 프로필 덮어쓰기. 난이도가 없으면 지금 AI 그대로(빈 값)."""
+    if not isinstance(difficulty, dict) or not difficulty.get('level'):
+        return {}, {}
+    try:
+        strength = _clamp(float(difficulty.get('strength', 1.0)), MIN_STRENGTH, 1.0)
+    except (TypeError, ValueError):
+        strength = 1.0
+    weak = 1.0 - strength
+    kwargs = {}
+    if weak > 0:
+        kwargs = {
+            'temperature': round(BASE_TEMPERATURE + weak * 2.0, 3),
+            'margin': round(BASE_MARGIN + weak * 4.0, 3),
+            'top_k': BASE_TOP_K + round(weak * 3),
+        }
+        if strength < MATRIX_MIN_STRENGTH:
+            kwargs['ready_strategy'] = 'policy'
+    ready = {'repetition': HARD_REPETITION} if difficulty.get('level') == HARD else {}
+    return kwargs, ready
+
+
+def apply_profile(profile, ready_overrides):
+    """프로필의 ``ready`` 설정에 난이도 값을 덮어쓴 사본."""
+    if not ready_overrides:
+        return profile
+    if not profile:
+        from .ai_profile import normalize_profile
+
+        profile = normalize_profile({})
+    profile = dict(profile)
+    profile['ready'] = {**(profile.get('ready') or {}), **ready_overrides}
+    return profile
+
+
+def public_view(difficulty):
+    """화면에 보여 줄 난이도(자동이면 고른 단계도)."""
+    if not isinstance(difficulty, dict) or not difficulty.get('level'):
+        return None
+    return {
+        'requested': difficulty.get('requested', difficulty['level']),
+        'level': difficulty['level'],
+        'label': LABELS.get(difficulty['level'], difficulty['level']),
+        'requested_label': LABELS.get(difficulty.get('requested', difficulty['level'])),
+    }

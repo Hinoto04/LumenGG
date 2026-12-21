@@ -12860,14 +12860,23 @@ class AutomaticGameEngine:
             for entry in (self.engine_state.get('battle_result_history') or [])
             if entry.get('player') == rival
         ][-RECENT_READY_MEMORY:]
+        # 자기가 최근 배틀에 낸 카드. AI가 자기 패턴을 숨기는 데 쓴다(ai_matrix.vary_own_pattern).
+        own_recent = [
+            str((entry.get('card') or {}).get('code') or '')
+            for entry in (self.engine_state.get('battle_result_history') or [])
+            if entry.get('player') == role
+        ][-RECENT_READY_MEMORY:]
         if readied:
             # 뒷면 레디 뒤에는 어느 카드를 냈는지 모른다: 손패와 섞어 후보로만 준다.
             pool = sorted(hand + readied, key=lambda card: (str(card.get('code')), str(card.get('instance_id'))))
             return {
                 'rival_hand': [], 'rival_ready_pool': pool, 'rival_hand_size': len(hand),
-                'rival_recent_readies': recent,
+                'rival_recent_readies': recent, 'own_recent_readies': own_recent,
             }
-        return {'rival_hand': hand, 'rival_hand_size': len(hand), 'rival_recent_readies': recent}
+        return {
+            'rival_hand': hand, 'rival_hand_size': len(hand), 'rival_recent_readies': recent,
+            'own_recent_readies': own_recent,
+        }
 
     def _ui_card_ref(self, role, instance_id):
         """Locate a card by the position a role-filtered state exposes.

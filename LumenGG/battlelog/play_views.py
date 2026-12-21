@@ -192,6 +192,15 @@ def ai_deck_rows(language):
     return rows
 
 
+def _ai_difficulty(body):
+    from .game.ai_difficulty import AUTO, CHOICES
+
+    value = str(body.get('ai_difficulty') or AUTO)
+    if value not in CHOICES:
+        raise ValueError('AI 난이도가 올바르지 않습니다.')
+    return value
+
+
 def create_play_session(user, body):
     """Validate a JSON request and create a session (automatic by default). Returns (payload, status)."""
     opponent = body.get('opponent', 'ai')
@@ -217,6 +226,7 @@ def create_play_session(user, body):
             effect_timeout_seconds=body.get('effect_timeout_seconds', 0),
             regulation_version_id=body.get('regulation_version_id') or None,
             ai_deck_id=body.get('ai_deck') if opponent == 'ai' else None,
+            ai_difficulty=_ai_difficulty(body) if opponent == 'ai' else None,
         )
     except PermissionError as exc:
         return {'ok': False, 'error': ' '.join(exc.args[0])}, 403

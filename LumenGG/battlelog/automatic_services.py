@@ -1176,6 +1176,7 @@ def _ai_decision_job(session, role, weights, profile):
         'profile': profile,
         'seed': f'session:{session.id}:version:{session.version}',
         'engine_eval': True,
+        'difficulty': (session.document or {}).get('ai_difficulty'),
     }
 
 

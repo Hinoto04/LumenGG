@@ -108,6 +108,7 @@ def compute_decision(job):
     from django.utils.dateparse import parse_datetime
 
     from .game.ai import choose_action
+    from .game.ai_difficulty import apply_profile, decision_knobs
     from .game.ai_decisions import annotate_effect_codes
     from .game.ai_outcomes import build_ready_evaluator
     from .game.ai_value import load_get_bonus
@@ -135,10 +136,12 @@ def compute_decision(job):
         engine, observation, role, mode=mode,
         weights=job['weights'], profile=job['profile'], engine_cells=engine_cells,
     )
+    # 난이도(세션에 고정, ai_difficulty): 강도가 1보다 낮으면 덜 정확하게 고르고, 어려움은 상대 반복을 읽는다.
+    knobs, ready_overrides = decision_knobs(job.get('difficulty'))
     return choose_action(
         observation, role, weights=job['weights'], seed=job['seed'],
-        profile=job['profile'], ready_evaluator=evaluator,
-        value_net=load_get_bonus(job.get('value_get')),
+        profile=apply_profile(job['profile'], ready_overrides), ready_evaluator=evaluator,
+        value_net=load_get_bonus(job.get('value_get')), **knobs,
     )
 
 

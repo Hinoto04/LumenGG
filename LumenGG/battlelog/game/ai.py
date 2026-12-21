@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from .ai_decisions import common_defaults_enabled, decide
 from .ai_hand import HandValue, hand_cards, is_defense_card
-from .ai_matrix import SCORE_PER_VALUE, choose_ready
+from .ai_matrix import SCORE_PER_VALUE, choose_ready, own_recent_weights, vary_own_pattern
 from .ai_preview import (
     _number, battle_outlook, certain_loss, fp_values, hand_holes, hole_key, minimum_answer_cards, next_ready_threats,
     own_card,
@@ -65,6 +65,13 @@ HEURISTIC_WEIGHTS = {
     # (8.7.2): worth far more than the catch damage when the hand holds
     # follow-up attacks (``catch_combo`` feature).
     'catch_combo': 6.0,
+    # A Ready attack whose hit (1) or only counter (0.5) judgment is a Combo,
+    # when another attack in hand can follow (``combo_starter`` feature).
+    # Starters are slow (speed 8~13), so ``card_speed`` alone ranks them last:
+    # in human games (2026-12) the AI fetched them as often as people did but
+    # readied them far less (Root's Charging Smash 2.9% vs 8.8%), and opened
+    # combos 0.36 times a game against people's 1.05.
+    'combo_starter': 3.0,
 }
 # Stat features that only stand in for "this card wins the battle".
 PROXY_FEATURES = (
@@ -156,7 +163,36 @@ def action_features(observation, role, action, *, outlook=None):
     }
     if action.get('type') == 'play_catch_card':
         features['catch_combo'] = _catch_combo(observation, role, action)
+    elif action.get('type') == 'ready_card':
+        features['combo_starter'] = _combo_starter(observation, role, action)
     return features
+
+
+def _has_followup(observation, role, card):
+    hand = ((((observation.get('state') or {}).get('players') or {}).get(role) or {}).get('zones') or {}).get('hand') or []
+    return any(
+        isinstance(other, dict) and other.get('instance_id') != card.get('instance_id')
+        and '공격' in str(other.get('type') or '')
+        for other in hand
+    )
+
+
+def _combo_starter(observation, role, action):
+    """1 when the Ready attack's hit judgment is a Combo, 0.5 when only its
+    counter judgment is, and another attack in hand can follow; else 0."""
+    listed = action.get('card') if isinstance(action.get('card'), dict) else None
+    if not listed:
+        return 0.0
+    card = own_card(observation, role, listed.get('instance_id')) or listed
+    if '공격' not in str(card.get('type') or ''):
+        return 0.0
+    if str(card.get('hit') or '') == '콤보':
+        value = 1.0
+    elif str(card.get('counter') or '') == '콤보':
+        value = 0.5
+    else:
+        return 0.0
+    return value if _has_followup(observation, role, card) else 0.0
 
 
 def _catch_combo(observation, role, action):
@@ -751,6 +787,7 @@ def choose_action(
             observation, role, ranked, seed=seed, temperature=temperature,
             evaluator=ready_evaluator, row_bonus=row_bonus,
             repetition=ready_settings(profile).get('repetition', 1.0),
+            variety=ready_settings(profile).get('variety', 0.0),
         )
     if matrix_choice is not None:
         score, action, details = matrix_choice
@@ -762,6 +799,8 @@ def choose_action(
             top_k=SHORTLIST_SIZE if top_k is None else top_k,
             margin=SHORTLIST_MARGIN if margin is None else margin,
             temperature=SAMPLING_TEMPERATURE if temperature is None else temperature,
+            observation=observation,
+            variety=ready_settings(profile).get('variety', 0.0) if temperature != 0 else 0.0,
         )
     return AIDecision(
         action=action,
@@ -977,11 +1016,18 @@ def shortlist_weights(shortlist, *, temperature=SAMPLING_TEMPERATURE):
     return [value / total for value in raw]
 
 
-def _sample_card_action(ranked, *, seed, role, top_k, margin, temperature):
+def _sample_card_action(ranked, *, seed, role, top_k, margin, temperature, observation=None, variety=0.0):
     shortlist = card_shortlist(ranked, top_k=top_k, margin=margin)
     if len(shortlist) <= 1:
         return shortlist[0] if shortlist else ranked[0]
     probabilities = shortlist_weights(shortlist, temperature=temperature)
+    if observation is not None and variety > 0 and temperature > 0:
+        # 레디 후보끼리는 자기 패턴을 숨긴다(ai_matrix.vary_own_pattern). 다른 카드 행동은 그대로.
+        codes = [
+            str((item[1].get('card') or {}).get('code') or '') if item[1].get('type') == 'ready_card' else ''
+            for item in shortlist
+        ]
+        probabilities = vary_own_pattern(probabilities, own_recent_weights(observation, codes), variety)
     # Seeded per decision point: replays of the same seed are reproducible,
     # while each session/version draws independently.
     key = ':'.join(

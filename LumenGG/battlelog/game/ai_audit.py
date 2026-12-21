@@ -327,6 +327,7 @@ def run_audit_game(
     from django.utils import timezone
 
     from .ai import choose_action
+    from .ai_difficulty import apply_profile, decision_knobs
     from .ai_decisions import annotate_effect_codes
     from .ai_outcomes import build_ready_evaluator
     from .engine import AutomaticGameEngine
@@ -371,9 +372,12 @@ def run_audit_game(
                 }
             else:
                 value_net = None
+            # 묶음 프로필에 난이도(``difficulty``, ai_difficulty)가 있으면 사이트 AI 대전처럼 적용한다(난이도 대전 비교).
+            knobs, ready_overrides = decision_knobs((profile or {}).get('difficulty'))
             decision = choose_action(
-                observation, side, weights=weights, seed=f'{seed}:{index}', profile=profile,
-                ready_evaluator=evaluator, value_net=value_net,
+                observation, side, weights=weights, seed=f'{seed}:{index}',
+                profile=apply_profile(profile, ready_overrides),
+                ready_evaluator=evaluator, value_net=value_net, **knobs,
             )
             if decision:
                 decisions.append((side, decision, observation))

@@ -45,7 +45,7 @@ class ReadRepetitionTests(SimpleTestCase):
         from .game.ai_profile import normalize_profile, ProfileError
 
         self.assertEqual(read_repetition(self.MATRIX, [0.5, 0.5], [1.75, 0.0], 0.0), ([0.5, 0.5], 0.0))
-        self.assertEqual(normalize_profile({})['ready'], {'repetition': 0.0})
-        self.assertEqual(normalize_profile({'ready': {'repetition': 2}})['ready'], {'repetition': 2.0})
+        self.assertEqual(normalize_profile({})['ready']['repetition'], 0.0)
+        self.assertEqual(normalize_profile({'ready': {'repetition': 2}})['ready']['repetition'], 2.0)
         with self.assertRaises(ProfileError):
             normalize_profile({'ready': {'repetition': -1}})

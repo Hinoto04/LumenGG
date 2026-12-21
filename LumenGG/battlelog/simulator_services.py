@@ -369,8 +369,11 @@ def create_simulator_session(
     ai_deck=None,
     match_format=None,
     seat_users=None,
+    ai_difficulty=None,
 ):
     """``ai_deck``: a ``SimulatorAIDeck`` whose profile the AI seat(s) use.
+
+    ``ai_difficulty``: AI 강도(``game.ai_difficulty.resolve_difficulty``의 결과). AI 대전 문서에 고정한다.
 
     ``match_format``: 같은 상대와 다음 게임을 몇 판까지 이어 할지(``play_match``). 덱 준비가 있는 대전에만 남긴다.
 
@@ -453,6 +456,8 @@ def create_simulator_session(
             document['ai_policy'] = ai_policy_payload(ai_policy)
             if ai_deck:
                 document['ai_deck'] = ai_deck.payload()
+            if ai_difficulty:
+                document['ai_difficulty'] = ai_difficulty
     else:
         mode = LumenSimulatorSession.MODE_MANUAL
         document = {

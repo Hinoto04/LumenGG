@@ -53,8 +53,12 @@ def start_session(
     player2_user=None,
     ai_deck_id=None,
     match_format=None,
+    ai_difficulty=None,
 ):
     """Create a session or raise ValueError with a user-facing (Korean) message.
+
+    ``ai_difficulty``: AI 대전의 난이도(auto/easy/normal/hard, 없으면 auto). auto는 로그인한 플레이어의 최근
+    AI 상대 전적으로 강도를 정한다(``game.ai_difficulty``).
 
     ``player2_user`` is the second human's own account (rooms and quick match:
     each player picks only their own deck, so each deck is checked against the
@@ -103,6 +107,13 @@ def start_session(
     )
     if opponent == 'ai' and not ai_deck:
         ai_deck = active_ai_decks().filter(deck=player2_deck).first()
+    difficulty = None
+    if opponent == 'ai':
+        from .game.ai_difficulty import AUTO, resolve_difficulty
+
+        requested = ai_difficulty or AUTO
+        record = player_ai_record(user) if requested == AUTO else None
+        difficulty = resolve_difficulty(requested, record)
     return create_simulator_session(
         player1_name,
         player2_name,
@@ -114,6 +125,7 @@ def start_session(
         ready_timeout_seconds=ready_timeout_seconds,
         effect_timeout_seconds=effect_timeout_seconds,
         ai_deck=ai_deck,
+        ai_difficulty=difficulty,
         match_format=match_format,
         seat_users={
             'p1': _user_id(user),
@@ -125,6 +137,33 @@ def start_session(
 
 def _user_id(user):
     return user.id if user is not None and getattr(user, 'is_authenticated', False) else None
+
+
+def player_ai_record(user):
+    """로그인한 플레이어가 최근 AI를 상대한 (판 수, 플레이어 승 수). 로그인하지 않았으면 ``None``."""
+    from django.db.models import Q
+
+    from .game.ai_difficulty import AUTO_WINDOW
+    from .models import SimulatorGameRecord
+
+    user_id = _user_id(user)
+    if not user_id:
+        return None
+    rows = (
+        SimulatorGameRecord.objects.filter(status='finished', winner__in=('p1', 'p2'))
+        .filter(
+            Q(player1_user_id=user_id, player1_controller='human', player2_controller='ai')
+            | Q(player2_user_id=user_id, player2_controller='human', player1_controller='ai')
+        )
+        .order_by('-started_at')
+        .values_list('player1_user_id', 'player1_controller', 'winner')[:AUTO_WINDOW]
+    )
+    games = wins = 0
+    for p1_user, p1_controller, winner in rows:
+        side = 'p1' if p1_user == user_id and p1_controller == 'human' else 'p2'
+        games += 1
+        wins += winner == side
+    return games, wins
 
 
 # Passive panels the game client renders itself (play/src/components/

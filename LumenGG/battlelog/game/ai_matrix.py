@@ -25,6 +25,8 @@ ITERATIONS = 400
 RECENT_DECAY = 0.5
 RECENT_PRIOR = 2.0
 BEST_RESPONSE_TEMPERATURE = 0.5
+# 자기 패턴 숨기기: 자기가 최근 낸 카드일수록 무겁게(한 배틀 전마다 OWN_DECAY배).
+OWN_DECAY = 0.5
 
 
 def recent_column_weights(observation, options):
@@ -39,6 +41,32 @@ def recent_column_weights(observation, options):
             for index in same:
                 weights[index] += RECENT_DECAY ** age / len(same)
     return weights
+
+
+def own_recent_weights(observation, codes):
+    """자기가 최근 배틀에 낸 카드로 본 후보별 가중치(직전 1, 그 전 OWN_DECAY …)."""
+    recent = ((observation.get('memory') or {}).get('own_recent_readies') or [])
+    weights = [0.0] * len(codes)
+    for age, code in enumerate(reversed(recent)):
+        for index, other in enumerate(codes):
+            if other and other == code:
+                weights[index] += OWN_DECAY ** age
+    return weights
+
+
+def vary_own_pattern(probabilities, weights, strength):
+    """최근 자기가 낸 카드의 확률을 exp(-strength×w)배로 낮춰 다시 정규화한다.
+
+    균형 전략은 상대가 최적으로 대응한다고 보지만, 사람은 같은 상황에서 AI가 늘 내는 카드를 기억하고 노린다
+    (사람 상대 리플레이에서 AI의 직전 카드 반복 27%, 사람 15%). 확률이 0인 후보는 살리지 않는다.
+    """
+    if strength <= 0 or not any(weights):
+        return probabilities
+    varied = [p * math.exp(-strength * w) for p, w in zip(probabilities, weights)]
+    total = sum(varied)
+    if total <= 0:
+        return probabilities
+    return [value / total for value in varied]
 
 
 def read_repetition(matrix, mixed, weights, strength=1.0):
@@ -180,7 +208,9 @@ def dominated_free_columns(matrix, *, protected=(), tolerance=1e-9, margin=0.0):
     return keep or columns
 
 
-def choose_ready(observation, role, ranked, *, seed, temperature, evaluator=None, row_bonus=None, repetition=1.0):
+def choose_ready(
+    observation, role, ranked, *, seed, temperature, evaluator=None, row_bonus=None, repetition=1.0, variety=0.0,
+):
     """Pick a Ready action from ``ranked`` (score, action) pairs, or ``None``.
 
     Returns ``(score, action, details)``.
@@ -197,6 +227,8 @@ def choose_ready(observation, role, ranked, *, seed, temperature, evaluator=None
     policy = _softmax([score for score, _action in ready], POLICY_TEMPERATURE)
     mixed = [coverage * e + (1.0 - coverage) * p for e, p in zip(equilibrium, policy)]
     mixed, repetition = read_repetition(matrix, mixed, recent_column_weights(observation, options), repetition)
+    own_weights = own_recent_weights(observation, [str((a.get('card') or {}).get('code') or '') for a in actions])
+    mixed = vary_own_pattern(mixed, own_weights, variety)
     if temperature is not None and temperature <= 0:
         index = max(range(len(mixed)), key=lambda i: (mixed[i], ready[i][0]))
     else:
@@ -210,6 +242,7 @@ def choose_ready(observation, role, ranked, *, seed, temperature, evaluator=None
         'probabilities': {a['card'].get('code'): round(p, 3) for a, p in zip(actions, mixed)},
         'matrix': matrix,
         'repetition': round(repetition, 3),
+        'variety': round(variety, 3) if any(own_weights) else 0.0,
         'engine_evaluated': evaluator is not None and not hasattr(evaluator, 'refine'),
     }
     if hasattr(evaluator, 'refine'):

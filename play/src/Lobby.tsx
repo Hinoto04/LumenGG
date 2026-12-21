@@ -49,6 +49,31 @@ export function TimerSelect({ label, value, onChange }: { label: string; value: 
   );
 }
 
+type AIDifficulty = "auto" | "easy" | "normal" | "hard";
+
+const AI_DIFFICULTIES: [AIDifficulty, string][] = [
+  ["auto", "자동"],
+  ["easy", "쉬움"],
+  ["normal", "보통"],
+  ["hard", "어려움"],
+];
+
+/** AI 난이도: 자동은 내 최근 AI 대전 전적으로 서버가 강도를 맞춘다(battlelog/game/ai_difficulty.py). */
+function DifficultySelect({ value, onChange }: { value: AIDifficulty; onChange: (value: AIDifficulty) => void }) {
+  return (
+    <label>
+      <span>{t("AI 난이도")}</span>
+      <select value={value} onChange={(event) => onChange(event.target.value as AIDifficulty)}>
+        {AI_DIFFICULTIES.map(([level, label]) => (
+          <option key={level} value={level}>
+            {t(label)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** AI 상대 고르기: 등록된 AI 덱만 고를 수 있다 */
 function AIDeckPicker({ value, onChange }: { value: AIDeckRow | null; onChange: (deck: AIDeckRow) => void }) {
   const [rows, setRows] = useState<AIDeckRow[] | null>(null);
@@ -339,6 +364,7 @@ export function Lobby() {
   } | null>(null);
   const [readyTimer, setReadyTimer] = useState(10);
   const [effectTimer, setEffectTimer] = useState(30);
+  const [difficulty, setDifficulty] = useState<AIDifficulty>("auto");
 
   useEffect(() => {
     getJson<{ decks: DeckRow[]; login_required?: boolean }>("/battlelog/play/api/decks/?mine=1")
@@ -361,6 +387,7 @@ export function Lobby() {
         mode,
         ready_timeout_seconds: readyTimer,
         effect_timeout_seconds: effectTimer,
+        ai_difficulty: difficulty,
       });
       // 예전 화면이 필요한 수동 대전은 서버가 준 주소를, 나머지는 이 클라이언트 주소를 쓴다.
       const mineUrl = data.legacy ? data.urls.p1 : liveUrl({ view: data.view_token, seat: "p1", token: data.seats.p1 });
@@ -423,6 +450,7 @@ export function Lobby() {
                 <div className="lobby-row lobby-timers">
                   <TimerSelect label={t("레디 제한")} value={readyTimer} onChange={setReadyTimer} />
                   <TimerSelect label={t("효과 선택 제한")} value={effectTimer} onChange={setEffectTimer} />
+                  <DifficultySelect value={difficulty} onChange={setDifficulty} />
                 </div>
                 <button type="button" className="btn-primary lobby-start" disabled={creating || !p1 || !p2} onClick={start}>
                   {creating ? t("만드는 중…") : t("대전 시작")}

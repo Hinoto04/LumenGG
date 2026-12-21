@@ -63,6 +63,7 @@ WEIGHT_DESCRIPTIONS = {
     'hp_advantage_attack': '공격 카드일 때 (내 체력 - 상대 체력)/5000 에 곱하는 점수',
     'battle_preview': '레디할 카드가 상대가 낼 법한 카드(공개·기억한 손패)와 붙었을 때의 기대 결과(약 -2~+2)에 곱하는 점수. 기본 6',
     'catch_combo': '히트 판정이 콤보인 카드(콤보 시동기)로 캐치하고 손패에 이어 칠 공격이 있으면 더하는 점수. 기본 6',
+    'combo_starter': '레디할 공격의 히트 판정이 콤보면 1, 카운터만 콤보면 0.5에, 손패에 이어 칠 공격이 있을 때 곱하는 점수. 기본 3',
     'preview_trust': '상대 손패를 알수록 속도·데미지·공수 점수를 줄이는 정도(0~1). 1이면 다 알 때 예측만 봄. 기본 0.7',
     'ready_card': '레디 행동 자체의 기본 점수',
     'select_get_card': '리스트 카드 획득 행동의 기본 점수',
@@ -102,6 +103,11 @@ MIN_DEFENSE_LIMIT = 3
 # 0.4에서 -4.0%p였다(최선 대응이 판정 오독을 키움). 그래서 기본은 끄고 덱 프로필에서만 켠다.
 DEFAULT_REPETITION = 0.0
 REPETITION_LIMIT = 3.0
+# 레디: 자기 패턴 숨기기 세기(ai_matrix.vary_own_pattern). 최근 자기가 낸 카드일수록 확률을 exp(-variety×w)배로 낮춘다
+# (w: 직전 1, 그 전 0.5 …). 사람 상대 리플레이(2026-12, 578판)에서 AI는 직전과 같은 카드를 27% 다시 냈고(사람 15%),
+# 다른 게임 기록만으로 다음 레디가 36% 맞았다(사람 21%). 사람이 AI를 읽고 이기므로 기본으로 켠다.
+DEFAULT_VARIETY = 0.7
+VARIETY_LIMIT = 3.0
 MAX_ITEMS = 30
 MAX_ROUTE_LENGTH = 10
 COUNTER_SCOPES = ('hand', 'hand_and_list')
@@ -511,6 +517,10 @@ def normalize_profile(raw, *, allowed_codes=None):
     if repetition is not None and repetition < 0:
         errors.append('ready.repetition은 0 이상이어야 합니다.')
         repetition = None
+    variety = _bounded(ready_raw.get('variety', DEFAULT_VARIETY), VARIETY_LIMIT, 'ready.variety', errors)
+    if variety is not None and variety < 0:
+        errors.append('ready.variety는 0 이상이어야 합니다.')
+        variety = None
 
     outcome = {}
     outcome_raw = raw.get('outcome') or {}
@@ -597,7 +607,10 @@ def normalize_profile(raw, *, allowed_codes=None):
             'avoid_certain_loss': bool(safety_raw.get('avoid_certain_loss', True)),
             'close_holes': bool(safety_raw.get('close_holes', True)),
         },
-        'ready': {'repetition': repetition if repetition is not None else DEFAULT_REPETITION},
+        'ready': {
+            'repetition': repetition if repetition is not None else DEFAULT_REPETITION,
+            'variety': variety if variety is not None else DEFAULT_VARIETY,
+        },
         'hand': {
             'enabled': bool(hand_raw.get('enabled', True)),
             'bonus': hand_bonus if hand_bonus is not None else DEFAULT_HAND_BONUS,
@@ -625,7 +638,7 @@ DEFAULT_COUNTER = {
     'guard_bonus': DEFAULT_GUARD_BONUS, 'guard_fp': DEFAULT_GUARD_FP, 'require': True,
 }
 DEFAULT_SAFETY = {'avoid_certain_loss': True, 'close_holes': True}
-DEFAULT_READY = {'repetition': DEFAULT_REPETITION}
+DEFAULT_READY = {'repetition': DEFAULT_REPETITION, 'variety': DEFAULT_VARIETY}
 DEFAULT_HAND = {
     'enabled': True, 'bonus': DEFAULT_HAND_BONUS, 'keep': DEFAULT_HAND_KEEP, 'swap_margin': DEFAULT_SWAP_MARGIN,
     'min_defense': DEFAULT_MIN_DEFENSE,
