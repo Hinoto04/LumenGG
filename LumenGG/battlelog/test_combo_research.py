@@ -132,6 +132,25 @@ class ExtractDraftTests(SimpleTestCase):
         self.assertEqual(route[4]['choices'], [{'prompt': '가져올 기술', 'selected': ['쉐도우 컷'], 'cards': False, 'free': False}])
         self.assertNotIn('instance_id', route[0])
 
+    def test_reused_battle_card_is_recorded_each_time(self):
+        """템포 드 두처럼 배틀 존의 카드를 다시 쓰면 두 번째 사용도 새 단계로 남는다(효과는 그 사용에 붙는다)."""
+        document = research_document()
+        events = document['events']
+        end = next(i for i, item in enumerate(events) if item['type'] == 'combo_ended')
+        events[end:end] = [
+            event('r1', 'combo_card_used', 'p1', card_instance_id='a3', damage=300),
+            event('r2', 'effect_resolved', 'p1', card_instance_id='a3', card_code='UNC-AT-038', card_label='퀵 악센트',
+                  ability_id='reuse', effect_label='배틀 존에서 다시 사용'),
+            event('r3', 'damage_dealt', 'p1', target='p2', amount=300, source='combo'),
+        ]
+
+        route = extract_combo_drafts(document)[0]['route']
+
+        combos = [(step['name'], step['speed'], step['damage']) for step in route if step['kind'] == 'combo']
+        self.assertEqual(combos, [('퀵 악센트', 6, 400), ('아리나 바트망', 11, 600), ('퀵 악센트', 5, 300)])
+        self.assertEqual(route[-1]['effects'], [{'label': '배틀 존에서 다시 사용', 'ability_id': 'reuse'}])
+        self.assertEqual(route[2]['effects'], [])
+
     def test_conditions_record_start_state_and_card_zones(self):
         conditions = extract_combo_drafts(research_document())[0]['conditions']
 

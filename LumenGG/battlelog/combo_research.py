@@ -337,7 +337,11 @@ def _start_combo(side, snapshot, battle, index):
 
 def _attach_effect(combo, effect):
     """효과를 그 카드의 단계에 붙인다(루트 카드가 아니면 효과 단계를 끼운다). 붙인 단계를 돌려준다."""
-    step = next((s for s in combo['route'] if s['instance_id'] == effect['instance_id'] and s['kind'] != 'effect'), None)
+    # 같은 카드를 다시 썼으면 가장 최근 사용 단계에 붙인다.
+    step = next(
+        (s for s in reversed(combo['route']) if s['instance_id'] == effect['instance_id'] and s['kind'] != 'effect'),
+        None,
+    )
     if step is not None:
         step['effects'].append({'label': effect['label'], 'ability_id': effect['ability_id']})
     else:
@@ -362,10 +366,9 @@ def _record_combo_event(combo, kind, payload, index, last_step):
     elif kind == 'speed_fixed' and instance_id:
         combo['pending_speed'][instance_id] = (payload.get('speed'), True)
     elif kind == 'combo_card_used' and instance_id:
-        step = next((s for s in combo['route'] if s['instance_id'] == instance_id and s['kind'] == 'combo'), None)
-        if step is None:
-            step = _step('combo', instance_id, index)
-            combo['route'].append(step)
+        # 사용할 때마다 새 단계다: 배틀 존의 카드를 다시 쓰는 효과(템포 드 두 등)는 같은 카드가 두 번 들어간다.
+        step = _step('combo', instance_id, index)
+        combo['route'].append(step)
         speed, chosen = combo['pending_speed'].pop(instance_id, (None, False))
         if speed is None:
             speed = (index.get(instance_id) or {}).get('frame')
