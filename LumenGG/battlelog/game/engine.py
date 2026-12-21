@@ -724,6 +724,30 @@ class AutomaticGameEngine:
                 battle['defense_over_activity'] = True
         return event
 
+    def _research_counter_max(self, side):
+        """그 플레이어 카드·캐릭터 효과가 카운터를 늘릴 때 정한 최대치(``max``). 키마다 가장 큰 값."""
+        cards = self.ruleset.get('cards') or {}
+        player = self.state['players'][side]
+        sources = [
+            (cards.get(str(card.get('code') or '')) or {}).get('effect_definition') or {}
+            for zone_cards in (player.get('zones') or {}).values() for card in zone_cards or []
+            if isinstance(card, dict)
+        ]
+        character_id = (player.get('character') or {}).get('id')
+        sources.append((self.ruleset.get('characters') or {}).get(str(character_id)) or {})
+        found = {}
+        stack = list(sources)
+        while stack:
+            item = stack.pop()
+            if isinstance(item, list):
+                stack.extend(item)
+            elif isinstance(item, dict):
+                if item.get('op') in ('change_counter', 'set_counter') and item.get('counter') and isinstance(item.get('max'), int):
+                    key = str(item['counter'])
+                    found[key] = max(found.get(key, 0), item['max'])
+                stack.extend(value for value in item.values() if isinstance(value, (dict, list)))
+        return found
+
     def _record_research_snapshot(self, event_id, side):
         """콤보 루트 연구(훈련장, ``battlelog/combo_research.py``): 판정·캐치·콤보 시작 때 그 플레이어의 상태를 남긴다.
 
@@ -745,6 +769,7 @@ class AutomaticGameEngine:
             'fp': player.get('fp'),
             'initial_hp': player.get('initial_hp'),
             'passive_state': passive_state,
+            'counter_max': self._research_counter_max(side),
             'zones': {
                 str(card.get('instance_id')): zone
                 for zone, cards in zones.items() for card in cards or []

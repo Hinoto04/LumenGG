@@ -43,7 +43,7 @@ def research_document():
     snapshot_catch = {
         'side': 'p1', 'hp': 4000, 'fp': 5, 'initial_hp': 5000, 'passive_state': PASSIVE_STATE,
         'zones': {'a1': 'battle', 'a2': 'hand', 'a3': 'list', 'a4': 'hand', 'a5': 'lumen', 'ps': 'passive'},
-        'battle': ['a1'],
+        'battle': ['a1'], 'counter_max': {'hidden_bond': 3},
     }
     snapshot_judged = {
         **snapshot_catch, 'fp': 6,
@@ -135,7 +135,9 @@ class ExtractDraftTests(SimpleTestCase):
     def test_conditions_record_start_state_and_card_zones(self):
         conditions = extract_combo_drafts(research_document())[0]['conditions']
 
-        self.assertEqual(conditions['hp'], {'value': 4000, 'min': 4000, 'max': 4000, 'limit': 5000})
+        # 체력·FP 조건은 처음에 막대 전체(최소~최대)다. FP는 음수도 된다.
+        self.assertEqual(conditions['hp'], {'value': 4000, 'min': 0, 'max': 5000, 'limit': 5000, 'floor': 0})
+        self.assertEqual(conditions['fp'], {'value': 6, 'min': -10, 'max': 20, 'limit': 20, 'floor': -10})
         # 판정 때(시동기 효과 전) 상태: FP 6, 은연 1
         self.assertEqual(conditions['fp']['value'], 6)
         self.assertEqual(conditions['starter'], {'code': 'ST6-005', 'name': '배드 캐쳐'})
@@ -146,8 +148,9 @@ class ExtractDraftTests(SimpleTestCase):
              ('아리나 바트망', 'route', ['hand']), ('「거미」', 'effect', ['lumen'])],
         )
         self.assertEqual(
-            [(c['key'], c['kind'], c['min'], c['max']) for c in conditions['counters']],
-            [('hidden_bond', 'counter', 1, 1), ('spider_token', 'token', 3, 3)],
+            [(c['key'], c['kind'], c['min'], c['max'], c['limit']) for c in conditions['counters']],
+            # 은연은 효과가 정한 최대치(3)까지만, 최대치를 모르는 토큰은 0~19·무한
+            [('hidden_bond', 'counter', 1, 1, 3), ('spider_token', 'token', 3, 3, None)],
         )
         self.assertEqual(
             [(s['label'], s['value'], s['require']) for s in conditions['states']],
@@ -177,7 +180,11 @@ class EngineSnapshotTests(SimpleTestCase):
         }
 
     def test_combo_start_records_player_snapshot_only_when_enabled(self):
-        engine = AutomaticGameEngine(self.state(True), {'cards': {}})
+        ruleset = {'cards': {'X': {'effect_definition': {'abilities': [{'effects': [
+            {'op': 'change_counter', 'counter': 'hidden_bond', 'amount': 1, 'max': 3},
+            {'op': 'change_counter', 'counter': 'hidden_bond', 'amount': -1},
+        ]}]}}}}
+        engine = AutomaticGameEngine(self.state(True), ruleset)
         started = engine.emit('combo_started', 'p1', {})
         engine.emit('combo_card_used', 'p1', {})
         snapshot = engine.engine_state['research_snapshots'][started['id']]
@@ -186,6 +193,7 @@ class EngineSnapshotTests(SimpleTestCase):
         self.assertEqual(snapshot['zones'], {'p1-1': 'battle', 'p1-2': 'hand'})
         self.assertEqual(snapshot['battle'], ['p1-1'])
         self.assertEqual(snapshot['passive_state']['hidden_bond']['count'], 1)
+        self.assertEqual(snapshot['counter_max'], {'hidden_bond': 3})
 
         judged = engine.emit('battle_judged', 'system', {})
         self.assertIn(f"{judged['id']}:p2", engine.engine_state['research_snapshots'])
@@ -210,11 +218,24 @@ class CleanSubmissionTests(SimpleTestCase):
         fields = clean_submission(body)
 
         self.assertFalse(fields['is_public'])
-        self.assertEqual(fields['conditions']['fp'], {'value': 6, 'min': 2, 'max': 9, 'limit': 20})
+        self.assertEqual(fields['conditions']['fp'], {'value': 6, 'min': 2, 'max': 9, 'limit': 20, 'floor': -10})
+        # 최대치(3)가 있는 카운터는 무한을 최대치로 바꾼다.
+        self.assertEqual(fields['conditions']['counters'][0]['max'], 3)
         self.assertEqual(fields['conditions']['cards'][0]['zones'], ['hand', 'list'])
-        self.assertIsNone(fields['conditions']['counters'][0]['max'])
         self.assertEqual(fields['conditions']['states'][1]['require'], 'off')
         self.assertEqual(fields['route'][2]['speed'], 6)
+
+    def test_negative_fp_and_counter_limit(self):
+        body = self.body()
+        body['conditions']['fp'].update(min=-3, max=0)
+        self.assertEqual(clean_submission(body)['conditions']['fp']['min'], -3)
+        body['conditions']['fp'].update(min=-11)
+        with self.assertRaises(ComboRouteError):
+            clean_submission(body)
+        body = self.body()
+        body['conditions']['counters'][0].update(max=4)  # 은연 최대치 3을 넘는다
+        with self.assertRaises(ComboRouteError):
+            clean_submission(body)
 
     def test_rejects_bad_input(self):
         with self.assertRaises(ComboRouteError):

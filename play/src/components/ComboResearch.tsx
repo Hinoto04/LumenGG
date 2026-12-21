@@ -43,6 +43,8 @@ export interface RangeCondition {
   min: number;
   max: number;
   limit: number;
+  /** 막대 왼쪽 끝(FP는 음수). 없으면 0 */
+  floor?: number;
 }
 
 export interface CardTraits {
@@ -83,6 +85,8 @@ export interface CounterCondition {
   min: number;
   /** null: 무한 */
   max: number | null;
+  /** 효과가 정한 최대치. 있으면 막대가 거기까지만이고 무한이 없다 */
+  limit?: number | null;
   enabled?: boolean;
 }
 
@@ -279,6 +283,7 @@ export function RangeBar({
   min,
   max,
   limit,
+  floor = 0,
   step = 1,
   infinite = false,
   recorded,
@@ -289,6 +294,7 @@ export function RangeBar({
   min: number;
   max: number | null;
   limit: number;
+  floor?: number;
   step?: number;
   infinite?: boolean;
   recorded?: number;
@@ -298,7 +304,7 @@ export function RangeBar({
   const top = infinite ? limit + step : limit;
   const maxValue = max == null ? top : max;
   const show = (value: number | null) => (value == null || (infinite && value > limit) ? "∞" : String(value));
-  const percent = (value: number) => (top > 0 ? (value / top) * 100 : 0);
+  const percent = (value: number) => (top > floor ? ((value - floor) / (top - floor)) * 100 : 0);
   return (
     <div className={disabled ? "range-bar is-disabled" : "range-bar"}>
       <div className="range-bar-head">
@@ -320,7 +326,7 @@ export function RangeBar({
         <input
           type="range"
           aria-label={t("{label} 최소", { label })}
-          min={0}
+          min={floor}
           max={top}
           step={step}
           value={min}
@@ -334,7 +340,7 @@ export function RangeBar({
         <input
           type="range"
           aria-label={t("{label} 최대", { label })}
-          min={0}
+          min={floor}
           max={top}
           step={step}
           value={maxValue}
@@ -382,6 +388,7 @@ export function ConditionsEditor({
           min={value.hp.min}
           max={value.hp.max}
           limit={value.hp.limit}
+          floor={value.hp.floor ?? 0}
           step={50}
           recorded={value.hp.value}
           disabled={readOnly}
@@ -392,6 +399,7 @@ export function ConditionsEditor({
           min={value.fp.min}
           max={value.fp.max}
           limit={value.fp.limit}
+          floor={value.fp.floor ?? 0}
           recorded={value.fp.value}
           disabled={readOnly}
           onChange={(min, max) => update((draft) => Object.assign(draft.fp, { min, max: max ?? draft.fp.limit }))}
@@ -568,8 +576,8 @@ export function ConditionsEditor({
                   label={counter.label}
                   min={counter.min}
                   max={counter.max}
-                  limit={COUNT_LIMIT}
-                  infinite
+                  limit={counter.limit ?? COUNT_LIMIT}
+                  infinite={counter.limit == null}
                   recorded={counter.value}
                   disabled={readOnly || !enabled}
                   onChange={(min, max) => update((draft) => Object.assign(draft.counters[index], { min, max }))}

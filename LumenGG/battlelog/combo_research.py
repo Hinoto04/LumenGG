@@ -26,6 +26,8 @@ COMBO_ZONES = ('hand', 'list', 'side', 'lumen', 'break', 'battle', 'ultimate')
 FIXED_ZONES = ('character', 'passive')
 COUNT_LIMIT = 19
 FP_LIMIT = 20
+# FP는 비용 등으로 음수가 될 수 있다.
+FP_FLOOR = -10
 SPEED_LIMIT = 20
 POSITIONS = ('상단', '중단', '하단')
 CARD_TYPES = ('공격', '수비', '특수')
@@ -120,7 +122,7 @@ def _step(kind, instance_id, index):
     }
 
 
-def _counter_items(passive_state):
+def _counter_items(passive_state, counter_max=None):
     counters, states = [], []
     for key, value in sorted((passive_state or {}).items()):
         if not isinstance(value, dict):
@@ -132,9 +134,12 @@ def _counter_items(passive_state):
                 amount = max(0, int(amount or 0))
             except (TypeError, ValueError):
                 amount = 0
+            # 효과가 정한 최대치가 있으면 막대를 거기까지만(없으면 0~19·무한)
+            limit = (counter_max or {}).get(key)
+            limit = min(COUNT_LIMIT, max(int(limit), amount)) if isinstance(limit, int) and limit > 0 else None
             counters.append({
                 'key': key, 'label': label, 'kind': 'token' if value.get('token_key') else 'counter',
-                'value': amount, 'min': amount, 'max': amount,
+                'value': amount, 'min': amount, 'max': amount, 'limit': limit,
             })
         if isinstance(value.get('value'), bool) and 'count' not in value:
             active = bool(value['value'])
@@ -166,10 +171,10 @@ def _conditions(snapshots, starter, route, effect_cards, index):
             'role': role, 'zone': zone, 'zones': [zone],
             'match': 'name', 'traits': traits, 'rule': _default_rule(traits),
         })
-    counters, states = _counter_items(snapshot.get('passive_state'))
+    counters, states = _counter_items(snapshot.get('passive_state'), snapshot.get('counter_max'))
     return {
         'hp': _range(hp, 0, int(initial_hp or 0)),
-        'fp': _range(fp, 0, FP_LIMIT),
+        'fp': _range(fp, FP_FLOOR, FP_LIMIT),
         'starter': {'code': starter['code'], 'name': starter['name']} if starter else None,
         'cards': cards,
         'counters': counters,
@@ -178,11 +183,13 @@ def _conditions(snapshots, starter, route, effect_cards, index):
 
 
 def _range(value, low, high):
+    """기록값과 막대 끝(``floor``~``limit``). 처음 조건은 막대 전체(최소~최대)다."""
     try:
         number = int(value)
     except (TypeError, ValueError):
-        number = low
-    return {'value': number, 'min': number, 'max': number, 'limit': max(high, number)}
+        number = max(low, 0)
+    floor, limit = min(low, number), max(high, number)
+    return {'value': number, 'min': floor, 'max': limit, 'limit': limit, 'floor': floor}
 
 
 class _Battle:
@@ -426,14 +433,14 @@ def _int(value, *, low=0, high=None, allow_none=False):
     return number
 
 
-def _clean_range(raw, high):
+def _clean_range(raw, high, floor=0):
     raw = raw if isinstance(raw, dict) else {}
-    low = _int(raw.get('min', 0), high=high)
-    top = _int(raw.get('max', high), high=high)
+    low = _int(raw.get('min', floor), low=floor, high=high)
+    top = _int(raw.get('max', high), low=floor, high=high)
     if top < low:
         raise ComboRouteError('최소가 최대보다 큽니다.')
-    value = _int(raw.get('value', low), high=max(high, 0))
-    return {'value': value, 'min': low, 'max': top, 'limit': high}
+    value = _int(raw.get('value', low), low=floor, high=max(high, 0))
+    return {'value': value, 'min': low, 'max': top, 'limit': high, 'floor': floor}
 
 
 def _text(value, limit):
@@ -478,6 +485,10 @@ def clean_conditions(conditions):
     conditions = conditions if isinstance(conditions, dict) else {}
     hp = conditions.get('hp') if isinstance(conditions.get('hp'), dict) else {}
     hp_limit = _int(hp.get('limit', 5000), high=99999)
+    fp = conditions.get('fp') if isinstance(conditions.get('fp'), dict) else {}
+    # 기록값이 기본 막대 밖이면 막대가 늘어나 있다(초안 ``_range``).
+    fp_limit = max(FP_LIMIT, _int(fp.get('limit', FP_LIMIT), low=-99, high=99))
+    fp_floor = min(FP_FLOOR, _int(fp.get('floor', FP_FLOOR), low=-99, high=99))
     starter = conditions.get('starter') if isinstance(conditions.get('starter'), dict) else None
     cards = []
     for card in (conditions.get('cards') or [])[:MAX_CONDITION_ITEMS]:
@@ -501,14 +512,17 @@ def clean_conditions(conditions):
     for counter in (conditions.get('counters') or [])[:MAX_CONDITION_ITEMS]:
         if not isinstance(counter, dict):
             continue
-        low = _int(counter.get('min', 0), high=COUNT_LIMIT)
-        top = _int(counter.get('max'), high=COUNT_LIMIT, allow_none=True)
+        limit = _int(counter.get('limit'), low=1, high=COUNT_LIMIT, allow_none=True)
+        low = _int(counter.get('min', 0), high=limit or COUNT_LIMIT)
+        top = _int(counter.get('max'), high=limit or COUNT_LIMIT, allow_none=True)
+        if limit is not None and top is None:
+            top = limit  # 최대치가 있는 카운터는 무한이 없다
         if top is not None and top < low:
             raise ComboRouteError(f"「{_text(counter.get('label'), 60)}」 최소가 최대보다 큽니다.")
         counters.append({
             'key': _text(counter.get('key'), 60), 'label': _text(counter.get('label'), 60),
             'kind': 'token' if counter.get('kind') == 'token' else 'counter',
-            'value': _int(counter.get('value', 0), high=999), 'min': low, 'max': top,
+            'value': _int(counter.get('value', 0), high=999), 'min': low, 'max': top, 'limit': limit,
             'enabled': counter.get('enabled', True) is not False,
         })
     states = []
@@ -522,7 +536,7 @@ def clean_conditions(conditions):
         })
     return {
         'hp': _clean_range(hp, hp_limit),
-        'fp': _clean_range(conditions.get('fp'), FP_LIMIT),
+        'fp': _clean_range(fp, fp_limit, fp_floor),
         'starter': {'code': _text(starter.get('code'), 40), 'name': _text(starter.get('name'), 80)} if starter else None,
         'cards': cards,
         'counters': counters,
