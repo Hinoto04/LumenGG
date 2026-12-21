@@ -136133,6 +136133,10 @@ def _review_crs_at_037_definition(definition, card_snapshot, extra_root):
                 'where': {'body': ['발', '손']},
                 'end_after_use': True,
                 'return_to_hand_after_use': True,
+                'allow_reuse': True,
+                'usage_key': 'crs-at-037-reuse',
+                'usage_key_source_scoped': True,
+                'usage_scope': 'battle', 'max_uses': 1,
                 'duration': 'battle',
             },
         ]

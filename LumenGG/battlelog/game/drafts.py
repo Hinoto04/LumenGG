@@ -20862,6 +20862,12 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             'where': {'body': ['발', '손']},
                             'end_after_use': True,
                             'return_to_hand_after_use': True,
+                            # "콤보에 사용한" 기술을 다시 쓰는 허가다. 1콤보(시동)뿐
+                            # 아니라 2콤보 이후에 쓴 기술도 이을 수 있다.
+                            'allow_reuse': True,
+                            'usage_key': 'crs-at-037-reuse',
+                            'usage_key_source_scoped': True,
+                            'usage_scope': 'battle', 'max_uses': 1,
                             'duration': 'battle',
                         },
                     ],

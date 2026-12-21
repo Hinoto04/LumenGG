@@ -5875,3 +5875,134 @@ class MuyeongchamEveryGuisumBonusTests(SimpleTestCase):
         self.assertEqual(len(engine.engine_state.get('scheduled') or []), 1)
         engine._expire_modifiers('turn')
         self.assertEqual(engine.engine_state.get('scheduled') or [], [])
+
+
+class DivertissementReusesLaterComboTechniqueTests(SimpleTestCase):
+    """디베르티스망 ②는 1콤보뿐 아니라 2콤보 이후에 쓴 손·발 기술도 다시 이을 수 있다.
+
+    제보: 페인 프리즌(시동) → 포르티시모(9) → 아리나 바트망(11) → 디베르티스망(13)에서
+    ②를 쓰자 포르티시모를 고를 수 없어 콤보 타임이 바로 끝났다.
+    """
+
+    def build(self, definition):
+        starter = attack('starter', 'p1', frame=5, hit='콤보')
+        fort = attack('fort', 'p1', frame=8, damage=700, hit='콤보')
+        fort['body'] = '손'
+        arina = attack('arina', 'p1', frame=12, damage=400, hit='6')
+        diver = attack('diver', 'p1', code='CRS-AT-037', frame=13, damage=400, hit='4')
+        diver['body'] = '발'
+        opposing = attack('opposing', 'p2', code='OPPOSING')
+        state = base_state([diver], [])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones']['battle'] = [starter, fort, arina]
+        state['players']['p2']['zones']['battle'] = [opposing]
+        state['players']['p1']['passive_state']['hidden_bond'] = {'count': 1, 'label': 'hidden_bond'}
+        release = ruleset(starter, fort, arina, diver, opposing)
+        release['cards']['CRS-AT-037']['effect_definition'] = definition
+        engine = AutomaticGameEngine.initialize(state, release, seed='divertissement-later')
+        engine.state['phase'] = 'battle'
+        engine.engine_state.update({
+            'step': 'combo',
+            'combo': {
+                'owner': 'p1', 'source': 'starter', 'special': False,
+                'used': ['fort', 'arina'], 'last_speed': 12,
+                'next_penalty': 300, 'proposal_submitted': False,
+                'damage_adjustments': {'fort': -100, 'arina': -200},
+            },
+        })
+        # 2콤보에서 9속도로 고른 흔적(포르티시모 ①)
+        engine.engine_state.setdefault('modifiers', []).append({
+            'op': 'fix_speed', 'controller': 'p1', 'player': 'p1',
+            'source': 'fort', 'where': {'instance_id': 'fort'},
+            'stat': 'frame', 'value': 9, 'duration': 'battle',
+            'combo_selected_speed': True, 'override_fixed': False,
+        })
+        return engine
+
+    def play(self, engine, card_id, speed=None):
+        action = next(
+            item for item in engine.legal_actions('p1')
+            if item['type'] == 'play_combo_card'
+            and item['payload']['card_instance_id'] == card_id
+            and (speed is None or item['payload']['combo_speed'] == speed)
+        )
+        engine.submit_action('p1', action['action_id'], {}, command_id=f'play-{card_id}-{len(engine.events)}')
+
+    def assert_reuses_fortissimo(self, definition):
+        engine = self.build(definition)
+        self.play(engine, 'diver')
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual(decision['kind'], 'optional_effect')
+        engine._submit_decision('p1', decision['id'], ['accept'])
+        engine._continue()
+        self.assertEqual(engine.engine_state.get('step'), 'combo')
+        # 재사용은 원래 속도(8)에서 다시 고른다. 앞서 고른 9속도에 묶이지 않는다.
+        speeds = sorted(
+            item['payload']['combo_speed'] for item in engine.legal_actions('p1')
+            if item['type'] == 'play_combo_card'
+            and item['payload']['card_instance_id'] == 'fort'
+        )
+        self.assertEqual(speeds, [8])
+        self.play(engine, 'fort', 8)
+        used = [
+            event['payload']['damage'] for event in engine.events
+            if event['type'] == 'combo_card_used'
+            and event['payload']['card_instance_id'] == 'fort'
+        ]
+        # 원래 데미지 700에서 5콤보 보정 400만 뺀다(2콤보 때 받은 보정은 다시 빼지 않는다).
+        self.assertEqual(used, [300])
+        self.assertIsNotNone(engine._find_card('fort', owner='p1', zone='hand'))
+        self.assertTrue(any(event['type'] == 'combo_ended' for event in engine.events))
+
+    def test_draft_reuses_second_combo_technique(self):
+        from .game.drafts import build_effect_draft
+
+        self.assert_reuses_fortissimo(build_effect_draft('CRS-AT-037', DIVERTISSEMENT_TEXT))
+
+    def test_published_definition_without_allow_reuse_still_reuses(self):
+        import importlib
+
+        from .game.drafts import build_effect_draft
+
+        migration = importlib.import_module('card.migrations.0075_divertissement_reuses_used_combo')
+        definition = build_effect_draft('CRS-AT-037', DIVERTISSEMENT_TEXT)
+        legacy = copy.deepcopy(definition)
+        grant = legacy['abilities'][1]['effects'][1]
+        for key in migration.REUSE:
+            grant.pop(key)
+        self.assertNotIn('allow_reuse', grant)
+        self.assert_reuses_fortissimo(legacy)
+
+    def test_migration_adds_reuse_permission(self):
+        import importlib
+
+        from .game.drafts import build_effect_draft
+
+        migration = importlib.import_module('card.migrations.0075_divertissement_reuses_used_combo')
+        definition = build_effect_draft('CRS-AT-037', DIVERTISSEMENT_TEXT)
+        legacy = copy.deepcopy(definition)
+        for key in migration.REUSE:
+            legacy['abilities'][1]['effects'][1].pop(key)
+
+        class Card:
+            code = 'CRS-AT-037'
+            effect_revision = 1
+
+            def __init__(self, value):
+                self.effect_definition = value
+
+            def save(self, update_fields):
+                self.saved = True
+
+        card = Card(legacy)
+        apps = SimpleNamespace(get_model=lambda *_: SimpleNamespace(
+            objects=SimpleNamespace(filter=lambda **_: [card]),
+        ))
+        migration.forwards(apps, None)
+        self.assertEqual(card.effect_definition, definition)
+        self.assertEqual(
+            list(card.effect_definition['abilities'][1]['effects'][1]),
+            list(definition['abilities'][1]['effects'][1]),
+        )
+        migration.backwards(apps, None)
+        self.assertEqual(card.effect_definition, legacy)

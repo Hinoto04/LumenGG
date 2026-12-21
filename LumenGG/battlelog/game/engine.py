@@ -4522,6 +4522,9 @@ class AutomaticGameEngine:
                 'return_zone': borrow_rule.get('return_to_owner_zone_on_combo_end') or 'list',
             }
         card['face_up'] = True
+        if instance_id in (combo.get('used') or []):
+            # 재사용(디베르티스망 ②): 앞선 사용에서 고른 속도를 지우고 새로 고른 속도를 쓴다.
+            self._drop_prior_combo_speed(instance_id)
         if selected_speed != self.card_stat(
             projected_card, 'frame', role, include_fp=False,
         ):
@@ -4877,6 +4880,47 @@ class AutomaticGameEngine:
             )
         return True
 
+    @staticmethod
+    def _is_prior_combo_speed(modifier, instance_id):
+        return bool(
+            modifier.get('op') == 'fix_speed'
+            and modifier.get('combo_selected_speed')
+            and modifier.get('source') == instance_id
+            and modifier.get('where') == {'instance_id': instance_id}
+        )
+
+    def _drop_prior_combo_speed(self, instance_id):
+        modifiers = self.engine_state.get('modifiers') or []
+        kept = [
+            modifier for modifier in modifiers
+            if not self._is_prior_combo_speed(modifier, instance_id)
+        ]
+        if len(kept) != len(modifiers):
+            self.engine_state['modifiers'] = kept
+
+    def _combo_reuse_frame(self, engine, card, role, combo):
+        """콤보 속도를 고를 때의 기준 속도.
+
+        이번 콤보에서 이미 쓴 기술을 다시 쓰면(디베르티스망 ②) 앞선 사용에서 고른 속도
+        (포르티시모 9속도)는 버리고 원래 속도에서 다시 고른다. 데미지 보정도 원래
+        데미지를 기준으로 다시 적용한다.
+        """
+        instance_id = (card or {}).get('instance_id')
+        modifiers = engine.engine_state.get('modifiers') or []
+        if not instance_id or instance_id not in ((combo or {}).get('used') or []):
+            return engine.card_stat(card, 'frame', role, include_fp=False)
+        kept = [
+            modifier for modifier in modifiers
+            if not self._is_prior_combo_speed(modifier, instance_id)
+        ]
+        if len(kept) == len(modifiers):
+            return engine.card_stat(card, 'frame', role, include_fp=False)
+        engine.engine_state['modifiers'] = kept
+        try:
+            return engine.card_stat(card, 'frame', role, include_fp=False)
+        finally:
+            engine.engine_state['modifiers'] = modifiers
+
     def _combo_speed_options(
         self, role, card, combo, *, rules=None,
         use_optional_speed_ignore=False,
@@ -4893,7 +4937,7 @@ class AutomaticGameEngine:
             else:
                 frame_engine = self
         speeds = {max(1, _number(
-            frame_engine.card_stat(frame_card, 'frame', role, include_fp=False), 1,
+            self._combo_reuse_frame(frame_engine, frame_card, role, combo), 1,
         ))}
         optional_any_speed = bool(
             use_optional_speed_ignore
@@ -5012,10 +5056,20 @@ class AutomaticGameEngine:
             return True
         # CB02-AT-026 Tempo de Deux: releases published before allow_reuse
         # existed already carry this unique, once-per-turn Battle reuse key.
-        return bool(
+        if (
             (rule or {}).get('usage_key') == 'cb02-at-026-battle-reuse'
             and (rule or {}).get('max_uses') == 1
             and self._combo_rule_source_code(rule, card) == 'CB02-AT-026'
+        ):
+            return True
+        # CRS-AT-037 디베르티스망 ②: "콤보에 사용한 기술"을 다시 잇는 허가다.
+        # allow_reuse가 없던 릴리스도 2콤보 이후에 쓴 기술을 이을 수 있게 한다.
+        return bool(
+            (rule or {}).get('op') == 'modify_combo'
+            and (rule or {}).get('end_after_use')
+            and (rule or {}).get('return_to_hand_after_use')
+            and (rule or {}).get('exclude_source')
+            and self._combo_rule_source_code(rule) == 'CRS-AT-037'
         )
 
     def _combo_maximum(self, role, combo):
