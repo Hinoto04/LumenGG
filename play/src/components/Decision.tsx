@@ -210,7 +210,18 @@ export function DecisionPanel({
   onSubmit: SubmitAction;
 }) {
   const decision = envelope.pending_decision;
-  const options = useMemo(() => action.options ?? decision?.options ?? [], [action, decision]);
+  const convenienceOn = usePlay((s) => s.convenience);
+  const convenienceItems = usePlay((s) => s.convenienceItems);
+  // 설정 · 편의성: 서버가 숨기라고 한 선택지(루멘·배틀 페이즈 외의 음양순환극 무진)는 없는 것처럼 다룬다.
+  const hideRule = decision?.convenience_rule as ConvenienceItem | undefined;
+  const hideIds =
+    convenienceOn && Array.isArray(decision?.convenience_hide) && !(hideRule && hideRule in convenienceItems && !convenienceItems[hideRule])
+      ? decision.convenience_hide.map(String)
+      : null;
+  const options = useMemo(() => {
+    const all = action.options ?? decision?.options ?? [];
+    return hideIds ? all.filter((option) => !hideIds.includes(String(option.id))) : all;
+  }, [action, decision, hideIds?.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   const minimum = Number(action.minimum ?? decision?.minimum ?? 1);
   const maximum = Number(action.maximum ?? decision?.maximum ?? 1);
   const decisionId = String(decision?.id ?? action.action_id);
@@ -281,8 +292,6 @@ export function DecisionPanel({
   }, [autoSelect, busy, decisionId, action, onSubmit]);
   // 설정 · 편의성: 결과가 뻔한 발동 여부 선택은 서버가 붙인 힌트(convenience)대로 바로 보낸다.
   // 게임 시작 시 유발된 효과는 순서를 묻지 않고 모두 발동한다(순서가 결과에 거의 영향이 없다).
-  const convenienceOn = usePlay((s) => s.convenience);
-  const convenienceItems = usePlay((s) => s.convenienceItems);
   // 힌트가 속한 세부 항목을 꺼 두었으면 따르지 않는다.
   const hintRule = decision?.convenience_rule as ConvenienceItem | undefined;
   const hinted =
@@ -309,7 +318,9 @@ export function DecisionPanel({
     ? null
     : kind === "optional_effect" && hinted && options.some((option) => option.id === hinted)
       ? hinted
-      : gameStartAccept
+      : hideIds && kind === "effect_order" && options.length === 1 && options[0].effect_mode !== "optional"
+        ? String(options[0].id)
+        : gameStartAccept
         ? "accept"
         : gameStartOrder
           ? String(options[0].id)

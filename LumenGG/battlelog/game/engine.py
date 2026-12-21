@@ -335,6 +335,7 @@ def _mark_card_rules(value, unguardable):
 CONVENIENCE_RULES = {
     'CB03-AT-034': 'safety_distance',
     'CRS-AT-020': 'pandora_box',
+    'CB01-AT-025': 'mujin_skip',
 }
 
 
@@ -12621,6 +12622,7 @@ class AutomaticGameEngine:
           고른 경우는 직접 고른다.
         - 판도라 박스(CRS-AT-020): 사이드 덱의 효과는 발동한다. 루멘 존의 효과는
           디제스터 원 상태가 아니면 발동하고, 이미 디제스터 원이면 발동하지 않는다.
+        - 음양순환극 무진(CB01-AT-025): 루멘 페이즈와 배틀 페이즈 외에는 발동하지 않는다.
         게임 시작 시 효과의 자동 발동은 화면이 선택지의 trigger_event로 직접 처리한다
         (순서 힌트는 주지 않는다).
         """
@@ -12635,6 +12637,8 @@ class AutomaticGameEngine:
         if owner not in PLAYER_SIDES or not accept:
             return None
         try:
+            if code == 'CB01-AT-025':
+                return 'decline' if self._mujin_skipped(accept) else None
             if code == 'CB03-AT-034':
                 item = (decision.get('continuation') or {}).get('item') or {}
                 declined_turn = (
@@ -12666,6 +12670,29 @@ class AutomaticGameEngine:
         except (KeyError, TypeError, ValueError):
             return None
         return None
+
+    def _mujin_skipped(self, option):
+        """음양순환극 무진 자동 스킵: 루멘·배틀 페이즈가 아닐 때(게임 시작 포함) 유발된 무진인지."""
+        if (option or {}).get('trigger_event') == 'game_start':
+            return True
+        return self.state.get('phase') not in {'lumen', 'battle'}
+
+    def _convenience_hidden(self, decision, options):
+        """설정 · 편의성: 순서 선택에서 화면이 없는 것처럼 숨길 선택지 id 목록.
+
+        - 음양순환극 무진 자동 스킵: 루멘·배틀 페이즈 외에 다른 효과와 함께 유발된 무진은
+          숨긴다. 다른 효과를 먼저 해결하면 무진만 남아 발동 여부 선택이 되고, 그때
+          "발동하지 않기"를 고른다.
+        """
+        if (decision or {}).get('kind') != 'effect_order':
+            return None
+        hidden = [
+            str(option.get('id')) for option in options or []
+            if option.get('card_code') == 'CB01-AT-025' and self._mujin_skipped(option)
+        ]
+        if not hidden or len(hidden) == len(options or []):
+            return None
+        return hidden
 
     def _convenience_selection(self, decision, options):
         """설정 · 편의성: 카드를 고르는 선택에 화면이 대신 고를 카드 id 목록.
@@ -12758,6 +12785,12 @@ class AutomaticGameEngine:
                 if selection:
                     decision_payload['convenience_select'] = selection
                     decision_payload['convenience_rule'] = 'x05_parts'
+                hidden = self._convenience_hidden(
+                    decision, decision_payload.get('options'),
+                )
+                if hidden:
+                    decision_payload['convenience_hide'] = hidden
+                    decision_payload['convenience_rule'] = 'mujin_skip'
         observation = {
             'state': self._observation_state(role) if include_state else None,
             'legal_actions': self._with_action_ui(role, self.player_actions(role)),

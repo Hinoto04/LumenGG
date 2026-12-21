@@ -431,6 +431,11 @@ const CONVENIENCE_ITEMS: { key: ConvenienceItem; card: string; rules: string[] }
     card: "X-05 자동 장착",
     rules: ["덱의 Parts가 4장뿐이고 부위(L ARM·R ARM·LEG·OPTION)가 모두 다르면, 게임 시작 시 X-05 솔다트의 효과로 4장을 모두 루멘 존에 배치합니다."],
   },
+  {
+    key: "mujin_skip",
+    card: "음양순환극 무진 자동 스킵",
+    rules: ["루멘 페이즈와 배틀 페이즈 외의 페이즈에서 음양순환극 무진이 자동으로 발동하지 않기로 선택됩니다."],
+  },
 ];
 
 function ConvenienceDetail({ onBack }: { onBack: () => void }) {

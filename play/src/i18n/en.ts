@@ -230,6 +230,9 @@ export const EN: Record<string, string> = {
   "자신이 방어나 회피에 성공하게 되어도 효과를 \"발동하지 않기\"로 고릅니다.": "Also set to \"Don't activate\" when your guard or dodge would succeed.",
   "이렇게 \"발동하지 않기\"를 고른 턴에는, 다른 효과와 동시에 발동하지 않는 한 그 턴 동안 계속 \"발동하지 않기\"로 고릅니다.": "Once it has been set to \"Don't activate\" this way, it stays \"Don't activate\" for the rest of that turn unless it triggers together with other effects.",
   "판도라 박스": "Pandora Box",
+  "음양순환극 무진 자동 스킵": "Yin-Yang Cycle Mujin auto-skip",
+  "루멘 페이즈와 배틀 페이즈 외의 페이즈에서 음양순환극 무진이 자동으로 발동하지 않기로 선택됩니다.":
+    "Outside the Lumen and Battle phases, Yin-Yang Cycle Mujin is automatically set not to activate.",
   "X-05 자동 장착": "X-05 auto-equip",
   "덱의 Parts가 4장뿐이고 부위(L ARM·R ARM·LEG·OPTION)가 모두 다르면, 게임 시작 시 X-05 솔다트의 효과로 4장을 모두 루멘 존에 배치합니다.":
     "If your deck has exactly 4 Parts, each for a different slot (L ARM, R ARM, LEG, OPTION), X-05 Soldat places all 4 in the Lumen zone at game start.",

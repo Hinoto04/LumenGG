@@ -56,10 +56,10 @@ const CONVENIENCE_KEY = "lumen-play-convenience";
 const CONVENIENCE_ITEMS_KEY = "lumen-play-convenience-items";
 
 /**
- * 편의성 세부 항목. safety_distance·pandora_box·x05_parts는 서버가 보내는 pending_decision.convenience_rule과 같다.
+ * 편의성 세부 항목. safety_distance·pandora_box·x05_parts·mujin_skip은 서버가 보내는 pending_decision.convenience_rule과 같다.
  * game_start는 화면이 선택지의 trigger_event로 직접 처리한다.
  */
-export const CONVENIENCE_ITEM_KEYS = ["game_start", "safety_distance", "pandora_box", "x05_parts"] as const;
+export const CONVENIENCE_ITEM_KEYS = ["game_start", "safety_distance", "pandora_box", "x05_parts", "mujin_skip"] as const;
 export type ConvenienceItem = (typeof CONVENIENCE_ITEM_KEYS)[number];
 
 /** 저장된 적이 없는 항목은 켜진 것으로 본다. */

@@ -333,3 +333,61 @@ class X05AutoEquipConvenienceTests(SimpleTestCase):
     def test_opponent_sees_no_hint(self):
         decision = x05_engine(4).observe('p2')['pending_decision']
         self.assertNotIn('convenience_select', decision)
+
+
+class MujinSkipConvenienceTests(SimpleTestCase):
+    """음양순환극 무진 자동 스킵: 루멘·배틀 페이즈 외에는 발동하지 않기를 고른다."""
+
+    def engine(self, phase):
+        state = base_state([], [])
+        state['phase'] = phase
+        return AutomaticGameEngine(state, ruleset(), seed='mujin')
+
+    def optional(self, trigger_event='phase_start'):
+        return {
+            'kind': 'optional_effect', 'owner': 'p1',
+            'source': {'card_code': 'CB01-AT-025', 'ability_id': 'cb01-at-025-n1-activate'},
+            'options': [
+                {'id': 'accept', 'card_instance_id': 'p1-mujin', 'trigger_event': trigger_event},
+                {'id': 'decline'},
+            ],
+        }
+
+    def order(self):
+        return {
+            'kind': 'effect_order', 'owner': 'p1',
+            'options': [
+                {'id': 'mujin', 'card_code': 'CB01-AT-025', 'trigger_event': 'phase_start'},
+                {'id': 'other', 'card_code': 'OTHER', 'trigger_event': 'phase_start'},
+            ],
+        }
+
+    def test_declines_outside_lumen_and_battle(self):
+        for phase in ('ready', 'get', 'recovery'):
+            self.assertEqual(self.engine(phase)._convenience_choice(self.optional()), 'decline', phase)
+
+    def test_lumen_and_battle_are_left_to_player(self):
+        for phase in ('lumen', 'battle'):
+            self.assertIsNone(self.engine(phase)._convenience_choice(self.optional('hp_changed')), phase)
+
+    def test_game_start_declines(self):
+        self.assertEqual(self.engine('lumen')._convenience_choice(self.optional('game_start')), 'decline')
+
+    def test_order_hides_mujin_outside_lumen_and_battle(self):
+        decision = self.order()
+        self.assertEqual(self.engine('recovery')._convenience_hidden(decision, decision['options']), ['mujin'])
+        self.assertIsNone(self.engine('battle')._convenience_hidden(decision, decision['options']))
+
+    def test_order_with_only_mujin_hides_nothing(self):
+        decision = self.order()
+        decision['options'] = decision['options'][:1]
+        self.assertIsNone(self.engine('recovery')._convenience_hidden(decision, decision['options']))
+
+    def test_rule_name_is_sent(self):
+        engine = self.engine('recovery')
+        decision = self.optional()
+        decision.update({'id': 'd1', 'prompt': '무진'})
+        engine.engine_state['pending_decision'] = decision
+        payload = engine.observe('p1')['pending_decision']
+        self.assertEqual(payload.get('convenience'), 'decline')
+        self.assertEqual(payload.get('convenience_rule'), 'mujin_skip')

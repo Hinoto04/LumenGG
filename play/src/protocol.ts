@@ -252,10 +252,12 @@ export interface PendingDecision {
   unavailable_options?: { id: string; label: string; reason: string }[];
   /** 설정 · 편의성을 켰을 때 화면이 대신 고를 답(발동 여부 선택, 선택자 본인에게만 온다) */
   convenience?: "accept" | "decline";
-  /** 그 힌트가 속한 편의성 세부 항목(safety_distance·pandora_box·x05_parts) */
+  /** 그 힌트가 속한 편의성 세부 항목(safety_distance·pandora_box·x05_parts·mujin_skip) */
   convenience_rule?: string;
   /** 편의성을 켰을 때 화면이 대신 고를 카드 id 목록(X-05 자동 장착) */
   convenience_select?: string[];
+  /** 편의성을 켰을 때 순서 선택에서 없는 것처럼 숨길 선택지 id(음양순환극 무진 자동 스킵) */
+  convenience_hide?: string[];
   [extra: string]: unknown;
 }
 
