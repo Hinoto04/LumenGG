@@ -6,12 +6,14 @@ import { sendManual, sendPractice, useLive } from "../net/live";
 import type { BoardCard, OutsideCard, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { LANGUAGE, t } from "../i18n";
+import { ComboResearchSheet } from "./ComboResearch";
 
 /**
  * 훈련장(battlelog/play_practice.py): 한 사람이 양쪽 카드를 조작해 자동 판정을 시험한다.
  * - 배치: 수동 모드. 카드를 끌어 옮기거나 "카드 배치" 표에서 영역을 고른다. HP·FP는 이름표를 눌러 바꾼다.
  * - 판정: 양쪽 배틀 존에 기술이 1장씩이면 배틀 페이즈부터 자동 판정. 양쪽 행동(캐치·콤보·유발 효과)을
  *   이 화면에서 모두 고른다(상대 자리의 행동은 "상대 ·"가 붙는다).
+ * - 콤보 연구: 판정에서 끝난 콤보를 루트로 다듬어 저장한다(ComboResearch.tsx).
  */
 
 /** 배치할 수 있는 영역(캐릭터·패시브 존은 옮기지 않는다) */
@@ -30,6 +32,7 @@ function sideName(envelope: PlayEnvelope, side: Side): string {
 export function PracticeDock({ envelope }: { envelope: PlayEnvelope }) {
   const [sheet, setSheet] = useState(false);
   const [priority, setPriority] = useState<Side>("p1");
+  const [research, setResearch] = useState(false);
   const busy = useLive((s) => s.busy);
   const practice = envelope.practice;
   if (!practice?.enabled || envelope.role === "viewer") return null;
@@ -70,6 +73,9 @@ export function PracticeDock({ envelope }: { envelope: PlayEnvelope }) {
           </>
         ) : (
           <>
+            <button type="button" className="btn-secondary" onClick={() => setResearch(true)}>
+              {t("콤보 연구")}
+            </button>
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => sendPractice({ type: "practice_arrange", restore: false })}>
               {t("지금 상태로 배치")}
             </button>
@@ -87,6 +93,13 @@ export function PracticeDock({ envelope }: { envelope: PlayEnvelope }) {
         )}
       </div>
       <ArrangeSheet envelope={envelope} open={sheet && arranging} onClose={() => setSheet(false)} />
+      <ComboResearchSheet
+        open={research && !arranging}
+        onClose={() => setResearch(false)}
+        characterIds={(["p1", "p2"] as Side[])
+          .map((side) => Number(envelope.state.players[side].character?.id))
+          .filter((id) => Number.isFinite(id))}
+      />
     </>
   );
 }

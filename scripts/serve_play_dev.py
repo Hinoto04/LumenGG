@@ -22,6 +22,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--bundle', default=str(directory / 'bundle.json'))
 parser.add_argument('--port', type=int, default=8874)
 parser.add_argument('--reset', action='store_true', help='SQLite 파일을 지우고 묶음을 다시 읽는다')
+parser.add_argument('--db', default='play.sqlite', help='.temp/play-dev 안의 SQLite 파일 이름(서버 여러 개를 따로 띄울 때)')
 parser.add_argument('--tutorial-setup', help='튜토리얼 카드 배정 JSON {lesson_id: {characters, cards}} (docs/TUTORIAL.md)')
 args = parser.parse_args()
 
@@ -30,7 +31,7 @@ if not bundle_path.exists():
     sys.exit(f'{bundle_path}가 없습니다. scripts/serve-play-dev.ps1로 실행하면 먼저 export_play_bundle이 묶음을 만듭니다.')
 
 directory.mkdir(parents=True, exist_ok=True)
-database = directory / 'play.sqlite'
+database = directory / Path(args.db).name
 if args.reset and database.exists():
     database.unlink()
 

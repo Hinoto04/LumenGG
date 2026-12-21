@@ -193,6 +193,11 @@ def project_player_state_tokens(state):
     return state
 
 
+# 콤보 루트 연구(설정 ``combo_research``, 훈련장): 이 이벤트가 나올 때 그 플레이어 상태를 남긴다.
+RESEARCH_SNAPSHOT_EVENTS = frozenset({'battle_judged', 'catch_started', 'combo_started'})
+# 판정 1번에 남는 스냅숏이 최대 4개(판정 양쪽·캐치·콤보)다. 최근 판정 10번쯤을 남긴다.
+RESEARCH_SNAPSHOT_LIMIT = 40
+
 # AI 관측 기억에 넣는 상대의 최근 레디 카드 수
 RECENT_READY_MEMORY = 6
 
@@ -701,6 +706,15 @@ class AutomaticGameEngine:
             'created_at': self.now.isoformat(),
         }
         self.events.append(event)
+        if event['type'] in RESEARCH_SNAPSHOT_EVENTS and (
+            (self.engine_state.get('settings') or {}).get('combo_research')
+        ):
+            if actor in PLAYER_SIDES:
+                self._record_research_snapshot(event['id'], actor)
+            else:
+                # 판정(battle_judged): 콤보·캐치를 열 수 있는 양쪽을 모두 남긴다(판정 효과 전 상태).
+                for side in PLAYER_SIDES:
+                    self._record_research_snapshot(f"{event['id']}:{side}", side)
         if event['type'] in DEFENSE_OVER_RESET_EVENTS:
             battle = self.engine_state.get('battle')
             if (
@@ -709,6 +723,40 @@ class AutomaticGameEngine:
             ):
                 battle['defense_over_activity'] = True
         return event
+
+    def _record_research_snapshot(self, event_id, side):
+        """콤보 루트 연구(훈련장, ``battlelog/combo_research.py``): 판정·캐치·콤보 시작 때 그 플레이어의 상태를 남긴다.
+
+        HP·FP·카운터·토큰·상태와 카드마다 놓인 영역이다. 엔진 내부 상태라 화면으로는 보내지 않는다.
+        """
+        player = self.state['players'][side]
+        copied = {'players': {side: fast_deepcopy(player)}}
+        project_player_state_tokens(copied)
+        passive_state = copied['players'][side].get('passive_state') or {}
+        for key, sources in ((self.engine_state.get('continuous_states') or {}).get(side) or {}).items():
+            if sources:
+                existing = passive_state.get(key) if isinstance(passive_state.get(key), dict) else {}
+                passive_state[key] = {**existing, 'value': True, 'label': existing.get('label') or key}
+        zones = player.get('zones') or {}
+        snapshots = self.engine_state.setdefault('research_snapshots', {})
+        snapshots[event_id] = {
+            'side': side,
+            'hp': player.get('hp'),
+            'fp': player.get('fp'),
+            'initial_hp': player.get('initial_hp'),
+            'passive_state': passive_state,
+            'zones': {
+                str(card.get('instance_id')): zone
+                for zone, cards in zones.items() for card in cards or []
+                if isinstance(card, dict) and card.get('instance_id')
+            },
+            'battle': [
+                str(card.get('instance_id')) for card in zones.get('battle') or []
+                if isinstance(card, dict) and card.get('instance_id') and not card.get('attached_to')
+            ],
+        }
+        while len(snapshots) > RESEARCH_SNAPSHOT_LIMIT:
+            snapshots.pop(next(iter(snapshots)))
 
     def _next_id(self, kind):
         counter = _number(self.engine_state.get('id_counter'))

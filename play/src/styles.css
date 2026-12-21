@@ -8016,3 +8016,543 @@ a.record-row:focus-visible {
 .menu-confirm {
   grid-column: 1 / -1;
 }
+
+/* ---------------------------------------------------------------------------
+   콤보 루트 연구(components/ComboResearch.tsx)
+   ------------------------------------------------------------------------- */
+
+.combo-sheet {
+  max-height: 86dvh;
+  font-size: 0.92rem;
+}
+
+.combo-sheet header {
+  gap: 1em;
+  flex-wrap: wrap;
+}
+
+.combo-tabs,
+.combo-segment {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.combo-tabs button,
+.combo-segment button {
+  padding: 0.35em 0.9em;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.combo-segment button {
+  padding: 0.2em 0.7em;
+  font-size: 0.85em;
+}
+
+.combo-tabs button.is-active,
+.combo-segment button.is-active {
+  background: var(--accent);
+  color: #1b1b1b;
+  font-weight: 700;
+}
+
+.combo-segment button:disabled {
+  cursor: default;
+}
+
+.combo-route-list {
+  display: grid;
+  gap: 0.5em;
+  margin: 0.6em 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.combo-route-card {
+  display: grid;
+  gap: 0.2em;
+  width: 100%;
+  padding: 0.7em 0.9em;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 0.6em);
+  background: var(--bg-1);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.combo-route-card:hover {
+  border-color: var(--accent);
+}
+
+.combo-route-card-title {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+}
+
+.combo-route-line {
+  font-size: 0.85em;
+  color: var(--accent-2);
+}
+
+.combo-badge {
+  padding: 0.05em 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.75em;
+}
+
+.combo-badge.is-saved {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+}
+
+.combo-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 0.8em;
+  align-items: baseline;
+  margin-bottom: 0.8em;
+}
+
+.combo-editor-head h3 {
+  margin: 0;
+  font-size: 1.05em;
+}
+
+.combo-editor-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20em, 1fr));
+  gap: 1.4em;
+}
+
+.combo-editor-col h4,
+.combo-condition-group h4 {
+  margin: 0.8em 0 0.4em;
+  font-size: 0.9em;
+  color: var(--accent);
+}
+
+.combo-editor-col > h4:first-child {
+  margin-top: 0;
+}
+
+.combo-route {
+  display: grid;
+  gap: 0.4em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: combo-step;
+}
+
+.combo-step {
+  position: relative;
+  padding: 0.45em 0.7em 0.45em 2.2em;
+  border: 1px solid var(--line);
+  border-radius: 0.5em;
+  background: var(--bg-1);
+  counter-increment: combo-step;
+}
+
+.combo-step::before {
+  content: counter(combo-step);
+  position: absolute;
+  left: 0.7em;
+  top: 0.5em;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.combo-step.is-effect {
+  border-style: dashed;
+  background: none;
+}
+
+.combo-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 0.5em;
+  align-items: baseline;
+}
+
+.combo-step-kind {
+  padding: 0 0.45em;
+  border-radius: 0.3em;
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 0.75em;
+}
+
+.combo-step.is-starter .combo-step-kind {
+  background: var(--accent);
+  color: #1b1b1b;
+}
+
+.combo-step.is-catch .combo-step-kind {
+  background: var(--accent-2);
+  color: #1b1b1b;
+}
+
+.combo-speed {
+  font-size: 0.85em;
+}
+
+.combo-speed.is-chosen {
+  color: var(--accent-2);
+  font-weight: 700;
+}
+
+.combo-effects,
+.combo-choices {
+  margin: 0.25em 0 0;
+  padding-left: 1.1em;
+  font-size: 0.82em;
+}
+
+.combo-choices {
+  list-style: "↳ ";
+}
+
+.combo-starter {
+  margin: 0 0 0.5em;
+}
+
+.combo-hint {
+  margin: 0 0 0.4em;
+  font-size: 0.82em;
+}
+
+.range-bar {
+  margin: 0.35em 0 0.6em;
+}
+
+.range-bar.is-disabled {
+  opacity: 0.45;
+}
+
+.range-bar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5em;
+  font-size: 0.88em;
+}
+
+.range-bar-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 두 손잡이 막대: 같은 자리에 range 두 개를 겹치고 사이를 칠한다. */
+.range-bar-track {
+  position: relative;
+  height: 1.6em;
+}
+
+.range-bar-track::before,
+.range-bar-track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  translate: 0 -50%;
+  border-radius: 2px;
+}
+
+.range-bar-track::before {
+  left: 0;
+  right: 0;
+  background: var(--line);
+}
+
+.range-bar-track::after {
+  left: var(--from);
+  right: calc(100% - var(--to));
+  background: var(--accent);
+}
+
+.range-bar-track input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  appearance: none;
+  -webkit-appearance: none;
+  z-index: 1;
+}
+
+.range-bar-track input[type="range"]::-webkit-slider-thumb {
+  width: 1.05em;
+  height: 1.05em;
+  border: 2px solid var(--bg-2);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-appearance: none;
+}
+
+.range-bar-track input[type="range"]::-moz-range-thumb {
+  width: 1.05em;
+  height: 1.05em;
+  border: 2px solid var(--bg-2);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.range-bar-track input[type="range"]::-webkit-slider-runnable-track,
+.range-bar-track input[type="range"]::-moz-range-track {
+  background: none;
+}
+
+.combo-card-condition,
+.combo-counter-condition,
+.combo-state-condition {
+  padding: 0.4em 0;
+  border-top: 1px solid var(--line);
+}
+
+.combo-card-condition.is-off,
+.combo-counter-condition.is-off {
+  opacity: 0.6;
+}
+
+.combo-condition-name {
+  display: inline-flex;
+  gap: 0.4em;
+  align-items: center;
+  font-size: 0.9em;
+}
+
+.combo-card-condition-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 0.8em;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* 카드 조건을 켜고 끄는 큰 체크 상자 */
+.combo-big-check {
+  width: 1.35em;
+  height: 1.35em;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.combo-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+  align-items: center;
+  margin-top: 0.45em;
+}
+
+.combo-chip-label {
+  min-width: 4.6em;
+  color: var(--faint);
+  font-size: 0.8em;
+  font-weight: 800;
+}
+
+/* 사이트 카드 검색의 필터 칩(static/v2/base.css .v2-check-label)과 같은 모양 */
+.combo-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2em;
+  padding: 0.25em 0.65em;
+  border: 1px solid var(--line-solid);
+  border-radius: var(--radius);
+  color: var(--muted);
+  background: var(--bg-2);
+  cursor: pointer;
+  font-size: 0.84em;
+  user-select: none;
+}
+
+.combo-chip input {
+  display: none;
+}
+
+.combo-chip:hover {
+  border-color: var(--accent);
+}
+
+/* 기록된 값(점선 테두리) */
+.combo-chip.is-recorded {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.combo-chip.is-on {
+  border-color: var(--accent);
+  border-style: solid;
+  color: #111;
+  background: var(--accent);
+  font-weight: 700;
+}
+
+.combo-chip:has(input:disabled) {
+  cursor: default;
+}
+
+.combo-card-condition.is-off .combo-chip,
+.combo-chip:has(input:disabled):not(.is-on) {
+  opacity: 0.7;
+}
+
+.combo-rule {
+  margin-top: 0.4em;
+  padding: 0.5em 0.7em 0.6em;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.combo-rule-text {
+  margin: 0;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 0.9em;
+}
+
+.combo-choices li.is-free .combo-choice-selected {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+.combo-free-toggle {
+  margin-left: 0.5em;
+  padding: 0.05em 0.55em;
+  border: 1px solid var(--line-solid);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--bg-2);
+  font: inherit;
+  font-size: 0.92em;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.combo-free-toggle.is-free {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+}
+
+.combo-free-toggle:disabled {
+  cursor: default;
+}
+
+.combo-state-condition {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.9em;
+}
+
+.combo-field {
+  display: grid;
+  gap: 0.3em;
+  margin-bottom: 0.6em;
+  font-size: 0.9em;
+}
+
+.combo-field input,
+.combo-field textarea,
+.combo-search,
+.combo-library-filters select {
+  padding: 0.45em 0.6em;
+  border: 1px solid var(--line);
+  border-radius: 0.4em;
+  background: var(--bg-2);
+  color: inherit;
+  font: inherit;
+}
+
+.combo-field textarea {
+  resize: vertical;
+}
+
+.combo-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6em;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.combo-visibility {
+  display: inline-flex;
+  gap: 0.35em;
+  align-items: center;
+  margin-right: auto;
+  font-size: 0.88em;
+  color: var(--muted);
+}
+
+.combo-library-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  align-items: center;
+}
+
+.combo-library-filters .combo-visibility {
+  margin-right: 0;
+}
+
+.combo-search {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.combo-note {
+  white-space: pre-wrap;
+  font-size: 0.9em;
+}
+
+.combo-lobby {
+  margin-top: 1em;
+}
+
+.combo-lobby-title {
+  margin: 0 0 0.3em;
+  font-size: 1.05em;
+}
+
+/* 손패(바닥 가운데)와 대전판 조작 위에 뜬다. */
+.combo-overlay {
+  z-index: 65;
+}
+
+.combo-editor-actions {
+  padding-right: 2.6em;
+}
+
+/* 로비 카드의 label(위아래로 쌓기)을 체크 상자 줄에서는 쓰지 않는다. */
+.lobby-card .combo-visibility,
+.lobby-card .combo-condition-name,
+.lobby-card .combo-chip {
+  display: inline-flex;
+  flex-direction: row;
+  gap: 0.35em;
+  align-items: center;
+}
+
+.lobby-card .combo-field {
+  display: grid;
+}

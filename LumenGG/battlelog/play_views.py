@@ -590,3 +590,116 @@ def play_replay_card_metadata(req, token):
     return JsonResponse({
         'cards': serialize_simulator_card_metadata(_simulator_card_ids(req), language=get_language(req)),
     })
+
+
+# ---------------------------------------------------------------------------
+# 콤보 루트 연구(훈련장, combo_research.py)
+
+
+@require_POST
+def play_combo_drafts(req, view_token):
+    """훈련장 판정에서 끝난 콤보의 루트 초안. 본문 {seat, seat_token}."""
+    from .combo_research import extract_combo_drafts
+    from .play_practice import is_practice_session
+
+    session = get_object_or_404(simulator_queryset(), view_token=view_token)
+    body = _json_body(req)
+    if role_for_token(session, body.get('seat', ''), body.get('seat_token', '')) not in ('p1', 'p2'):
+        raise PermissionDenied()
+    if not is_practice_session(session):
+        return JsonResponse({'ok': False, 'error': '훈련장에서만 콤보 루트를 연구할 수 있습니다.'}, status=409)
+    from .simulator_services import passive_display_label
+
+    language = get_language(req)
+    drafts = extract_combo_drafts(session.document)
+    for draft in drafts:
+        # 카운터·상태 이름을 대전 화면과 같은 말로 바꾼다(엔진 상태에는 키만 있을 수 있다).
+        for item in draft['conditions']['counters'] + draft['conditions']['states']:
+            entry = {'label': item['label'], **({'count': item['value']} if item in draft['conditions']['counters'] else {})}
+            if item['label'] == item['key'] or not item['label']:
+                item['label'] = passive_display_label(item['key'], entry, language)
+    version = session.ruleset_release.version if session.ruleset_release_id else ''
+    return JsonResponse({'ok': True, 'drafts': drafts, 'release_version': version})
+
+
+def _combo_route_queryset(user):
+    from django.db.models import Q
+
+    from .models import ComboResearchRoute
+
+    visible = Q(is_public=True)
+    if user.is_authenticated:
+        visible |= Q(author=user)
+    return ComboResearchRoute.objects.filter(visible).select_related('author')
+
+
+def play_combo_routes(req):
+    """GET: 공개 루트와 내 루트(``?character=``, ``?mine=1``, ``?q=``). POST: 새 루트 저장(로그인)."""
+    from .combo_research import ComboRouteError, clean_submission, route_row
+    from .models import ComboResearchRoute
+
+    if req.method == 'POST':
+        if not req.user.is_authenticated:
+            return JsonResponse({'ok': False, 'error': '로그인해야 콤보 루트를 저장할 수 있습니다.'}, status=401)
+        body = _json_body(req)
+        try:
+            fields = clean_submission(body)
+        except ComboRouteError as exc:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+        route = ComboResearchRoute.objects.create(
+            author=req.user, release_version=str(body.get('release_version') or '')[:64], **fields,
+        )
+        return JsonResponse({'ok': True, 'route': route_row(route, req.user)}, status=201)
+    if req.method != 'GET':
+        return JsonResponse({'ok': False, 'error': 'GET 또는 POST만 됩니다.'}, status=405)
+    routes = _combo_route_queryset(req.user)
+    character = str(req.GET.get('character') or '')
+    if character.isdigit():
+        routes = routes.filter(character_id=int(character))
+    if req.GET.get('mine') == '1':
+        if not req.user.is_authenticated:
+            return JsonResponse({'routes': [], 'login_required': True})
+        routes = routes.filter(author=req.user)
+    query = str(req.GET.get('q') or '').strip()[:40]
+    if query:
+        from django.db.models import Q
+
+        routes = routes.filter(Q(name__icontains=query) | Q(note__icontains=query) | Q(character_name__icontains=query))
+    return JsonResponse({
+        'routes': [route_row(route, req.user) for route in routes[:100]],
+        'login_required': not req.user.is_authenticated,
+    })
+
+
+def play_combo_route(req, route_id):
+    """GET: 루트 하나. POST: 고치기(쓴 사람·운영진). 본문 ``{"delete": true}``면 지운다."""
+    from .combo_research import ComboRouteError, clean_submission, merge_route_flags, route_row
+
+    route = get_object_or_404(_combo_route_queryset(req.user), pk=route_id)
+    if req.method == 'GET':
+        return JsonResponse({'route': route_row(route, req.user)})
+    if req.method != 'POST':
+        return JsonResponse({'ok': False, 'error': 'GET 또는 POST만 됩니다.'}, status=405)
+    if not route_row(route, req.user)['can_edit']:
+        raise PermissionDenied()
+    body = _json_body(req)
+    if body.get('delete'):
+        route.delete()
+        return JsonResponse({'ok': True, 'deleted': True})
+    try:
+        fields = clean_submission({
+            'character': {'id': route.character_id, 'name': route.character_name},
+            'route': merge_route_flags(route.route, body['route']) if 'route' in body else route.route,
+            'damage': route.damage,
+            **{key: body[key] for key in ('name', 'note', 'conditions', 'visibility') if key in body},
+            **({} if 'name' in body else {'name': route.name}),
+            **({} if 'note' in body else {'note': route.note}),
+            **({} if 'conditions' in body else {'conditions': route.conditions}),
+            **({} if 'visibility' in body else {'visibility': 'public' if route.is_public else 'private'}),
+        })
+    except ComboRouteError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    for key in ('name', 'note', 'route', 'conditions', 'is_public'):
+        setattr(route, key, fields[key])
+    route.save(update_fields=['name', 'note', 'route', 'conditions', 'is_public', 'updated_at'])
+    return JsonResponse({'ok': True, 'route': route_row(route, req.user)})

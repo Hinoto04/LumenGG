@@ -385,7 +385,7 @@ def start_practice_battle(session, seat, token, *, priority_player='p1'):
             seed=f'practice:{locked.view_token}:{locked.version}',
             phase='battle', priority_player=priority_player,
             # 되감기 대신 "판정 전 배치로"를 쓴다. 되감기는 상대 자리의 동의가 필요해 한 사람이 쓰기 번거롭다.
-            settings={'rewind_enabled': False},
+            settings={'rewind_enabled': False, 'combo_research': True},
         )
         initialized['archived_event_count'] = _total_events(document)
         for key in KEPT_DOCUMENT_KEYS:

@@ -774,3 +774,38 @@ class SavedReplay(models.Model):
 
     def __str__(self):
         return self.title or str(self.record)
+
+
+class ComboResearchRoute(models.Model):
+    """훈련장의 콤보 루트 연구에서 저장한 루트(``combo_research.py``).
+
+    ``route``는 단계 목록(시동기·캐치·콤보·효과, 쓴 속도와 발동한 효과), ``conditions``는 사람이 범위를
+    고친 조건(HP·FP·시동기·카드 영역·카운터/토큰·상태)이다. 공개한 루트는 누구나 본다.
+    """
+
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='combo_research_routes',
+    )
+    character_id = models.IntegerField()
+    character_name = models.CharField(max_length=40, blank=True, default='')
+    name = models.CharField(max_length=80)
+    note = models.TextField(blank=True, default='')
+    route = models.JSONField(default=list)
+    conditions = models.JSONField(default=dict)
+    damage = models.IntegerField(default=0)
+    is_public = models.BooleanField(default=True)
+    # 연구한 대전의 카드 규칙 릴리스 버전(카드 효과가 바뀌면 다시 확인할 수 있게)
+    release_version = models.CharField(max_length=64, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        verbose_name = '콤보 루트 연구'
+        verbose_name_plural = '콤보 루트 연구'
+        indexes = [
+            models.Index(fields=['character_id', 'is_public']),
+        ]
+
+    def __str__(self):
+        return f'{self.character_name} · {self.name}'

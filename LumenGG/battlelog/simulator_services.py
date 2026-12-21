@@ -2189,6 +2189,19 @@ def serialize_simulator_card_metadata(card_ids, language=DEFAULT_LANGUAGE):
     }
 
 
+
+def passive_display_label(key, entry, language):
+    """카운터·토큰·상태(``passive_state``)를 화면에 보일 이름."""
+    semantic_kind = 'token' if 'count' in entry else 'state'
+    semantic_slug = PASSIVE_UI_SEMANTIC_SLUG_ALIASES.get(str(key), str(key))
+    source_key = term_translation_key(semantic_kind, semantic_slug)
+    if translation_source_exists(source_key):
+        return translate_key(source_key, language)
+    stored_label = str(entry.get('label') or '').strip()
+    if stored_label and stored_label != str(key):
+        return ui_text(game_term(stored_label, language), language)
+    return str(key).replace('_', ' ')
+
 def _localize_filtered_state(state, language):
     language = normalize_language(language)
 
@@ -2223,19 +2236,7 @@ def _localize_filtered_state(state, language):
         for key, entry in (player.get('passive_state') or {}).items():
             if not isinstance(entry, dict):
                 continue
-            semantic_kind = 'token' if 'count' in entry else 'state'
-            semantic_slug = PASSIVE_UI_SEMANTIC_SLUG_ALIASES.get(str(key), str(key))
-            source_key = term_translation_key(semantic_kind, semantic_slug)
-            if translation_source_exists(source_key):
-                entry['display_label'] = translate_key(source_key, language)
-                continue
-            stored_label = str(entry.get('label') or '').strip()
-            if stored_label and stored_label != str(key):
-                entry['display_label'] = ui_text(
-                    game_term(stored_label, language), language,
-                )
-            else:
-                entry['display_label'] = str(key).replace('_', ' ')
+            entry['display_label'] = passive_display_label(key, entry, language)
 
         for cards in (player.get('zones') or {}).values():
             for card in cards:

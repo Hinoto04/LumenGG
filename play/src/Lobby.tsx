@@ -3,6 +3,7 @@ import { liveUrl } from "./mode";
 import { getJson, postJson } from "./net/http";
 import { QuickPanel, RoomPanel, rememberedRoom } from "./RoomLobby";
 import { completedLessons, startTutorial } from "./tutorialProgress";
+import { ComboLibrary } from "./components/ComboResearch";
 import { RecordsPanel } from "./components/Records";
 import { ResumePanel } from "./components/Resume";
 import { WatchPanel } from "./components/WatchPanel";
@@ -308,7 +309,11 @@ function PracticePanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired
     setCreating(true);
     setError(null);
     try {
-      const data = await postJson<NewGame>("/battlelog/play/api/new/", { p1_deck: p1.id, p2_deck: p2.id, opponent: "practice" });
+      const data = await postJson<NewGame>("/battlelog/play/api/new/", {
+        p1_deck: p1.id,
+        p2_deck: p2.id,
+        opponent: "practice",
+      });
       location.assign(liveUrl({ view: data.view_token, seat: "p1", token: data.seats.p1 }));
     } catch (exception) {
       setError((exception as Error).message);
@@ -316,21 +321,34 @@ function PracticePanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired
     }
   };
   return (
-    <section className="lobby-card lobby-split">
-      <div className="lobby-pane">
-        <DeckPicker label={t("내 덱")} value={p1} onChange={setP1} mine={mine} loginRequired={loginRequired} />
-      </div>
-      <div className="lobby-pane">
-        <DeckPicker label={t("상대 덱")} value={p2} onChange={setP2} mine={mine} loginRequired={loginRequired} />
+    <>
+      <section className="lobby-card lobby-split">
+        <div className="lobby-pane">
+          <DeckPicker label={t("내 덱")} value={p1} onChange={setP1} mine={mine} loginRequired={loginRequired} />
+        </div>
+        <div className="lobby-pane">
+          <DeckPicker label={t("상대 덱")} value={p2} onChange={setP2} mine={mine} loginRequired={loginRequired} />
+          <p className="muted">
+            {t(
+              "양쪽 카드를 모두 직접 조작합니다. 카드의 영역을 정하고, 양쪽 배틀 존에 기술을 1장씩 놓으면 자동 판정을 시작할 수 있습니다.",
+            )}
+          </p>
+          <button type="button" className="btn-primary lobby-start" disabled={creating || loginRequired || !p1 || !p2} onClick={start}>
+            {creating ? t("만드는 중…") : t("훈련장 열기")}
+          </button>
+          {error && <p className="lobby-error">{error}</p>}
+        </div>
+      </section>
+      <section className="lobby-card combo-lobby">
+        <h2 className="combo-lobby-title">{t("콤보 루트 연구")}</h2>
         <p className="muted">
-          {t("양쪽 카드를 모두 직접 조작합니다. 카드의 영역을 정하고, 양쪽 배틀 존에 기술을 1장씩 놓으면 자동 판정을 시작할 수 있습니다.")}
+          {t(
+            '훈련장 자동 판정에서 콤보를 마치고 "콤보 연구"를 누르면 루트와 조건을 기록해 저장할 수 있습니다. 공개한 루트는 누구나 봅니다.',
+          )}
         </p>
-        <button type="button" className="btn-primary lobby-start" disabled={creating || loginRequired || !p1 || !p2} onClick={start}>
-          {creating ? t("만드는 중…") : t("훈련장 열기")}
-        </button>
-        {error && <p className="lobby-error">{error}</p>}
-      </div>
-    </section>
+        <ComboLibrary loginRequired={loginRequired} />
+      </section>
+    </>
   );
 }
 
