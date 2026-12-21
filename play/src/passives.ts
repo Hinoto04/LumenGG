@@ -49,11 +49,37 @@ const PANEL_KEYS: Record<string, Control[]> = {
   "data-cmyk-panel": [{ type: "toggle", key: "new_single_created", label: t("뉴 싱글") }],
 };
 
+/**
+ * 계산기(캐릭터 설정의 컨트롤·전용 패널) 키 → 자동 엔진 키. 서버 engine.PASSIVE_STATE_KEY_ALIASES와 같다.
+ * 계산기는 예전 키에 value로, 엔진은 새 키에 count로 기록하므로 둘을 한 값으로 읽는다.
+ */
+export const PASSIVE_KEY_ALIASES: Record<string, string> = {
+  root_charge: "charge",
+  notice: "advance_notice",
+  silver_counter: "hidden_bond",
+  yang_counter: "yang",
+  yin_counter: "yin",
+  foresight_counter: "foresight",
+  ember_token: "ember",
+  howling_counter: "howling",
+};
+
+/**
+ * 컨트롤 키의 값. 계산기에서 바꾼 예전 키가 있으면 그것(가장 최근에 손댄 값), 없으면 엔진 키의 값을 쓴다
+ * (훈련장에서 자동 판정으로 쌓은 은연이 배치로 돌아와도 같은 카운터로 보이게).
+ */
+export function passiveEntry(player: PlayerState, key: string): Record<string, unknown> | undefined {
+  const own = player.passive_state?.[key] as Record<string, unknown> | undefined;
+  if (own) return own;
+  const alias = PASSIVE_KEY_ALIASES[key];
+  return alias ? (player.passive_state?.[alias] as Record<string, unknown> | undefined) : undefined;
+}
+
 const ON = new Set<unknown>([true, "true", "on", "ON"]);
 const OFF = new Set<unknown>([false, "false", "off", "OFF"]);
 
 function stored(player: PlayerState, key: string): unknown {
-  const entry = player.passive_state?.[key] as Record<string, unknown> | undefined;
+  const entry = passiveEntry(player, key);
   if (!entry) return undefined;
   if (entry.value !== undefined && entry.value !== "") return entry.value;
   return entry.count;
@@ -112,6 +138,8 @@ export function passiveItems(player: PlayerState, manual: boolean): PassiveItem[
       items.push({ key: control.key, label, kind: "state", value: ON.has(raw) });
     }
     seen.add(control.key);
+    // 같은 값을 엔진 키로 한 번 더 보여 주지 않는다.
+    if (PASSIVE_KEY_ALIASES[control.key]) seen.add(PASSIVE_KEY_ALIASES[control.key]);
   }
 
   // 설정에 없는 값(자동 엔진의 상태·토큰, 예전 대전의 값 등)도 보여 준다. 판정용 내부 값은 뺀다.

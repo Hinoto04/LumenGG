@@ -224,8 +224,13 @@ def _remove_game_start_counter_grants(player, cards):
                 for key, entry in passive_state.items():
                     if key != counter and PASSIVE_STATE_KEY_ALIASES.get(key) != counter:
                         continue
-                    if isinstance(entry, dict) and isinstance(entry.get('count'), (int, float)):
-                        entry['count'] = max(0, entry['count'] - amount)
+                    if not isinstance(entry, dict):
+                        continue
+                    # 계산기 카운터 조작은 개수를 value에 둔다(엔진이 count로 옮긴다).
+                    field = 'count' if 'count' in entry else 'value'
+                    number = entry.get(field)
+                    if isinstance(number, (int, float)) and not isinstance(number, bool):
+                        entry[field] = max(0, number - amount)
 
 
 def _pin_release_card_data(state, snapshot, *, preserve_runtime_state=False):

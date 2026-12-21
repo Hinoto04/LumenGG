@@ -633,6 +633,13 @@ class AutomaticGameEngine:
             legacy = passive_state.pop(legacy_key, None)
             if not isinstance(legacy, dict):
                 continue
+            # The calculator's counter control stores the number as ``value``
+            # (passive {key, value}); the engine counts with ``count``.  Every
+            # aliased key is a counter, so a numeric value is the count.
+            value = legacy.get('value')
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                legacy = {key: item for key, item in legacy.items() if key != 'value'}
+                legacy['count'] = max(0, int(value))
             current = passive_state.get(canonical_key)
             if not isinstance(current, dict):
                 passive_state[canonical_key] = legacy

@@ -1,6 +1,7 @@
 import { sendManual } from "../net/live";
 import type { PlayerState, Side } from "../protocol";
 import { t } from "../i18n";
+import { passiveEntry } from "../passives";
 
 /**
  * 캐릭터 전용 패시브(수동 모드). 예전 시뮬레이터의 static/battlelog/passive_ui/*_simulator.js를 옮겼다.
@@ -26,7 +27,7 @@ export function characterPanel(player: PlayerState): CharacterPanel | null {
 const isOn = (value: unknown) => value === true || value === "true" || value === "on" || value === "ON";
 
 function read(player: PlayerState, key: string, fallback: unknown): unknown {
-  const entry = player.passive_state?.[key];
+  const entry = passiveEntry(player, key);
   if (entry?.value !== undefined) return entry.value;
   if (entry?.count !== undefined) return entry.count;
   return fallback;

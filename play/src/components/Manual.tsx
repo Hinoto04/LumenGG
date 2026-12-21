@@ -7,6 +7,7 @@ import { useCardView } from "../catalog";
 import { perspective, usePlay } from "../store";
 import { CharacterPassive, characterPanel } from "./CharacterPassive";
 import { seconds as formatSeconds, t } from "../i18n";
+import { passiveEntry } from "../passives";
 
 /**
  * 수동 모드(샌드박스) 조작. 규칙 판정 없이 서버가 행동을 그대로 적용한다.
@@ -373,7 +374,7 @@ interface PassiveControl {
 }
 
 function passiveValue(player: PlayerState, key: string, fallback: unknown): unknown {
-  const entry = player.passive_state?.[key];
+  const entry = passiveEntry(player, key);
   if (entry?.value !== undefined) return entry.value;
   if (entry?.count !== undefined) return entry.count;
   return fallback;

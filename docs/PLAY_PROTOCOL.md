@@ -463,6 +463,7 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 - **리스트**: 6장까지 1줄, 12장까지 2줄, 그 이상 3줄 격자로 놓고 줄이 늘면 카드를 줄인다.
 - **패시브**: 초상에 모든 카운터(상한이 있으면 n/상한)와 상태(꺼짐은 흐리게)를 보여 준다(`play/src/passives.ts`).
   수동 모드는 캐릭터 설정·전용 패널의 기본값으로 아직 바뀌지 않은 값도 채우고, 자동 판정은 엔진의 `passive_state`만 쓴다.
+  계산기 키(`silver_counter` 등)는 엔진 키(`hidden_bond` 등)의 다른 이름이다(`engine.PASSIVE_STATE_KEY_ALIASES`, 화면은 `passives.ts`의 `PASSIVE_KEY_ALIASES`). 계산기 카운터는 개수를 `value`에 두므로 엔진이 읽을 때 `count`로 옮기고(훈련장 배치에서 늘린 은연이 자동 판정의 은연이 된다), 화면의 컨트롤은 예전 키가 없으면 엔진 키 값을 읽어 한 줄로 보여 준다.
 - **쌓이는 토큰**(Q-AUTO-012): 거미처럼 무한히 쌓이는 토큰은 엔진에서는 루멘 존의 카드지만, 관찰 상태가
   그 카드에 `state_counter_token`(예: `spider_token`)을 붙이고 `passive_state`에 파생 카운터(`count`, `derived`)를 넣는다.
   엔진 관찰(`engine.observe`)과 대전 화면 응답(`serialize_simulator_session`)이 같은 함수(`engine.project_player_state_tokens`)를 쓴다.

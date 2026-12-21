@@ -198,6 +198,28 @@ class PracticeTests(TestCase):
         session = start_practice_battle(session, 'p1', session.player1_token)
         self.assertEqual(session.mode, LumenSimulatorSession.MODE_AUTOMATIC)
 
+    def test_counter_set_in_arrangement_is_the_engine_counter(self):
+        """캐릭터 정보에서 늘린 카운터(예전 계산기 키 silver_counter의 value)가 자동 판정의 은연(hidden_bond)
+        개수가 되어 「은연이 있어야 사용」 조건을 채운다."""
+        session, _ = self.create()
+        self.put_attacks_in_battle(session)
+        perform_simulator_action(session, {
+            'action': 'passive', 'seat': 'p1', 'seat_token': session.player1_token,
+            'payload': {'target': 'p1', 'key': 'silver_counter', 'value': 2, 'label': '은연 카운터'},
+        })
+        session.refresh_from_db()
+        session = start_practice_battle(session, 'p1', session.player1_token)
+
+        passive_state = session.document['state']['players']['p1']['passive_state']
+        self.assertNotIn('silver_counter', passive_state)
+        self.assertEqual(passive_state['hidden_bond']['count'], 2)
+        self.assertNotIn('value', passive_state['hidden_bond'])
+
+        # 배치로 돌아와도 같은 은연 개수가 남는다(화면은 silver_counter 컨트롤이 hidden_bond를 읽는다).
+        session = return_to_arrangement(session, 'p1', session.player1_token)
+        passive_state = session.document['state']['players']['p1']['passive_state']
+        self.assertEqual(passive_state['hidden_bond']['count'], 2)
+
     def test_outside_holds_every_usable_card_up_to_its_limit(self):
         from card.models import Card
         from deck.game_validation import NEUTRAL_CHARACTER_ID
