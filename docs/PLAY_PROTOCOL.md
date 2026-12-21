@@ -641,6 +641,9 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
   envelope `practice.outside`는 `{p1: [..], p2: [..]}`로 같은 카드끼리 묶은 카드(`count`장 남음, `instance_id`는 다음에 꺼낼 카드)이고,
   이 기능 전에 만든 훈련장은 `null`이다.
   화면("카드 배치" 표)은 게임 바깥을 접어 두고, 제목을 누르면 검색 입력란(카드명·종류·카드 번호)과 함께 펼친다.
+  대전판에서는 양쪽 더미 줄(루멘·브레이크·사이드) 끝에 "게임 바깥" 버튼이 붙는다(`components/OutsidePile.tsx`). 누르면 펼친 더미 패널
+  (ZoneDock)에 검색 입력란과 카드가 나오고, 카드를 끌어 그 주인의 영역에 놓으면 한 장을 꺼낸다. 보드의 카드를 게임 바깥 버튼이나
+  패널에 끌어 놓으면 되돌린다. 끌어 놓기에서 게임 바깥은 `dragMoves.ts`의 `OUTSIDE_ZONE`이다(엔진의 `ZoneName`에는 없다).
   정렬은 캐릭터 → 속도(빠른 순, 속도 없는 카드는 뒤) → 카드명이고, 세츠메이(중립) 카드는 항상 캐릭터 카드 아래에 둔다.
   배치 중에만 `{type: "practice_take", payload: {card_instance_id, to_zone}}`로 한 장을 그 카드 주인의 영역(캐릭터·패시브 제외)에 꺼내고,
   `{type: "practice_put_back", payload: {card_instance_id}}`로 영역의 카드(덱에 있던 카드 포함)를 게임 바깥에 되돌린다(`*_ack`).

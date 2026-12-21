@@ -27,6 +27,8 @@ import { PassiveBackdrop } from "./PassiveBackdrop";
 import { traitsNegated } from "../backdrops";
 import { playFxSound } from "../sound/sfx";
 import { ZoneDock, pileMovable } from "./ZoneDock";
+import { OutsidePileButton } from "./OutsidePile";
+import { outsideAvailable } from "../dragMoves";
 import { UsableTray } from "./UsableTray";
 import { BattlePeek, toggleBattlePeek } from "./BattlePeek";
 import { passiveItems } from "../passives";
@@ -430,7 +432,8 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
           </div>
         </div>
         {/* 세로 화면은 한 줄에 패시브·얼티밋·루멘·브레이크·사이드 순으로 놓는다. */}
-        <Piles {...pileProps} zones={compact ? [...SINGLE_ZONES, ...PILE_ZONES] : PILE_ZONES} />
+        {/* 훈련장 배치 중에는 더미 줄 끝에 게임 바깥(OutsidePile)을 둔다. */}
+        <Piles {...pileProps} zones={compact ? [...SINGLE_ZONES, ...PILE_ZONES] : PILE_ZONES} outside />
       </div>
     </section>
   );
@@ -497,6 +500,7 @@ function Piles({
   zones,
   className,
   negated,
+  outside,
 }: {
   side: Side;
   player: PlayerState;
@@ -506,6 +510,8 @@ function Piles({
   className?: string;
   /** 매혹으로 특성이 무효인 동안 패시브 칸에 사슬을 건다 */
   negated?: boolean;
+  /** 훈련장 배치 중이면 끝에 게임 바깥 버튼을 붙인다 */
+  outside?: boolean;
 }) {
   const setOpenZone = usePlay((s) => s.setOpenZone);
   const pinnedPiles = usePlay((s) => s.pinnedPiles);
@@ -517,8 +523,12 @@ function Piles({
   const picks = usePlay((s) => s.decisionPicks);
   const candidates = useMemo(() => (envelope ? decisionCandidates(envelope) : null), [envelope]);
   const staged = useMemo(() => stagedIds(envelope, picks), [envelope, picks]);
+  const showOutside = !!outside && !!envelope && outsideAvailable(envelope);
   return (
-    <div className={`piles ${className ?? ""}`} style={{ "--pile-count": zones.length } as CSSProperties}>
+    <div
+      className={`piles ${className ?? ""}`}
+      style={{ "--pile-count": zones.length + (showOutside ? 1 : 0) } as CSSProperties}
+    >
       {zones.map((zone) => {
         const cards = player.zones[zone];
         // 거미처럼 무한히 쌓이는 토큰은 초상의 플레이어 상태에 개수로 보이므로 더미 장 수에서 뺀다.
@@ -577,6 +587,7 @@ function Piles({
           </button>
         );
       })}
+      {showOutside && envelope && <OutsidePileButton envelope={envelope} side={side} />}
     </div>
   );
 }

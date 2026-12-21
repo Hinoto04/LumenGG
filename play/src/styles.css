@@ -3066,6 +3066,11 @@ button.prep-tile-name {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
+  /* 훈련장 배치: 게임 바깥(OutsidePile)까지 한 줄에 둔다(줄을 넘기면 상대 쪽은 훈련장 도구에 가린다). */
+  .piles:has(> .pile-outside) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
   .pile {
     min-width: 0;
   }
@@ -3291,6 +3296,23 @@ button.prep-tile-name {
   margin: auto;
   font-size: 0.8em;
   color: var(--muted, #b8b0a4);
+}
+
+/* 훈련장의 게임 바깥 패널(OutsidePile): 검색 입력란. 카드가 많아 패널 안에서 스크롤한다. */
+.zone-dock-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.35em 0.55em;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.18));
+  border-radius: 0.45em;
+  background: rgba(0, 0, 0, 0.35);
+  color: inherit;
+  font: inherit;
+  font-size: 0.8em;
+}
+
+.pile-outside .pile-thumb {
+  border-style: dashed;
 }
 
 .zone-dock-tab {
@@ -5266,6 +5288,11 @@ body.play-lobby-page #root.play-embedded {
   .piles {
     grid-template-columns: repeat(3, auto);
     gap: 0.35em 0.5em;
+  }
+
+  /* 게임 바깥이 붙어도 3열 2줄(위의 한 줄 배치보다 우선) */
+  .piles:has(> .pile-outside) {
+    grid-template-columns: repeat(3, auto);
   }
 
   .pile-label {

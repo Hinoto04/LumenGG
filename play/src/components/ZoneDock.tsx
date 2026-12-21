@@ -9,6 +9,8 @@ import { useCardHandlers } from "./Board";
 import { decisionCandidates, movesOnBoard, optionForCard } from "./Decision";
 import { t, cardCount } from "../i18n";
 import { isManual, isPractice } from "../net/live";
+import { OUTSIDE_ZONE, outsideAvailable, type DropZone } from "../dragMoves";
+import { OutsideDockSection } from "./OutsidePile";
 import { setDockPresent, usePanels } from "./PanelToggle";
 
 /** 장 수만 보이는 더미 */
@@ -27,7 +29,8 @@ const MAX_DRAG_DOCKS = 2;
 
 interface DockZone {
   owner: Side;
-  zone: ZoneName;
+  /** 훈련장의 게임 바깥(OUTSIDE_ZONE)은 펼쳐 둔 패널로만 온다 */
+  zone: DropZone;
   role: "from" | "to";
   /** 수동 모드에서 더미를 눌러 펼쳐 둔 패널(× 로 닫는다) */
   pinned?: boolean;
@@ -72,12 +75,14 @@ export function ZoneDock({
 
   const zones = useMemo(() => {
     const found = new Map<string, DockZone>();
-    const add = (owner: Side, zone: ZoneName, role: DockZone["role"], pinned = false) => {
-      if (DOCK_ZONES.has(zone) && !found.has(`${owner}:${zone}`)) found.set(`${owner}:${zone}`, { owner, zone, role, pinned });
+    const add = (owner: Side, zone: DropZone, role: DockZone["role"], pinned = false) => {
+      if (DOCK_ZONES.has(zone as ZoneName) && !found.has(`${owner}:${zone}`)) found.set(`${owner}:${zone}`, { owner, zone, role, pinned });
     };
     for (const key of pinnedPiles) {
-      const [owner, zone] = key.split(":") as [Side, ZoneName];
-      if (pileMovable(envelope, owner, zone)) add(owner, zone, "from", true);
+      const [owner, zone] = key.split(":") as [Side, DropZone];
+      if (zone === OUTSIDE_ZONE) {
+        if (outsideAvailable(envelope)) found.set(key, { owner, zone, role: "from", pinned: true });
+      } else if (pileMovable(envelope, owner, zone)) add(owner, zone, "from", true);
     }
     for (const option of decision?.options ?? []) {
       const card = option.ui.card!;
@@ -91,7 +96,7 @@ export function ZoneDock({
       for (const ref of action.ui.cards) if (ref.owner === actionSeat(envelope, action) && ref.zone !== "ultimate") add(ref.owner, ref.zone, "from");
     }
     if (drag?.active) {
-      const piles = drag.targets.filter((target) => DOCK_ZONES.has(target.zone));
+      const piles = drag.targets.filter((target) => DOCK_ZONES.has(target.zone as ZoneName));
       if (piles.length <= MAX_DRAG_DOCKS) piles.forEach((target) => add(target.owner, target.zone, "to"));
     }
     return [...found.values()];
@@ -104,8 +109,9 @@ export function ZoneDock({
   }, [present]);
   useEffect(() => () => setDockPresent(false), []);
 
+  const label = (zone: DropZone) => (zone === OUTSIDE_ZONE ? t("게임 바깥") : ZONE_LABELS[zone]);
   const title = (zone: DockZone) =>
-    zone.owner === me ? t("내 {zone}", { zone: ZONE_LABELS[zone.zone] }) : t("상대 {zone}", { zone: ZONE_LABELS[zone.zone] });
+    zone.owner === me ? t("내 {zone}", { zone: label(zone.zone) }) : t("상대 {zone}", { zone: label(zone.zone) });
 
   return (
     <AnimatePresence>
@@ -140,16 +146,20 @@ export function ZoneDock({
               {t("가리기")}
             </button>
           </header>
-          {zones.map((zone) => (
-            <DockSection
-              key={`${zone.owner}:${zone.zone}`}
-              zone={zone}
-              title={title(zone)}
-              envelope={envelope}
-              actions={actions}
-              onAction={onAction}
-            />
-          ))}
+          {zones.map((zone) =>
+            zone.zone === OUTSIDE_ZONE ? (
+              <OutsideDockSection key={`${zone.owner}:${zone.zone}`} envelope={envelope} side={zone.owner} title={title(zone)} />
+            ) : (
+              <DockSection
+                key={`${zone.owner}:${zone.zone}`}
+                zone={zone as DockZone & { zone: ZoneName }}
+                title={title(zone)}
+                envelope={envelope}
+                actions={actions}
+                onAction={onAction}
+              />
+            ),
+          )}
         </motion.aside>
       )}
     </AnimatePresence>
@@ -163,7 +173,7 @@ function DockSection({
   actions,
   onAction,
 }: {
-  zone: DockZone;
+  zone: DockZone & { zone: ZoneName };
   title: string;
   envelope: PlayEnvelope;
   actions: ActionIndex;

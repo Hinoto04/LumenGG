@@ -32,7 +32,8 @@ interface PlayStore {
   setDockHidden: (hidden: boolean) => void;
   /** 수동 모드·훈련장: 더미를 눌러 펼쳐 둔 패널("p1:side" 꼴). 카드를 끌어 다른 영역으로 옮긴다. */
   pinnedPiles: string[];
-  togglePinnedPile: (owner: Side, zone: ZoneName) => void;
+  /** 훈련장의 게임 바깥("outside")도 펼쳐 둘 수 있다(OutsidePile) */
+  togglePinnedPile: (owner: Side, zone: ZoneName | "outside") => void;
   /** 끌고 있는 카드의 계획. active는 출발 영역 밖으로 나가 마스크를 보이는 중 */
   drag: (DragPlan & { active: boolean }) | null;
   setDrag: (drag: (DragPlan & { active: boolean }) | null) => void;

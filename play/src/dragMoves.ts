@@ -8,8 +8,8 @@ import {
   toggleDecisionPick,
 } from "./components/Decision";
 import { ZONE_LABELS } from "./labels";
-import { isManual, isPractice, sendManual, submitAction } from "./net/live";
-import type { BoardCard, CardRef, LegalAction, PlayEnvelope, Side, VisibleCard, ZoneName } from "./protocol";
+import { isManual, isPractice, sendManual, sendPractice, submitAction } from "./net/live";
+import type { BoardCard, CardRef, LegalAction, OutsideCard, PlayEnvelope, Side, VisibleCard, ZoneName } from "./protocol";
 import { actionSeat, cardActions, indexActions, perspective, usePlay } from "./store";
 import { t } from "./i18n";
 
@@ -22,9 +22,16 @@ import { t } from "./i18n";
  * 놓으면 그 B로 옮기는 행동을 실행한다. 같은 B로 가는 행동이 여럿이면 카드를 선택해 고르게 한다.
  */
 
+/**
+ * 훈련장의 게임 바깥(서버 document.practice.outside). 엔진의 영역이 아니라서 ZoneName에는 없고,
+ * 끌어 놓기에서만 영역처럼 쓴다. 꺼내기는 practice_take, 되돌리기는 practice_put_back.
+ */
+export const OUTSIDE_ZONE = "outside";
+export type DropZone = ZoneName | typeof OUTSIDE_ZONE;
+
 export interface ZoneRef {
   owner: Side;
-  zone: ZoneName;
+  zone: DropZone;
 }
 
 export interface DropTarget extends ZoneRef {
@@ -65,12 +72,44 @@ const DROP_LABELS: Partial<Record<ZoneName, string>> = {
   ultimate: t("얼티밋 존"),
 };
 
+function zoneLabel(zone: DropZone, long: boolean): string {
+  if (zone === OUTSIDE_ZONE) return t("게임 바깥");
+  return (long ? DROP_LABELS[zone] : undefined) ?? ZONE_LABELS[zone];
+}
+
 function shortLabel(target: ZoneRef, me: Side): string {
-  return target.owner === me ? ZONE_LABELS[target.zone] : t("상대 {zone}", { zone: ZONE_LABELS[target.zone] });
+  return target.owner === me ? zoneLabel(target.zone, false) : t("상대 {zone}", { zone: zoneLabel(target.zone, false) });
 }
 
 function targetLabel(target: ZoneRef, me: Side): string {
-  return target.owner === me ? DROP_LABELS[target.zone] ?? ZONE_LABELS[target.zone] : t("상대 {zone}", { zone: DROP_LABELS[target.zone] ?? ZONE_LABELS[target.zone] });
+  return target.owner === me ? zoneLabel(target.zone, true) : t("상대 {zone}", { zone: zoneLabel(target.zone, true) });
+}
+
+/** 훈련장 배치 중이고 게임 바깥이 있다(이 기능 전에 만든 훈련장에는 없다). */
+export function outsideAvailable(envelope: PlayEnvelope): boolean {
+  return (
+    isPractice(envelope) &&
+    isManual(envelope) &&
+    !!envelope.can_control &&
+    envelope.practice?.stage === "arrange" &&
+    !!envelope.practice.outside
+  );
+}
+
+/** 게임 바깥 카드 끌기: 그 카드 주인의 모든 영역에 한 장을 꺼낸다(상대 영역으로는 꺼내지 않는다). */
+export function outsidePlan(envelope: PlayEnvelope, owner: Side, card: OutsideCard, index: number): DragPlan | null {
+  if (!outsideAvailable(envelope)) return null;
+  const { me } = perspective(envelope);
+  const targets = MANUAL_ZONES.map((zone) => {
+    const target = { owner, zone };
+    return {
+      ...target,
+      label: targetLabel(target, me),
+      shortLabel: shortLabel(target, me),
+      run: () => sendPractice({ type: "practice_take", card_instance_id: String(card.instance_id), to_zone: zone }),
+    };
+  });
+  return { card: { owner, zone: OUTSIDE_ZONE, index }, sources: [{ owner, zone: OUTSIDE_ZONE }], targets };
 }
 
 const MANUAL_ZONES: ZoneName[] = ["battle", "hand", "list", "side", "lumen", "break", "ultimate"];
@@ -143,10 +182,21 @@ function targetsFor(
     const move = (target: ZoneRef) => () =>
       sendManual("move_card", { card_instance_id: (card as VisibleCard).instance_id, to_zone: target.zone, to_player: target.owner });
     const opp: Side = side === "p1" ? "p2" : "p1";
-    return [
+    const targets: DropTarget[] = [
       ...MANUAL_ZONES.filter((zone) => zone !== ref.zone || ref.owner !== side).map((zone) => ({ owner: side, zone })),
       ...MANUAL_CROSS.map((zone) => ({ owner: opp, zone })),
     ].map((target) => ({ ...target, label: targetLabel(target, me), shortLabel: shortLabel(target, me), run: move(target) }));
+    if (outsideAvailable(envelope)) {
+      // 훈련장: 카드 주인의 게임 바깥으로 되돌린다.
+      const target = { owner: side, zone: OUTSIDE_ZONE } as const;
+      targets.push({
+        ...target,
+        label: targetLabel(target, me),
+        shortLabel: shortLabel(target, me),
+        run: () => sendPractice({ type: "practice_put_back", card_instance_id: String((card as VisibleCard).instance_id) }),
+      });
+    }
+    return targets;
   }
 
   // 자동 판정: 이 카드의 행동들
