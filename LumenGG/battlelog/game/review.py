@@ -109789,7 +109789,22 @@ def _run_rfs_at_001_hit_scenario(
             'source_card': copy.deepcopy(matching_card),
         })
         matching_damage = engine.card_stat(matching_card, 'damage', owner)
+    # 같은 턴 두 번째로 캐치하는 귀섬도 데미지+100을 받는다.
+    second_card = next((
+        engine._find_card(card['instance_id']) for card in candidates
+        if matching_card and card['instance_id'] != matching_card['instance_id']
+    ), None)
+    second_matching_damage = None
+    if second_card:
+        if engine.engine_state.get('scheduled'):
+            engine._fire('catch', {
+                'controller': owner,
+                'source_card_instance_id': second_card['instance_id'],
+                'source_card': copy.deepcopy(second_card),
+            })
+        second_matching_damage = engine.card_stat(second_card, 'damage', owner)
     return {
+        'second_matching_damage': second_matching_damage,
         'decision_kinds': [item['kind'] for item in trace],
         'choice_option_ids': (
             trace[0]['option_ids'] if trace else []
@@ -109964,7 +109979,7 @@ def _review_rfs_at_001_definition(definition, card_snapshot, extra_root):
                     'event': 'catch', 'controller': 'self',
                     'where_event_card': {'code': 'RFS-AT-002'},
                 },
-                'duration': 'turn',
+                'duration': 'turn', 'repeat': True,
                 'effect': {
                     'op': 'modify_stat',
                     'player': {'controller': True},
@@ -110148,12 +110163,17 @@ def _review_rfs_at_001_definition(definition, card_snapshot, extra_root):
                 and first['scheduled_after_opponent'] == (
                     1 if should_resolve else 0
                 )
+                # 이번 턴 캐치하는 모든 귀섬에 적용하므로 캐치 뒤에도 남는다.
                 and first['scheduled_after_matching'] == (
-                    1 if should_resolve and not first['candidate_ids'] else 0
+                    1 if should_resolve else 0
                 )
                 and first['matching_damage'] == (
                     (200 if should_resolve else 100)
                     if first['candidate_ids'] else None
+                )
+                and first['second_matching_damage'] == (
+                    (200 if should_resolve else 100)
+                    if len(first['candidate_ids']) >= 2 else None
                 )
                 and first['move_ignored'] is bool(
                     kwargs.get('protect_after_choice')

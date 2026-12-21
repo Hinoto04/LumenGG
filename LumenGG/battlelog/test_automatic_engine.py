@@ -22794,7 +22794,9 @@ class AutomaticEngineTests(SimpleTestCase):
         five = hit['owner-p1-hit-selects-five-of-six']
         self.assertEqual((len(five['moved_ids']), five['choice_range']), (5, (0, 5)))
         self.assertEqual(five['matching_damage'], 200)
-        self.assertEqual(five['scheduled_after_matching'], 0)
+        # 이번 턴 캐치하는 모든 귀섬: 두 번째 귀섬도 +100, 예약은 턴 끝까지 남는다.
+        self.assertEqual(five['second_matching_damage'], 200)
+        self.assertEqual(five['scheduled_after_matching'], 1)
         counter = hit['owner-p2-counter-selects-second']
         self.assertIn(counter['candidate_ids'][1], counter['moved_ids'])
         # Q-AUTO-034: 0장을 골라도(사이드 덱에 귀섬이 없어도) 데미지+100을 예약한다.

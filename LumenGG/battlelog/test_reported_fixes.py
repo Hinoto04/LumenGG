@@ -5829,3 +5829,49 @@ class SafetyDistanceReadyExemptionTests(SimpleTestCase):
         effect.pop('except_use_contexts')
         engine, card = self.make_engine(effect)
         self.assertFalse(engine._card_use_allowed(card, 'p2', 'ready'))
+
+
+class MuyeongchamEveryGuisumBonusTests(SimpleTestCase):
+    """극검 -무영참-(RFS-AT-001) ① "이번 턴 캐치하는 귀섬의 데미지+100"은 이번 턴 캐치하는
+    모든 귀섬에 적용한다. 예약이 첫 캐치에서 소모돼 두 번째 귀섬은 +100을 받지 못했다
+    (리플레이 hYtf9AliAaMkz7fwrnjyjm84vVkfvfkh)."""
+
+    TEXT = (
+        '이 기술은 [[state:blue_flame]]상태일 경우에만 사용할 수 있다.\n'
+        '이 기술로는 캐치할 수 없다.\n'
+        '①히트 및 카운터 시, 사이드 덱에서 [[card:RFS-AT-002]]을 5장까지 루멘 존에 배치할 수 있다.\n'
+        '그 후, 이번 턴 캐치하는 [[card:RFS-AT-002]]의 데미지+100\n'
+        '②배틀 페이즈 종료 시, 이 기술을 브레이크한다.\n'
+        '그 후, 사이드 덱의 [[card:RFS-AT-002]]을 3장까지 루멘 존에 배치할 수 있다.'
+    )
+
+    def test_second_guisum_caught_this_turn_also_gets_bonus(self):
+        from .game.drafts import build_effect_draft
+
+        definition = build_effect_draft('RFS-AT-001', self.TEXT)
+        hit = next(a for a in definition['abilities'] if a['id'] == 'rfs-at-001-n1')
+        schedule = hit['effects'][0]['then'][1]
+        self.assertEqual(schedule['op'], 'schedule')
+        self.assertIs(schedule.get('repeat'), True)
+
+        first = attack('guisum-1', 'p1', code='RFS-AT-002', frame=1, damage=100)
+        second = attack('guisum-2', 'p1', code='RFS-AT-002', frame=1, damage=100)
+        state = base_state([], [])
+        state['players']['p1']['zones']['lumen'] = [first, second]
+        engine = AutomaticGameEngine.initialize(
+            state, ruleset(first), seed='muyeongcham-every-guisum', run_startup=False,
+        )
+        engine.resolver.continue_effects([schedule], {
+            'controller': 'p1', 'opponent': 'p2', 'source_card_instance_id': 'muyeongcham',
+        })
+        for card in (first, second):
+            live = engine._find_card(card['instance_id'])
+            engine._fire('catch', {
+                'controller': 'p1',
+                'source_card_instance_id': live['instance_id'],
+                'source_card': copy.deepcopy(live),
+            })
+            self.assertEqual(engine.card_stat(live, 'damage', 'p1'), 200, card['instance_id'])
+        self.assertEqual(len(engine.engine_state.get('scheduled') or []), 1)
+        engine._expire_modifiers('turn')
+        self.assertEqual(engine.engine_state.get('scheduled') or [], [])

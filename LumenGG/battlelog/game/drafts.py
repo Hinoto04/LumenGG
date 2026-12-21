@@ -11270,6 +11270,9 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                                 'where_event_card': {'code': 'RFS-AT-002'},
                             },
                             'duration': 'turn',
+                            # "이번 턴 캐치하는 귀섬"은 이번 턴 캐치하는 모든 귀섬이다.
+                            # 첫 캐치에서 소모하지 않고 턴 끝까지 반복한다.
+                            'repeat': True,
                             'effect': {
                                 'op': 'modify_stat',
                                 'player': {'controller': True},
