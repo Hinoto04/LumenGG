@@ -504,7 +504,12 @@ export interface PracticeView {
   start_issues: string[];
   /** 판정 직전 배치로 되돌릴 수 있다 */
   has_arrangement: boolean;
+  /** 게임 바깥: 그 캐릭터가 쓸 수 있는 카드를 같은 카드끼리 묶은 목록(count장 남음). 예전 훈련장은 null */
+  outside?: Record<Side, OutsideCard[]> | null;
 }
+
+/** 게임 바깥의 카드 묶음. instance_id는 다음에 꺼낼 카드 */
+export type OutsideCard = VisibleCard & { count: number };
 
 /** 튜토리얼 안내가 가리키는 곳 */
 export type TutorialFocus =
@@ -567,7 +572,11 @@ export type ClientMessage =
   /** 훈련장: 배치에서 자동 판정 시작 */
   | { type: "practice_start"; request_id?: string; payload: { priority_player: Side } }
   /** 훈련장: 판정에서 배치로(restore면 판정 직전 배치로) */
-  | { type: "practice_arrange"; request_id?: string; payload: { restore: boolean } };
+  | { type: "practice_arrange"; request_id?: string; payload: { restore: boolean } }
+  /** 훈련장 배치: 게임 바깥의 카드를 영역에 꺼낸다 */
+  | { type: "practice_take"; request_id?: string; payload: { card_instance_id: string; to_zone: ZoneName } }
+  /** 훈련장 배치: 영역의 카드를 게임 바깥으로 되돌린다 */
+  | { type: "practice_put_back"; request_id?: string; payload: { card_instance_id: string } };
 
 export type ErrorCode = "stale_state" | "illegal_action" | "automatic_fallback";
 
@@ -580,7 +589,7 @@ export type ServerMessage =
   | { type: "log_events"; events: GameEvent[]; event_count: number; reset?: boolean; [extra: string]: unknown }
   | { type: "command_ack"; request_id?: string; ok: true }
   | { type: "action_ack"; request_id?: string; ok: true }
-  | { type: "practice_start_ack" | "practice_arrange_ack"; request_id?: string; ok: true }
+  | { type: "practice_start_ack" | "practice_arrange_ack" | "practice_take_ack" | "practice_put_back_ack"; request_id?: string; ok: true }
   | {
       type: "error";
       request_id?: string | null;

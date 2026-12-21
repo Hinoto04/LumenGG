@@ -623,7 +623,7 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
 - 만들기: `POST /battlelog/play/api/new/` `{opponent: "practice", p1_deck, p2_deck}`(로그인 필요, 두 덱 모두 볼 수 있어야 한다).
   수동 모드 세션이 만들어지고 덱 준비는 기본 배치로 건너뛴다. 양쪽 자리 계정이 모두 만든 사람이고, 응답에는 p1 자리만 있다.
 - 훈련장 자리는 모든 카드를 공개로 본다(카드 공개 운영자와 같은 시점). envelope에 `practice`가 붙는다(필드 추가):
-  `{enabled, stage: "arrange"|"battle", can_start, start_issues: [..], has_arrangement}`. 다른 대전은 `null`이다.
+  `{enabled, stage: "arrange"|"battle", can_start, start_issues: [..], has_arrangement, outside}`. 다른 대전은 `null`이다.
 - 배치(`stage: "arrange"`): 수동 모드 행동(`move_card`, `hp`, `fp` …)으로 양쪽 카드의 영역·HP·FP를 정한다. 수동 행동은 원래
   어느 자리에서든 양쪽 카드를 옮길 수 있다. 화면은 상대 카드 끌어 옮기기와 "카드 배치" 표(카드마다 영역 선택)를 연다.
 - 판정 시작: WebSocket `{type: "practice_start", payload: {priority_player}}` → `practice_start_ack`. 양쪽 배틀 존에 세트 카드가
@@ -635,6 +635,15 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
   `action_id`도 같을 수 있으므로 클라이언트는 `seat`와 함께 구분한다. 화면은 상대 자리의 행동·선택 이름 앞에 "상대 ·"를 붙인다.
 - 배치로: `{type: "practice_arrange", payload: {restore}}` → `practice_arrange_ack`. `restore: false`는 지금 상태 그대로,
   `true`는 판정 직전 배치로 수동 모드에 돌아간다. 이벤트 순번(seq)은 이어진다.
+- 게임 바깥: 만들 때 양쪽 캐릭터가 덱에 넣을 수 있는 카드(자기 캐릭터·중립의 공격·수비·특수 기술과 얼티밋, 규칙 릴리스에 있는 것만,
+  특성 제외)를 같은 이름 제한 장수만큼(얼티밋은 1장) `document.practice.outside[side]`에 만들어 둔다. 인스턴스 id는 `<side>-outside-<n>`.
+  다른 캐릭터 기술을 들여오는 특성(키메라 등)의 타 캐릭터 카드는 넣지 않는다. 엔진의 영역이 아니므로 판정에는 끼지 않는다.
+  envelope `practice.outside`는 `{p1: [..], p2: [..]}`로 같은 카드끼리 묶은 카드(`count`장 남음, `instance_id`는 다음에 꺼낼 카드)이고,
+  이 기능 전에 만든 훈련장은 `null`이다.
+  배치 중에만 `{type: "practice_take", payload: {card_instance_id, to_zone}}`로 한 장을 그 카드 주인의 영역(캐릭터·패시브 제외)에 꺼내고,
+  `{type: "practice_put_back", payload: {card_instance_id}}`로 영역의 카드(덱에 있던 카드 포함)를 게임 바깥에 되돌린다(`*_ack`).
+  수동 모드 상태는 `initial_state`에 이벤트를 다시 적용한 결과이므로, 이때 지금 상태를 새 기준점으로 삼는다(그 전 수동 행동은 되돌릴 수 없다).
+  판정 직전 배치로 돌아가면 게임 바깥도 그때(`practice.arrangement_outside`)로 돌아간다.
 
 ## 픽스처
 

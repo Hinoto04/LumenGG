@@ -322,7 +322,7 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
                     broadcast_simulator_session(session)
             return
 
-        if message_type in {'practice_start', 'practice_arrange'}:
+        if message_type in {'practice_start', 'practice_arrange', 'practice_take', 'practice_put_back'}:
             self.handle_practice(message_type, content, request_id)
             return
 
@@ -392,8 +392,11 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
             kick_ai(session)
 
     def handle_practice(self, message_type, content, request_id):
-        """훈련장: 배치에서 자동 판정 시작(practice_start), 판정에서 배치로 돌아가기(practice_arrange)."""
-        from .play_practice import return_to_arrangement, start_practice_battle
+        """훈련장: 배치에서 자동 판정 시작(practice_start), 판정에서 배치로 돌아가기(practice_arrange),
+        게임 바깥에서 카드 꺼내기(practice_take)·되돌리기(practice_put_back)."""
+        from .play_practice import (
+            put_back_outside_card, return_to_arrangement, start_practice_battle, take_outside_card,
+        )
 
         body = dict(content.get('payload') or {})
         try:
@@ -402,6 +405,17 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
                 session = start_practice_battle(
                     session, self.seat, self.seat_token,
                     priority_player=str(body.get('priority_player') or 'p1'),
+                )
+            elif message_type == 'practice_take':
+                session = take_outside_card(
+                    session, self.seat, self.seat_token,
+                    card_instance_id=str(body.get('card_instance_id') or ''),
+                    to_zone=str(body.get('to_zone') or ''),
+                )
+            elif message_type == 'practice_put_back':
+                session = put_back_outside_card(
+                    session, self.seat, self.seat_token,
+                    card_instance_id=str(body.get('card_instance_id') or ''),
                 )
             else:
                 session = return_to_arrangement(

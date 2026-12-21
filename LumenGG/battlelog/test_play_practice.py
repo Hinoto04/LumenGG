@@ -10,7 +10,9 @@ from django.urls import reverse
 from .game.catalog import _json_hash
 from .automatic_services import _cached_ruleset, perform_automatic_command
 from .models import LumenSimulatorSession, RulesetRelease
-from .play_practice import return_to_arrangement, start_practice_battle
+from .play_practice import (
+    put_back_outside_card, return_to_arrangement, start_practice_battle, take_outside_card,
+)
 from .play_protocol import validate_play_envelope
 from .simulator_services import perform_simulator_action, serialize_simulator_session
 from . import test_automatic_engine as engine_tests
@@ -195,6 +197,73 @@ class PracticeTests(TestCase):
         # 되돌린 배치로 다시 판정할 수 있다.
         session = start_practice_battle(session, 'p1', session.player1_token)
         self.assertEqual(session.mode, LumenSimulatorSession.MODE_AUTOMATIC)
+
+    def test_outside_holds_every_usable_card_up_to_its_limit(self):
+        from card.models import Card
+        from deck.game_validation import NEUTRAL_CHARACTER_ID
+
+        session, _ = self.create()
+        outside = session.document['practice']['outside']
+        released = session.ruleset_release.snapshot['cards']
+        for side, deck in zip(('p1', 'p2'), self.decks):
+            codes = {card['code'] for card in outside[side]}
+            self.assertTrue(codes)
+            # 덱에 넣을 수 있는 카드(자기 캐릭터·중립, 릴리스에 있는 것)만 들어 있다.
+            allowed = set(Card.objects.filter(
+                character_id__in=[deck.character_id, NEUTRAL_CHARACTER_ID],
+            ).values_list('code', flat=True))
+            self.assertTrue(codes <= allowed & set(released))
+            self.assertFalse(any(card['type'] == '특성' for card in outside[side]))
+            ultimates = set(Card.objects.filter(
+                character_id=deck.character_id, ultimate=True, code__in=list(released),
+            ).values_list('name', flat=True))
+            self.assertEqual(ultimates, {card['name'] for card in outside[side] if card['ultimate']})
+            self.assertEqual(len({card['instance_id'] for card in outside[side]}), len(outside[side]))
+            # 덱에 넣은 카드는 같은 이름 제한 장수만큼 미리 들어 있다.
+            for entry in deck.cids.select_related('card'):
+                if entry.card.code in released and not entry.card.ultimate:
+                    pooled = sum(1 for card in outside[side] if card['code'] == entry.card.code)
+                    self.assertGreaterEqual(pooled, int(entry.count))
+        groups = self.envelope(session)['practice']['outside']['p1']
+        self.assertEqual(sum(group['count'] for group in groups), len(outside['p1']))
+
+    def test_take_card_from_outside_and_put_it_back(self):
+        session, _ = self.create()
+        pool = session.document['practice']['outside']['p2']
+        card = next(card for card in pool if '공격' in str(card.get('type')))
+        size = len(pool)
+        with self.assertRaises(PermissionDenied):
+            take_outside_card(session, 'p1', 'wrong', card_instance_id=card['instance_id'], to_zone='battle')
+        with self.assertRaisesMessage(ValueError, '영역이 올바르지'):
+            take_outside_card(session, 'p1', session.player1_token, card_instance_id=card['instance_id'], to_zone='passive')
+        session = take_outside_card(
+            session, 'p1', session.player1_token, card_instance_id=card['instance_id'], to_zone='battle',
+        )
+        battle = session.document['state']['players']['p2']['zones']['battle']
+        self.assertIn(card['instance_id'], [item['instance_id'] for item in battle])
+        self.assertEqual(len(session.document['practice']['outside']['p2']), size - 1)
+        # 수동 모드의 되돌리기(initial_state + events)와 어긋나지 않는다.
+        self.assertEqual(session.document['events'], [])
+        self.assertEqual(session.document['initial_state'], session.document['state'])
+
+        # 꺼낸 카드로 판정을 시작하고, 판정 전 배치로 돌아가면 게임 바깥도 그때로 돌아간다.
+        p1_attack = next(
+            item for item in session.document['state']['players']['p1']['zones']['hand']
+            if '공격' in str(item.get('type'))
+        )
+        self.move(session, p1_attack['instance_id'], 'battle')
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        with self.assertRaisesMessage(ValueError, '배치 중에만'):
+            take_outside_card(session, 'p1', session.player1_token, card_instance_id=pool[-1]['instance_id'], to_zone='hand')
+        session = return_to_arrangement(session, 'p1', session.player1_token, restore=True)
+        session = put_back_outside_card(session, 'p1', session.player1_token, card_instance_id=card['instance_id'])
+        self.assertEqual(len(session.document['practice']['outside']['p2']), size)
+        session = return_to_arrangement(session, 'p1', session.player1_token, restore=True)
+        self.assertEqual(len(session.document['practice']['outside']['p2']), size - 1)
+        self.assertIn(
+            card['instance_id'],
+            [item['instance_id'] for item in session.document['state']['players']['p2']['zones']['battle']],
+        )
 
     def test_practice_is_not_recorded_or_listed_as_an_active_game(self):
         from .play_active import active_games

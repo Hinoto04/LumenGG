@@ -7482,6 +7482,16 @@ a.record-row:focus-visible {
   color: var(--accent);
 }
 
+/* 게임 바깥: 그 캐릭터가 쓸 수 있는 카드 전체. 다른 영역과 구분되게 점선으로 띄운다. */
+.practice-outside {
+  margin-top: 0.6em;
+  border-top-style: dashed;
+}
+
+.practice-count {
+  color: var(--muted);
+}
+
 .practice-row {
   display: flex;
   gap: 0.5em;

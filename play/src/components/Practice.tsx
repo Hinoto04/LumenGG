@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useCardView } from "../catalog";
 import { ZONE_LABELS } from "../labels";
 import { sendManual, sendPractice, useLive } from "../net/live";
-import type { BoardCard, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
+import type { BoardCard, OutsideCard, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { t } from "../i18n";
 
@@ -16,6 +16,8 @@ import { t } from "../i18n";
 
 /** 배치할 수 있는 영역(캐릭터·패시브 존은 옮기지 않는다) */
 const ARRANGE_ZONES: ZoneName[] = ["hand", "battle", "side", "list", "lumen", "break", "ultimate"];
+/** 영역 선택 상자에서 게임 바깥을 뜻하는 값 */
+const OUTSIDE = "outside";
 
 function sideName(envelope: PlayEnvelope, side: Side): string {
   const { me } = perspective(envelope);
@@ -111,6 +113,9 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
               </button>
             </header>
             <p className="muted">{t("카드마다 놓을 영역을 고르세요. 양쪽 배틀 존에 기술이 1장씩 있으면 자동 판정을 시작할 수 있습니다.")}</p>
+            {envelope.practice?.outside && (
+              <p className="muted">{t("게임 바깥에는 그 캐릭터가 쓸 수 있는 카드가 넣을 수 있는 장수만큼 있습니다. 영역을 고르면 한 장을 꺼냅니다.")}</p>
+            )}
             <div className="practice-columns">
               {[me, opp].map((side) => (
                 <section key={side} className="practice-side" aria-label={sideName(envelope, side)}>
@@ -123,11 +128,18 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
                           {ZONE_LABELS[zone]} <span className="muted">{cards.length}</span>
                         </h4>
                         {cards.map((card, index) => (
-                          <ArrangeRow key={card.hidden ? `${side}-${zone}-${index}` : String(card.instance_id)} card={card} side={side} zone={zone} />
+                          <ArrangeRow
+                            key={card.hidden ? `${side}-${zone}-${index}` : String(card.instance_id)}
+                            card={card}
+                            side={side}
+                            zone={zone}
+                            outside={!!envelope.practice?.outside}
+                          />
                         ))}
                       </div>
                     );
                   })}
+                  {envelope.practice?.outside && <OutsideZone cards={envelope.practice.outside[side] ?? []} side={side} />}
                 </section>
               ))}
             </div>
@@ -138,7 +150,58 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
   );
 }
 
-function ArrangeRow({ card, side, zone }: { card: BoardCard; side: Side; zone: ZoneName }) {
+/** 게임 바깥: 같은 카드끼리 묶어 남은 장수를 보이고, 영역을 고르면 한 장을 꺼낸다. */
+function OutsideZone({ cards, side }: { cards: OutsideCard[]; side: Side }) {
+  const total = cards.reduce((sum, card) => sum + (card.count || 0), 0);
+  return (
+    <div className="practice-zone practice-outside">
+      <h4>
+        {t("게임 바깥")} <span className="muted">{total}</span>
+      </h4>
+      {cards.map((card) => (
+        <OutsideRow key={String(card.card_id ?? card.instance_id)} card={card} side={side} />
+      ))}
+    </div>
+  );
+}
+
+function OutsideRow({ card, side }: { card: OutsideCard; side: Side }) {
+  const view = useCardView(card);
+  const name = String(view?.name ?? card.name ?? card.instance_id);
+  const type = view?.type ? String(view.type) : "";
+  return (
+    <div className="practice-row">
+      <button
+        type="button"
+        className="practice-card-name"
+        onClick={() => usePlay.setState({ peek: { card, ref: { owner: side, zone: "list", index: 0, instance_id: card.instance_id } } })}
+        title={t("카드 정보")}
+      >
+        {name}
+        {type && <span className="muted"> · {type}</span>}
+        <span className="practice-count"> ×{card.count}</span>
+      </button>
+      <select
+        aria-label={t("{card} 꺼내기", { card: name })}
+        value={OUTSIDE}
+        onChange={(event) =>
+          sendPractice({ type: "practice_take", card_instance_id: String(card.instance_id), to_zone: event.target.value as ZoneName })
+        }
+      >
+        <option value={OUTSIDE} disabled>
+          {t("꺼낼 영역")}
+        </option>
+        {ARRANGE_ZONES.map((target) => (
+          <option key={target} value={target}>
+            {ZONE_LABELS[target]}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function ArrangeRow({ card, side, zone, outside }: { card: BoardCard; side: Side; zone: ZoneName; outside: boolean }) {
   const view = useCardView(card);
   if (card.hidden) return null;
   const visible = card as VisibleCard;
@@ -159,7 +222,9 @@ function ArrangeRow({ card, side, zone }: { card: BoardCard; side: Side; zone: Z
         aria-label={t("{card} 영역", { card: name })}
         value={zone}
         onChange={(event) =>
-          sendManual("move_card", { card_instance_id: visible.instance_id, to_zone: event.target.value, to_player: side })
+          event.target.value === OUTSIDE
+            ? sendPractice({ type: "practice_put_back", card_instance_id: String(visible.instance_id) })
+            : sendManual("move_card", { card_instance_id: visible.instance_id, to_zone: event.target.value, to_player: side })
         }
       >
         {ARRANGE_ZONES.map((target) => (
@@ -167,6 +232,7 @@ function ArrangeRow({ card, side, zone }: { card: BoardCard; side: Side; zone: Z
             {ZONE_LABELS[target]}
           </option>
         ))}
+        {outside && <option value={OUTSIDE}>{t("게임 바깥")}</option>}
       </select>
     </div>
   );

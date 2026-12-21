@@ -10,6 +10,10 @@
 4. 판정 중(stage ``battle``): 한 자리의 화면이 양쪽 행동을 모두 받는다(``merge_practice_observation``).
    상대 쪽 행동은 ``seat``가 상대이고, 명령에 ``act_as``로 그 자리를 적어 보낸다.
 5. ``return_to_arrangement``: 지금 상태(또는 판정 직전 배치)로 수동 배치에 돌아간다.
+
+게임 바깥(``practice.outside``): 그 캐릭터가 덱에 넣을 수 있는 카드(규칙 릴리스에 있는 기술·얼티밋)를
+같은 이름 제한 장수만큼 미리 만들어 둔 영역이다. 배치 중에 ``take_outside_card``로 꺼내 원하는 영역에
+놓고, ``put_back_outside_card``로 되돌린다. 엔진의 영역이 아니라 훈련장 문서에 두므로 판정에는 끼지 않는다.
 """
 
 import copy
@@ -28,6 +32,8 @@ TECHNIQUE_LABELS = ('공격', '수비', '특수')
 SEAT_ONLY_ACTIONS = frozenset({
     'concede', 'pause_clock', 'resume_clock', 'request_rewind', 'answer_rewind',
 })
+# 게임 바깥에서 꺼낸 카드를 놓을 수 있는 영역(캐릭터·패시브 존 제외)
+OUTSIDE_TAKE_ZONES = ('hand', 'battle', 'side', 'list', 'lumen', 'break', 'ultimate')
 
 
 def practice_enabled(document):
@@ -85,6 +91,10 @@ def start_practice_session(user, *, player1_deck_id, player2_deck_id):
         'created_at': timezone.now().isoformat(),
         'arrangement': None,
     }
+    document['practice']['outside'] = {
+        side: build_outside_pool(Deck.objects.select_related('character', 'trait_card').get(pk=int(deck_id)), release.snapshot, side)
+        for side, deck_id in (('p1', player1_deck_id), ('p2', player2_deck_id))
+    }
     owner = _user_id(user)
     if owner:
         document['seat_users'] = {'p1': owner, 'p2': owner}
@@ -108,6 +118,134 @@ def _skip_preparation(session, document):
     updated['version'] = int(updated.get('version') or 1) + 1
     state = state_from_preparation(updated, {'p1': session.player1_name, 'p2': session.player2_name})
     document.update(initial_state=copy.deepcopy(state), state=state, events=[], preparation=updated)
+
+
+# ---------------------------------------------------------------------------
+# 게임 바깥
+
+
+def build_outside_pool(deck, ruleset, side):
+    """그 캐릭터가 덱에 넣을 수 있는 카드를 같은 이름 제한 장수만큼 만든다(얼티밋 포함, 특성 제외).
+
+    규칙 릴리스에 없는 카드는 자동 판정할 수 없으므로 넣지 않는다. 다른 캐릭터 기술을 들여오는
+    특성(키메라 등)의 타 캐릭터 카드는 넣지 않는다.
+    """
+    from card.models import Card
+    from deck.game_validation import (
+        NEUTRAL_CHARACTER_ID, _card_rule_payload, _card_same_name_limit,
+        _character_deck_rules, _is_attack, _is_defense, _is_special,
+    )
+
+    from .game.card_identity import is_passive_card
+    from .game.effects import card_matches
+    from .simulator_services import _card_payload
+
+    released = (ruleset or {}).get('cards') or {}
+    rules = _character_deck_rules(deck, ruleset)
+    same_name_limit = int(rules.get('same_name_limit', 1))
+    supplements = rules.get('supplements') or []
+    allowed = list(rules.get('allowed_character_ids') or [deck.character_id, NEUTRAL_CHARACTER_ID])
+    cards = Card.objects.filter(character_id__in=allowed).order_by('character_id', 'type', 'code')
+    pool, seen_names, index = [], set(), 0
+    # 자기 캐릭터 카드를 먼저, 중립 카드를 뒤에 둔다.
+    for card in sorted(cards, key=lambda item: item.character_id != deck.character_id):
+        if str(card.code or '') not in released or is_passive_card(card) or card.name in seen_names:
+            continue
+        payload = _card_rule_payload(card, ruleset)
+        non_technique_ok = any(
+            supplement.get('allow_non_technique') and card_matches(payload, supplement.get('where'))
+            for supplement in supplements
+        )
+        if not (card.ultimate or _is_attack(card) or _is_defense(card) or _is_special(card) or non_technique_ok):
+            continue
+        seen_names.add(card.name)
+        count = 1 if card.ultimate else _card_same_name_limit(
+            card, same_name_limit, ruleset=ruleset, supplements=supplements,
+        )
+        for _ in range(max(1, int(count))):
+            index += 1
+            pool.append(_card_payload(card, side, f'{side}-outside-{index}', face_up=True))
+    return pool
+
+
+def outside_groups(cards):
+    """화면용: 같은 카드끼리 묶어 남은 장수와 다음에 꺼낼 카드를 알려 준다."""
+    groups = {}
+    for card in cards or []:
+        key = str(card.get('card_id') or card.get('code') or card.get('instance_id'))
+        group = groups.get(key)
+        if group is None:
+            groups[key] = {**card, 'count': 1}
+        else:
+            group['count'] += 1
+    return list(groups.values())
+
+
+def _locked_arrangement(session, seat, token):
+    locked = LumenSimulatorSession.objects.select_for_update().get(pk=session.pk)
+    _require_practice_player(locked, seat, token)
+    if locked.mode != LumenSimulatorSession.MODE_MANUAL:
+        raise ValueError('게임 바깥 카드는 배치 중에만 옮길 수 있습니다. 배치로 돌아간 뒤 다시 시도해주세요.')
+    document = copy.deepcopy(locked.document or {})
+    outside = (document.get('practice') or {}).get('outside')
+    if not isinstance(outside, dict):
+        raise ValueError('이 훈련장에는 게임 바깥 영역이 없습니다. 새 훈련장을 열어주세요.')
+    return locked, document, outside
+
+
+def _save_arrangement(locked, document):
+    from .simulator_services import simulator_session_expires_at
+
+    # 수동 모드의 상태는 initial_state에 events를 다시 적용한 결과다(되돌리기). 게임 바깥 이동은
+    # 수동 이벤트가 아니므로 지금 상태를 새 기준점으로 삼는다. 그 전 행동은 되돌릴 수 없다.
+    document['archived_event_count'] = _total_events(document)
+    document['initial_state'] = copy.deepcopy(document.get('state') or {})
+    document['events'] = []
+    locked.document = document
+    locked.version += 1
+    locked.expires_at = simulator_session_expires_at()
+    locked.save(update_fields=['document', 'version', 'expires_at', 'updated_at'])
+    return locked
+
+
+def take_outside_card(session, seat, token, *, card_instance_id, to_zone):
+    """게임 바깥의 카드 한 장을 그 카드 주인의 ``to_zone``에 놓는다."""
+    if to_zone not in OUTSIDE_TAKE_ZONES:
+        raise ValueError('카드를 놓을 영역이 올바르지 않습니다.')
+    with transaction.atomic():
+        locked, document, outside = _locked_arrangement(session, seat, token)
+        for side in PRACTICE_SIDES:
+            cards = outside.get(side) or []
+            index = next((i for i, card in enumerate(cards) if card.get('instance_id') == card_instance_id), None)
+            if index is None:
+                continue
+            card = cards.pop(index)
+            card['face_up'] = True
+            card['hidden'] = False
+            document['state']['players'][side]['zones'].setdefault(to_zone, []).append(card)
+            return _save_arrangement(locked, document)
+        raise ValueError('게임 바깥에서 그 카드를 찾을 수 없습니다.')
+
+
+def put_back_outside_card(session, seat, token, *, card_instance_id):
+    """영역에 있는 카드를 게임 바깥으로 되돌린다(덱에 있던 카드도 넣을 수 있다)."""
+    with transaction.atomic():
+        locked, document, outside = _locked_arrangement(session, seat, token)
+        for side in PRACTICE_SIDES:
+            zones = (((document.get('state') or {}).get('players') or {}).get(side) or {}).get('zones') or {}
+            for zone in OUTSIDE_TAKE_ZONES:
+                cards = zones.get(zone) or []
+                index = next((i for i, card in enumerate(cards) if card.get('instance_id') == card_instance_id), None)
+                if index is None:
+                    continue
+                card = cards.pop(index)
+                for key in ('attached_to', 'attachments'):
+                    card.pop(key, None)
+                card['face_up'] = True
+                owner = card.get('owner') if card.get('owner') in PRACTICE_SIDES else side
+                outside.setdefault(owner, []).append(card)
+                return _save_arrangement(locked, document)
+        raise ValueError('되돌릴 카드를 찾을 수 없습니다.')
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +287,11 @@ def practice_view(session, document, role):
         'can_start': stage == STAGE_ARRANGE and not issues,
         'start_issues': issues,
         'has_arrangement': bool(practice.get('arrangement')),
+        # 게임 바깥: 같은 카드끼리 묶은 목록. 예전 훈련장에는 없다(null).
+        'outside': (
+            {side: outside_groups(cards) for side, cards in practice['outside'].items()}
+            if isinstance(practice.get('outside'), dict) else None
+        ),
     }
 
 
@@ -249,7 +392,10 @@ def start_practice_battle(session, seat, token, *, priority_player='p1'):
             if key in document:
                 initialized[key] = document[key]
         practice = initialized.setdefault('practice', {'enabled': True})
-        practice.update(stage=STAGE_BATTLE, arrangement=arrangement, priority_player=priority_player)
+        practice.update(
+            stage=STAGE_BATTLE, arrangement=arrangement, priority_player=priority_player,
+            arrangement_outside=copy.deepcopy(practice.get('outside')),
+        )
         locked.document = initialized
         locked.mode = LumenSimulatorSession.MODE_AUTOMATIC
         locked.automation_failure = {}
@@ -286,6 +432,9 @@ def return_to_arrangement(session, seat, token, *, restore=False):
             if key in document:
                 result[key] = document[key]
         result['practice'] = {**practice, 'stage': STAGE_ARRANGE}
+        if restore and isinstance(practice.get('arrangement_outside'), dict):
+            # 판정 전 배치로 돌아가면 게임 바깥도 그때로 돌린다(그 뒤 꺼낸 카드가 사라지지 않게).
+            result['practice']['outside'] = copy.deepcopy(practice['arrangement_outside'])
         locked.document = result
         locked.mode = LumenSimulatorSession.MODE_MANUAL
         locked.automation_failure = {}

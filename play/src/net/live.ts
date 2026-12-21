@@ -5,7 +5,7 @@ import { installErrorReporter } from "./report";
 import { rememberGame } from "./lastGame";
 import { abandonPredictions, acknowledge, predict, predictCommand, predictManual, reject, resetPredictions } from "./optimistic";
 import type { LiveTarget } from "../mode";
-import type { ClientMessage, GameEvent, LegalAction, PlayEnvelope, Role, ServerMessage, Side } from "../protocol";
+import type { ClientMessage, GameEvent, LegalAction, PlayEnvelope, Role, ServerMessage, Side, ZoneName } from "../protocol";
 import { usePlay } from "../store";
 import { LANGUAGE, t } from "../i18n";
 
@@ -114,7 +114,13 @@ export function isPractice(envelope: PlayEnvelope | null): boolean {
 }
 
 /** 훈련장: 자동 판정 시작(practice_start) · 배치로 돌아가기(practice_arrange) */
-export function sendPractice(message: { type: "practice_start"; priority_player: Side } | { type: "practice_arrange"; restore: boolean }): void {
+export function sendPractice(
+  message:
+    | { type: "practice_start"; priority_player: Side }
+    | { type: "practice_arrange"; restore: boolean }
+    | { type: "practice_take"; card_instance_id: string; to_zone: ZoneName }
+    | { type: "practice_put_back"; card_instance_id: string },
+): void {
   current?.practice(message);
 }
 
@@ -265,6 +271,8 @@ export function connectLive(target: LiveTarget): () => void {
         return;
       case "practice_start_ack":
       case "practice_arrange_ack":
+      case "practice_take_ack":
+      case "practice_put_back_ack":
         // 새 상태는 곧 state_dirty로 온다.
         return;
       case "error": {
@@ -363,6 +371,10 @@ export function connectLive(target: LiveTarget): () => void {
       }
       if (message.type === "practice_start") {
         send({ type: "practice_start", request_id: uid(), payload: { priority_player: message.priority_player } });
+      } else if (message.type === "practice_take") {
+        send({ type: "practice_take", request_id: uid(), payload: { card_instance_id: message.card_instance_id, to_zone: message.to_zone } });
+      } else if (message.type === "practice_put_back") {
+        send({ type: "practice_put_back", request_id: uid(), payload: { card_instance_id: message.card_instance_id } });
       } else {
         send({ type: "practice_arrange", request_id: uid(), payload: { restore: message.restore } });
       }
