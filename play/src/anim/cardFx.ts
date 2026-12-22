@@ -224,7 +224,7 @@ export function comboStartCutIn(envelope: PlayEnvelope, side: Side, me: Side, du
   return COMBO_START_MS;
 }
 
-/** 콤보 종료: 쓴 카드를 띠 위에 한 줄로 늘어놓고 횟수·합계 데미지를 적는다(스크린샷용). */
+/** 콤보 종료: 쓴 카드를 띠 위에(길면 여러 줄로) 늘어놓고 횟수·합계 데미지를 적는다(스크린샷용). */
 export function comboEndCutIn(envelope: PlayEnvelope, me: Side, dur: (ms: number) => number): number {
   const combo = comboEnd();
   if (!combo) return 0;
@@ -236,6 +236,7 @@ export function comboEndCutIn(envelope: PlayEnvelope, me: Side, dur: (ms: number
       title: `${combo.count} COMBO`,
       sub: t("합계 {n}", { n: combo.damage }),
       cards: combo.cards,
+      comboCount: combo.count,
       color: colorOf(envelope, combo.side),
     },
     dur(COMBO_END_MS),

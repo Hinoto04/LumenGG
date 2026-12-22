@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useFx, type ComboMeter, type CutIn } from "../anim/fx";
 import { backdropUrl } from "../backdrops";
 import { Card } from "./Card";
@@ -58,10 +58,10 @@ function Title({ cutin, delay = 0.12 }: { cutin: CutIn; delay?: number }) {
  * 비스듬한 띠. 화면보다 훨씬 길게 그려 양 끝이 화면 밖으로 넘어가고,
  * 띠 바탕에는 word(ULTIMATE, COMBO)가 큰 외곽선 글자로 반복해서 흐른다.
  */
-function Band({ cutin, word, children }: { cutin: CutIn; word: string; children: ReactNode }) {
+function Band({ cutin, word, style, children }: { cutin: CutIn; word: string; style?: CSSProperties; children: ReactNode }) {
   const words = Array.from({ length: 14 }, () => word).join("  ");
   return (
-    <div className="fx-band">
+    <div className="fx-band" style={style}>
       <div className="fx-band-bar">
         <div className="fx-band-word" aria-hidden>
           <span>{words}</span>
@@ -156,25 +156,65 @@ function ComboStartBand({ cutin }: { cutin: CutIn }) {
   );
 }
 
-/** 콤보 종료: 쓴 카드를 시작 카드부터 띠 위에 한 줄로 늘어놓고 횟수·합계를 적는다. */
+/** 콤보 종료 카드 사이 간격(px), 카드 높이/너비, 여러 줄일 때 카드들이 차지할 수 있는 화면 높이 비율 */
+const COMBO_GAP = 12;
+const COMBO_RATIO = 1.4;
+const COMBO_ROWS_HEIGHT = 0.58;
+/** 이 콤보 수까지는 화면이 좁아도 한 줄로 보인다 */
+const COMBO_SINGLE_ROW = 4;
+
+/**
+ * 콤보 카드를 몇 줄로 놓으면 가장 크게 보이는지. 한 줄로도 충분히 크면 한 줄로 둔다.
+ * 줄 수가 늘어도 10% 넘게 커지지 않으면 줄을 바꾸지 않는다.
+ */
+function comboLayout(count: number, singleRow: boolean): { rows: number; perRow: number; width: number } {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;visibility:hidden;width:var(--cw)";
+  document.body.appendChild(probe);
+  const cap = probe.getBoundingClientRect().width * 1.9 || Infinity;
+  probe.remove();
+  const n = Math.max(1, count);
+  let best = { rows: 1, perRow: n, width: 0 };
+  for (let rows = 1; rows <= (singleRow ? 1 : n); rows++) {
+    const perRow = Math.ceil(n / rows);
+    // 여러 줄은 띠와 함께 기울어지며 양옆으로 밀리므로 여백을 더 둔다
+    const byWidth = (window.innerWidth * (rows === 1 ? 0.9 : 0.85) - (perRow - 1) * COMBO_GAP) / perRow;
+    const byHeight = rows === 1 ? window.innerHeight * 0.36 : (window.innerHeight * COMBO_ROWS_HEIGHT - (rows - 1) * COMBO_GAP) / rows / COMBO_RATIO;
+    const width = Math.min(cap, byWidth, byHeight);
+    if (width > best.width * 1.1) best = { rows, perRow, width };
+  }
+  return best;
+}
+
+/** 콤보 종료: 쓴 카드를 시작 카드부터 띠 위에 늘어놓고(길면 여러 줄) 횟수·합계를 적는다. */
 function ComboEndBand({ cutin }: { cutin: CutIn }) {
   const cards = cutin.cards ?? [];
+  const [layout] = useState(() => comboLayout(cards.length, (cutin.comboCount ?? cards.length) <= COMBO_SINGLE_ROW));
+  const { rows, perRow, width } = layout;
+  // 카드가 많아도 제목이 띠가 사라지기 전에 충분히 보이도록 등장 간격을 줄인다
+  const step = Math.min(0.09, 0.9 / Math.max(1, cards.length));
+  // 여러 줄이면 띠도 카드와 제목을 덮을 만큼 넓힌다
+  const rowsHeight = rows * width * COMBO_RATIO + (rows - 1) * COMBO_GAP;
+  const band = rows > 1 ? ({ "--band-h": `calc(${Math.round(rowsHeight)}px + clamp(90px, 20vh, 200px))` } as CSSProperties) : undefined;
   return (
-    <Band cutin={cutin} word="COMBO">
-      <div className="fx-combo-row" style={{ "--n": Math.max(1, cards.length) } as CSSProperties}>
+    <Band cutin={cutin} word="COMBO" style={band}>
+      <div
+        className="fx-combo-row"
+        style={{ "--combo-w": `${Math.floor(width)}px`, gap: COMBO_GAP, maxWidth: perRow * Math.floor(width) + (perRow - 1) * COMBO_GAP + 1 } as CSSProperties}
+      >
         {cards.map((card, index) => (
           <motion.div
             key={card.instance_id}
             className="fx-combo-card"
             initial={{ opacity: 0, y: 40, scale: 0.7 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ delay: 0.15 + index * 0.09, type: "spring", stiffness: 380, damping: 24 }}
+            transition={{ delay: 0.15 + index * step, type: "spring", stiffness: 380, damping: 24 }}
           >
             <Card card={card} size="large" detached />
           </motion.div>
         ))}
       </div>
-      <BandTitle cutin={cutin} delay={0.2 + cards.length * 0.09} />
+      <BandTitle cutin={cutin} delay={0.2 + cards.length * step} />
     </Band>
   );
 }

@@ -72,6 +72,8 @@ export interface CutIn {
   card?: VisibleCard;
   /** 콤보 종료 때 늘어놓을 카드(시작 카드부터 쓴 순서대로) */
   cards?: VisibleCard[];
+  /** 콤보 종료: 콤보 수(카드를 여러 줄로 나눌지 정한다) */
+  comboCount?: number;
   /** 캐릭터 색(초상 테두리와 같은 값) */
   color?: string;
   /** 함께 비칠 배경 그림(backdrops의 이름) */

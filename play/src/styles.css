@@ -6359,7 +6359,7 @@ a.record-row:focus-visible {
   text-shadow: 0 0 0.3em color-mix(in srgb, var(--cut-color) 80%, transparent), 0 0.08em 0.4em rgba(0, 0, 0, 0.7);
 }
 
-/* 콤보 종료: 쓴 카드를 한 줄로 */
+/* 콤보 종료: 쓴 카드를 늘어놓는다. 줄 수와 카드 너비(--combo-w)는 CardFx.tsx의 comboLayout이 정한다 */
 .fx-cutin.kind-combo_end .fx-band-content {
   flex-direction: column;
   gap: clamp(8px, 2vh, 20px);
@@ -6370,9 +6370,8 @@ a.record-row:focus-visible {
 }
 
 .fx-combo-row {
-  --combo-w: min(calc(var(--cw) * 1.9), calc((90vw - (var(--n) - 1) * 12px) / var(--n)), 36dvh);
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
   justify-content: center;
 }
 
