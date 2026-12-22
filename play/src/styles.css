@@ -4927,13 +4927,16 @@ body.play-lobby-page #root.play-embedded {
       align-items: end;
     }
 
-    .lobby-main > * {
+    /* 퀵 매치 카드는 .lobby-keep(display: contents) 안에 있어 직계 자식 선택자에 따로 더한다. */
+    .lobby-main > *,
+    .lobby-main > .lobby-keep > * {
       grid-column: 1 / -1;
     }
 
     .lobby-main > .lobby-head,
     .lobby-main > .lobby-tabs,
-    .lobby-main > .lobby-card {
+    .lobby-main > .lobby-card,
+    .lobby-main > .lobby-keep > .lobby-card {
       width: 100%;
     }
 
@@ -4956,7 +4959,8 @@ body.play-lobby-page #root.play-embedded {
     }
 
     /* 매칭 대기·매칭 완료는 가운데 작은 카드로 둔다 */
-    .lobby-main > .quick-card {
+    .lobby-main > .quick-card,
+    .lobby-main > .lobby-keep > .quick-card {
       width: min(32em, 100%);
       justify-self: center;
     }

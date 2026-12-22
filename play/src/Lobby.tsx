@@ -352,11 +352,23 @@ function PracticePanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired
   );
 }
 
+/** 마지막으로 보던 메뉴(기기마다). 다음에 로비를 열면 이 메뉴부터 보여 준다. */
+const LAST_TAB_KEY = "lumen-play-lobby-tab";
+
+function storedTab(): LobbyTab | null {
+  try {
+    const saved = localStorage.getItem(LAST_TAB_KEY);
+    return TABS.find(([value]) => value === saved)?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function initialTab(): LobbyTab {
   if (new URLSearchParams(location.search).get("room") || rememberedRoom("room")) return "room";
   // 매칭을 기다리다 새로고침했으면 이어서 기다린다.
   if (rememberedRoom("quick")) return "quick";
-  return "ai";
+  return storedTab() ?? "ai";
 }
 
 /**
@@ -367,6 +379,13 @@ function initialTab(): LobbyTab {
  */
 export function Lobby() {
   const [tab, setTab] = useState<LobbyTab>(initialTab);
+  useEffect(() => {
+    try {
+      localStorage.setItem(LAST_TAB_KEY, tab);
+    } catch {
+      /* 기억하지 못해도 메뉴는 그대로 쓸 수 있다 */
+    }
+  }, [tab]);
   const [mine, setMine] = useState<DeckRow[]>([]);
   const [loginRequired, setLoginRequired] = useState(false);
   const [p1, setP1] = useState<DeckRow | null>(null);
