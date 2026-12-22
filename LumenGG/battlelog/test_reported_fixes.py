@@ -2282,15 +2282,112 @@ class SpecialComboCapTests(SimpleTestCase):
         damages = [e['payload']['amount'] for e in engine.events if e['type'] == 'damage_dealt']
         self.assertEqual(damages, [400, 300, 200])
 
-    def test_uncapped_special_combo_stops_at_two(self):
-        engine = self.build((5, 6, 7))
+    def test_uncapped_special_combo_keeps_linking(self):
+        """쉐프레파라시옹처럼 상한이 없으면 3콤보 이후도 이을 수 있다(Q-AUTO-037)."""
+        engine = self.build((5, 6, 7, 8, 10))
+        engine.state['phase'] = 'battle'
+        engine.grant_combo('p1', source='chef', special=True, trigger_event=False)
+        _act(engine, 'p1', 'select_combo_first', 'c5')
+        _act(engine, 'p1', 'select_combo_followup', 'c6')
+        _act(engine, 'p1', 'play_combo_card', 'c7')
+        _act(engine, 'p1', 'play_combo_card', 'c8')
+        damages = [e['payload']['amount'] for e in engine.events if e['type'] == 'damage_dealt']
+        self.assertEqual(damages, [400, 300, 200, 100])
+        self.assertTrue(any(e['type'] == 'combo_ended' for e in engine.events))
+
+
+class SpecialComboDriftConversionTests(SimpleTestCase):
+    """효과로 연 콤보 타임(여제의 영역 등)의 3콤보에도 드리프트 컨버전을 쓸 수 있다(Q-AUTO-030)."""
+
+    def build(self, frames, *, max_combo=3):
+        from .game.drafts import build_effect_draft
+        cards = [attack(f'c{frame}', 'p1', code=f'C{frame}', frame=frame, damage=700) for frame in frames]
+        drift = {**attack('drift', 'p1', code='CRS-AT-054'), 'type': '특수', 'frame': None, 'damage': None}
+        engine = _combo_engine(
+            {'hand': cards, 'side': [drift]}, [], [*cards, drift],
+            definitions={'CRS-AT-054': build_effect_draft('CRS-AT-054', DRIFT_TEXT, qna_ids=[594])},
+        )
+        engine.state['phase'] = 'battle'
+        engine.engine_state['modifiers'] = [{
+            'op': 'modify_combo', 'player': 'p1', 'controller': 'p1', 'max_combo': max_combo,
+            'duration': 'battle', 'source': 'queen',
+        }]
+        engine.grant_combo('p1', source='queen', special=True, trigger_event=False)
+        return engine
+
+    def thirds(self, engine):
+        return {
+            a['payload']['card_instance_id']: bool(a['payload'].get('link_grant'))
+            for a in engine.legal_actions('p1') if a['type'] == 'play_combo_card'
+        }
+
+    def open_pair(self, engine):
+        _act(engine, 'p1', 'select_combo_first', 'c5')
+        _act(engine, 'p1', 'select_combo_followup', 'c6')
+
+    def test_unlinked_third_uses_conversion_and_ends_combo(self):
+        engine = self.build((5, 6, 12))
+        self.open_pair(engine)
+        self.assertEqual(engine._find_location('drift')[1], 'side')
+        self.assertEqual(self.thirds(engine), {'c12': True})
+        _act(engine, 'p1', 'play_combo_card', 'c12')
+        self.assertEqual(engine._find_location('drift')[1], 'break')
+        damages = [e['payload']['amount'] for e in engine.events if e['type'] == 'damage_dealt']
+        self.assertEqual(damages, [700, 600, 500])
+        self.assertTrue(any(e['type'] == 'combo_ended' for e in engine.events))
+
+    def test_linkable_third_keeps_conversion(self):
+        engine = self.build((5, 6, 7, 12))
+        self.open_pair(engine)
+        self.assertEqual(self.thirds(engine), {'c7': False, 'c12': True})
+        _act(engine, 'p1', 'play_combo_card', 'c7')
+        self.assertEqual(engine._find_location('drift')[1], 'side')
+
+    def test_conversion_ends_a_four_combo_window_at_three(self):
+        # 레드 라인은 4콤보까지지만, 드리프트 컨버전을 쓰면 3콤보에서 끝난다.
+        engine = self.build((5, 6, 12, 13), max_combo=4)
+        self.open_pair(engine)
+        _act(engine, 'p1', 'play_combo_card', 'c12')
+        self.assertEqual(self.thirds(engine), {})
+        self.assertTrue(any(e['type'] == 'combo_ended' for e in engine.events))
+
+    def test_fourth_combo_does_not_offer_conversion(self):
+        engine = self.build((5, 6, 7, 8, 12), max_combo=4)
+        self.open_pair(engine)
+        _act(engine, 'p1', 'play_combo_card', 'c7')
+        self.assertEqual(self.thirds(engine), {'c8': False})
+
+    def test_first_pair_still_needs_linked_speed(self):
+        engine = self.build((5, 12))
+        self.assertFalse(any(
+            a['type'].startswith(('select_combo', 'play_combo')) for a in engine.legal_actions('p1')
+        ))
+        self.assertEqual(engine._find_location('drift')[1], 'side')
+
+
+class SpecialComboFirstTechniqueTests(SimpleTestCase):
+    """효과로 연 콤보 타임의 첫 기술도 1콤보다(Q&A 455). 배드 캐쳐 ①이 적용된다."""
+
+    def test_first_technique_counts_as_one_combo(self):
+        cards = [attack(f'c{frame}', 'p1', code=f'C{frame}', frame=frame, damage=700) for frame in (5, 6)]
+        starter_only = {'schema_version': 1, 'abilities': [{
+            'id': 'one-combo', 'mode': 'mandatory', 'timing': 'combo', 'trigger': {'event': 'combo'},
+            'condition': {'op': 'equals', 'left': 'context.combo_judgment', 'right': True},
+            'effects': [{'op': 'change_fp', 'player': {'controller': True}, 'amount': 1}],
+        }]}
+        engine = _combo_engine(
+            {'hand': cards}, [], cards, definitions={'C5': starter_only, 'C6': copy.deepcopy(starter_only)},
+        )
         engine.state['phase'] = 'battle'
         engine.grant_combo('p1', source='nocturne', special=True, trigger_event=False)
         _act(engine, 'p1', 'select_combo_first', 'c5')
         _act(engine, 'p1', 'select_combo_followup', 'c6')
-        self.assertFalse(any(
-            a['type'] == 'play_combo_card' for a in engine.legal_actions('p1')
-        ))
+        resolved = [
+            e['payload'].get('source') or e['payload'].get('source_card_instance_id')
+            for e in engine.events if e['type'] == 'effect_resolved'
+        ]
+        self.assertEqual(len(resolved), 1)
+        self.assertNotIn('c6', resolved)
 
 
 class ChargeRefreshTests(SimpleTestCase):

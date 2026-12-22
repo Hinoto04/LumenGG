@@ -1165,11 +1165,21 @@ class AutomaticGameEngine:
             combo_speeds = payload.get('combo_speeds') or [payload.get('combo_speed')]
             ignore_damage_penalty = payload.get('ignore_damage_penalty') or [False] * len(card_ids)
             ignore_speed = payload.get('ignore_speed') or [False] * len(card_ids)
+            play = {
+                'card_ids': [item for item in card_ids if item],
+                'combo_speeds': [item for item in combo_speeds if item is not None],
+                'ignore_damage_penalty': list(ignore_damage_penalty),
+                'ignore_speed': list(ignore_speed),
+            }
+            if payload.get('link_grant') and self._apply_combo_link_grant(
+                role, payload['link_grant'], play=play,
+            ) is not True:
+                # 선택을 기다리는 중이면 _resume_combo_link가 잇고, 효과가 실패했으면
+                # (브레이크가 막힘) 그 카드는 이을 수 없다. 다시 고르게 한다.
+                return
             self._play_combo(
-                role, [item for item in card_ids if item],
-                [item for item in combo_speeds if item is not None],
-                list(ignore_damage_penalty),
-                list(ignore_speed),
+                role, play['card_ids'], play['combo_speeds'],
+                play['ignore_damage_penalty'], play['ignore_speed'],
             )
         elif action_type == 'end_combo':
             self.end_combo()
@@ -3167,9 +3177,16 @@ class AutomaticGameEngine:
         combo = self.engine_state.get('combo') or {}
         if (
             role not in PLAYER_SIDES or combo.get('owner') != role
-            or combo.get('used') or combo.get('proposal_submitted')
-            or combo.get('special')
+            or combo.get('proposal_submitted')
         ):
+            return False
+        if self._combo_third_card_alone(combo):
+            return bool(self._combo_actions_once(
+                role, self._combo_with_grant_preview(
+                    combo, spec, role, context.get('source_card_instance_id'),
+                ),
+            ))
+        if combo.get('used') or combo.get('special'):
             return False
         return self._combo_has_legal_initial_pair(
             role, source=combo.get('source'),
@@ -3177,6 +3194,25 @@ class AutomaticGameEngine:
                 spec, role, context.get('source_card_instance_id'),
             ),
         )
+
+    def _combo_third_card_alone(self, combo):
+        """3콤보 한 장만 따로 이을 차례인가.
+
+        기술의 콤보 판정으로 연 콤보는 2·3콤보를 함께 내지만, 효과로 연 콤보(여제의 영역 등)는
+        1·2콤보를 함께 낸 뒤 3콤보를 한 장 잇는다(룰 8.4.3, Q&A 455·468).
+        """
+        return bool(
+            (combo or {}).get('special') and (combo or {}).get('used')
+            and self._next_combo_number(combo) == 3
+        )
+
+    def _combo_with_grant_preview(self, combo, spec, role, source_id):
+        granted = fast_deepcopy(combo)
+        granted['proposal_modifiers'] = [
+            *(combo.get('proposal_modifiers') or []),
+            *self._combo_grant_previews(spec, role, source_id),
+        ]
+        return granted
 
     def _combo_review_isolation(self):
         """Whether a review intentionally models one arbitrary Combo slot."""
@@ -3387,9 +3423,10 @@ class AutomaticGameEngine:
         actions = self._combo_actions_once(
             role, combo, staged=staged, first_pair_only=first_pair_only,
         )
-        if (
-            not staged or combo.get('special') or (combo.get('used') or [])
-            or combo.get('owner') != role or self._combo_review_isolation()
+        third_alone = self._combo_third_card_alone(combo)
+        if combo.get('owner') != role or self._combo_review_isolation() or not (
+            third_alone
+            or (staged and not combo.get('special') and not (combo.get('used') or []))
         ):
             return actions
         if first_pair_only and actions:
@@ -3398,23 +3435,47 @@ class AutomaticGameEngine:
         if grant is None:
             return actions
         card, ability = grant
-        granted_combo = fast_deepcopy(combo)
-        granted_combo['proposal_modifiers'] = [
-            *(combo.get('proposal_modifiers') or []),
-            *self._combo_grant_previews(
-                ability.get('availability_combo_grant'), role,
+        granted = self._combo_actions_once(
+            role, self._combo_with_grant_preview(
+                combo, ability.get('availability_combo_grant'), role,
                 card.get('instance_id'),
             ),
-        ]
-        granted = self._combo_actions_once(
-            role, granted_combo, staged=True, first_pair_only=first_pair_only,
+            staged=staged, first_pair_only=first_pair_only,
         )
         link = {
             'card_instance_id': card.get('instance_id'),
             'ability_id': ability.get('id'),
             'card_name': card.get('name') or '',
         }
+        if third_alone:
+            return self._merge_combo_third_link_actions(actions, granted, link)
         return self._merge_combo_link_actions(actions, granted, link)
+
+    def _merge_combo_third_link_actions(self, actions, granted, link):
+        """효과로 연 콤보의 3콤보에, 드리프트 컨버전을 써야만 이을 수 있는 카드를 더한다."""
+        def card_id(action):
+            return (action.get('payload') or {}).get('card_instance_id')
+
+        normal = {card_id(action) for action in actions}
+        merged = list(actions)
+        for action in granted:
+            if action.get('type') != 'play_combo_card' or card_id(action) in normal:
+                continue
+            payload = fast_deepcopy(action.get('payload') or {})
+            payload['link_grant'] = {
+                'card_instance_id': link['card_instance_id'],
+                'ability_id': link['ability_id'],
+            }
+            ui = {
+                key: value for key, value in action.items()
+                if key not in {'action_id', 'type', 'label', 'payload'}
+            }
+            merged.append(self._action(
+                'play_combo_card',
+                label=f'{action.get("label")} · {link["card_name"] or "효과"} 사용',
+                payload=payload, **ui,
+            ))
+        return merged
 
     def _combo_actions_once(self, role, combo, *, staged=False, first_pair_only=False):
         try:
@@ -3493,8 +3554,8 @@ class AutomaticGameEngine:
         context = {
             'controller': role,
             'source_card_instance_id': combo.get('source'),
-            'combo_number': 1,
-            'special_combo': False,
+            'combo_number': max(1, self._next_combo_number(combo) - 1),
+            'special_combo': bool(combo.get('special')),
             'combo_link_grant': grant.get('card_instance_id'),
         }
         self._fire('combo_time_start', context)
@@ -4146,12 +4207,12 @@ class AutomaticGameEngine:
         return first_actions
 
     def _special_combo_continues(self, role, combo):
-        """효과로 연 콤보 타임은 1·2콤보로 끝나지만, "3콤보까지" 같은 명시적 상한이 있으면 잇는다.
+        """효과로 연 콤보 타임도 1·2콤보 뒤에 한 장씩 잇는다. 상한이 적혀 있으면 거기까지다.
 
-        여제의 영역 ②: 거미 토큰 8장을 브레이크하면 3콤보까지 콤보 타임을 할 수 있다.
+        여제의 영역 ②는 3콤보까지, 상한이 없는 쉐프레파라시옹은 계속 잇는다(Q-AUTO-037).
         """
         maximum = self._combo_maximum(role, combo)
-        return maximum is not None and self._next_combo_number(combo) <= maximum
+        return maximum is None or self._next_combo_number(combo) <= maximum
 
     def _combo_first_card_may_change_state(self, role, card):
         """콤보 첫 카드의 사용·사용 후 처리가 뒤 카드의 사용 조건이나 존 허용을 바꿀 수 있는가.
@@ -4676,6 +4737,10 @@ class AutomaticGameEngine:
                 pipeline.get('used_optional_ignore_speed')
             ),
         }
+        if combo.get('special') and context['combo_number'] == 1:
+            # 효과로 연 콤보 타임은 처음 낸 기술이 1콤보다(Q&A 455). "이 기술이 1콤보라면"
+            # (배드 캐쳐 등)은 콤보 판정으로 연 1콤보와 똑같이 적용한다.
+            context['combo_judgment'] = True
         stage = pipeline['stage']
         use_before_combo = (
             pipeline.get('timing_order') == 'use_before_combo'
