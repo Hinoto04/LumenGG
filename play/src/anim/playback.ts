@@ -3,7 +3,7 @@ import { withPending } from "../net/optimistic";
 import { PHASE_LABELS, PHASE_ORDER, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 import { perspective, usePlay } from "../store";
-import { addFloat, clearFx, comboDamage, comboHit, comboStart, shake, showActivation, showBanner, showReveal, showRibbon, useFx } from "./fx";
+import { addFloat, clearFx, comboCardChanged, comboDamage, comboHit, comboStart, shake, showActivation, showBanner, showReveal, showRibbon, useFx } from "./fx";
 import {
   abilityCutIn,
   BALLARE_ABILITY,
@@ -1113,8 +1113,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
     case "modifier_added":
     case "speed_fixed":
     case "judgment_modified":
+      if (!applyStatEvent(envelope, event.type, payload)) return { envelope, ms: 0 };
+      comboCardChanged((id) => visibleAt(envelope, id));
       // 카드 위 표시가 튀어나오는 것을 볼 수 있게 잠시 머문다.
-      return { envelope, ms: applyStatEvent(envelope, event.type, payload) ? 900 : 0 };
+      return { envelope, ms: 900 };
 
     case "effect_resolved": {
       if (BALLARE_RIBBON_ENABLED && payload.ability_id === BALLARE_ABILITY) ballarePending = true;

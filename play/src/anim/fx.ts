@@ -95,6 +95,8 @@ export interface ComboMeter {
   damage: number;
   /** 시작 카드와 콤보로 쓴 카드(순서대로). 종료 띠에 늘어놓는다. */
   cards: VisibleCard[];
+  /** 지금 처리 중인 콤보 기술 */
+  current?: string;
 }
 
 /** 연출은 끌 수 없다(카드 이동이 안 보이면 게임을 따라갈 수 없다). */
@@ -241,7 +243,20 @@ export function comboHit(side: Side, mine: boolean, card?: VisibleCard) {
   useFx.setState((state) => {
     const current = state.combo && state.combo.side === side ? state.combo : { id: fxId(), side, mine, count: 0, base: 0, damage: 0, cards: [] };
     const cards = card && !current.cards.some((item) => item.instance_id === card.instance_id) ? [...current.cards, card] : current.cards;
-    return { combo: { ...current, count: current.count + 1, cards } };
+    return { combo: { ...current, count: current.count + 1, cards, current: card?.instance_id } };
+  });
+}
+
+/**
+ * 지금 처리 중인 콤보 기술의 수치가 바뀌면 종료 띠에 보일 카드도 바꾼다.
+ * "콤보 시, 이 기술의 데미지+300"(에어 슬래시 킥)은 콤보에 쓴 뒤에 적용된다.
+ */
+export function comboCardChanged(find: (instanceId: string) => VisibleCard | undefined) {
+  useFx.setState((state) => {
+    const combo = state.combo;
+    const card = combo?.current ? find(combo.current) : undefined;
+    if (!combo || !card) return {};
+    return { combo: { ...combo, cards: combo.cards.map((item) => (item.instance_id === card.instance_id ? card : item)) } };
   });
 }
 
