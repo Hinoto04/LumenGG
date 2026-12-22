@@ -2,6 +2,7 @@
 
 import json
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase
@@ -11,6 +12,7 @@ from django.utils import timezone
 from deck.models import Deck
 
 from .models import LumenSimulatorSession, SimulatorRoom
+from . import play_rooms
 from . import test_automatic_engine as engine_tests
 
 
@@ -154,6 +156,79 @@ class PlayRoomTests(TestCase):
         self.assertEqual(SimulatorRoom.objects.get(code=single['room']['code']).options['format'], 'single')
         bad = self.post(Client(), 'playQuick', {'deck_id': self.decks[0].id, 'formats': ['bo3', 'bo5']})
         self.assertEqual(bad.status_code, 400)
+
+    # --- 퀵 매치 줄: 이미 기다리는 사람들끼리도 오래 기다린 순서로 짝을 짓는다
+
+    def enqueue(self, deck=0, user=None, formats=('single',)):
+        """짝을 찾지 못한 채 줄에 선 대기자(동시에 들어와 서로를 못 본 상황을 만든다)."""
+        room = play_rooms._create_entry(user, f'대기자{deck}', self.decks[deck], list(formats), False)
+        return room.code, room.host_token
+
+    def poll(self, entry):
+        code, token = entry
+        return self.post(Client(), 'playRoomState', {'token': token}, code=code).json()['room']
+
+    def test_players_who_entered_at_the_same_time_are_paired_while_waiting(self):
+        first, second = self.enqueue(0), self.enqueue(1)
+        # 나중에 선 쪽이 먼저 갱신해도 먼저 선 쪽의 대기실에서 만나고, 둘 다 자기 자리 주소를 받는다.
+        late = self.poll(second)
+        early = self.poll(first)
+        self.assertEqual((late['status'], late['seat'], late['code']), ('started', 'guest', first[0]))
+        self.assertEqual((early['status'], early['seat']), ('started', 'host'))
+        self.assertIn('seat=p2', late['play_url'])
+        self.assertIn('seat=p1', early['play_url'])
+        self.assertEqual(late['view_token'], early['view_token'])
+        self.assertEqual(play_rooms.quick_waiting_count(), 0)
+
+    def test_the_longest_waiting_players_are_paired_first(self):
+        entries = [self.enqueue(index % 2) for index in range(3)]
+        # 누가 갱신하든(마지막 사람이라도) 앞의 두 사람부터 짝이 된다.
+        self.assertEqual(self.poll(entries[2])['status'], 'waiting')
+        self.assertEqual([self.poll(entry)['status'] for entry in entries[:2]], ['started', 'started'])
+        matched = self.post(Client(), 'playQuick', {'deck_id': self.decks[1].id, 'format': 'single'}).json()
+        self.assertEqual(matched['room']['code'], entries[2][0])
+
+    def test_a_waiter_who_was_briefly_silent_keeps_their_place(self):
+        silent = self.enqueue(0)
+        self.post(Client(), 'playRoomAway', {'token': silent[1]}, code=silent[0])
+        second = self.enqueue(1)
+        self.assertEqual(self.poll(second)['status'], 'waiting')  # 화면을 닫은 사람과는 짝짓지 않는다
+        self.assertEqual(self.poll(silent)['status'], 'started')  # 돌아오면 바로 짝이 된다
+        self.assertEqual(self.poll(second)['code'], silent[0])
+
+    def test_waiting_screen_that_stays_open_does_not_expire(self):
+        entry = self.enqueue(0)
+        SimulatorRoom.objects.filter(code=entry[0]).update(expires_at=timezone.now() + timedelta(seconds=5))
+        self.poll(entry)
+        self.assertGreater(SimulatorRoom.objects.get(code=entry[0]).expires_at, timezone.now() + timedelta(minutes=10))
+
+    def test_one_account_waits_only_once(self):
+        client = Client()
+        client.force_login(self.user)
+        old = self.post(client, 'playQuick', {'deck_id': self.decks[0].id}).json()
+        new = self.post(client, 'playQuick', {'deck_id': self.decks[0].id}).json()
+        self.assertEqual(new['room']['quick_waiting'], 1)
+        self.assertEqual(self.poll((old['room']['code'], old['token']))['status'], 'closed')
+        self.assertEqual(self.poll((new['room']['code'], new['token']))['status'], 'waiting')
+
+    def test_cancel_after_being_paired_returns_the_started_game(self):
+        first, second = self.enqueue(0), self.enqueue(1)
+        self.poll(first)
+        left = self.post(Client(), 'playRoomLeave', {'token': second[1]}, code=second[0]).json()['room']
+        self.assertEqual((left['status'], left['seat']), ('started', 'guest'))
+
+    def test_a_deck_that_became_unusable_only_drops_its_owner(self):
+        broken, other = self.enqueue(0), self.enqueue(1)
+        type(self.decks[0]).objects.filter(pk=self.decks[0].pk).update(deleted=True)
+        self.assertEqual(self.poll(other)['status'], 'waiting')
+        dropped = self.poll(broken)
+        self.assertEqual((dropped['status'], dropped['error']), ('closed', '덱을 찾을 수 없습니다.'))
+
+    def test_failed_start_does_not_leave_both_players_waiting(self):
+        first, second = self.enqueue(0), self.enqueue(1)
+        with patch('battlelog.play_rooms.start_session', side_effect=ValueError('지금은 대전을 만들 수 없습니다.')):
+            rooms = [self.poll(second), self.poll(first)]
+        self.assertEqual({(room['status'], room['error']) for room in rooms}, {('closed', '지금은 대전을 만들 수 없습니다.')})
 
     def test_site_start_page_is_the_game_client_lobby(self):
         response = self.client.get(reverse('battlelog:simulatorStart'))

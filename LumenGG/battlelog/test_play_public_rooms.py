@@ -167,6 +167,18 @@ class PublicRoomTests(TestCase):
         room, _ = play_rooms.quick_match(None, {'deck_id': self.decks[0].id})
         self.assertNotEqual(room.code, public['room']['code'])
 
+    def test_waiting_quick_matcher_starts_when_a_ready_public_room_appears(self):
+        client = Client()
+        waiting = self.post(client, 'playQuick', {'deck_id': self.decks[1].id}).json()
+        poll = lambda: self.post(client, 'playRoomState', {'token': waiting['token']}, code=waiting['room']['code']).json()['room']
+        host, public = self.create(public=True)
+        # 방장이 준비하지 않은 방으로는 줄에서 빼내지 않는다.
+        self.assertEqual((poll()['kind'], poll()['status']), ('quick', 'waiting'))
+        self.post(host, 'playRoomReady', {'token': public['token'], 'ready': True}, code=public['room']['code'])
+        room = poll()
+        self.assertEqual((room['code'], room['status'], room['seat']), (public['room']['code'], 'started', 'guest'))
+        self.assertIn('seat=p2', room['play_url'])
+
     def test_two_quick_matchers_never_share_one_public_seat(self):
         _, public = self.create(public=True)
         code = public['room']['code']
@@ -177,6 +189,6 @@ class PublicRoomTests(TestCase):
         # 조건부 갱신: 이미 자리가 찬 방은 다른 요청이 덮어쓰지 못한다.
         room = SimulatorRoom.objects.get(code=code)
         self.assertEqual(room.guest_token, first['token'])
-        claimed = play_rooms._claim_public_room(None, self.decks[0], 'x', ['single'], timezone.now())
+        claimed = play_rooms._claim_public_room(SimulatorRoom.objects.get(code=second['room']['code']))
         self.assertIsNone(claimed)
         self.assertEqual(SimulatorRoom.objects.get(code=code).guest_token, first['token'])

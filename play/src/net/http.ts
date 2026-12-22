@@ -56,6 +56,21 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
   return parse<T>(response);
 }
 
+/** 화면이 닫힐 때 보내는 알림. 페이지가 사라져도 전송되고 응답은 보지 않는다. */
+export function postLeaving(url: string, body: unknown): void {
+  try {
+    void fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      keepalive: true,
+      headers: { "Content-Type": "application/json", "X-CSRFToken": readCookie("csrftoken") },
+      body: JSON.stringify(body),
+    }).catch(() => undefined);
+  } catch {
+    /* 보내지 못하면 서버가 20초 뒤 떠난 것으로 본다 */
+  }
+}
+
 export function uid(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   // randomUUID가 없는 환경(비보안 출처의 LAN 주소 등)용. 서버는 UUID 형식만 확인한다.

@@ -274,7 +274,7 @@ function useRoom(onStart: (url: string, room: RoomView) => void) {
     const tick = async () => {
       try {
         const data = await roomState(joined);
-        if (alive) apply(data, joined.kind, from);
+        if (alive) apply(data, data.room.kind === "room" ? "room" : joined.kind, from);
       } catch (exception) {
         if (!alive) return;
         // 방을 찾을 수 없으면(만료·정리됨) 기다림을 끝낸다.
@@ -324,7 +324,10 @@ function useRoom(onStart: (url: string, room: RoomView) => void) {
     setError("");
     if (!current) return;
     try {
-      await leaveRoom(current);
+      const data = await leaveRoom(current);
+      // 취소하는 사이 짝이 지어졌으면 상대가 혼자 남지 않게 대전으로 옮긴다.
+      const outcome = roomOutcome(data.room);
+      if (current.kind === "quick" && outcome.kind === "play") startRef.current(outcome.url, data.room);
     } catch {
       /* 이미 닫힌 방이어도 화면에서는 나간다 */
     }

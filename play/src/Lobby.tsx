@@ -354,6 +354,7 @@ function PracticePanel({ mine, loginRequired }: { mine: DeckRow[]; loginRequired
 
 function initialTab(): LobbyTab {
   if (new URLSearchParams(location.search).get("room") || rememberedRoom("room")) return "room";
+  // 매칭을 기다리다 새로고침했으면 이어서 기다린다.
   if (rememberedRoom("quick")) return "quick";
   return "ai";
 }
@@ -456,7 +457,12 @@ export function Lobby() {
             ))}
           </div>
           {tab === "room" && <RoomPanel mine={mine} loginRequired={loginRequired} />}
-          {tab === "quick" && <QuickPanel mine={mine} loginRequired={loginRequired} onRoom={() => setTab("room")} />}
+          {/* 줄에 서 있으면 다른 탭을 보는 동안에도 계속 기다리고, 짝이 지어지면 이 탭으로 돌아온다. */}
+          {(tab === "quick" || rememberedRoom("quick")) && (
+            <div className="lobby-keep" hidden={tab !== "quick"}>
+              <QuickPanel mine={mine} loginRequired={loginRequired} onRoom={() => setTab("room")} onMatched={() => setTab("quick")} />
+            </div>
+          )}
           {tab === "practice" && <PracticePanel mine={mine} loginRequired={loginRequired} />}
           {tab === "ai" && (
             <section className="lobby-card lobby-split">

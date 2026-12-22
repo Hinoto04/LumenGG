@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DeckPicker, type DeckRow } from "./DeckPicker";
 import { TimerSelect } from "./Lobby";
-import { getJson, postJson } from "./net/http";
+import { getJson, postJson, postLeaving } from "./net/http";
+import { startTicker } from "./net/ticker";
 import { LANGUAGE, plural, seconds as formatSeconds, t } from "./i18n";
 import { playSound } from "./sound/sfx";
 import { MATCH_FORMATS, matchFormatLabel, matchFormatsLabel, type MatchFormat } from "./matchFormat";
@@ -43,6 +44,8 @@ interface RoomResponse {
 
 const ROOM_KEY = "lumen-play-room";
 const POLL_MS = 1500;
+/** 응답이 없는 갱신을 이만큼 기다린 뒤 새로 보낸다(느린 연결에서 요청이 쌓이지 않게) */
+const POLL_TIMEOUT_MS = 8000;
 
 interface StoredRoom {
   code: string;
@@ -127,6 +130,7 @@ function useRoom(initial: StoredRoom | null) {
       storeRoom(null);
       setJoined(next);
       setRoom(data.room);
+      if (data.room.error) setError(data.room.error);
       return;
     }
     if (data.room.status === "started") {
@@ -162,19 +166,31 @@ function useRoom(initial: StoredRoom | null) {
   useEffect(() => {
     if (!joined) return;
     let alive = true;
+    let sentAt = 0;
     const tick = async () => {
+      if (sentAt && Date.now() - sentAt < POLL_TIMEOUT_MS) return;
+      const mine = (sentAt = Date.now());
       try {
         const data = await postJson<RoomResponse>(api(joined.code, "state"), { token: joined.token });
         if (alive && !leaving.current) apply(data, joined.kind);
       } catch (exception) {
         if (alive) setError((exception as Error).message);
+      } finally {
+        if (sentAt === mine) sentAt = 0;
       }
     };
     void tick();
-    const timer = setInterval(tick, POLL_MS);
+    const stop = startTicker(() => void tick(), POLL_MS);
+    const onVisible = () => document.visibilityState === "visible" && void tick();
+    // 창을 닫으면 바로 줄에서 빠진다(떠난 사람과 짝지어지지 않게). 새로고침이면 다음 갱신이 순서 그대로 되돌린다.
+    const onLeave = () => postLeaving(api(joined.code, "away"), { token: joined.token });
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pagehide", onLeave);
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pagehide", onLeave);
     };
   }, [joined?.code, joined?.token]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -194,7 +210,13 @@ function useRoom(initial: StoredRoom | null) {
     if (!joined) return;
     leaving.current = true;
     try {
-      await postJson(api(joined.code, "leave"), { token: joined.token });
+      const data = await postJson<RoomResponse>(api(joined.code, "leave"), { token: joined.token });
+      if (data.room?.status === "started" && data.room.play_url) {
+        // 취소하는 사이 짝이 지어졌다. 상대가 혼자 남지 않게 대전으로 옮긴다.
+        leaving.current = false;
+        apply(data, joined.kind);
+        return;
+      }
     } catch {
       /* 이미 닫힌 방이어도 화면에서는 나간다 */
     }
@@ -653,11 +675,14 @@ export function QuickPanel({
   mine,
   loginRequired,
   onRoom,
+  onMatched,
 }: {
   mine: DeckRow[];
   loginRequired: boolean;
   /** 퀵 매치가 공개 방의 빈자리에 넣어 주면 방 탭으로 옮긴다. */
   onRoom?: () => void;
+  /** 짝이 지어졌다(다른 탭을 보고 있었으면 이 탭으로 돌아온다). */
+  onMatched?: () => void;
 }) {
   const { joined, room, error, setError, apply, leave } = useRoom(rememberedRoom("quick"));
   const [deck, setDeck] = useState<DeckRow | null>(null);
@@ -668,6 +693,16 @@ export function QuickPanel({
 
   const waiting = !!joined && room?.status === "waiting";
   const matched = !!joined && room?.status === "started";
+  useEffect(() => {
+    if (matched) onMatched?.();
+  }, [matched]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 줄에 서 있는 동안 공개 방으로 옮겨졌는데 아직 시작 전이면 방 탭의 대기실로 간다.
+  const movedToRoom = waiting && room?.kind === "room";
+  useEffect(() => {
+    if (!movedToRoom || !joined || !onRoom) return;
+    adoptRoom(joined.code, joined.token);
+    onRoom();
+  }, [movedToRoom]); // eslint-disable-line react-hooks/exhaustive-deps
   const idleCount = useQuickWaitingCount(!joined || room?.status === "closed");
   useEffect(() => {
     if (!waiting) return;

@@ -31,6 +31,7 @@ urlpatterns = [
     path('play/api/rooms/<str:code>/deck/', play_views.play_room_deck, name='playRoomDeck'),
     path('play/api/rooms/<str:code>/ready/', play_views.play_room_ready, name='playRoomReady'),
     path('play/api/rooms/<str:code>/leave/', play_views.play_room_leave, name='playRoomLeave'),
+    path('play/api/rooms/<str:code>/away/', play_views.play_room_away, name='playRoomAway'),
     path('play/api/quick/', play_views.play_quick, name='playQuick'),
     path('play/api/quick/status/', play_views.play_quick_status, name='playQuickStatus'),
     path('play/api/watch/random/', play_views.play_watch_random, name='playWatchRandom'),

@@ -5461,6 +5461,15 @@ body.play-lobby-page #root.play-embedded {
   border-color: var(--line-solid);
 }
 
+/* 퀵 매치 패널을 감싸 두는 칸(다른 탭을 볼 때 숨긴다). 배치에는 끼어들지 않는다. */
+.lobby-keep {
+  display: contents;
+}
+
+.lobby-keep[hidden] {
+  display: none;
+}
+
 /* 전적(components/Records.tsx) */
 .lobby-records {
   min-width: 0;

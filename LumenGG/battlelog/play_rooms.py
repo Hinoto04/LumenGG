@@ -2,8 +2,8 @@
 
 화면은 대전 클라이언트 로비(play/src/Lobby.tsx)이고, 각 플레이어는 자기 덱만 고른다.
 - 방: 방장이 방을 만들고 코드·링크를 보낸다. 참가자가 들어와 각자 덱을 고르고 둘 다 준비하면 대전을 만든다.
-- 퀵 매치: 덱과 진행 방식(단판·3판 2선승·무한)을 정하고 기다리면, 같은 때 같은 방식으로 기다리는
-  다른 플레이어와 짝을 지어 바로 대전을 만든다. 기다리는 퀵 매치 상대가 없으면 공개 방의 빈자리에 들어간다
+- 퀵 매치: 덱과 진행 방식(단판·3판 2선승·무한)을 정하고 줄을 서면, 방식이 겹치는 다른 플레이어와
+  오래 기다린 순서로 짝을 지어 바로 대전을 만든다. 줄에 설 때뿐 아니라 대기 화면이 갱신될 때마다 다시 찾는다. 기다리는 퀵 매치 상대가 없으면 공개 방의 빈자리에 들어간다
   (``rooms=True``인 웹 로비 요청만). 그것도 없으면 새 퀵 매치 대기실을 만들어 기다린다.
 - 공개 방: 방장이 공개로 만든 방은 로비의 공개 방 목록에 보이고 누구나 들어올 수 있다. 비공개 방(기본)은
   초대 링크·코드로만 들어온다.
@@ -12,6 +12,7 @@
 계정으로 확인한다. 대전이 만들어지면 요청한 플레이어에게만 자기 좌석 주소를 준다.
 """
 
+import logging
 import secrets
 from datetime import timedelta
 
@@ -27,7 +28,10 @@ from .play_match import MATCH_FORMATS, accepted_formats, common_format, normaliz
 from .play_start import opens_in_game_client, play_url, start_session
 from .simulator_services import can_view_deck_for_simulator
 
+logger = logging.getLogger(__name__)
+
 ROOM_LIFETIME = timedelta(hours=2)
+# 대기 화면이 살아 있는 동안은 갱신마다 늘어난다.
 QUICK_LIFETIME = timedelta(minutes=15)
 # 퀵 매치 대기자는 화면이 이만큼 소식이 없으면 떠난 것으로 본다(짝을 짓지 않는다).
 QUICK_STALE = timedelta(seconds=20)
@@ -147,8 +151,15 @@ def room_view(room, token):
 def _touch(room, seat):
     now = timezone.now()
     field = f'{seat}_seen_at'
-    setattr(room, field, now)
-    SimulatorRoom.objects.filter(pk=room.pk).update(**{field: now})
+    changes = {field: now}
+    if (
+        room.kind == SimulatorRoom.KIND_QUICK and room.status == SimulatorRoom.STATUS_WAITING
+        and room.expires_at > now
+    ):
+        changes['expires_at'] = now + QUICK_LIFETIME  # 화면을 켜고 기다리는 동안은 만료되지 않는다
+    for name, value in changes.items():
+        setattr(room, name, value)
+    SimulatorRoom.objects.filter(pk=room.pk).update(**changes)
 
 
 def create_room(user, body):
@@ -248,7 +259,8 @@ def leave_room(code, token):
         room = SimulatorRoom.objects.select_for_update().get(pk=get_room(code).pk)
         seat = _seat_or_error(room, token)
         if room.status != SimulatorRoom.STATUS_WAITING:
-            return room
+            # 취소하는 사이 짝이 지어졌으면 그 대전을 돌려준다(화면이 대전으로 옮긴다).
+            return _moved_room(room, token)
         if seat == 'host':
             room.status = SimulatorRoom.STATUS_CLOSED
         else:
@@ -316,39 +328,62 @@ def public_rooms(user=None):
     return result
 
 
-def _claim_public_room(user, deck, name, match_formats, now):
-    """퀵 매치: 기다리는 공개 방(자동 판정)의 빈 참가자 자리에 들어간다. 없으면 None.
+def _claim_public_room(entry, *, ready_only=False):
+    """퀵 매치 대기자(``entry``)를 기다리는 공개 방(자동 판정)의 빈 참가자 자리로 옮긴다. 없으면 None.
 
-    두 사람이 같은 방을 잡지 않도록 후보를 잠그고(select_for_update), 자리를 채울 때도
-    ``guest_token IS NULL`` 조건부 UPDATE로 한 번 더 확인한다(잠금이 없는 DB에서도 한 명만 성공한다).
+    대기자의 토큰이 그대로 그 방의 참가자 토큰이 된다(대기 화면은 다음 갱신에서 옮긴 방을 받는다).
+    ``ready_only``면 방장이 이미 준비해 바로 시작할 수 있는 방만 본다.
+
+    두 사람이 같은 방을 잡지 않도록 ``guest_token IS NULL`` 조건부 UPDATE로 자리를 채운다. 후보를 훑으며
+    잠그면 다른 대기자의 행까지 잠겨 교착될 수 있으므로, 내 행만 잠그고 후보는 잠그지 않고 읽는다.
     """
-    # 대기실은 몇 개뿐이라 진행 방식·대전 방식은 옵션을 읽어 직접 거른다(DB마다 JSON 조회가 달라서).
-    candidates = _public_waiting(now)
-    if user is not None:
-        candidates = candidates.exclude(host_user=user)
-    for room in candidates.select_for_update().order_by('created_at'):
-        options = room.options or {}
-        if (options.get('mode') or LumenSimulatorSession.MODE_AUTOMATIC) != LumenSimulatorSession.MODE_AUTOMATIC:
-            continue  # 퀵 매치는 자동 판정만
-        room_formats = accepted_formats(options)
-        chosen = common_format(match_formats, room_formats) if room_formats else match_formats[0]
-        if not chosen:
-            continue
-        token = _new_token()
-        claimed = SimulatorRoom.objects.filter(
-            pk=room.pk, status=SimulatorRoom.STATUS_WAITING, guest_token__isnull=True,
-        ).update(
-            guest_token=token, guest_user=user, guest_name=name, guest_deck=deck,
-            guest_ready=True, guest_seen_at=now, updated_at=now,
-            options={**options, 'format': chosen},
-        )
-        if not claimed:
-            continue
-        room.refresh_from_db()
-        if room.host_ready and room.host_deck_id:
-            _start(room)
-        return room, token
+    with transaction.atomic():
+        entry = _quick_waiting().select_for_update().filter(pk=entry.pk).first()
+        if entry is None:
+            return None
+        now = timezone.now()
+        # 대기실은 몇 개뿐이라 진행 방식·대전 방식은 옵션을 읽어 직접 거른다(DB마다 JSON 조회가 달라서).
+        candidates = _public_waiting(now)
+        if ready_only:
+            candidates = candidates.filter(host_ready=True, host_deck__isnull=False)
+        formats = accepted_formats(entry.options)
+        for room in candidates.order_by('created_at', 'pk'):
+            if entry.host_user_id and room.host_user_id == entry.host_user_id:
+                continue
+            options = room.options or {}
+            if (options.get('mode') or LumenSimulatorSession.MODE_AUTOMATIC) != LumenSimulatorSession.MODE_AUTOMATIC:
+                continue  # 퀵 매치는 자동 판정만
+            room_formats = accepted_formats(options)
+            chosen = common_format(formats, room_formats) if room_formats else formats[0]
+            if not chosen:
+                continue
+            claimed = SimulatorRoom.objects.filter(
+                pk=room.pk, status=SimulatorRoom.STATUS_WAITING, guest_token__isnull=True,
+            ).update(
+                guest_token=entry.host_token, guest_user=entry.host_user_id, guest_name=entry.host_name,
+                guest_deck=entry.host_deck_id, guest_ready=True, guest_seen_at=now, updated_at=now,
+                options={**options, 'format': chosen},
+            )
+            if not claimed:
+                continue
+            entry.status = SimulatorRoom.STATUS_CLOSED
+            entry.save(update_fields=['status', 'updated_at'])
+            room.refresh_from_db()
+            if room.host_ready and room.host_deck_id:
+                _start(room)
+            return room
     return None
+
+
+def _moved_room(room, token):
+    """퀵 매치 대기자가 다른 방으로 옮겨졌으면(먼저 기다린 사람의 대기실·공개 방) 그 방을, 아니면 그대로."""
+    if room.kind != SimulatorRoom.KIND_QUICK or room.status != SimulatorRoom.STATUS_CLOSED or token != room.host_token:
+        return room
+    moved = (
+        SimulatorRoom.objects.select_related('host_deck__character', 'guest_deck__character', 'session')
+        .filter(guest_token=token).first()
+    )
+    return moved or room
 
 
 def poll_room(code, token):
@@ -356,6 +391,21 @@ def poll_room(code, token):
     seat = _seat(room, token)
     if seat:
         _touch(room, seat)
+        if room.kind == SimulatorRoom.KIND_QUICK and room.status == SimulatorRoom.STATUS_WAITING:
+            # 들어올 때 짝을 못 찾았어도(동시에 들어왔거나 잠깐 소식이 끊겼거나) 기다리는 동안 계속 찾는다.
+            _run_matchmaking()
+            room = get_room(code)
+        room = _moved_room(room, token)
+    return room
+
+
+def mark_away(code, token):
+    """대기 화면이 닫히거나 새로고침될 때: 다시 소식이 올 때까지 짝짓기·공개 방 목록에서 뺀다(순서는 그대로)."""
+    room = get_room(code)
+    seat = _seat_or_error(room, token)
+    SimulatorRoom.objects.filter(pk=room.pk, status=SimulatorRoom.STATUS_WAITING).update(
+        **{f'{seat}_seen_at': timezone.now() - max(QUICK_STALE, PUBLIC_STALE) * 2},
+    )
     return room
 
 
@@ -424,8 +474,107 @@ def quick_waiting_counts():
     return counts
 
 
+def _deck_problem(user, deck):
+    """이 덱으로 대전을 만들 수 없는 까닭(없으면 빈 문자열). 한 사람의 덱 때문에 상대까지 막히지 않게 미리 본다."""
+    from deck.traits import trait_choices
+
+    if deck is None or deck.deleted:
+        return '덱을 찾을 수 없습니다.'
+    if not can_view_deck_for_simulator(user or AnonymousUser(), deck):
+        return '이 덱을 쓸 권한이 없습니다.'
+    if not deck.trait_card_id and trait_choices(deck.character_id).count() > 1:
+        return '덱 작성 화면에서 사용할 특성을 선택해주세요.'
+    return ''
+
+
+def _compatible(first, second):
+    # 같은 계정끼리는 짝을 짓지 않는다(같은 사람이 두 창에서 기다리는 경우).
+    if first.host_user_id and first.host_user_id == second.host_user_id:
+        return False
+    return bool(common_format(accepted_formats(first.options), accepted_formats(second.options)))
+
+
+def _next_pair(entries):
+    """오래 기다린 순서의 대기자 목록에서, 짝이 있는 가장 오래 기다린 사람과 그다음 오래 기다린 상대."""
+    for index, first in enumerate(entries):
+        for second in entries[index + 1:]:
+            if _compatible(first, second):
+                return first, second
+    return None
+
+
+def _close_with_error(room, message):
+    room.status = SimulatorRoom.STATUS_CLOSED
+    room.error = message[:200]
+    room.save(update_fields=['status', 'error', 'updated_at'])
+
+
+def _pair(first, second):
+    """두 대기자를 짝지어 대전을 만든다. 먼저 기다린 사람의 대기실에 다른 쪽이 참가자로 들어간다.
+
+    두 행만 pk 순서로 잠그고 다시 확인하므로, 여러 요청이 같은 짝을 보아도 한 번만 만들어진다.
+    """
+    with transaction.atomic():
+        locked = {
+            row.pk: row
+            for row in _quick_waiting().select_for_update().filter(pk__in=[first.pk, second.pk]).order_by('pk')
+        }
+        first, second = locked.get(first.pk), locked.get(second.pk)
+        if first is None or second is None or not _compatible(first, second):
+            return
+        problems = [(row, _deck_problem(row.host_user, row.host_deck)) for row in (first, second)]
+        for row, problem in problems:
+            if problem:
+                _close_with_error(row, problem)
+        if any(problem for _, problem in problems):
+            return
+        first.options = {
+            **(first.options or {}),
+            'format': common_format(accepted_formats(first.options), accepted_formats(second.options)),
+        }
+        first.guest_token = second.host_token
+        first.guest_user = second.host_user
+        first.guest_name = second.host_name
+        first.guest_deck = second.host_deck
+        first.guest_ready = True
+        first.guest_seen_at = second.host_seen_at
+        first.save()
+        second.status = SimulatorRoom.STATUS_CLOSED
+        second.save(update_fields=['status', 'updated_at'])
+        _start(first)
+        if first.status != SimulatorRoom.STATUS_STARTED:
+            # 대전을 만들지 못했다: 둘 다 끝없이 기다리지 않게 닫고 까닭을 알린다.
+            _close_with_error(first, first.error or '대전을 만들지 못했습니다. 다시 시도해 주세요.')
+
+
+def _run_matchmaking():
+    """지금 기다리는 사람들을 오래 기다린 순서로 짝짓는다. 들어올 때와 대기 화면이 갱신될 때마다 부른다.
+
+    누가 부르든 줄 전체를 보므로, 먼저 기다린 사람이 먼저 잡힌다. 실패해도 대기는 이어진다(다음 갱신에서 다시).
+    """
+    try:
+        for _ in range(PUBLIC_LIST_LIMIT):
+            entries = list(_quick_waiting().order_by('created_at', 'pk'))
+            pair = _next_pair(entries)
+            if not pair:
+                break
+            _pair(*pair)
+        else:
+            return
+        # 짝이 없는 사람은, 방장이 이미 준비한 공개 방이 있으면 바로 시작한다(공개 방을 아는 클라이언트만).
+        entries = [entry for entry in entries if (entry.options or {}).get('rooms')]
+        if entries and _public_waiting().filter(host_ready=True, host_deck__isnull=False).exists():
+            for entry in entries:
+                _claim_public_room(entry, ready_only=True)
+    except Exception:
+        logger.exception('Quick match pairing failed')
+
+
 def quick_match(user, body, *, rooms=False):
-    """덱을 정해 퀵 매치를 기다린다. 기다리는 다른 플레이어가 있으면 바로 짝을 짓는다.
+    """덱을 정해 퀵 매치 줄에 선다. 기다리는 다른 플레이어가 있으면 바로 짝을 짓는다.
+
+    먼저 내 대기실을 만들어 줄에 선 뒤 짝을 찾는다. 두 사람이 동시에 들어와도 나중에 줄에 선 쪽이 먼저 선
+    쪽을 보게 되고, 그래도 놓치면 대기 화면의 갱신(``poll_room``)이 다시 찾는다.
 
     ``rooms``(웹 로비)면 짝이 없을 때 기다리는 공개 방의 빈자리에 들어간다. 이때 돌려주는 방은
     ``kind = "room"``이고, 방장이 준비하면 대전이 시작된다(참가자는 고른 덱으로 이미 준비 상태).
@@ -435,49 +584,43 @@ def quick_match(user, body, *, rooms=False):
     """
     user = _user_or_none(user)
     deck = _load_deck(user, body.get('deck_id'))
+    problem = _deck_problem(user, deck)
+    if problem:
+        raise RoomError(problem)
     try:
         # formats: 받아들일 방식 목록(여러 개 가능). 예전 클라이언트는 format 하나, 그것도 없으면 무한.
         match_formats = normalize_match_formats(body.get('formats'), body.get('format'))
     except ValueError as exc:
         raise RoomError(str(exc)) from None
     name = _display_name(user, str(body.get('name') or '플레이어')[:40])
-    now = timezone.now()
-    with transaction.atomic():
-        waiting = _quick_waiting(now).select_for_update().order_by('created_at')
-        if user is not None:
-            # 같은 계정끼리는 짝을 짓지 않는다(같은 사람이 두 창에서 기다리는 경우).
-            waiting = waiting.exclude(host_user=user)
-        # 고른 진행 방식(단판·매치·무한)이 하나라도 겹치는, 가장 오래 기다린 사람과 짝을 짓는다.
-        partner = next((row for row in waiting if common_format(match_formats, accepted_formats(row.options))), None)
-        if partner:
-            partner.options = {**(partner.options or {}), 'format': common_format(match_formats, accepted_formats(partner.options))}
-            partner.guest_token = _new_token()
-            partner.guest_user = user
-            partner.guest_name = name
-            partner.guest_deck = deck
-            partner.guest_ready = True
-            partner.guest_seen_at = now
-            partner.save()
-            _start(partner)
-            return partner, partner.guest_token
-        if rooms:
-            claimed = _claim_public_room(user, deck, name, match_formats, now)
-            if claimed:
-                return claimed
+    if user is not None:
+        # 한 계정은 한 자리만: 다른 창·기기에서 기다리던 줄은 닫는다(대기 인원에 두 번 세지 않게).
+        SimulatorRoom.objects.filter(
+            kind=SimulatorRoom.KIND_QUICK, status=SimulatorRoom.STATUS_WAITING,
+            guest_token__isnull=True, host_user=user,
+        ).update(status=SimulatorRoom.STATUS_CLOSED, updated_at=timezone.now())
+    entry = _create_entry(user, name, deck, match_formats, rooms)
+    _run_matchmaking()
+    if rooms:
+        _claim_public_room(entry)
+    return _moved_room(get_room(entry.code), entry.host_token), entry.host_token
+
+
+def _create_entry(user, name, deck, match_formats, rooms):
     for _ in range(8):
         try:
-            room = SimulatorRoom.objects.create(
+            return SimulatorRoom.objects.create(
                 code=_new_code(), kind=SimulatorRoom.KIND_QUICK,
                 options={
                     'mode': LumenSimulatorSession.MODE_AUTOMATIC, **TIMER_DEFAULTS, 'formats': match_formats,
                     # 방식을 하나만 골랐으면 대기 중에도 정해져 있다. 여럿이면 짝이 지어질 때 정한다.
                     **({'format': match_formats[0]} if len(match_formats) == 1 else {}),
+                    **({'rooms': True} if rooms else {}),
                 },
                 host_token=_new_token(), host_user=user, host_name=name,
                 host_deck=deck, host_ready=True,
-                expires_at=now + QUICK_LIFETIME,
+                expires_at=timezone.now() + QUICK_LIFETIME,
             )
-            return room, room.host_token
         except IntegrityError:
             continue
     raise RoomError('매칭을 시작하지 못했습니다. 다시 시도해 주세요.')

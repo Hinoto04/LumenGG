@@ -432,6 +432,15 @@ def play_room_leave(req, body, code):
 
 
 @_room_endpoint
+def play_room_away(req, body, code):
+    """대기 화면이 닫힐 때(pagehide) 보내는 알림."""
+    from .play_rooms import mark_away
+
+    mark_away(code, str(body.get('token') or ''))
+    return JsonResponse({'ok': True})
+
+
+@_room_endpoint
 def play_room_visibility(req, body, code):
     """방장이 대기 중인 방을 공개·비공개로 바꾼다(본문 ``public``)."""
     from .play_rooms import set_public
