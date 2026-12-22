@@ -28,6 +28,7 @@ import {
   runningRound,
   stageLabels,
   type OverviewMatch,
+  type OverviewPlayer,
   type OverviewRound,
   type Standing,
   type SubmittedDeck,
@@ -520,6 +521,7 @@ export function RoundsSection({
                       <Text style={sectionStyles.tableLabel}>
                         {match.table}
                       </Text>
+                      {match.third_place && <Badge label="3·4위전" />}
                       <Badge label={state.label} tone={state.tone} />
                       {!!match.online &&
                         !match.is_bye &&
@@ -712,6 +714,29 @@ export function OperatorPanel({
         },
       ],
     );
+  const addThirdPlace = () =>
+    void run("third", `/tournaments/${overview.id}/third-place`, {}, (result) =>
+      ["3·4위전을 만들었습니다.", ...(result.warnings || [])].join("\n"),
+    );
+  const kick = (player: OverviewPlayer) =>
+    Alert.alert(
+      t("참가자 내보내기"),
+      `${player.name}\n${t("참가 신청과 제출한 덱 기록을 지웁니다. 되돌릴 수 없습니다.")}`,
+      [
+        { text: t("취소"), style: "cancel" },
+        {
+          text: t("내보내기"),
+          style: "destructive",
+          onPress: () =>
+            void run(
+              "kick",
+              `/tournaments/${overview.id}/participants/${player.id}/kick`,
+              {},
+              () => "참가자를 내보냈습니다.",
+            ),
+        },
+      ],
+    );
   const fieldInput = (key: keyof typeof fields, label: string) => (
     <View style={{ flex: 1, minWidth: 120 }}>
       <Text style={sectionStyles.label}>{t(label)}</Text>
@@ -777,6 +802,24 @@ export function OperatorPanel({
         </View>
       )}
 
+      {tools.third_place && (
+        <View style={[styles.panel, { gap: space.sm }]}>
+          <Text style={[styles.text, { fontWeight: "800" }]}>
+            {t("3·4위전")}
+          </Text>
+          <Text style={styles.muted}>
+            {tools.third_place.p1.name} vs {tools.third_place.p2.name}
+          </Text>
+          <Button
+            label="3·4위전 만들기"
+            icon="medal-outline"
+            loading={busy === "third"}
+            disabled={!online}
+            onPress={addThirdPlace}
+          />
+        </View>
+      )}
+
       {tools.can_start_round && (
         <View style={[styles.panel, { gap: space.xs }]}>
           <Text
@@ -827,6 +870,32 @@ export function OperatorPanel({
       )}
 
       <Notice text={message} />
+
+      {!!tools.kickable?.length && (
+        <View style={[styles.panel, { gap: space.sm }]}>
+          <Text style={[styles.text, { fontWeight: "800" }]}>
+            {t("참가자 내보내기")}
+          </Text>
+          <Text style={styles.muted}>
+            {t("대회를 시작하기 전에만 할 수 있습니다.")}
+          </Text>
+          {tools.kickable.map((player) => (
+            <View key={player.id} style={sectionStyles.matchPlayers}>
+              <Text style={[styles.text, { flex: 1 }]} numberOfLines={1}>
+                {player.name}
+                {player.is_ai ? " (AI)" : ""}
+              </Text>
+              <Button
+                label="내보내기"
+                size="sm"
+                variant="ghost"
+                disabled={!online || !!busy}
+                onPress={() => kick(player)}
+              />
+            </View>
+          ))}
+        </View>
+      )}
 
       <ListSection title="그 밖의 운영">
         {tools.can_finish && (

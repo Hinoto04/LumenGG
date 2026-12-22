@@ -45,6 +45,8 @@ export interface OverviewMatch {
   table: string;
   status: string;
   is_bye: boolean;
+  /** 3·4위전(결승과 같은 라운드) */
+  third_place?: boolean;
   players: { p1: OverviewPlayer; p2: OverviewPlayer | null };
   score: { p1: number; p2: number };
   winner: "" | "p1" | "p2" | "draw";
@@ -116,6 +118,9 @@ export interface TournamentOverview extends TournamentListItem {
     later_round_set_count: number | null;
     points: { win: number; draw: number; loss: number };
     decklist_required_count: number;
+    /** 온라인 대회 대전 제한 시간(초, 0은 제한 없음) */
+    ready_timeout_seconds?: number;
+    effect_timeout_seconds?: number;
     regulation: { id: number; name: string; version: string } | null;
   } | null;
   registration: {
@@ -141,6 +146,10 @@ export interface TournamentOverview extends TournamentListItem {
     can_delete: boolean;
     can_start_round: boolean;
     can_finish: boolean;
+    /** 지금 더할 수 있는 3·4위전 대진(준결승 패자) */
+    third_place?: { p1: OverviewPlayer; p2: OverviewPlayer } | null;
+    /** 대회 시작 전에 내보낼 수 있는 참가자. 시작한 뒤에는 비어 있다. */
+    kickable?: OverviewPlayer[];
     round_form: RoundForm;
     web_url: string;
   } | null;

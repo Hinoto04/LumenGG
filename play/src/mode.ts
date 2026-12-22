@@ -21,6 +21,7 @@ export type AppMode =
   | { kind: "fixtures" }
   | { kind: "live"; target: LiveTarget }
   | { kind: "replay"; target: ReplayTarget }
+  | { kind: "combos" }
   | { kind: "lobby" };
 
 /**
@@ -29,6 +30,7 @@ export type AppMode =
  *   ?game=<view_token>&seat=judge&token=<judge>     운영자 관전(judge-hidden: 카드 비공개)
  *   ?replay=<record_token>&seat=p1                   리플레이(지난 게임 다시 보기)
  *          &at=12                                    그 장면(1부터)에서 시작(공유의 "타이밍 지정")
+ *   ?combos=1                                        콤보 루트 목록(앱의 훈련장 탭)
  *   ?fixtures#step=3&role=p1                         픽스처 보기(개발)
  *   (없음)                                           새 대전 만들기
  */
@@ -56,6 +58,7 @@ export function readMode(search = location.search): AppMode {
       target: { view, seat: (seat === "p1" || seat === "p2") && token ? seat : "", token },
     };
   }
+  if (query.has("combos")) return { kind: "combos" };
   return { kind: "lobby" };
 }
 

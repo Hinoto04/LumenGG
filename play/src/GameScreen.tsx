@@ -34,7 +34,7 @@ const PreparationScreen = lazyChunk(() => import("./prep/PreparationScreen"), (m
 const ReplayBar = lazyChunk(() => import("./components/Replay"), (module) => module.ReplayBar);
 
 /** 대전 화면(실시간·리플레이·픽스처). 로비만 여는 사람은 받지 않도록 App이 따로 불러온다. */
-export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" }> }) {
+export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" | "combos" }> }) {
   const envelope = usePlay((s) => s.envelope);
   const picks = usePlay((s) => s.decisionPicks);
   // 카드를 옮기는 선택: 고른 카드를 확정 전에 도착 존으로 옮겨 보여 준다.

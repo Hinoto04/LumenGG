@@ -4,7 +4,9 @@ import { router, useFocusEffect } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { ApiError } from "../src/api";
 import {
+  AI_DIFFICULTIES,
   chooseRoomDeck,
+  comboLibraryUrl,
   createBattle,
   createPractice,
   fetchTutorials,
@@ -16,7 +18,6 @@ import {
   fetchPublicDecks,
   fetchActiveGames,
   fetchPublicRooms,
-  fetchRecords,
   joinRoom,
   joinedRoom,
   lastBattle,
@@ -33,9 +34,10 @@ import {
   setRoomReady,
   setRoomPublic,
   type ActiveGame,
+  watchRandomGame,
   type AiDeck,
+  type AiDifficulty,
   type BattleMode,
-  type BattleRecords,
   type LastBattle,
 } from "../src/battle";
 import {
@@ -67,6 +69,7 @@ import {
   nextTutorial,
   type TutorialLesson,
 } from "../src/battle-training";
+import { RecordList } from "../src/battle-records";
 import { useApp } from "../src/provider";
 import {
   DECK_SCOPES,
@@ -360,118 +363,6 @@ function SeatCard({ seat, label, character }: { seat: RoomSeat; label: string; c
  * 사람끼리 대전은 각자 자기 덱만 고른다(서버 battlelog/play_rooms.py). 덱은 서버에 저장된(동기화된) 덱만 쓸 수 있다.
  * 대전 화면은 WebView(/play)로 연다.
  */
-const RECORD_RESULTS: Record<string, string> = {
-  win: "승리",
-  loss: "패배",
-  draw: "무승부",
-  abandoned: "중단",
-  playing: "진행 중",
-};
-
-/**
- * 최근 전적(서버 battlelog/play_records.py). 로그인한 계정만 보인다.
- * 리플레이가 남은 게임은 눌러서 대전 화면(WebView)으로 다시 본다.
- */
-function RecordList({ characterOf }: { characterOf: (id?: number | null) => Character | undefined }) {
-  const { user, t } = useApp();
-  const [data, setData] = useState<BattleRecords | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  // 상대 종류 필터: 전체 · 플레이어(사람끼리) · AI
-  const [kind, setKind] = useState<"all" | "pvp" | "ai">("all");
-
-  useFocusEffect(
-    React.useCallback(() => {
-      if (!user) {
-        setData(null);
-        return;
-      }
-      let alive = true;
-      fetchRecords()
-        .then((loaded) => alive && setData(loaded))
-        .catch(() => alive && setData(null));
-      return () => {
-        alive = false;
-      };
-    }, [user?.id]),
-  );
-
-  if (!user || !data || data.login_required) return null;
-  const filtered = kind === "all" ? data.records : data.records.filter((row) => row.kind === kind);
-  const rows = expanded ? filtered : filtered.slice(0, 5);
-  // 고른 상대 종류의 승패. 승률은 무승부를 빼고 센다.
-  const summary = kind === "all" ? data.summary : data.summary_by_kind?.[kind];
-  const decided = summary ? summary.win + summary.loss : 0;
-  return (
-    <View style={[styles.panel, { marginTop: space.lg }]}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text style={styles.title}>{t("전적")}</Text>
-        {summary && (
-          <Text style={[styles.text, { fontWeight: "700" }]}>
-            {t("{win}승 {loss}패").replace("{win}", String(summary.win)).replace("{loss}", String(summary.loss))}
-            {summary.draw > 0 && ` ${t("{n}무").replace("{n}", String(summary.draw))}`}
-            {decided > 0 && ` · ${t("승률 {n}%").replace("{n}", String(Math.round((summary.win / decided) * 100)))}`}
-          </Text>
-        )}
-      </View>
-      {data.records.length > 0 && (
-        <Segmented
-          values={[
-            { key: "all", label: "전체" },
-            { key: "pvp", label: "플레이어" },
-            { key: "ai", label: "AI" },
-          ]}
-          value={kind}
-          onChange={(value) => {
-            setKind(value as typeof kind);
-            setExpanded(false);
-          }}
-        />
-      )}
-      {!filtered.length ? (
-        <Text style={styles.muted}>
-          {data.records.length
-            ? t("조건에 맞는 게임이 없습니다.")
-            : t("아직 기록된 게임이 없습니다. 로그인한 채로 대전하면 전적과 리플레이가 남습니다.")}
-        </Text>
-      ) : (
-        rows.map((row) => {
-          const color = row.result === "win" ? "#2fd58a" : row.result === "loss" ? "#ff7b7b" : colors.muted;
-          const details = [
-            row.kind === "ai" ? "AI" : "",
-            row.started_at ? new Date(row.started_at).toLocaleDateString() : "",
-            row.turns > 0 ? t("{n}턴").replace("{n}", String(row.turns)) : "",
-          ].filter(Boolean);
-          return (
-            <Pressable
-              key={row.token}
-              accessibilityRole={row.replay ? "button" : undefined}
-              disabled={!row.replay}
-              onPress={() => router.push({ pathname: "/play", params: { url: row.replay_url } })}
-              style={battleStyles.recordRow}
-            >
-              <Text style={[battleStyles.recordResult, { color }]}>{t(RECORD_RESULTS[row.result] ?? row.result)}</Text>
-              <CharacterAvatar character={characterOf(row.me.character.id)} size={32} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.text, { fontWeight: "700" }]} numberOfLines={1}>
-                  {`vs ${row.opponent.name}`}
-                </Text>
-                <Text style={styles.muted} numberOfLines={1}>
-                  {details.join(" · ")}
-                </Text>
-              </View>
-              <CharacterAvatar character={characterOf(row.opponent.character.id)} size={32} />
-              {row.replay && <Icon name="play-circle-outline" size={22} color={colors.accent} />}
-            </Pressable>
-          );
-        })
-      )}
-      {filtered.length > 5 && (
-        <Button label={expanded ? "접기" : "더 보기"} size="sm" onPress={() => setExpanded((value) => !value)} />
-      )}
-      <Text style={styles.muted}>{t("리플레이는 30일 동안 볼 수 있습니다.")}</Text>
-    </View>
-  );
-}
 
 export default function Battle() {
   const { decks, catalog, language, user, bookmarks, t } = useApp();
@@ -483,6 +374,7 @@ export default function Battle() {
   const [aiDeck, setAiDeck] = useState<AiDeck | null>(null);
   const [aiReadyTimer, setAiReadyTimer] = useState(10);
   const [aiEffectTimer, setAiEffectTimer] = useState(30);
+  const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>("auto");
   // 훈련장: 내 덱과 상대 덱(내 덱·공개 덱 어느 것이든)을 골라 한 사람이 양쪽을 조작한다.
   const [practiceOpponent, setPracticeOpponent] = useState<number | null>(null);
   // 튜토리얼 단원 목록(null은 불러오는 중)과 이 기기에서 시작한 단원.
@@ -659,7 +551,7 @@ export default function Battle() {
     const load = () =>
       quickStatus()
         .then((data) => {
-          if (alive) setQuickCounts({ waiting: Number(data.waiting ?? 0), formats: data.formats });
+          if (alive) setQuickCounts({ waiting: Number(data.waiting ?? 0), formats: data.formats, live: data.live });
         })
         .catch(() => undefined);
     void load();
@@ -773,6 +665,7 @@ export default function Battle() {
         mode: "automatic",
         ready_timeout_seconds: aiReadyTimer,
         effect_timeout_seconds: aiEffectTimer,
+        ai_difficulty: aiDifficulty,
       });
       await openSeat(
         session.urls.p1,
@@ -791,6 +684,16 @@ export default function Battle() {
       await task();
     } finally {
       setBusy(false);
+    }
+  };
+
+  // 관전은 내 대전이 아니므로 이어하기(openSeat)에 남기지 않는다.
+  const watchRandom = async () => {
+    setError("");
+    try {
+      router.push({ pathname: "/play", params: { url: await watchRandomGame() } });
+    } catch (exception) {
+      setError(errorText(exception));
     }
   };
 
@@ -917,6 +820,12 @@ export default function Battle() {
         ))
       )}
       <View style={[styles.panel, { marginTop: space.sm }]}>
+        <Text style={[styles.muted, { marginBottom: 6 }]}>{t("AI 난이도")}</Text>
+        <Choices
+          values={AI_DIFFICULTIES.map((item) => ({ key: item.key, label: t(item.label) }))}
+          value={aiDifficulty}
+          onChange={(value) => setAiDifficulty(value as AiDifficulty)}
+        />
         <TimerChoices label={t("레디 제한 시간")} value={aiReadyTimer} onChange={setAiReadyTimer} />
         <TimerChoices label={t("효과 선택 제한 시간")} value={aiEffectTimer} onChange={setAiEffectTimer} />
       </View>
@@ -959,6 +868,17 @@ export default function Battle() {
         disabled={!canStartPractice(!!user, mine, practiceOpponent)}
         onPress={startPractice}
       />
+      <View style={[styles.panel, { marginTop: space.md, gap: space.sm }]}>
+        <Text style={[styles.text, { fontWeight: "700" }]}>{t("콤보 루트 연구")}</Text>
+        <Text style={styles.muted}>
+          {t('훈련장 자동 판정에서 콤보를 마치고 "콤보 연구"를 누르면 루트와 조건을 저장할 수 있습니다. 공개한 루트는 누구나 봅니다.')}
+        </Text>
+        <Button
+          label="콤보 루트 보기"
+          icon="git-branch-outline"
+          onPress={() => router.push({ pathname: "/play", params: { url: comboLibraryUrl() } })}
+        />
+      </View>
     </>
   );
 
@@ -1321,6 +1241,26 @@ export default function Battle() {
           })
         }
       />
+      {quickCounts?.live != null && (
+        <View style={[styles.panel, battleStyles.watch]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.text, { fontWeight: "700" }]}>{t("랜덤 관전")}</Text>
+            <Text style={styles.muted}>
+              {quickCounts.live > 0
+                ? t("지금 진행 중인 게임 {n}개").replace("{n}", String(quickCounts.live))
+                : t("지금 진행 중인 게임이 없습니다.")}
+            </Text>
+          </View>
+          <Button
+            label="관전"
+            icon="eye-outline"
+            size="sm"
+            disabled={busy || !!joined || quickCounts.live === 0}
+            onPress={() => void run(watchRandom)}
+          />
+        </View>
+      )}
+      {error ? <Notice text={error} /> : null}
     </>
   );
 
@@ -1411,6 +1351,12 @@ export default function Battle() {
 }
 
 const battleStyles = StyleSheet.create({
+  watch: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    marginTop: space.md,
+  },
   publicRoom: {
     flexDirection: "row",
     alignItems: "center",
@@ -1476,13 +1422,6 @@ const battleStyles = StyleSheet.create({
     backgroundColor: colors.panel,
   },
   seatLabel: { color: colors.muted, fontSize: 12, fontWeight: "700" },
-  recordRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.sm,
-    paddingVertical: space.xs,
-  },
-  recordResult: { width: 44, fontSize: 13, fontWeight: "800", textAlign: "center" },
   lesson: {
     flexDirection: "row",
     alignItems: "center",

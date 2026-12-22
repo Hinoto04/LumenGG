@@ -5,7 +5,8 @@ import { syncReplayCatalog } from "../catalog";
 import { t } from "../i18n";
 import { PHASE_LABELS } from "../labels";
 import { replayUrl, type ReplayTarget } from "../mode";
-import { getJson, postJson } from "../net/http";
+import { accountGet, accountPost, appBridge } from "../net/account";
+import { getJson } from "../net/http";
 import type { PlayEnvelope, Side } from "../protocol";
 import { usePlay } from "../store";
 import { RESULT_LABELS } from "./recordResult";
@@ -85,14 +86,16 @@ function sceneLabel(envelope: PlayEnvelope | undefined): string {
  * 장면은 그 자리에서 보이던 그대로라 상대의 비공개 카드는 리플레이에서도 가려져 있다.
  */
 export function ReplayBar({ target }: { target: ReplayTarget }) {
-  const [data, setData] = useState<ReplayData | null>(null);
+  const [loaded, setData] = useState<ReplayData | null>(null);
+  const [account, setAccount] = useState<Pick<ReplayData, "can_save" | "can_publish" | "saved"> | null>(null);
+  const data = useMemo(() => (loaded && account ? { ...loaded, ...account } : loaded), [loaded, account]);
   const [error, setError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
   const [panel, setPanel] = useState<"save" | "share" | null>(null);
   const shown = useRef<number | null>(null);
   const playing = useFx((s) => s.playing || s.behind);
-  const frames = useMemo(() => data?.frames ?? [], [data]);
+  const frames = useMemo(() => loaded?.frames ?? [], [loaded]);
   const last = Math.max(frames.length - 1, 0);
   const logOpen = usePanels((s) => s.logOpen);
   const log = useMemo(() => replayLog(frames), [frames]);
@@ -124,6 +127,20 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
       cancelled = true;
     };
   }, [seat, target.token]);
+
+  // 앱의 WebView에는 로그인이 없어 리플레이 응답의 저장 상태가 비어 있다. 앱을 거쳐 계정의 상태를 받는다.
+  useEffect(() => {
+    if (!appBridge()?.signedIn) return;
+    let cancelled = false;
+    accountGet<Pick<ReplayData, "can_save" | "can_publish" | "saved">>(
+      `/battlelog/play/api/replays/${encodeURIComponent(target.token)}/account/`,
+    )
+      .then((account) => !cancelled && setAccount(account))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [target.token]);
 
   const switchSeat = (next: Side) => {
     if (!data) return;
@@ -314,6 +331,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
           seat={data.seat}
           onSaved={(saved) => {
             setData((current) => (current ? { ...current, saved } : current));
+            setAccount((current) => (current ? { ...current, saved } : current));
             if (saved) setPanel(null);
           }}
         />
@@ -382,7 +400,7 @@ function ReplaySave({ data, seat, onSaved }: { data: ReplayData; seat: Side; onS
 
   const save = () => {
     setBusy(true);
-    postJson<{ saved: SavedInfo }>(`${url}/save/`, { title, public: shared, seat })
+    accountPost<{ saved: SavedInfo }>(`${url}/save/`, { title, public: shared, seat })
       .then((result) => {
         onSaved(result.saved);
         flash(result.saved.public ? t("리플레이를 저장하고 공개했습니다") : t("리플레이를 저장했습니다"));
@@ -392,7 +410,7 @@ function ReplaySave({ data, seat, onSaved }: { data: ReplayData; seat: Side; onS
   };
   const remove = () => {
     setBusy(true);
-    postJson(`${url}/unsave/`, {})
+    accountPost(`${url}/unsave/`, {})
       .then(() => {
         onSaved(null);
         flash(t("저장을 해제했습니다"));

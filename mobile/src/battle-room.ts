@@ -59,6 +59,8 @@ export function savedFormats(value: unknown): MatchFormat[] | null {
 export interface QuickStatus {
   waiting: number;
   formats?: Partial<Record<MatchFormat, number>>;
+  /** 랜덤 관전으로 볼 수 있는 진행 중인 게임 수(예전 서버는 보내지 않는다) */
+  live?: number;
 }
 
 export interface RoomOptions {

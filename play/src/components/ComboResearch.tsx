@@ -2,7 +2,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { ZONE_LABELS } from "../labels";
-import { getJson, postJson } from "../net/http";
+import { accountGet, accountPost } from "../net/account";
+import { postJson } from "../net/http";
 import { currentTarget } from "../net/live";
 import type { ZoneName } from "../protocol";
 import { t } from "../i18n";
@@ -772,7 +773,7 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
     if (query.trim()) params.set("q", query.trim());
     if (character) params.set("character", character);
     let alive = true;
-    getJson<{ routes: SavedComboRoute[] }>(`/battlelog/play/api/combo-routes/?${params}`)
+    accountGet<{ routes: SavedComboRoute[] }>(`/battlelog/play/api/combo-routes/?${params}`)
       .then((data) => alive && setRoutes(data.routes))
       .catch(() => alive && setRoutes([]));
     return () => {
@@ -800,7 +801,7 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
       setSaving(true);
       setError(null);
       try {
-        await postJson(`/battlelog/play/api/combo-routes/${route.id}/`, body);
+        await accountPost(`/battlelog/play/api/combo-routes/${route.id}/`, body);
         finish();
       } catch (exception) {
         setError((exception as Error).message);
@@ -937,7 +938,7 @@ export function ComboResearchSheet({ open, onClose, characterIds }: { open: bool
     setSaving(true);
     setSaveError(null);
     try {
-      await postJson("/battlelog/play/api/combo-routes/", {
+      await accountPost("/battlelog/play/api/combo-routes/", {
         ...value,
         character: draft.character,
         damage: draft.damage,

@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from card.models import Character
 from deck.models import Deck
+from tournament import test_third_place as third_place_tests
 from tournament.models import Tournament, TournamentDeckSubmission, TournamentMatch, TournamentParticipant, TournamentRound
 
 API = '/api/mobile/v1/tournaments'
@@ -203,3 +204,46 @@ class MobileTournamentOpsTests(TestCase):
         response = self.client.post(path)
         self.assertEqual(response.status_code, 400)
         self.assertIn('온라인', response.data['detail'])
+
+
+class MobileOperatorExtraTests(third_place_tests.OnlineTournamentFixture, TestCase):
+    make_tournament = third_place_tests.ThirdPlaceMatchTests.make_tournament
+    report = third_place_tests.ThirdPlaceMatchTests.report
+    play_semifinal = third_place_tests.ThirdPlaceMatchTests.play_semifinal
+
+    def client_for(self, user):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client
+
+    def test_operator_adds_the_third_place_match_once(self):
+        tournament = self.make_tournament()
+        losers = self.play_semifinal(tournament)
+        operator, url = self.client_for(self.organizer), f'{API}/{tournament.id}'
+        self.assertIsNone(operator.get(f'{url}/overview').data['operator']['third_place'])
+        third_place_tests.create_round(tournament, third_place_tests.ELIMINATION)
+        pair = operator.get(f'{url}/overview').data['operator']['third_place']
+        self.assertEqual([pair['p1']['id'], pair['p2']['id']], [p.id for p in losers])
+
+        self.assertEqual(self.client_for(self.guest).post(f'{url}/third-place').status_code, 403)
+        response = operator.post(f'{url}/third-place')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNone(response.data['tournament']['operator']['third_place'])
+        self.assertEqual([m['third_place'] for m in response.data['tournament']['rounds'][0]['matches']], [False, True])
+        self.assertEqual(operator.post(f'{url}/third-place').status_code, 400)
+
+    def test_operator_kicks_only_before_the_start(self):
+        tournament = self.make_tournament(players=3)
+        operator, url = self.client_for(self.organizer), f'{API}/{tournament.id}'
+        kickable = operator.get(f'{url}/overview').data['operator']['kickable']
+        self.assertEqual(len(kickable), 3)
+        kick = f"{url}/participants/{kickable[2]['id']}/kick"
+        self.assertEqual(self.client_for(self.guest).post(kick).status_code, 403)
+        response = operator.post(kick)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['tournament']['operator']['kickable']), 2)
+
+        third_place_tests.create_round(tournament, third_place_tests.ELIMINATION)
+        self.assertEqual(operator.get(f'{url}/overview').data['operator']['kickable'], [])
+        self.assertEqual(operator.post(f"{url}/participants/{kickable[0]['id']}/kick").status_code, 400)
+        self.assertEqual(TournamentParticipant.objects.filter(tournament=tournament).count(), 2)

@@ -13,7 +13,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from battlelog import play_rooms
+from battlelog import play_rooms, play_views
 from battlelog.play_views import ai_deck_rows, create_play_session
 from common.language import normalize_language
 
@@ -129,7 +129,26 @@ def quick(request, body):
 def quick_status(request):
     """퀵 매치 메뉴: 지금 매칭을 기다리는 플레이어 수(전체·진행 방식별). 숫자만 준다."""
     # 여러 방식을 받아들이는 사람은 방식별 인원에 각각 들어가므로 전체 인원은 따로 센다.
-    return Response({'ok': True, 'waiting': play_rooms.quick_waiting_count(), 'formats': play_rooms.quick_waiting_counts()})
+    from battlelog.play_watch import live_count
+
+    return Response({
+        'ok': True, 'waiting': play_rooms.quick_waiting_count(), 'formats': play_rooms.quick_waiting_counts(),
+        # 랜덤 관전으로 볼 수 있는 진행 중인 게임 수(내가 앉은 게임은 뺀다)
+        'live': live_count(request.user),
+    })
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def watch_random(request):
+    """랜덤 관전(웹 play_watch_random과 같다). 주소는 WebView로 여는 관전자 절대 주소다."""
+    from battlelog.play_watch import random_live_game
+
+    game = random_live_game(request.user, exclude=str(request.query_params.get('exclude') or ''))
+    if game is None:
+        return Response({'ok': False, 'error': '지금 진행 중인 게임이 없습니다.'}, status=404)
+    game['url'] = request.build_absolute_uri(game['url'])
+    return Response({'ok': True, **game})
 
 
 @api_view(['GET'])
@@ -158,6 +177,79 @@ def records(request):
     for row in data['records']:
         row['replay_url'] = request.build_absolute_uri(row['replay_url'])
     return Response(data)
+
+
+def _absolute_replays(request, rows):
+    for row in rows:
+        row['replay_url'] = request.build_absolute_uri(row['replay_url'])
+    return rows
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def saved_replays(request):
+    """JWT 계정이 저장한 리플레이."""
+    from battlelog.play_records import user_saved
+
+    if not request.user.is_authenticated:
+        return Response({'saved': [], 'login_required': True})
+    data = user_saved(request.user)
+    _absolute_replays(request, data['saved'])
+    return Response(data)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_replays(request):
+    """공개 리플레이(``q``, ``kind=ai|pvp``, ``offset``). 로그인하지 않아도 본다."""
+    from battlelog import play_records
+
+    params = request.query_params
+    offset = str(params.get('offset') or '')
+    data = play_records.public_replays(
+        str(params.get('q') or ''), int(offset) if offset.isdecimal() else 0, kind=str(params.get('kind') or ''),
+    )
+    _absolute_replays(request, data['replays'])
+    return Response(data)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def replay_account(request, token):
+    """리플레이 화면(WebView)의 저장 단추에 쓸 이 계정의 상태. WebView에는 로그인이 없어 앱이 대신 묻는다."""
+    from battlelog.play_records import _saved_info, record_side
+    from battlelog.models import SavedReplay
+
+    record = play_views._replay_record(token)
+    if not request.user.is_authenticated:
+        return Response({'can_save': False, 'can_publish': False, 'saved': None})
+    saved = SavedReplay.objects.filter(user=request.user, record=record).first()
+    return Response({
+        'can_save': True, 'can_publish': record_side(record, request.user) is not None,
+        'saved': _saved_info(saved) if saved else None,
+    })
+
+
+def _as_play_view(view, *methods):
+    """웹 대전 화면의 JSON 뷰를 JWT 계정으로 부른다. 권한과 검사는 웹 뷰가 그대로 맡는다.
+
+    DRF가 인증한 사용자는 원래 요청(``_request.user``)에도 들어간다. 본문은 웹 뷰가 읽으므로 ``request.data``를
+    먼저 읽지 않는다.
+    """
+
+    @api_view(list(methods))
+    @permission_classes([AllowAny])
+    def wrapped(request, *args, **kwargs):
+        return view(request._request, *args, **kwargs)
+
+    return wrapped
+
+
+# 콤보 루트 연구와 리플레이 저장. 대전 화면이 앱 WebView에서 열렸을 때 앱이 대신 부른다(mobile/src/play-bridge.ts).
+combo_routes = _as_play_view(play_views.play_combo_routes, 'GET', 'POST')
+combo_route = _as_play_view(play_views.play_combo_route, 'GET', 'POST')
+replay_save = _as_play_view(play_views.play_replay_save, 'POST')
+replay_unsave = _as_play_view(play_views.play_replay_unsave, 'POST')
 
 
 @api_view(['GET'])

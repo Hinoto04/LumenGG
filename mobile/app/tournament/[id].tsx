@@ -297,6 +297,7 @@ export default function TournamentScreen() {
             <View style={matchStyles.matchHead}>
               <Text style={matchStyles.round}>
                 {"R" + match.round_number + " · " + match.table}
+                {match.third_place ? " · " + t("3·4위전") : ""}
               </Text>
               <Badge label={state.label} tone={state.tone} />
             </View>
@@ -379,6 +380,8 @@ export default function TournamentScreen() {
   );
 
   const settings = data?.settings;
+  const limit = (seconds: number) =>
+    seconds ? `${seconds}${t("초")}` : t("제한 없음");
   const info = data && (
     <>
       {registrationCard}
@@ -421,6 +424,14 @@ export default function TournamentScreen() {
               icon="podium-outline"
               text={`${t("승")} ${settings.points.win} · ${t("무")} ${settings.points.draw} · ${t("패")} ${settings.points.loss} · ${tiebreakerLabels[settings.tiebreaker] || settings.tiebreaker}`}
             />
+            {data.play_mode === "online" &&
+              settings.ready_timeout_seconds != null &&
+              settings.effect_timeout_seconds != null && (
+                <InfoLine
+                  icon="timer-outline"
+                  text={`${t("레디 제한 시간")} ${limit(settings.ready_timeout_seconds)} · ${t("효과 선택 제한 시간")} ${limit(settings.effect_timeout_seconds)}`}
+                />
+              )}
             {settings.regulation && (
               <InfoLine
                 icon="document-text-outline"

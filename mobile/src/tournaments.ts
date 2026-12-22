@@ -28,6 +28,8 @@ export interface TournamentMatch {
   round_number: number;
   stage: string;
   table: string;
+  /** 3·4위전(예전 서버는 보내지 않는다) */
+  third_place?: boolean;
   round_status: string;
   round_ends_at: string;
   set_count: number;

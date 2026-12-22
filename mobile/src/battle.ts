@@ -14,6 +14,16 @@ export type Opponent = "ai" | "human" | "practice";
 
 export type BattleMode = "automatic" | "manual";
 
+/** AI 난이도. auto는 내 최근 AI 대전 전적으로 서버가 강도를 맞춘다(battlelog/game/ai_difficulty.py). */
+export type AiDifficulty = "auto" | "easy" | "normal" | "hard";
+
+export const AI_DIFFICULTIES: { key: AiDifficulty; label: string }[] = [
+  { key: "auto", label: "자동" },
+  { key: "easy", label: "쉬움" },
+  { key: "normal", label: "보통" },
+  { key: "hard", label: "어려움" },
+];
+
 export interface BattleRequest {
   p1_deck: number;
   /** 사람끼리 대전(예전 방식)에서 상대 덱. AI 대전은 ai_deck을 보낸다. */
@@ -25,6 +35,8 @@ export interface BattleRequest {
   mode?: BattleMode;
   ready_timeout_seconds?: number;
   effect_timeout_seconds?: number;
+  /** AI 대전만 */
+  ai_difficulty?: AiDifficulty;
 }
 
 export interface BattleSession {
@@ -95,6 +107,11 @@ export interface BattleRecord {
   started_at: string | null;
   replay: boolean;
   replay_url: string;
+  /** 최근 전적: 저장·공개했는지 */
+  saved?: boolean;
+  public?: boolean;
+  /** 저장·공개 목록: 붙인 제목 */
+  title?: string;
 }
 
 export interface RecordSummary {
@@ -132,6 +149,34 @@ export async function fetchActiveGames(): Promise<{ games: ActiveGame[]; login_r
 export async function fetchRecords(): Promise<BattleRecords> {
   return request("/simulator/records");
 }
+
+/** 로그인한 계정이 저장한 리플레이. 보관 기간이 지나도 남는다. */
+export async function fetchSavedReplays(): Promise<BattleRecord[]> {
+  const data = await request("/simulator/replays/saved");
+  return data?.saved ?? [];
+}
+
+export interface PublicReplays {
+  replays: BattleRecord[];
+  next_offset: number | null;
+}
+
+/** 다른 플레이어가 공개한 리플레이. 로그인하지 않아도 본다. */
+export async function fetchPublicReplays(query: string, kind: string, offset = 0): Promise<PublicReplays> {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query.trim());
+  if (kind) params.set("kind", kind);
+  if (offset) params.set("offset", String(offset));
+  return request(`/simulator/replays/public?${params}`);
+}
+
+/** 랜덤 관전: 진행 중인 게임 하나의 관전자 주소(WebView로 연다). 비공개 카드는 가려진다. */
+export async function watchRandomGame(): Promise<string> {
+  return (await request("/simulator/watch/random")).url;
+}
+
+/** 콤보 루트 목록 화면(play/src/ComboPage.tsx) */
+export const comboLibraryUrl = () => `${SITE_ORIGIN}/battlelog/play/?combos=1`;
 
 // ---------------------------------------------------------------------------
 // 사람끼리 대전: 방(코드로 참가)과 퀵 매치. 각자 자기 덱만 고른다. 자리 토큰은 본문 `token`으로만 보낸다.
@@ -177,7 +222,8 @@ export const quickMatch = (deckId: number, formats: MatchFormat[]) =>
   post("/simulator/quick", { deck_id: deckId, formats, rooms: true });
 
 export async function quickStatus(): Promise<QuickStatus> {
-  return request("/simulator/quick/status", {}, false);
+  // 로그인했으면 관전할 수 있는 게임 수에서 내 게임을 뺀다.
+  return request("/simulator/quick/status");
 }
 
 const QUICK_FORMAT_KEY = "battle.quickFormat";

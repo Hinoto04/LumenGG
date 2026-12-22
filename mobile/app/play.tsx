@@ -3,14 +3,17 @@ import { ActivityIndicator, BackHandler, Linking, Pressable, Text, View } from "
 import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import { ApiError, request as apiRequest } from "../src/api";
 import { SITE_ORIGIN } from "../src/battle";
 import { classifyNavigation } from "../src/battle-nav";
+import { bridgeReplyScript, bridgeRequest, bridgeSetupScript } from "../src/play-bridge";
 import { useApp } from "../src/provider";
 import { colors, styles } from "../src/ui";
 
 /**
  * 대전 화면: 사이트의 게임 클라이언트(/battlelog/play/)를 WebView로 연다.
  * 좌석 토큰이 주소에 들어 있으므로 WebView에 로그인 정보를 넘기지 않는다.
+ * 콤보 루트·리플레이 저장처럼 계정이 필요한 요청은 앱이 대신 보낸다(src/play-bridge.ts).
  */
 export default function Play() {
   const { url } = useLocalSearchParams<{ url?: string }>();
@@ -18,10 +21,25 @@ export default function Play() {
   const canGoBack = useRef(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const { language } = useApp();
+  const { language, user } = useApp();
   const allowed = typeof url === "string" && classifyNavigation(url, SITE_ORIGIN) === "allow" ? url : null;
   // 대전 화면은 앱 언어로 연다. 웹은 ?lang=을 세션에 담아 이어지는 요청도 같은 언어로 답한다.
   const target = allowed ? withLanguage(allowed, language) : null;
+
+  const answerPage = async (raw: string, pageUrl: string) => {
+    const call = bridgeRequest(raw, pageUrl, SITE_ORIGIN);
+    if (!call) return;
+    let status = 200;
+    let data: unknown = null;
+    try {
+      data = await apiRequest(call.path, call.init);
+    } catch (error) {
+      // 서버까지 가지 못했으면 0
+      status = error instanceof ApiError ? error.status : 0;
+      data = error instanceof ApiError && error.detail && typeof error.detail === "object" ? error.detail : null;
+    }
+    web.current?.injectJavaScript(bridgeReplyScript(call.id, status, data));
+  };
 
   // 안드로이드 뒤로 가기: WebView 안에서 먼저 돌아가고, 더 갈 곳이 없으면 화면을 닫는다.
   useEffect(() => {
@@ -71,6 +89,8 @@ export default function Play() {
           source={{ uri: target }}
           originWhitelist={[SITE_ORIGIN]}
           javaScriptEnabled
+          injectedJavaScriptBeforeContentLoaded={bridgeSetupScript(!!user)}
+          onMessage={(event) => void answerPage(event.nativeEvent.data, event.nativeEvent.url)}
           domStorageEnabled
           sharedCookiesEnabled
           // 효과음(Web Audio): 안드로이드 WebView는 기본으로 사용자 제스처 없이는 오디오를 막고,

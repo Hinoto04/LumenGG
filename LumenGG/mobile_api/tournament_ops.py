@@ -14,7 +14,16 @@ from rest_framework.response import Response
 from tournament.forms import RoundStartForm, TournamentJoinForm
 from tournament.models import Tournament, TournamentMatch, TournamentParticipant, TournamentRound
 from tournament.operations import report_match, save_entry, sudden_death_round
-from tournament.services import build_standings, create_round, get_elimination_winner, lock_submitted_decks, tag_submitted_decks
+from tournament.services import (
+    add_third_place_match,
+    build_standings,
+    create_round,
+    get_elimination_winner,
+    kick_participant,
+    lock_submitted_decks,
+    tag_submitted_decks,
+    third_place_pairing,
+)
 from tournament.views import (
     _apply_visible_tournament_filter,
     _attach_standing_submissions,
@@ -161,6 +170,25 @@ def _round_form_payload(tournament, language):
     }
 
 
+def _third_place_pair(tournament):
+    """지금 더할 수 있는 3·4위전 대진(없으면 None). 웹 대회 상세와 같은 판단이다."""
+    if tournament.status == Tournament.STATUS_FINISHED:
+        return None
+    final_round = tournament.rounds.filter(stage=TournamentRound.STAGE_ELIMINATION).order_by('-number').first()
+    try:
+        player1, player2 = third_place_pairing(tournament, final_round)
+    except ValueError:
+        return None
+    return {'p1': _player(player1), 'p2': _player(player2)}
+
+
+def _kickable_participants(tournament):
+    """대회 시작 전(첫 라운드 전)에만 내보낼 수 있다."""
+    if tournament.status != Tournament.STATUS_REGISTRATION or tournament.rounds.exists():
+        return []
+    return [_player(p) for p in tournament.participants.filter(dropped=False).select_related('user').order_by('id')]
+
+
 def overview_payload(tournament, request):
     user = request.user
     language = _language(request)
@@ -244,6 +272,8 @@ def overview_payload(tournament, request):
             'can_start_round': tournament.status != Tournament.STATUS_FINISHED and not winner
             and not tournament.rounds.filter(status=TournamentRound.STATUS_RUNNING).exists(),
             'can_finish': tournament.status != Tournament.STATUS_FINISHED,
+            'third_place': _third_place_pair(tournament),
+            'kickable': _kickable_participants(tournament),
             'round_form': _round_form_payload(tournament, language),
             'web_url': reverse('tournament:detail', kwargs={'id': tournament.id}),
         }
@@ -391,6 +421,37 @@ def finish(request, tournament_id):
         lock_submitted_decks(tournament)
         tag_submitted_decks(tournament)
     return Response({'ok': True, 'tournament': overview_payload(tournament, request)})
+
+
+@api_view(['POST'])
+def third_place(request, tournament_id):
+    """운영자: 결승 라운드에 3·4위전을 더한다(웹 addThirdPlaceV2)."""
+    tournament, denied = _operator_tournament(request, tournament_id)
+    if denied:
+        return denied
+    try:
+        match = add_third_place_match(tournament)
+    except ValueError as exc:
+        return _error(str(exc))
+    warnings = [f'대전 세션을 만들지 못했습니다 {error}' for error in getattr(match, 'online_errors', None) or []]
+    return Response({'ok': True, 'match_id': match.id, 'warnings': warnings, 'tournament': overview_payload(tournament, request)})
+
+
+@api_view(['POST'])
+def kick(request, tournament_id, participant_id):
+    """운영자: 대회 시작 전에 참가자(노쇼 등)를 내보낸다(웹 kickParticipantV2)."""
+    tournament, denied = _operator_tournament(request, tournament_id)
+    if denied:
+        return denied
+    participant = get_object_or_404(
+        TournamentParticipant.objects.select_related('user'), id=participant_id, tournament=tournament,
+    )
+    name = participant.name
+    try:
+        kick_participant(tournament, participant)
+    except ValueError as exc:
+        return _error(str(exc))
+    return Response({'ok': True, 'name': name, 'tournament': overview_payload(tournament, request)})
 
 
 @api_view(['POST'])

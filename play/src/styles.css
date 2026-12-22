@@ -8589,6 +8589,16 @@ a.record-row:focus-visible {
   font-size: 1.05em;
 }
 
+/* 콤보 루트 목록만 여는 화면(?combos, 앱) */
+.combo-page {
+  align-content: start;
+}
+
+.combo-page-close {
+  justify-self: start;
+  text-decoration: none;
+}
+
 /* 손패(바닥 가운데)와 대전판 조작 위에 뜬다. */
 .combo-overlay {
   z-index: 65;
