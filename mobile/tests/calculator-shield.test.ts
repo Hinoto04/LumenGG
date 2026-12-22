@@ -42,9 +42,20 @@ test("shield absorbs all, equal and excess damage before HP; healing never resto
     assert.equal(undone.players.p1.hp, 5000);
     assert.equal(shieldAmount(undone.players.p1), 300);
     const healed = apply(next, "hp", 100);
-    assert.equal(healed.players.p1.hp, hp! + 100);
+    assert.equal(healed.players.p1.hp, Math.min(5000, hp! + 100));
     assert.equal(shieldAmount(healed.players.p1), shield);
   }
+});
+test("healing stops at max HP and logs only what was restored", () => {
+  const full = state();
+  assert.equal(apply(full, "hp", 500), full);
+  const healed = apply(apply(full, "hp", -300), "hp", 500);
+  assert.equal(healed.players.p1.hp, 5000);
+  assert.equal(healed.events.filter((e) => e.type === "hp").at(-1)?.amount, 300);
+  assert.equal(apply(healed, "undo").players.p1.hp, 4700);
+  const over = state();
+  over.players.p1.hp = 5300;
+  assert.equal(apply(over, "hp", 100).players.p1.hp, 5300);
 });
 test("shield has no gameplay cap and undo preserves later shield gains", () => {
   assert.equal(shieldAmount(apply(apply(state(), "shield", 30000), "shield", 30000).players.p1), 60000);

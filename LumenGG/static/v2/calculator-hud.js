@@ -6,9 +6,9 @@
     if (!root || !tray || !layout) return;
     const language = window.v2BattleConfig?.language || 'ko';
     const words = {
-        ko: {settings: '화면 설정', style: '배경', illustrated: '일러스트', clean: '단색', brightness: '일러스트 밝기', reset: '권장값', close: '닫기', local: '이 기기에만 저장됩니다.', passive: '패시브', none: '조작할 패시브가 없습니다.', on: 'ON', off: 'OFF', use: '발동', using: '발동 중', ready: '사용 가능', resetCount: '눌러서 초기화', hpButtons: 'HP 버튼', four: '4버튼', eight: '8버튼', chooseTitle: 'HP 버튼 방식', chooseNote: '처음 한 번만 묻습니다. 나중에 화면 설정에서 바꿀 수 있습니다.', shieldNote: '4버튼은 두 번째 줄에 보호막 버튼이 들어갑니다. 보호막 특성(핀프 등)은 8버튼이어도 4버튼 + 보호막 줄입니다.'},
-        en: {settings: 'Display', style: 'Background', illustrated: 'Illustrated', clean: 'Solid', brightness: 'Illustration brightness', reset: 'Default', close: 'Close', local: 'Saved on this device only.', passive: 'Passive', none: 'No passive to track.', on: 'ON', off: 'OFF', use: 'Use', using: 'Active', ready: 'Ready', resetCount: 'tap to reset', hpButtons: 'HP buttons', four: '4 buttons', eight: '8 buttons', chooseTitle: 'HP button layout', chooseNote: 'Asked once. You can change it later in Display.', shieldNote: '4 buttons put the shield controls on the second row. Shield traits (such as Finf) always use 4 buttons and a shield row.'},
-        ja: {settings: '表示設定', style: '背景', illustrated: 'イラスト', clean: '単色', brightness: 'イラストの明るさ', reset: '推奨値', close: '閉じる', local: 'この端末にのみ保存されます。', passive: 'パッシブ', none: '操作するパッシブはありません。', on: 'ON', off: 'OFF', use: '発動', using: '発動中', ready: '使用可', resetCount: 'タップでリセット', hpButtons: 'HPボタン', four: '4ボタン', eight: '8ボタン', chooseTitle: 'HPボタンの配置', chooseNote: '最初の一度だけ確認します。後で表示設定から変更できます。', shieldNote: '4ボタンでは2列目にシールドボタンが入ります。シールド特性(フィンフなど)は8ボタンでも4ボタンとシールド列です。'},
+        ko: {settings: '화면 설정', style: '배경', illustrated: '일러스트', clean: '단색', brightness: '일러스트 밝기', reset: '권장값', close: '닫기', local: '이 기기에만 저장됩니다.', passive: '패시브', none: '조작할 패시브가 없습니다.', on: 'ON', off: 'OFF', use: '발동', using: '발동 중', ready: '사용 가능', resetCount: '눌러서 초기화', p1: '1P 버튼', p2: '2P 버튼', three: '3버튼', four: '4버튼', eight: '8버튼', custom: '자율', edit: '레이아웃 편집', empty: '저장된 자율 레이아웃이 없어 4버튼으로 보입니다.', shortNumbers: '버튼 숫자에서 00 빼기', shortHint: '500 → 5', sound: '효과음', chooseTitle: 'HP 버튼 방식', chooseNote: '처음 한 번만 묻습니다. 플레이어별 지정과 자율 레이아웃은 화면 설정에서 할 수 있습니다.', shieldNote: '4버튼은 두 번째 줄에 보호막 버튼이 들어갑니다. 보호막 특성(핀프 등)은 8버튼이어도 4버튼 + 보호막 줄입니다.'},
+        en: {settings: 'Display', style: 'Background', illustrated: 'Illustrated', clean: 'Solid', brightness: 'Illustration brightness', reset: 'Default', close: 'Close', local: 'Saved on this device only.', passive: 'Passive', none: 'No passive to track.', on: 'ON', off: 'OFF', use: 'Use', using: 'Active', ready: 'Ready', resetCount: 'tap to reset', p1: '1P buttons', p2: '2P buttons', three: '3 keys', four: '4 keys', eight: '8 keys', custom: 'Custom', edit: 'Edit layout', empty: 'No custom layout saved yet, so 4 keys are shown.', shortNumbers: 'Drop 00 from button numbers', shortHint: '500 → 5', sound: 'Sound effects', chooseTitle: 'HP button layout', chooseNote: 'Asked once. Set each player and custom layouts later in Display.', shieldNote: '4 buttons put the shield controls on the second row. Shield traits (such as Finf) always use 4 buttons and a shield row.'},
+        ja: {settings: '表示設定', style: '背景', illustrated: 'イラスト', clean: '単色', brightness: 'イラストの明るさ', reset: '推奨値', close: '閉じる', local: 'この端末にのみ保存されます。', passive: 'パッシブ', none: '操作するパッシブはありません。', on: 'ON', off: 'OFF', use: '発動', using: '発動中', ready: '使用可', resetCount: 'タップでリセット', p1: '1Pボタン', p2: '2Pボタン', three: '3ボタン', four: '4ボタン', eight: '8ボタン', custom: '自由', edit: '配置を編集', empty: '保存された自由配置がないため4ボタンで表示します。', shortNumbers: 'ボタンの数字から00を省く', shortHint: '500 → 5', sound: '効果音', chooseTitle: 'HPボタンの配置', chooseNote: '最初の一度だけ確認します。プレイヤー別の指定と自由配置は表示設定で行えます。', shieldNote: '4ボタンでは2列目にシールドボタンが入ります。シールド特性(フィンフなど)は8ボタンでも4ボタンとシールド列です。'},
     }[language] || {};
     const w = (key) => words[key] || key;
 
@@ -27,22 +27,65 @@
         return node;
     }
 
-    /* ---------- 화면 설정 · HP 버튼 방식 ---------- */
+    /* ---------- 화면 설정 · 플레이어별 버튼 방식 ---------- */
     const appearance = window.CalculatorAppearanceModel;
-    let display = appearance ? appearance.defaultAppearance : {style: 'illustrated', brightness: 35, hpButtons: null};
-    try { if (appearance) display = appearance.calculatorAppearance(JSON.parse(localStorage.getItem(appearance.appearanceKey))); } catch (error) { /* 기본값 */ }
+    const pads = window.CalculatorPadModel;
+    const shieldModel = window.CalculatorShieldModel;
+    let display = appearance.defaultAppearance;
+    let layouts = {};
+    let latest = null;
+    const readLayouts = (text) => { try { return pads.padLayouts(JSON.parse(text)); } catch (error) { return {}; } };
+    try { layouts = readLayouts(localStorage.getItem(pads.padLayoutsKey)); } catch (error) { /* 저장소 차단 */ }
+    const displayListeners = [];
+    try { display = appearance.calculatorAppearance(JSON.parse(localStorage.getItem(appearance.appearanceKey))); } catch (error) { /* 기본값 */ }
     const apis = new Map();
     function save() {
-        if (!appearance) return;
         try { localStorage.setItem(appearance.appearanceKey, JSON.stringify(display)); } catch (error) { /* 저장 불가 */ }
     }
     function applyDisplay(persist) {
         root.dataset.calculatorStyle = display.style;
-        root.dataset.hpButtons = display.hpButtons || '4';
         root.style.setProperty('--lc-shade', String(1 - display.brightness / 100));
         if (persist) save();
+        applyButtons();
         apis.forEach(render);
+        displayListeners.forEach((listener) => listener());
     }
+    const characterId = (target) => String(latest?.players?.[target]?.character?.id || '');
+    const layoutOf = (target) => layouts[characterId(target)] || null;
+    /* 플레이어마다 그릴 버튼 방식을 정하고, 고정 버튼의 글자를 설정에 맞춘다. */
+    function applyButtons() {
+        for (const target of ['p1', 'p2']) {
+            const panel = root.querySelector(`[data-player-panel="${target}"]`);
+            const player = latest?.players?.[target];
+            if (panel) panel.dataset.buttons = pads.boardMode(display.buttons[target], !!(player && shieldModel.prefersShieldRow(player)), layoutOf(target));
+        }
+        root.querySelectorAll('[data-hp-step], [data-shield-step]').forEach((node) => {
+            const label = pads.stepLabel(Number(node.dataset.hpStep || node.dataset.shieldStep), display.shortNumbers);
+            if (node.dataset.queueLabel === label) return;
+            node.dataset.queueLabel = label;
+            node.textContent = label;
+            if (node.dataset.hpStep) node.setAttribute('aria-label', `HP ${pads.stepLabel(Number(node.dataset.hpStep))}`);
+        });
+    }
+    function setDisplay(patch) { display = {...display, ...patch}; sync(); applyDisplay(true); }
+    window.calculatorDisplay = {
+        ui: {el, button},
+        language,
+        get: () => display,
+        set: setDisplay,
+        state: () => latest,
+        layouts: () => layouts,
+        layoutOf,
+        label: (amount) => pads.stepLabel(amount, display.shortNumbers),
+        onChange: (listener) => displayListeners.push(listener),
+        saveLayout(id, layout) {
+            const next = {...layouts};
+            if (layout) next[id] = layout; else delete next[id];
+            layouts = pads.padLayouts(next);
+            try { localStorage.setItem(pads.padLayoutsKey, JSON.stringify(layouts)); } catch (error) { return false; } finally { sync(); applyDisplay(false); }
+            return true;
+        },
+    };
     function segment(label, options, current, onPick) {
         const group = el('div', 'lc-segment');
         group.setAttribute('role', 'radiogroup');
@@ -63,7 +106,38 @@
     dialog.setAttribute('aria-label', w('settings'));
     dialog.append(el('h2', '', w('settings')));
     const styleGroup = segment(w('style'), [['illustrated', w('illustrated')], ['clean', w('clean')]], display.style, (style) => { display = {...display, style}; sync(); applyDisplay(true); });
-    const hpGroup = segment(w('hpButtons'), [['4', w('four')], ['8', w('eight')]], display.hpButtons || '4', (hpButtons) => { display = {...display, hpButtons}; sync(); applyDisplay(true); });
+    const modeNames = {3: 'three', 4: 'four', 8: 'eight', custom: 'custom'};
+    const sides = ['p1', 'p2'].map((target) => {
+        const name = el('strong');
+        const group = segment(w(target), pads.BUTTON_MODES.map((mode) => [mode, w(modeNames[mode])]), display.buttons[target] || '4', (mode) => setDisplay({buttons: {...display.buttons, [target]: mode}}));
+        group.classList.add('is-four');
+        const editButton = button('lc-chip', w('edit'), () => { dialog.close(); window.calculatorLayoutEditor?.open(target); });
+        editButton.textContent = w('edit');
+        const note = el('p', 'lc-dialog-note', w('empty'));
+        const head = el('div', 'lc-side-head');
+        head.append(el('span', '', w(target)), name, editButton);
+        const box = el('div', 'lc-side');
+        box.append(head, group, note);
+        return {target, box, sync() {
+            group.sync(display.buttons[target] || '4');
+            name.textContent = latest?.players?.[target]?.character?.name || '';
+            editButton.disabled = !characterId(target);
+            note.hidden = display.buttons[target] !== 'custom' || !!layoutOf(target);
+        }};
+    });
+    function check(label, hint, key, after) {
+        const box = el('label', 'lc-check');
+        const input = el('input');
+        input.type = 'checkbox';
+        input.addEventListener('change', () => { setDisplay({[key]: input.checked}); after?.(input.checked); });
+        const text = el('span', '', label);
+        if (hint) text.append(' ', el('small', '', hint));
+        box.append(input, text);
+        box.sync = () => { input.checked = !!display[key]; };
+        return box;
+    }
+    const shortCheck = check(w('shortNumbers'), w('shortHint'), 'shortNumbers');
+    const soundCheck = check(w('sound'), '', 'sound', (on) => { if (on) window.calculatorFeedback?.play('hit2'); });
     const brightness = el('label', 'lc-range');
     const brightnessValue = el('output');
     const slider = el('input');
@@ -76,21 +150,24 @@
     const closeButton = button('lc-chip is-primary', w('close'), () => dialog.close());
     closeButton.textContent = w('close');
     actions.append(resetButton, closeButton);
-    dialog.append(el('p', 'lc-dialog-label', w('hpButtons')), hpGroup, el('p', 'lc-dialog-label', w('style')), styleGroup, brightness, el('p', 'lc-dialog-note', w('local')), actions);
+    dialog.append(...sides.map((side) => side.box), shortCheck, soundCheck, el('p', 'lc-dialog-label', w('style')), styleGroup, brightness, el('p', 'lc-dialog-note', w('local')), actions);
     dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
     root.append(dialog);
     function sync() {
         styleGroup.sync(display.style);
-        hpGroup.sync(display.hpButtons || '4');
+        sides.forEach((side) => side.sync());
+        shortCheck.sync();
+        soundCheck.sync();
         slider.value = String(display.brightness);
         brightnessValue.textContent = display.brightness + '%';
         brightness.hidden = display.style === 'clean';
         resetButton.hidden = display.style === 'clean';
     }
     sync();
-    root.querySelectorAll('[data-display-open]').forEach((open) => open.addEventListener('click', () => dialog.showModal()));
+    root.querySelectorAll('[data-display-open]').forEach((open) => open.addEventListener('click', () => { sync(); dialog.showModal(); }));
     window.addEventListener('storage', (event) => {
-        if (!appearance || event.key !== appearance.appearanceKey) return;
+        if (event.key === pads.padLayoutsKey) { layouts = readLayouts(event.newValue); sync(); applyDisplay(false); return; }
+        if (event.key !== appearance.appearanceKey) return;
         try { display = appearance.calculatorAppearance(JSON.parse(event.newValue)); } catch (error) { display = appearance.defaultAppearance; }
         sync(); applyDisplay(false);
     });
@@ -105,19 +182,26 @@
         }
         return rows;
     }
+    function keypadPreview() {
+        const rows = el('span', 'lc-choose-preview');
+        const line = el('span', 'lc-choose-row');
+        for (const kind of pads.keypadOpeners(false)) line.append(el('i', 'is-' + kind, pads.KEYPAD_SYMBOLS[kind]));
+        rows.append(line);
+        return rows;
+    }
     let asked = false;
     function askHpButtons(state) {
-        if (asked || display.hpButtons || !state.can_control) return;
+        if (asked || (display.buttons.p1 && display.buttons.p2) || !state.can_control) return;
         asked = true;
         const chooser = el('dialog', 'lc-dialog lc-choose');
         chooser.setAttribute('aria-label', w('chooseTitle'));
         const options = el('div', 'lc-choose-options');
-        for (const [mode, rows] of [['4', [layout.HP_STEPS_4]], ['8', [layout.HP_STEPS_8.slice(0, 4), layout.HP_STEPS_8.slice(4)]]]) {
-            const option = button('lc-choose-option', w(mode === '4' ? 'four' : 'eight'), () => {
-                display = {...display, hpButtons: mode};
-                sync(); applyDisplay(true); chooser.close(); chooser.remove();
+        for (const [mode, rows] of [['4', [layout.HP_STEPS_4]], ['8', [layout.HP_STEPS_8.slice(0, 4), layout.HP_STEPS_8.slice(4)]], ['3', null]]) {
+            const option = button('lc-choose-option', w(modeNames[mode]), () => {
+                setDisplay({buttons: {p1: mode, p2: mode}});
+                chooser.close(); chooser.remove();
             });
-            option.append(el('strong', '', w(mode === '4' ? 'four' : 'eight')), preview(rows));
+            option.append(el('strong', '', w(modeNames[mode])), rows ? preview(rows) : keypadPreview());
             options.append(option);
         }
         chooser.append(el('h2', '', w('chooseTitle')), el('p', 'lc-dialog-note', w('chooseNote')), options, el('p', 'lc-dialog-note', w('shieldNote')));
@@ -127,9 +211,10 @@
 
     /* ---------- 캐릭터 테마 · HP 바 ---------- */
     const cssUrl = (value) => `url("${String(value).replaceAll('"', '%22')}")`;
-    const shieldModel = window.CalculatorShieldModel;
     window.addEventListener('lumen-calculator-state', (event) => {
         const state = event.detail;
+        latest = state;
+        applyButtons();
         for (const target of ['p1', 'p2']) {
             const panel = root.querySelector(`[data-player-panel="${target}"]`);
             const player = state.players?.[target];
@@ -153,11 +238,9 @@
                 } else if (!src) { avatar.dataset.src = ''; avatar.replaceChildren(); }
             }
             root.style.setProperty(`--lc-${target}`, theme.accent || character?.color || (target === 'p1' ? '#45d0a0' : '#b892ff'));
-            // 보호막 특성은 8버튼 설정이어도 4버튼 + 보호막 줄. 보호막 양은 HP 바 끝에 파란 구간
-            const hasShield = !!(player && shieldModel?.prefersShieldRow(player));
+            // 보호막 양은 HP 바 끝에 파란 구간
             const shield = player && shieldModel ? shieldModel.shieldAmount(player) : 0;
             const bar = layout.hpBar(player?.hp || 0, player?.initial_hp || 0, shield);
-            panel.classList.toggle('has-shield', hasShield);
             panel.style.setProperty('--lc-bar-hp', bar.hp.toFixed(4));
             panel.style.setProperty('--lc-bar-shield', bar.shield.toFixed(4));
             panel.classList.toggle('is-low', bar.ratio <= 0.3);

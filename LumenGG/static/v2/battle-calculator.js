@@ -26,6 +26,7 @@
     const passiveInputs = window.CalculatorPassiveInputModel;
     const pendingSocketActions = new Map();
     const lastRenderedHp = new Map();
+    const lastRenderedShield = new Map();
     const characterPassiveFrames = new Map();
     let socket = null;
     let socketReady = false;
@@ -252,8 +253,8 @@
         document.querySelectorAll('[data-player-passives]').forEach((holder) => {
             if (state.party) holder.inert = !state.can_control || partyExchangeBusy;
         });
-        document.querySelectorAll("[data-hp-target], [data-fp-target], [data-fp-reset], [data-shield-target], [data-shield-reset]").forEach((button) => {
-            const target = button.dataset.hpTarget || button.dataset.fpTarget || button.dataset.fpReset || button.dataset.shieldTarget || button.dataset.shieldReset;
+        document.querySelectorAll("[data-hp-target], [data-fp-target], [data-fp-reset], [data-shield-target], [data-shield-reset], [data-pad-target]").forEach((button) => {
+            const target = button.dataset.padTarget || button.dataset.hpTarget || button.dataset.fpTarget || button.dataset.fpReset || button.dataset.shieldTarget || button.dataset.shieldReset;
             const player = target && state.players ? state.players[target] : null;
             button.disabled = !state.can_control || state.is_expired || !player || !player.character || partyExchangeBusy;
         });
@@ -333,6 +334,7 @@
 
     function showHpDelta(target, amount) {
         if (!amount) return;
+        if (window.calculatorFeedback) return;
         const hpBox = document.querySelector(`[data-player-hp="${target}"]`)?.closest("[data-hp-box]");
         if (!hpBox) return;
         const badge = document.createElement("span");
@@ -402,6 +404,7 @@
         renderShieldControls(target, holder);
     }
 
+    const stepText = (amount) => window.calculatorDisplay?.label(amount) || (amount > 0 ? '+' : '−') + Math.abs(amount);
     function renderShieldControls(target, passiveHolder) {
         // 보호막 줄은 HP 버튼 아래 자리(data-shield-slot)에 둔다. 자리가 없으면 패시브 칸에 붙인다.
         const holder = document.querySelector(`[data-shield-slot="${target}"]`) || passiveHolder;
@@ -410,7 +413,7 @@
         const column = document.createElement('div');
         column.className = 'v2-shield-controls';
         // 보호막 줄은 파란 버튼 셋으로 −100 · RESET · +100만 적는다(화면 배치는 CSS order).
-        for (const [kind, step, text] of [['shield', 100, '+100'], ['reset', 0, 'RESET'], ['shield', -100, '−100']]) {
+        for (const [kind, step, text] of [['shield', 100, stepText(100)], ['reset', 0, 'RESET'], ['shield', -100, stepText(-100)]]) {
             const button = document.createElement('button');
             button.type = 'button'; button.className = 'v2-shield-button';
             button.textContent = text; button.dataset.queueLabel = text;
@@ -537,6 +540,9 @@
                 showHpDelta(target, Number(player.hp) - Number(previousHp));
             }
             lastRenderedHp.set(target, Number(player.hp));
+            const shieldNow = shields.shieldAmount(player);
+            const shieldBefore = lastRenderedShield.get(target);
+            lastRenderedShield.set(target, shieldNow);
             if (hp) {
                 hp.textContent = player.hp;
                 const shield = shields.shieldAmount(player);
@@ -548,6 +554,8 @@
                     hp.append(badge);
                 }
             }
+            // 직전 체력에서 줄어드는 연출과 소리(calculator-feedback.js)
+            window.calculatorFeedback?.update(target, {hp: Number(player.hp), before: previousHp, initial: Number(player.initial_hp || 0), shield: shieldNow, shieldBefore, sudden: !!state.sudden_death});
             if (fp) {
                 const value = document.createElement("strong");
                 value.textContent = player.fp > 0 ? `+${player.fp}` : String(player.fp);
@@ -1091,7 +1099,9 @@
         if (kind === 'hp' && pendingShield.has(target)) flushResourceDelta(pendingShield, 'shield', target, optimisticShield);
         if (kind === 'shield' && pendingHp.has(target)) flushResourceDelta(pendingHp, 'hp', target, optimisticHp);
         const queued = queue.get(target) || { amount: 0, timer: null };
-        queued.amount += step;
+        // 회복은 최대 체력까지만 쌓는다.
+        const room = kind === 'hp' && step > 0 ? shields.healRoom(state.players[target], queued.amount) : Infinity;
+        queued.amount += Math.min(step, room);
         window.clearTimeout(queued.timer);
 
         if (!queued.amount) {
@@ -1169,6 +1179,22 @@
         catch (error) { showRealtimeToast(error.message); }
     }));
 
+    // 모으지 않고 바로 보내는 조작: 8버튼, 3버튼 텐키, 자율 레이아웃
+    function applyNow(target, kind, amount) {
+        const player = state.players?.[target];
+        if (!state.can_control || state.is_expired || partyExchangeBusy || !player?.character) return;
+        flushResourceDelta(pendingShield, 'shield', target, optimisticShield);
+        flushResourceDelta(pendingHp, 'hp', target, optimisticHp);
+        if (kind === 'hp') {
+            if (!amount || (amount > 0 && !shields.healRoom(player))) return;
+            postAction({ action: 'hp', target, amount }, optimisticHp(target, amount), cloneState());
+        } else if (shields.supportsShield(player)) {
+            if (kind === 'shield_reset') postAction({action: 'shield_reset', target}, optimisticShield(target, 0, true));
+            else if (amount > 0 || shields.shieldAmount(player)) postAction({action: 'shield', target, amount}, optimisticShield(target, amount));
+        }
+    }
+    window.addEventListener('lumen-calculator-input', (event) => applyNow(event.detail.target, event.detail.kind, event.detail.amount));
+
     document.querySelectorAll("[data-hp-target]").forEach((button) => {
         button.addEventListener("click", () => {
             if (!state.can_control || state.is_expired) return;
@@ -1178,9 +1204,7 @@
             const step = Number(button.dataset.hpStep || 0);
             // 8버튼(4×2)은 원하는 값을 바로 누르는 방식이라 모으지 않고 즉시 보낸다. 4버튼은 연타를 모아 보낸다.
             if (button.closest('.is-eight')) {
-                flushResourceDelta(pendingShield, 'shield', target, optimisticShield);
-                flushResourceDelta(pendingHp, 'hp', target, optimisticHp);
-                postAction({ action: "hp", target, amount: step }, optimisticHp(target, step), cloneState());
+                applyNow(target, 'hp', step);
                 return;
             }
             queueDelta(pendingHp, "hp", target, step, 900, "hp", optimisticHp);

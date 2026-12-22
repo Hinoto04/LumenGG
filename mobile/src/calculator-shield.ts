@@ -29,11 +29,17 @@ export function setShield(player: Player, value: number): void {
     label: "보호막",
   };
 }
+/** 회복으로 더 올릴 수 있는 양. 최대 체력을 모르면(0) 제한하지 않는다. queued는 아직 보내지 않은 누적값. */
+export function healRoom(player: Player, queued = 0): number {
+  const maximum = Number(player.initial_hp) || 0;
+  return maximum > 0 ? Math.max(0, maximum - player.hp - queued) : Infinity;
+}
 /** Used by both native local calculations and web optimistic state. */
 export function applyHealthDelta(player: Player, amount: number) {
   const before = shieldAmount(player);
   const absorbed = amount < 0 ? Math.min(before, -amount) : 0;
-  player.hp += amount + absorbed;
+  // 회복은 최대 체력까지만 한다.
+  player.hp += amount > 0 ? Math.min(amount, healRoom(player)) : amount + absorbed;
   if (absorbed) setShield(player, before - absorbed);
   return {
     shield_before: before,

@@ -107,36 +107,67 @@
     setActive(fighters[0]);
     update();
 
-    // 휴대폰: 선택 화면이 한 화면에 다 들어오도록 로스터 칸 크기를 화면 높이에 맞추고, 들어오자마자 그쪽으로 스크롤한다.
+    // 선택 화면과 시작 버튼이 첫 화면 안에 다 들어오도록 로스터 칸 크기를 화면 높이에 맞춘다.
+    // 세로 휴대폰은 폼이 화면 하나를 채우고, 넓은 화면은 제목 아래 남은 높이를 쓴다. 남은 높이가 모자라면
+    // (가로로 든 휴대폰 등) 화면 전체 높이를 쓰고 그쪽으로 스크롤을 넘긴다.
+    const stage = form.querySelector('.fs-stage');
     const roster = form.querySelector('.fs-roster');
-    const narrow = window.matchMedia('(max-width: 760px)');
+    const actions = form.querySelector('.fs-actions');
+    const narrow = window.matchMedia('(max-width: 760px) and (orientation: portrait)');
+    const GAP = 6, NAME_HEIGHT = 20, HINT_HEIGHT = 24;
+    let needsScroll = false;
+
+    // 위에 붙어 있는 메뉴 막대가 가리는 높이
+    function coveredTop() {
+        const top = document.elementsFromPoint(window.innerWidth / 2, 2)
+            .map((node) => node.closest('header, nav'))
+            .find((node) => node && ['sticky', 'fixed'].includes(getComputedStyle(node).position));
+        return top ? top.getBoundingClientRect().height : 0;
+    }
+
     function fitRoster() {
-        if (!narrow.matches) { roster.style.removeProperty('--fs-cell'); roster.style.removeProperty('--fs-cols'); return; }
-        const count = cells.length;
+        let available, limit;
+        if (narrow.matches) {
+            stage.style.removeProperty('--fs-stage-height');
+            needsScroll = true;
+            // 로스터는 화면의 절반까지만 써서 초상화가 충분히 보이게 한다.
+            available = Math.min(form.clientHeight - 210 - actions.offsetHeight - 32, form.clientHeight * 0.48);
+            limit = 76;
+        } else {
+            const style = getComputedStyle(form);
+            const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 4;
+            const covered = coveredTop();
+            const below = window.innerHeight - (form.getBoundingClientRect().top + window.scrollY) - padding - 8;
+            needsScroll = below < 380;
+            const height = Math.max(230, Math.min(needsScroll ? window.innerHeight - covered - padding : below, 620));
+            stage.style.setProperty('--fs-stage-height', `${Math.floor(height)}px`);
+            form.style.scrollMarginTop = `${covered}px`;
+            // 안내 문구가 나타나도 칸 크기가 바뀌지 않도록 문구 자리를 늘 비워 둔다.
+            available = height - submit.offsetHeight - 10 - HINT_HEIGHT;
+            limit = 96;
+        }
         const width = roster.clientWidth;
-        const gap = 6, nameHeight = 16;
-        // 로스터가 쓸 수 있는 높이: 폼 높이에서 플레이어 칸 최소 높이와 시작 버튼을 뺀 나머지.
-        // 로스터는 화면의 절반까지만 써서 초상화가 충분히 보이게 한다.
-        const available = Math.min(form.clientHeight - 210 - (form.querySelector('.fs-actions').offsetHeight + 8) - 24, form.clientHeight * 0.48);
         let best = {cell: 0, cols: 5};
-        for (let cols = 4; cols <= 10; cols += 1) {
-            const rows = Math.ceil(count / cols);
-            const byWidth = (width - gap * (cols - 1)) / cols;
-            const byHeight = (available - gap * (rows - 1)) / rows - nameHeight;
-            const cell = Math.floor(Math.min(byWidth, byHeight, 76));
+        for (let cols = 4; cols <= 12; cols += 1) {
+            const rows = Math.ceil(cells.length / cols);
+            const byWidth = (width - GAP * (cols - 1)) / cols;
+            const byHeight = (available - GAP * (rows - 1)) / rows - NAME_HEIGHT;
+            const cell = Math.floor(Math.min(byWidth, byHeight, limit));
             if (cell > best.cell) best = {cell, cols};
         }
         roster.style.setProperty('--fs-cols', String(best.cols));
         roster.style.setProperty('--fs-cell', `${Math.max(34, best.cell)}px`);
     }
-    fitRoster();
-    window.addEventListener('resize', fitRoster);
-    if (narrow.matches) {
-        requestAnimationFrame(() => {
-            fitRoster();
-            form.scrollIntoView({block: 'start', behavior: 'instant'});
-        });
+    let touched = false;
+    ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((name) => window.addEventListener(name, () => { touched = true; }, {once: true, passive: true}));
+    function settle() {
+        fitRoster();
+        // 이미 만지기 시작했으면 화면을 끌고 가지 않는다.
+        if (needsScroll && !touched) form.scrollIntoView({block: 'start', behavior: 'instant'});
     }
+    settle();
+    window.addEventListener('load', settle, {once: true});
+    window.addEventListener('resize', fitRoster);
 
     const language = document.documentElement.lang || 'ko';
     fetch(`/deck/options?lang=${encodeURIComponent(language)}`)

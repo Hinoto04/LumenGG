@@ -44,8 +44,11 @@ import {
   Segmented,
   colors,
 } from "../src/ui";
+import { healRoom } from "../src/calculator-shield";
 import { FighterSelect } from "../src/calculator-fighter-select";
+import { MatchToolsPanel, useMatchTools } from "../src/calculator-match-tools-view";
 import { CalculatorAppearanceRows } from "../src/calculator-appearance-settings";
+import { playCalculatorSound } from "../src/calculator-sound";
 import { SettingColumn, SettingRow, SettingSection } from "../src/setting-rows";
 import { characterWithTrait } from "../src/deck-rules";
 import { TournamentCalculatorControls } from "../src/tournament-calculator-controls";
@@ -175,6 +178,9 @@ export default function Calculator() {
         ? shared
         : local;
   const state = projectPassiveInputs(baseState, pendingPassives);
+  const playersRef = useRef(state?.players);
+  playersRef.current = state?.players;
+  const matchTools = useMatchTools(mode === "shared" ? `shared:${session?.view_token || ""}` : "local");
   useEffect(() => {
     if (!state?.party && state?.type !== "tournament" && !params.tournament)
       return;
@@ -382,12 +388,14 @@ export default function Calculator() {
         setSession(next);
         setShared(result.state);
         setMode("shared");
+        matchTools.reset(`shared:${next.view_token}`);
       } else {
         const next = newCalculator(a, b, language);
         localRef.current = next;
         setLocal(next);
         await saveCalculator(next);
         setMode("local");
+        matchTools.reset("local");
       }
       setError("");
       return true;
@@ -497,6 +505,18 @@ export default function Calculator() {
             />
           ) : null
         }
+        matchTools={(compact, vertical) => (
+          <MatchToolsPanel
+            tools={matchTools.tools}
+            now={now}
+            compact={compact}
+            vertical={vertical}
+            onChange={(next) => {
+              playCalculatorSound("tap");
+              matchTools.update(next);
+            }}
+          />
+        )}
         onPartyReturn={() => {
           void flushInputs().then(() => router.dismissTo("/party"));
         }}
@@ -511,11 +531,12 @@ export default function Calculator() {
         pendingHp={pendingHp}
         pendingFp={pendingFp}
         pendingShield={pendingShield}
-        onShield={(target, amount) => {
+        onShield={(target, amount, immediate) => {
           if (availableRef.current)
-            void passiveQueue.current
-              ?.flush()
-              .then(() => hpQueue.current?.add(target, amount, "shield"));
+            void passiveQueue.current?.flush().then(() => {
+              hpQueue.current?.add(target, amount, "shield");
+              if (immediate) return hpQueue.current?.flush();
+            });
         }}
         onFp={(target, amount) => {
           if (availableRef.current) {
@@ -529,8 +550,9 @@ export default function Calculator() {
           if (availableRef.current) {
             void passiveQueue.current?.flush().then(() => {
               hpQueue.current?.setAvailable(availableRef.current);
-              hpQueue.current?.add(target, amount);
-              // 8버튼은 누를 때마다 바로 반영한다(4버튼은 연타를 모아 보낸다).
+              const player = playersRef.current?.[target];
+              hpQueue.current?.add(target, amount, "hp", player ? healRoom(player) : Infinity);
+              // 8버튼·3버튼·자율은 누를 때마다 바로 반영한다(4버튼은 연타를 모아 보낸다).
               if (immediate) return hpQueue.current?.flush();
             });
           }
@@ -544,20 +566,22 @@ export default function Calculator() {
                 traits={{ p1: p1Trait, p2: p2Trait }}
                 onCharacter={(side, id) => (side === "p1" ? setP1 : setP2)(id)}
                 onTrait={(side, id) => (side === "p1" ? setP1Trait : setP2Trait)(id)}
-              />
-              <Button
-                label={state ? "새 계산기 시작" : "시작"}
-                icon="play"
-                variant="primary"
-                block
-                disabled={
-                  !ready ||
-                  !characters.length ||
-                  (mode === "shared" && !online)
+                action={
+                  <Button
+                    label={state ? "새 계산기 시작" : "시작"}
+                    icon="play"
+                    variant="primary"
+                    block
+                    disabled={
+                      !ready ||
+                      !characters.length ||
+                      (mode === "shared" && !online)
+                    }
+                    onPress={async () => {
+                      if (await create(mode === "shared")) setSettings(false);
+                    }}
+                  />
                 }
-                onPress={async () => {
-                  if (await create(mode === "shared")) setSettings(false);
-                }}
               />
             </SettingSection>
             <SettingSection>
@@ -577,7 +601,16 @@ export default function Calculator() {
                   />
                 </View>
               </SettingRow>
-              <CalculatorAppearanceRows />
+              <CalculatorAppearanceRows
+                selected={{
+                  p1: String(state?.players.p1.character?.id ?? p1Id ?? ""),
+                  p2: String(state?.players.p2.character?.id ?? p2Id ?? ""),
+                }}
+                characters={characters.map((character) => ({
+                  id: String(character.id),
+                  name: localized(character, language),
+                }))}
+              />
             </SettingSection>
             {mode === "shared" && (
               <SettingSection title="공유">

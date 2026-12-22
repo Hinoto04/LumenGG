@@ -47,7 +47,8 @@ export class HpQueue {
       (entry) => entry.kind === "hp",
     );
   }
-  add(target: HpTarget, amount: number, kind: ResourceKind = "hp") {
+  /** limit: 누적값의 상한(최대 체력까지 남은 양). 회복을 눌러도 이 이상 쌓이지 않는다. */
+  add(target: HpTarget, amount: number, kind: ResourceKind = "hp", limit = Infinity) {
     if (
       this.disposed ||
       !this.available ||
@@ -66,7 +67,14 @@ export class HpQueue {
       }
     }
     const key = `${kind}:${target}`;
-    const total = (this.entries.get(key)?.amount || 0) + amount;
+    const queued = this.entries.get(key)?.amount || 0;
+    const staged = this.staged
+      .filter((entry) => entry.kind === kind && entry.target === target)
+      .reduce((sum, entry) => sum + entry.amount, 0);
+    const total =
+      amount > 0
+        ? Math.max(queued, Math.min(queued + amount, limit - staged))
+        : queued + amount;
     if (total)
       this.entries.set(key, {
         target,

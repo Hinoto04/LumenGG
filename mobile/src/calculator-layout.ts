@@ -4,14 +4,14 @@
  * - HP 바: 체력 뒤에 보호막을 파랗게 붙인다.
  * - 패시브: 개수에 따라 크게 1개 / 둘로 나누기 / 목록. 카드 그림 일부를 잘라 아이콘으로 쓴다.
  */
-import type { HpButtonMode } from "./calculator-appearance";
+import type { ButtonMode } from "./calculator-pad";
 import type { TrayItem } from "./calculator-passive-tray";
 
 export const HP_STEPS_4 = [-500, -100, 100, 500];
 export const HP_STEPS_8 = [-600, -500, -400, -300, -200, -100, 100, 200];
 
 /** 화면에 보일 HP 버튼 줄. P2는 바깥쪽부터 −가 오도록 거울 배치한다. */
-export function hpButtonRows(mode: HpButtonMode | null, hasShield: boolean, mirrored = false): number[][] {
+export function hpButtonRows(mode: ButtonMode | null, hasShield: boolean, mirrored = false): number[][] {
   const rows = mode === "8" && !hasShield ? [HP_STEPS_8.slice(0, 4), HP_STEPS_8.slice(4)] : [HP_STEPS_4];
   return mirrored ? rows.map((row) => [...row].reverse()) : rows;
 }

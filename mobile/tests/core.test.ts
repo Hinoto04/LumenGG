@@ -66,7 +66,8 @@ test("HP/FP, undo and reset preserve the web calculators numeric semantics", () 
     { action: "hp", target: "p1", amount: 200 },
     300,
   );
-  assert.equal(state.players.p1.hp, 5200);
+  // 회복은 최대 체력(5000)을 넘지 않는다.
+  assert.equal(state.players.p1.hp, 5000);
   state = reduceCalculator(
     state,
     { action: "fp", target: "p1", amount: -2 },

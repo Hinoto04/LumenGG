@@ -5,6 +5,8 @@
     grid-template-columns: minmax(180px, 1fr) minmax(0, 1.7fr) minmax(180px, 1fr);
     gap: 14px;
     align-items: stretch;
+    /* 넓은 화면의 높이는 첫 화면에 남은 높이로 스크립트가 정한다(시작 버튼까지 한눈에 보이게). */
+    height: var(--fs-stage-height, 480px);
 }
 .fs-fighter:last-child { order: 3; }
 
@@ -52,8 +54,8 @@
 
 .fs-portrait {
     position: relative;
-    flex: 1;
-    min-height: 240px;
+    flex: 1 1 0;
+    min-height: 60px;
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -148,14 +150,19 @@
 .fs-trait.is-selected .fs-trait-art { opacity: 1; }
 .fs-trait:active { transform: scale(.97); }
 
-/* 로스터 */
+/* 가운데: 로스터 + 시작 버튼. 로스터 칸 크기(--fs-cell)와 열 수(--fs-cols)는 스크립트가 화면에 맞춘다. */
+.fs-center { order: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .fs-roster {
-    order: 2;
+    flex: 1 1 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-    gap: 8px;
-    align-content: start;
+    grid-template-columns: repeat(var(--fs-cols, 5), var(--fs-cell, 60px));
+    gap: 6px;
+    justify-content: center;
+    align-content: safe center;
     min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
 }
 .fs-cell {
     --fs-color: #888;
@@ -197,21 +204,39 @@
 .fs-badge.is-p2 { right: 3px; background: var(--v2-purple); }
 .fs-cell.is-p1 .fs-badge.is-p1, .fs-cell.is-p2 .fs-badge.is-p2 { display: block; }
 
-.fs-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 14px; }
-.fs-hint { flex: 1; margin: 0; color: var(--v2-muted); font-size: 13px; }
-.fs-start { min-width: 180px; min-height: 46px; font-size: 16px; font-weight: 900; }
+.fs-actions { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 10px; }
+.fs-hint { margin: 0; color: var(--v2-muted); font-size: 13px; text-align: center; }
+.fs-hint:empty { display: none; }
+.fs-start { width: min(100%, 340px); min-height: 46px; font-size: 16px; font-weight: 900; }
 
-/* 좁은 화면(휴대폰): 폼이 한 화면(100dvh)을 채운다. 1P·2P를 위에 나란히, 로스터는 아래.
+/* 가로로 든 휴대폰처럼 낮은 화면 */
+@media (max-height: 520px) and (orientation: landscape) {
+    .fs { padding: 8px; }
+    .fs-stage { gap: 8px; grid-template-columns: minmax(130px, 1fr) minmax(0, 1.9fr) minmax(130px, 1fr); }
+    .fs-fighter { padding: 6px; gap: 6px; }
+    .fs-portrait-empty { font-size: 44px; }
+    .fs-character { padding: 12px 6px 5px; font-size: 16px; }
+    .fs-fighter-head { gap: 6px; }
+    .fs-tag { padding: 2px 7px; font-size: 12px; }
+    .fs .fs-name { height: 28px; padding: 0 8px; font-size: 13px; }
+    .fs-traits { flex: none; gap: 6px; }
+    .fs-trait { flex: 0 1 54px; padding: 3px; gap: 2px; font-size: 10px; }
+    .fs-cell > span:not(.fs-face) { padding: 1px 2px 2px; font-size: 10.5px; }
+    .fs-actions { padding-top: 6px; gap: 2px; }
+    .fs-hint { font-size: 11px; }
+    .fs-start { min-height: 40px; }
+}
+
+/* 세로로 든 휴대폰: 폼이 한 화면(100dvh)을 채운다. 1P·2P를 위에 나란히, 로스터는 아래.
    로스터 칸 크기(--fs-cell)와 열 수(--fs-cols)는 화면 높이에 맞춰 스크립트가 정하고, 남는 높이는 초상화가 쓴다. */
-@media (max-width: 760px) {
+@media (max-width: 760px) and (orientation: portrait) {
     .fs { display: flex; flex-direction: column; height: 100dvh; min-height: 520px; padding: 8px; box-sizing: border-box; }
-    .fs-stage { flex: 1; min-height: 0; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; }
+    .fs-stage { flex: 1; min-height: 0; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) auto auto; gap: 8px; height: auto; }
+    .fs-center { display: contents; }
     .fs-roster {
         order: 3;
         grid-column: 1 / -1;
-        grid-template-columns: repeat(var(--fs-cols, 5), var(--fs-cell, 60px));
-        justify-content: center;
-        gap: 6px;
+        overflow: visible;
     }
     .fs-cell > span:not(.fs-face) { padding: 1px 2px 2px; font-size: 10.5px; }
     .fs-fighter:last-child { order: 2; }
@@ -224,8 +249,7 @@
     .fs .fs-name { height: 28px; padding: 0 8px; font-size: 13px; }
     .fs-traits { flex: none; gap: 6px; }
     .fs-trait { flex: 0 0 auto; width: 54px; padding: 3px; gap: 2px; font-size: 10px; }
-    .fs-actions { flex: none; flex-direction: column-reverse; align-items: stretch; gap: 4px; margin-top: 8px; }
-    .fs-hint:empty { display: none; }
+    .fs-actions { order: 4; grid-column: 1 / -1; padding-top: 0; }
     .fs-start { width: 100%; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {

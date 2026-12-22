@@ -172,26 +172,32 @@
 @keyframes lc-rise { 0% { transform: translateY(-4px); opacity: 0; } 15% { transform: none; opacity: 1; } 100% { transform: translateY(6px); opacity: 0; } }
 
 /* HP 바: 체력 뒤에 보호막을 파랗게 붙인다(전체 = 최대 체력과 체력+보호막 중 큰 값) */
-.lc-hp-bar { flex: none; display: flex; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.lc-hp-bar { flex: none; display: flex; height: 11px; border-radius: 5px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .lc-player[data-player-panel="p2"] .lc-hp-bar { flex-direction: row-reverse; }
-.lc-hp-bar i { display: block; height: 100%; transition: width .35s ease, background .3s; }
+.lc-hp-bar i { display: block; height: 100%; flex: none; transition: background .3s; }
+/* 대미지: 체력은 바로 줄고, 잃은 만큼(is-ghost)이 잠시 남았다가 줄어든다. */
+.lc-hp-bar .is-ghost { width: calc(var(--lc-bar-ghost, 0) * 100%); background: linear-gradient(180deg, #fff3e2, #ff8a5c); }
+.lc-player.is-draining .lc-hp-bar .is-ghost { transition: width .5s cubic-bezier(.5, 0, .7, 1); }
+.lc-player.is-healing .lc-hp-bar .is-hp { transition: width .5s ease-out, background .3s; }
 .lc-hp-bar .is-hp { width: calc(var(--lc-bar-hp, var(--battle-hp-ratio, 1)) * 100%); background: var(--battle-hp-strong-color, var(--lc-heal)); }
 .lc-hp-bar .is-shield { width: calc(var(--lc-bar-shield, 0) * 100%); background: #5aa8f0; }
 
 /* HP 버튼 영역은 항상 두 줄 높이(4×2 기준)이고, 끝나는 곳에서 바로 패시브가 시작한다.
-   4버튼: [HP 4개] + [보호막 줄], 8버튼: [HP 4개] × 2. 보호막 특성(핀프 등)은 8버튼 설정이어도 4버튼 + 보호막 줄 */
-.lc-hp-steps { flex: 1 1 0; min-height: 34px; display: flex; gap: 6px; }
+   4버튼: [HP 4개] + [보호막 줄], 8버튼: [HP 4개] × 2. 3버튼·자율은 .lc-pad가 같은 자리를 다 쓴다.
+   어느 것을 보일지는 calculator-hud.js가 패널의 data-buttons에 정한다(보호막 특성은 8버튼이어도 4). */
+/* 글자는 버튼 줄의 폭(cqi)에 맞춰 버튼을 거의 채우게 키운다. */
+.lc-hp-steps { container-type: inline-size; flex: 1 1 0; min-height: 34px; display: flex; gap: 6px; }
 .lc-hp-steps > * { flex: 1 1 0; min-width: 0; }
 .lc-player[data-player-panel="p2"] .lc-hp-steps { flex-direction: row-reverse; }
 .lc-hp-steps.is-eight { display: none; }
-.lc[data-hp-buttons="8"] .lc-player:not(.has-shield) .lc-hp-steps.is-eight { display: flex; }
-.lc[data-hp-buttons="8"] .lc-player:not(.has-shield) .lc-hp-steps.is-four { display: none; }
+.lc-player[data-buttons="8"] .lc-hp-steps.is-eight { display: flex; }
+.lc-player:is([data-buttons="8"], [data-buttons="3"], [data-buttons="custom"]) .lc-hp-steps.is-four { display: none; }
 .lc-hp-step {
     min-height: 0;
     padding: 0 2px;
     border-radius: 12px;
     border: 1px solid;
-    font-size: clamp(11px, min(4.4vh, 5.2cqi), 22px);
+    font-size: clamp(12px, min(7vh, 8.1cqi), 38px);
     font-weight: 900;
     letter-spacing: -.03em;
     transition: transform .08s, background .15s;
@@ -206,33 +212,101 @@
 .lc-hp-step:disabled { opacity: .4; }
 
 /* 보호막 줄: 4버튼일 때 두 번째 줄(모든 캐릭터 공통) */
-.lc-shield-slot { display: flex; flex: 1 1 0; min-height: 34px; }
-.lc[data-hp-buttons="8"] .lc-player:not(.has-shield) .lc-shield-slot { display: none; }
+.lc-shield-slot { container-type: inline-size; display: flex; flex: 1 1 0; min-height: 34px; }
+.lc-player:is([data-buttons="8"], [data-buttons="3"], [data-buttons="custom"]) .lc-shield-slot { display: none; }
 .lc-shield-slot .v2-shield-controls { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .lc-shield-slot .v2-shield-button {
     min-width: 0;
     min-height: 0;
-    padding: 0 6px;
+    padding: 0 2px;
     border-radius: 12px;
     border: 1px solid rgba(120, 190, 255, .32);
     background: rgba(40, 90, 140, .22);
     color: #a9d6ff;
-    font-size: clamp(11px, min(4.4vh, 5.2cqi), 22px);
-    font-weight: 800;
+    font-size: clamp(12px, min(7vh, 8.1cqi), 38px);
+    font-weight: 900;
     white-space: pre;
     line-height: 1.15;
 }
 /* 엔진은 [보호막+, 초기화, 보호막−] 순서로 만든다. 화면에서는 [보호막−, 초기화, 보호막+]로 같은 폭에 둔다. */
 .lc-shield-slot .v2-shield-button[data-shield-step="-100"] { order: 1; }
-.lc-shield-slot .v2-shield-button[data-shield-reset] { order: 2; letter-spacing: .04em; }
+.lc-shield-slot .v2-shield-button[data-shield-reset] { order: 2; }
 .lc-shield-slot .v2-shield-button[data-shield-step="100"] { order: 3; }
 .lc-shield-slot .v2-shield-button:disabled { opacity: .4; }
 
+/* 3버튼·자율 레이아웃 */
+.lc-pad { display: none; position: relative; flex: 2 1 0; min-height: 74px; }
+.lc-player:is([data-buttons="3"], [data-buttons="custom"]) .lc-pad { display: block; }
+.lc-pad-button { position: absolute; inset: 0; display: block; padding: 0; border: 0; background: none; font-weight: 900; --lc-edge: #47505f; --lc-face: #151a24; }
+.lc-pad-button i { position: absolute; box-sizing: border-box; }
+.lc-pad-button .is-edge { background: var(--lc-edge); }
+.lc-pad-button .is-face { background: var(--lc-face); transition: background .1s; }
+.lc-pad-button b { position: absolute; display: grid; place-items: center; letter-spacing: -.03em; font-weight: 900; white-space: nowrap; }
+.lc-pad-button.is-damage { color: var(--lc-damage); --lc-edge: #6d353b; --lc-face: #2b171c; }
+.lc-pad-button.is-heal { color: var(--lc-heal); --lc-edge: #225c4c; --lc-face: #11241f; }
+.lc-pad-button.is-shield { color: #a9d6ff; --lc-edge: #355a80; --lc-face: #13263a; }
+button.lc-pad-button:not(:disabled):is(:hover, :focus-visible) { filter: brightness(1.2); }
+button.lc-pad-button:not(:disabled):active { filter: brightness(1.6); }
+.lc-pad-button:disabled { opacity: .4; }
+/* 3버튼은 체력 조작부의 한가운데에 둔다. 어느 쪽으로든 끌 수 있게 위아래를 비운다. */
+.lc-player .lc-pad.is-keypad { align-items: center; justify-content: center; gap: 8px; container-type: size; }
+.lc-player[data-buttons="3"] .lc-pad.is-keypad { display: flex; }
+.lc-opener {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 170px;
+    height: min(100cqh, max(64px, min(78cqh, 40cqw)));
+    padding: 0;
+    border-radius: 16px;
+    border: 1px solid;
+    font-size: min(56px, 22cqw, 60cqh);
+    font-weight: 900;
+    line-height: 1;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+.lc-opener.is-damage, .lc-keypad.is-damage .lc-key { color: var(--lc-damage); border-color: #6d353b; background: #2b171c; }
+.lc-opener.is-heal, .lc-keypad.is-heal .lc-key { color: var(--lc-heal); border-color: #225c4c; background: #11241f; }
+.lc-opener.is-shield, .lc-keypad.is-shield .lc-key { color: #a9d6ff; border-color: #355a80; background: #13263a; }
+.lc-opener:disabled { opacity: .4; }
+.lc-opener:not(:disabled):active { filter: brightness(1.4); }
+.lc-keypad { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: rgba(9, 12, 18, .96); box-sizing: border-box; }
+.lc-keypad-head { flex: none; display: flex; align-items: center; gap: 10px; height: 36px; padding-left: 4px; color: var(--lc-muted); font-size: 15px; font-weight: 800; }
+.lc-keypad-head strong { flex: 1; font-size: 24px; font-weight: 900; color: var(--battle-hp-strong-color, var(--lc-heal)); }
+.lc-keypad-close { width: 44px; height: 36px; border: 1px solid var(--lc-line-strong); border-radius: 10px; background: var(--lc-raise); color: var(--lc-text); font-size: 16px; }
+.lc-keypad-grid { flex: 1; min-height: 0; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 6px; }
+.lc-key { min-width: 0; min-height: 0; padding: 0; border: 1px solid; border-radius: 14px; font-size: clamp(24px, min(10vh, 12cqi), 64px); font-weight: 900; line-height: 1; }
+.lc-key[data-key="reset"] { font-size: clamp(20px, min(8vh, 10cqi), 48px); }
+.lc-key:is(:hover, :focus-visible) { filter: brightness(1.2); }
+.lc-key:is(.is-over, :active) { filter: brightness(1.9); transform: scale(1.03); }
+
+/* 체력 변화: 직전 체력 → 지금 체력과 변화량. 많이 변할수록 크게 보인다. */
+.lc-hit { position: absolute; inset: 0; z-index: 7; display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; line-height: 1; }
+.lc-hit.is-on { display: flex; animation: lc-hit-out .35s 1.05s ease-in forwards; }
+.lc-hit::before { content: ""; position: absolute; inset: 0; opacity: calc((var(--lc-hit-scale, 1) - .7) * .75); animation: lc-hit-flash .5s ease-out forwards; }
+.lc-hit.is-damage::before { background: radial-gradient(circle, transparent 30%, rgba(255, 60, 60, .75)); }
+.lc-hit.is-heal::before { background: radial-gradient(circle, transparent 40%, rgba(69, 208, 160, .5)); }
+.lc-hit::after { content: ""; position: absolute; left: 0; right: 0; height: calc(var(--lc-hit-scale, 1) * min(17cqi, 26vh)); background: linear-gradient(90deg, transparent, rgba(5, 7, 11, .85) 22% 78%, transparent); }
+.lc-hit > * { position: relative; z-index: 1; }
+.lc-hit span { margin-bottom: .3em; color: var(--lc-text); font-size: clamp(12px, 4.4cqi, 22px); font-weight: 800; }
+.lc-hit strong { font-size: calc(var(--lc-hit-scale, 1) * clamp(24px, min(10cqi, 14vh), 58px)); font-weight: 900; letter-spacing: -.03em; text-shadow: 0 2px 10px #000; animation: lc-hit-pop .28s cubic-bezier(.2, 1.6, .4, 1); }
+.lc-hit.is-damage strong { color: #ff5a5a; }
+.lc-hit.is-heal strong { color: #4fe3b1; }
+@keyframes lc-hit-pop { 0% { transform: scale(1.7); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes lc-hit-flash { 100% { opacity: 0; } }
+@keyframes lc-hit-out { 100% { opacity: 0; } }
+
 /* FP 열: 이름 줄부터 버튼 끝까지, +/−가 가장 큰 버튼 */
 .lc-fp { flex: none; width: 64px; display: flex; flex-direction: column; gap: 6px; }
-.lc-fp .lc-step { flex: 1 1 0; min-height: 36px; color: var(--lc-fp); font-size: 24px; border-radius: 12px; }
+.lc-fp .lc-step { flex: 1 1 0; min-height: 36px; color: var(--lc-fp); font-size: 32px; border-radius: 12px; }
+/* 박스 전체가 FP 초기화 버튼이다(버튼의 ::after가 박스를 덮는다). */
 .lc-fp-box {
+    position: relative;
     flex: none;
+    min-height: 62px;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -242,7 +316,9 @@
     background: rgba(5, 7, 11, .62);
     border: 1px solid color-mix(in srgb, var(--lc-fp) 30%, var(--lc-line));
 }
-.lc-fp-value { width: 100%; padding: 0; border: 0; background: none; color: var(--lc-text); font-size: 24px; font-weight: 900; line-height: 1.1; }
+.lc-fp-value { width: 100%; padding: 0; border: 0; background: none; color: var(--lc-text); font-size: 28px; font-weight: 900; line-height: 1.1; }
+.lc-fp-value::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.lc-fp-box:has(.lc-fp-value:not(:disabled):hover) { background: var(--lc-raise-strong); }
 .lc-fp-value.is-positive { color: var(--lc-fp); }
 .lc-fp-value.is-negative { color: var(--lc-damage); }
 .lc-fp-value.is-zero { color: var(--lc-muted); }
@@ -306,7 +382,7 @@
 }
 .lc-tile::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, rgba(5, 7, 11, .82)); pointer-events: none; }
 .lc-tile > :not(.lc-crop) { position: relative; z-index: 1; }
-.lc-tile-name { min-width: 0; font-size: 12.5px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+.lc-tile-name { min-width: 0; font-size: 14px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; }
 .lc-tile.is-active, .is-active > .lc-tile-face { border-color: var(--lc-accent); box-shadow: 0 0 0 1px var(--lc-accent), 0 0 16px -4px var(--lc-accent); }
 .lc-tile.is-ready, .lc-counter-tile.is-ready .lc-tile-face { border-color: var(--lc-gold); animation: lc-ready 1.6s ease-in-out infinite; }
 @keyframes lc-ready { 50% { box-shadow: 0 0 0 3px rgba(232, 189, 98, .25); } }
@@ -319,7 +395,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     border: 1px solid var(--lc-line-strong);
     background: rgba(5, 7, 11, .7);
     color: var(--lc-muted);
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 900;
 }
 .is-active > .lc-pill { background: var(--lc-accent); border-color: var(--lc-accent); color: #111; }
@@ -349,7 +425,8 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     border: 1px solid var(--lc-line);
     background: rgba(9, 12, 18, .85);
     color: var(--lc-text);
-    font-size: 20px;
+    font-size: 26px;
+    line-height: 1;
     font-weight: 800;
 }
 .lc-pstep:disabled { opacity: .35; }
@@ -403,7 +480,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 .lc-row-part .lc-lights { flex: 1; align-self: stretch; justify-content: center; flex-wrap: nowrap; gap: 6px; min-width: 0; margin: 0; padding: 0 2px; }
 .lc-row-part .lc-light { flex: none; }
 .lc-row-part .lc-count { flex: 1; text-align: center; font-size: 16px; }
-.lc-row-part .lc-pstep { min-width: 30px; height: 28px; font-size: 17px; border-color: rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); }
+.lc-row-part .lc-pstep { min-width: 30px; height: 28px; font-size: 22px; border-color: rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .05); }
 /* 짝으로 놓인 카운터는 같은 카드라 그림 대신 이름으로 구분한다. */
 .lc-row.is-pair .lc-crop.is-thumb { display: none; }
 .lc-row.is-pair .lc-row-name { max-width: none; font-size: 13px; }
@@ -417,7 +494,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 .lc-row-lamp.is-on { background: var(--lc-accent); box-shadow: 0 0 8px var(--lc-accent); }
 .lc-row-part.is-status-on { border-color: color-mix(in srgb, var(--lc-accent) 55%, transparent); }
 .lc-row-choices { flex: 1; display: flex; gap: 2px; min-width: 0; padding: 2px; border-radius: 8px; background: rgba(0, 0, 0, .4); }
-.lc-row-choice { flex: 1; min-width: 0; height: 26px; padding: 0 4px; border-radius: 6px; border: 0; background: none; color: var(--lc-muted); font-size: 12px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-row-choice { flex: 1; min-width: 0; height: 26px; padding: 0 4px; border-radius: 6px; border: 0; background: none; color: var(--lc-muted); font-size: clamp(11px, 5.4cqi, 13.5px); font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lc-row-choice.is-active { background: var(--lc-accent); color: #111; }
 .lc-row-part:not(.is-status-on) .lc-row-choice.is-active { background: color-mix(in srgb, var(--lc-accent) 30%, transparent); color: var(--lc-text); }
 .lc-row-choice:disabled:not(.is-active) { opacity: .4; }
@@ -434,13 +511,15 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 .lc-passives.is-tighter .lc-light { width: 11px; height: 11px; }
 
 /* 처음 접속 시 HP 버튼 방식 선택 */
-.lc-choose-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.lc-choose { width: min(560px, calc(100vw - 32px)); }
+.lc-choose-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
 .lc-choose-option { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; border: 1px solid var(--lc-line-strong); background: rgba(9, 12, 18, .6); color: var(--lc-text); text-align: left; }
 .lc-choose-option:hover { border-color: var(--lc-gold); }
 .lc-choose-preview { display: flex; flex-direction: column; gap: 4px; }
 .lc-choose-row { display: flex; gap: 3px; }
 .lc-choose-row i { flex: 1; font-style: normal; font-size: 10.5px; font-weight: 800; text-align: center; padding: 4px 0; border-radius: 6px; }
 .lc-choose-row i.is-damage { color: var(--lc-damage); background: rgba(255, 111, 111, .14); }
+.lc-choose-row i.is-shield { color: #a9d6ff; background: rgba(90, 168, 240, .16); }
 .lc-choose-row i.is-heal { color: var(--lc-heal); background: rgba(69, 208, 160, .12); }
 
 /* ---------- 가운데 ---------- */
@@ -490,7 +569,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     color: var(--lc-gold);
     transition: border-color .2s, box-shadow .2s;
 }
-.lc-timer span { max-width: 100%; overflow: hidden; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: var(--lc-muted); }
+.lc-timer span { max-width: 100%; overflow: hidden; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 800; color: var(--lc-muted); }
 .lc-timer span svg { width: 14px; height: 14px; }
 .lc-timer strong { font-size: clamp(40px, min(15vh, 8vw), 104px); font-weight: 900; line-height: 1; }
 .lc-timer.is-active { border-color: var(--lc-gold); box-shadow: 0 0 24px -6px var(--lc-gold); }
@@ -505,7 +584,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     border-radius: 12px;
     background: var(--lc-raise);
     color: var(--lc-text);
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 800;
 }
 .lc-wide-button.is-primary { background: var(--lc-gold); border-color: var(--lc-gold); color: #17120a; }
@@ -542,6 +621,25 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 .lc-party p { margin: 0; font-size: 11px; line-height: 1.4; color: var(--lc-muted); }
 .lc-party strong { color: var(--lc-gold); }
 
+/* 스톱워치·첫 우선권 */
+.lc-match { display: grid; gap: 6px; flex: none; }
+.lc-watch { display: flex; min-width: 0; border: 1px solid var(--lc-line); border-radius: 12px; background: var(--lc-raise); overflow: hidden; }
+.lc-match button { border: 0; background: none; color: var(--lc-text); }
+.lc-match button:hover { background: var(--lc-raise-strong); }
+.lc-watch-main { flex: 1; min-width: 0; min-height: 48px; padding: 0 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+.lc-watch-main span { font-size: 12px; font-weight: 700; color: var(--lc-muted); white-space: nowrap; }
+.lc-watch-main strong { font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.lc-watch-reset { flex: none; width: 40px; display: grid; place-items: center; padding: 0; border-left: 1px solid var(--lc-line) !important; }
+.lc-watch-reset svg, .lc-first svg { width: 18px; height: 18px; }
+.lc-match.is-running .lc-watch { border-color: var(--lc-gold); }
+.lc-match.is-running .lc-watch-main strong { color: var(--lc-gold); }
+.lc-match .lc-first { min-width: 0; min-height: 44px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--lc-line); border-radius: 12px; background: var(--lc-raise); font-size: 15px; }
+.lc-first strong { font-weight: 900; white-space: nowrap; }
+.lc-match .lc-first.is-p1 { color: #5bbeb0; border-color: #5bbeb0; }
+.lc-match .lc-first.is-p2 { color: #b989d6; border-color: #b989d6; }
+.lc-first.is-p1 strong, .lc-first.is-p2 strong { font-size: 17px; }
+.lc-first.is-rolling { opacity: .75; }
+
 .lc-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: none; }
 .lc-tools button {
     display: flex;
@@ -555,7 +653,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     border-radius: 12px;
     background: var(--lc-raise);
     color: var(--lc-text);
-    font-size: 10.5px;
+    font-size: 12.5px;
     font-weight: 700;
 }
 .lc-tools button:hover { background: var(--lc-raise-strong); }
@@ -626,7 +724,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 .lc-presence strong { color: var(--lc-text); }
 
 .lc-dialog {
-    width: min(380px, calc(100vw - 32px));
+    width: min(440px, calc(100vw - 32px));
     padding: 18px;
     border: 1px solid var(--lc-line-strong);
     border-radius: 18px;
@@ -640,6 +738,77 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 .lc-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
 .lc-segment button { min-height: 40px; border: 0; border-radius: 9px; background: none; color: var(--lc-muted); font-weight: 800; }
 .lc-segment button[aria-checked="true"] { background: var(--lc-gold); color: #17120a; }
+.lc-segment.is-four { grid-template-columns: repeat(4, 1fr); }
+.lc-side { margin-bottom: 12px; }
+.lc-side-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--lc-muted); }
+.lc-side-head strong { flex: 1; min-width: 0; color: var(--lc-text); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-side .lc-dialog-note { margin: 6px 0 0; }
+.lc-check { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
+.lc-check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--lc-gold); }
+.lc-check small { color: var(--lc-muted); }
+.lc-check + .lc-dialog-label { margin-top: 10px; }
+
+/* 자율 레이아웃 편집기 */
+.lc-editor { width: min(780px, calc(100vw - 24px)); padding: 14px; box-sizing: border-box; }
+.lc-ed-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lc-ed-head h2 { margin: 0; }
+.lc-ed-head select { min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--lc-line-strong); background: #1b2130; color: var(--lc-text); font-size: 14px; }
+.lc-ed-body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; margin: 8px 0; }
+.lc-ed-column { min-width: 0; }
+.lc-ed-column .lc-dialog-label { margin: 8px 0 4px; }
+.lc-ed-column .lc-dialog-label:first-child { margin-top: 0; }
+.lc-ed-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.lc-ed-palette { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.lc-ed-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; height: 56px; padding: 0 2px; border-radius: 10px; border: 1px solid; box-sizing: border-box; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.lc-ed-tile b { font-size: 19px; font-weight: 900; letter-spacing: -.03em; line-height: 1.1; }
+.lc-ed-tile small { font-size: 10.5px; opacity: .85; white-space: nowrap; }
+.lc-ed-tile.is-damage { color: var(--lc-damage); border-color: #6d353b; background: #2b171c; }
+.lc-ed-tile.is-heal { color: var(--lc-heal); border-color: #225c4c; background: #11241f; }
+.lc-ed-tile.is-shield { color: #a9d6ff; border-color: #355a80; background: #13263a; }
+.lc-ed-tile.is-shield b { font-size: 17px; }
+.lc-ed-tile.is-shrink { color: var(--lc-muted); border: 1px dashed var(--lc-line-strong); background: repeating-linear-gradient(135deg, #171b25 0 7px, #1f2430 7px 14px); }
+.lc-ed-tile.is-shrink b { font-size: 12px; letter-spacing: 0; }
+.lc-ed-palette .is-shrink b { font-size: 14px; }
+.lc-ed-palette .is-shrink small { display: none; }
+.lc-ed-tile.is-empty { border: 1px dashed var(--lc-line-strong); background: rgba(255, 255, 255, .03); }
+.lc-ed-tile.is-picked { outline: 2px solid var(--lc-gold); outline-offset: 1px; }
+.lc-ed-tile.is-source { opacity: .35; }
+.lc-ed-tile.is-over { outline: 2px solid var(--lc-gold); outline-offset: -1px; filter: brightness(1.4); }
+.lc-ed-ghost { position: absolute; z-index: 5; width: 84px; transform: translate(-50%, -60%); pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, .6); }
+.lc-ed-tile[hidden] { display: none; }
+.lc-ed-preview.lc-pad { display: block; height: 96px; min-height: 0; }
+.lc-ed-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.lc-ed-chips .lc-chip { min-height: 32px; padding: 0 10px; }
+.lc-ed-stepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 6px; }
+.lc-ed-stepper input { min-width: 0; min-height: 36px; border-radius: 10px; border: 1px solid var(--lc-line-strong); background: #0c1018; color: var(--lc-text); text-align: center; font-size: 17px; font-weight: 800; box-sizing: border-box; }
+.lc-ed-value[hidden] { display: none; }
+.lc-editor .lc-dialog-note { margin: 8px 0 4px; line-height: 1.5; }
+.lc-editor .lc-dialog-actions { align-items: center; }
+.lc-ed-message { flex: 1; margin: 0 !important; color: var(--lc-damage); }
+.lc-chip.is-danger { color: var(--lc-damage); }
+.lc-chip[hidden] { display: none; }
+/* 저장 줄은 내용이 길어도 늘 보인다. */
+.lc-editor .lc-dialog-actions:not(.lc-ed-sheet *) { position: sticky; bottom: -14px; margin: 0 -14px -14px; padding: 8px 14px; background: #131826; border-top: 1px solid var(--lc-line); }
+@media (max-height: 480px), (orientation: portrait) and (max-width: 480px) {
+    .lc-editor { padding: 10px 14px; max-height: calc(100vh - 12px); }
+    .lc-editor .lc-dialog-actions:not(.lc-ed-sheet *) { bottom: -10px; margin-bottom: -10px; padding: 6px 14px; }
+    .lc-ed-head select { min-height: 30px; }
+    .lc-ed-body { margin: 4px 0; }
+    .lc-ed-tile { height: 44px; }
+    .lc-ed-ghost { height: 48px; }
+    .lc-ed-column .lc-dialog-label { margin: 5px 0 3px; }
+    .lc-ed-preview.lc-pad { height: 64px; }
+    .lc-ed-chips { margin-top: 5px; }
+    .lc-ed-chips .lc-chip { min-height: 28px; padding: 0 8px; }
+    .lc-ed-stepper input, .lc-ed-stepper .lc-step { min-height: 32px; height: 32px; }
+    .lc-editor .lc-dialog-note { margin: 5px 0 0; font-size: 11.5px; line-height: 1.4; }
+}
+.lc-ed-config { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; background: rgba(2, 4, 8, .7); }
+.lc-ed-config[hidden] { display: none; }
+.lc-ed-sheet { display: grid; gap: 10px; width: min(420px, 92%); padding: 14px; border-radius: 14px; border: 1px solid var(--lc-line-strong); background: #1a2030; box-sizing: border-box; }
+.lc-ed-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.lc-ed-kinds .lc-chip { padding: 0 4px; }
+
 .lc-range { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-top: 14px; font-size: 12px; color: var(--lc-muted); }
 .lc-range[hidden] { display: none; }
 .lc-range input { grid-column: 1 / -1; width: 100%; accent-color: var(--lc-gold); }
@@ -647,6 +816,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 
 /* 관전자는 조작 버튼 대신 숫자를 크게 본다. */
 .v2-battle-readonly .lc-hp-steps,
+.v2-battle-readonly .lc-pad:not(.lc-ed-preview),
 .v2-battle-readonly .lc-fp .lc-step,
 .v2-battle-readonly .lc-tools [data-battle-action="undo"],
 .v2-battle-readonly .lc-shield-slot { display: none !important; }
@@ -659,7 +829,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     .lc-avatar { width: 26px; height: 26px; }
     .lc-ident h2 { font-size: 14px; }
     .lc-fp { width: 54px; }
-    .lc-fp-value { font-size: 20px; }
+    .lc-fp-value { font-size: 25px; }
     .lc-center { padding: 6px; gap: 6px; }
     .lc-icon { width: 36px; height: 36px; }
     .lc-center-top { grid-template-columns: 36px minmax(0, 1fr) 36px; }
@@ -669,6 +839,16 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     .lc-tools { grid-template-columns: repeat(4, 1fr); gap: 4px; }
     .lc-tools button { min-height: 36px; padding: 0; }
     .lc-tools button span { display: none; }
+    .lc-match { grid-template-columns: minmax(0, 1fr) 46px; gap: 4px; }
+    .lc-watch-main { min-height: 36px; padding: 0; }
+    .lc-watch-main span, .lc-first:is(.is-p1, .is-p2) svg { display: none; }
+    .lc-match .lc-first { flex-direction: column; gap: 0; }
+    .lc-first svg { width: 15px; height: 15px; }
+    .lc-first strong { font-size: 9px; line-height: 1; white-space: normal; text-align: center; }
+    .lc-watch-main strong { font-size: 14px; }
+    .lc-watch-reset { width: 26px; }
+    .lc-match .lc-first { min-height: 36px; padding: 0; }
+    .lc-first.is-p1 strong, .lc-first.is-p2 strong { font-size: 12px; letter-spacing: -.04em; }
 }
 /* 작은 가로 화면 */
 @media (max-width: 720px) and (orientation: landscape) {
@@ -678,14 +858,22 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     .lc-fp { width: 50px; }
     .lc-controls { gap: 5px; }
     .lc-hand { padding: 3px 6px; font-size: 11px; }
+    /* 가운데 칸이 118px뿐이라 스톱워치 줄을 더 좁힌다. */
+    .lc-match { grid-template-columns: minmax(0, 1fr) 34px; gap: 3px; }
+    .lc-watch-main strong { font-size: 12.5px; letter-spacing: -.02em; }
+    .lc-watch-reset { width: 21px; }
+    .lc-watch-reset svg { width: 14px; height: 14px; }
+    .lc-first:not(.is-p1, .is-p2) strong { display: none; }
+    .lc-first.is-p1 strong, .lc-first.is-p2 strong { font-size: 11px; }
 }
 @media (min-height: 700px) and (min-width: 701px) {
     .lc-player { padding: 14px; gap: 12px; }
     .lc-ident h2 { font-size: 18px; }
     .lc-avatar { width: 38px; height: 38px; }
     .lc-fp { width: 80px; }
-    .lc-fp-value { font-size: 32px; }
-    .lc-fp .lc-step { font-size: 30px; }
+    .lc-fp-box { min-height: 88px; }
+    .lc-fp-value { font-size: 40px; }
+    .lc-fp .lc-step { font-size: 42px; }
 }
 /*
  * 세로로 든 휴대폰: 세로 배치는 자리가 모자라므로 계산기 전체를 90° 돌려 항상 가로 배치로 보여 준다.
@@ -717,7 +905,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     .lc-ident h2 { font-size: 14px; }
     .lc-hp-steps { gap: 4px; }
     .lc-fp { width: 50px; }
-    .lc-fp-value { font-size: 20px; }
+    .lc-fp-value { font-size: 25px; }
     .lc-controls { gap: 5px; }
     .lc-hand { padding: 3px 6px; font-size: 11px; }
     .lc-center { padding: 6px; gap: 6px; }
@@ -729,10 +917,30 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     .lc-tools { grid-template-columns: repeat(4, 1fr); gap: 4px; }
     .lc-tools button { min-height: 36px; padding: 0; }
     .lc-tools button span { display: none; }
+    .lc-match { grid-template-columns: minmax(0, 1fr) 46px; gap: 4px; }
+    .lc-watch-main { min-height: 36px; padding: 0; }
+    .lc-watch-main span, .lc-first:is(.is-p1, .is-p2) svg { display: none; }
+    .lc-match .lc-first { flex-direction: column; gap: 0; }
+    .lc-first svg { width: 15px; height: 15px; }
+    .lc-first strong { font-size: 9px; line-height: 1; white-space: normal; text-align: center; }
+    .lc-watch-main strong { font-size: 14px; }
+    .lc-watch-reset { width: 26px; }
+    .lc-match .lc-first { min-height: 36px; padding: 0; }
+    .lc-first.is-p1 strong, .lc-first.is-p2 strong { font-size: 12px; letter-spacing: -.04em; }
+    /* 가운데 칸이 118px뿐이라 스톱워치 줄을 더 좁힌다. */
+    .lc-match { grid-template-columns: minmax(0, 1fr) 34px; gap: 3px; }
+    .lc-watch-main strong { font-size: 12.5px; letter-spacing: -.02em; }
+    .lc-watch-reset { width: 21px; }
+    .lc-watch-reset svg { width: 14px; height: 14px; }
+    .lc-first:not(.is-p1, .is-p2) strong { display: none; }
+    .lc-first.is-p1 strong, .lc-first.is-p2 strong { font-size: 11px; }
     /* 기록은 돌린 화면의 오른쪽 패널로 */
     .lc-history { top: 8px; right: 8px; bottom: 8px; left: auto; width: min(380px, 45vh); max-height: none; border-radius: 14px; }
     /* showModal() 대화상자는 최상위 층에 그려져 부모 회전을 따르지 않으므로 따로 돌린다. */
     .lc-dialog { transform: rotate(90deg); max-height: calc(100vw - 24px); overflow: auto; }
+    /* 폭은 화면의 긴 변을 기준으로 잡고, 가운데를 축으로 돌도록 좌우 여백을 맞춘다. */
+    .lc-editor { width: min(780px, calc(100vh - 24px)); max-width: none; max-height: calc(100vw - 12px); margin-inline: calc((100vw - min(780px, 100vh - 24px)) / 2); }
+    .lc-choose { width: min(560px, calc(100vh - 32px)); max-width: none; margin-inline: calc((100vw - min(560px, 100vh - 32px)) / 2); }
 }
 @media (prefers-reduced-motion: reduce) {
     .lc *, .lc *::before, .lc *::after { animation: none !important; transition: none !important; }
@@ -745,23 +953,23 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
 }
 @container (max-width: 240px) {
     .lc-hp-steps { gap: 3px; }
-    .lc-hp-step { padding: 0; font-size: 10px; letter-spacing: -.06em; border-radius: 9px; }
+    .lc-hp-step { padding: 0; letter-spacing: -.06em; border-radius: 9px; }
     .lc-controls { gap: 5px; }
     .lc-fp { width: 42px; }
-    .lc-fp .lc-step { font-size: 20px; }
-    .lc-fp-value { font-size: 18px; }
+    .lc-fp .lc-step { font-size: 26px; }
+    .lc-fp-value { font-size: 21px; }
 }
 
 /* 태블릿·PC: HP·FP 조작부가 충분히 크므로 패시브 칸을 2배 넘게 키우고, 카운터를 크게 누르기 쉽게 한다.
    타오처럼 짝으로 놓인 카운터는 한 줄씩 펼쳐 불빛과 ± 버튼을 키운다. */
 @media (min-width: 768px) and (min-height: 600px) {
     .lc-passives { max-height: clamp(200px, 44%, 340px); }
-    .lc-tile-name { font-size: 15px; }
+    .lc-tile-name { font-size: clamp(13px, 4.2cqi, 18px); }
     .lc-count { font-size: 28px; }
     .lc-light { width: 20px; height: 20px; }
     .lc-lights { gap: 8px; }
-    .lc-pill { padding: 3px 12px; font-size: 13px; }
-    .lc-pstep { font-size: 28px; border-radius: 12px; }
+    .lc-pill { padding: 4px 13px; font-size: 15px; }
+    .lc-pstep { font-size: 36px; border-radius: 12px; }
     .lc-tray.is-hero .lc-tile, .lc-tray.is-hero .lc-counter-tile, .lc-tray.is-hero .lc-choice-tile { height: 150px; }
     .lc-tray.is-hero .lc-counter-tile .lc-pstep { width: 88px; }
     .lc-tray.is-hero .lc-counter-tile .lc-light { width: 24px; height: 24px; }
@@ -772,8 +980,8 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     .lc-row.is-pair { flex-direction: column; }
     .lc-row > .lc-tile { height: 52px; }
     .lc-row-part { min-height: 58px; gap: 10px; padding: 5px; border-radius: 12px; }
-    .lc-row-name, .lc-row.is-pair .lc-row-name { max-width: 6em; padding-left: 8px; font-size: 16px; }
-    .lc-row-part .lc-pstep { min-width: 64px; height: 46px; font-size: 26px; }
+    .lc-row-name, .lc-row.is-pair .lc-row-name { max-width: 6em; padding-left: 8px; font-size: 18px; }
+    .lc-row-part .lc-pstep { min-width: 64px; height: 46px; font-size: 32px; }
     .lc-row-part .lc-lights { gap: 12px; }
     .lc-row-part .lc-count { font-size: 24px; }
     .lc-row-part[data-control-key="yang_counter"] .lc-light,
@@ -782,7 +990,7 @@ button.lc-tile:not(:disabled):active { transform: scale(.98); }
     .lc-row-part[data-control-key="yang_counter"] .lc-light:not(.is-on) { background: radial-gradient(circle, rgba(255, 255, 255, .32) 0 4px, transparent 4.5px); }
     .lc-row-lamp { width: 12px; height: 12px; margin-left: 8px; }
     .lc-row-choices { padding: 3px; gap: 3px; border-radius: 10px; }
-    .lc-row-choice { height: 44px; font-size: 16px; border-radius: 8px; }
+    .lc-row-choice { height: 44px; font-size: clamp(12px, 4.2cqi, 19px); border-radius: 8px; }
     .lc-crop.is-thumb { width: 44px; height: 44px; border-radius: 9px; }
     .lc-passives.is-tight .lc-tray.is-hero > * { height: 120px; }
     .lc-passives.is-tight .lc-tray.is-split > * { height: 160px; }

@@ -22,6 +22,7 @@ import { localized } from "./core";
 import { PassivePanel } from "./passive-panel";
 import { CalculatorHistoryPanel } from "./calculator-history";
 import { hpAppearance } from "./calculator-display";
+import { playCalculatorSound } from "./calculator-sound";
 import { shieldAmount } from "./calculator-shield";
 import { ShieldPassiveRow } from "./calculator-shield-controls";
 import type { PendingHp, HpTarget } from "./hp-queue";
@@ -54,6 +55,7 @@ export function CalculatorBoard({
   onPartyComplete,
   onTournamentReturn,
   tournamentControls,
+  matchTools,
   renderPlayer,
   appearance,
 }: {
@@ -75,14 +77,16 @@ export function CalculatorBoard({
   pendingHp: PendingHp;
   pendingFp: PendingHp;
   pendingShield: PendingHp;
-  /** immediate: 8버튼(4×2)처럼 모으지 않고 바로 보낸다. */
+  /** immediate: 8버튼·3버튼·자율처럼 모으지 않고 바로 보낸다. */
   onHp: (target: HpTarget, amount: number, immediate?: boolean) => void;
   onFp: (target: HpTarget, amount: number) => void;
-  onShield: (target: HpTarget, amount: number) => void;
+  onShield: (target: HpTarget, amount: number, immediate?: boolean) => void;
   onPartyReturn?: () => void;
   onPartyComplete?: () => void;
   onTournamentReturn?: () => void;
   tournamentControls?: React.ReactNode;
+  /** 스톱워치·첫 우선권(대회·파티 계산기에는 없다). */
+  matchTools?: (compact: boolean, vertical: boolean) => React.ReactNode;
 }) {
   const { catalog, language, t } = useApp();
   const { width, height } = useWindowDimensions();
@@ -102,8 +106,12 @@ export function CalculatorBoard({
       ? 120
       : 144;
   const centerGap = characterFrame ? 6 : 8;
+  const toolsShown = !!matchTools && !!state && !state.party && state.type !== "tournament";
+  // 낮은 화면(가로로 든 휴대폰)과 세로 화면의 가운데 띠에서는 한 줄로 줄인다.
+  const toolsCompact = portrait || height < 400;
+  const toolsHeight = toolsShown ? (toolsCompact ? 42 : 100) + centerGap : 0;
   const timerHeight = Math.max(
-    84,
+    toolsShown ? 56 : 84,
     Math.min(
       280,
       height -
@@ -116,6 +124,7 @@ export function CalculatorBoard({
         (state?.party || state?.type === "tournament" ? 96 : 44) -
         (state?.sudden_death ? 44 : 0) -
         centerGap * (state?.sudden_death ? 4 : 3) -
+        toolsHeight -
         (error && !setupOpen ? 44 : 0),
     ),
   );
@@ -487,7 +496,7 @@ export function CalculatorBoard({
               <Text
                 style={[
                   board.timerLabel,
-                  { fontSize: centerWidth >= 140 ? 13 : 12 },
+                  { fontSize: centerWidth >= 140 ? 14 : 12 },
                 ]}
               >
                 {t("10초 타이머")}
@@ -563,6 +572,9 @@ export function CalculatorBoard({
                 disabled={disabled || !state.sudden_death_turns_remaining}
                 onPress={() => onAction({ action: "sudden_turn" })}
               />
+            )}
+            {toolsShown && (
+              <View style={portrait && { flexGrow: 1, minWidth: 150 }}>{matchTools?.(toolsCompact, portrait)}</View>
             )}
             {!ready && <Notice text="DB를 불러오는 중입니다." />}
           </View>
@@ -662,7 +674,10 @@ function SmallButton({
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => {
+        playCalculatorSound("tap");
+        onPress();
+      }}
       hitSlop={characterFrame ? 0 : 4}
       style={[
         board.smallButton,
@@ -839,7 +854,7 @@ const board = StyleSheet.create({
     borderRadius: 7,
     backgroundColor: colors.panel,
   },
-  smallIcon: { color: colors.accent, fontSize: 24, fontWeight: "600" },
+  smallIcon: { color: colors.accent, fontSize: 27, fontWeight: "600" },
   timer: {
     minHeight: 118,
     justifyContent: "center",
@@ -870,7 +885,7 @@ const board = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: "#2b1b20",
   },
-  suddenText: { color: colors.danger, fontSize: 13, fontWeight: "700" },
+  suddenText: { color: colors.danger, fontSize: 16, fontWeight: "800" },
   placeholder: {
     flex: 1,
     alignItems: "center",

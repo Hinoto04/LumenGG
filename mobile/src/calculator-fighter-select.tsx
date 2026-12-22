@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Character } from "./types";
 import { CharacterIconImage, characterFace } from "./character-picker";
 import { CachedImage, colors } from "./ui";
@@ -50,6 +51,7 @@ function TraitIcon({ url, size }: { url: string; size: number }) {
  * 계산기 시작 전 격투게임식 선택 화면(웹 calculator-select.js와 같은 흐름).
  * 넓으면 [1P | 로스터 | 2P], 좁으면 [1P | 2P] 아래 로스터. 로스터를 누르면 지금 고르는 쪽에 들어가고,
  * 상대가 아직 고르지 않았으면 그쪽으로 넘어간다. 패시브(특성)는 카드 그림으로 고른다.
+ * 시작 버튼(action)은 로스터 바로 아래에 붙인다. 넓은 화면은 전체 높이를 첫 화면에 맞춰 버튼까지 한눈에 보이게 한다.
  */
 export function FighterSelect({
   characters,
@@ -57,19 +59,27 @@ export function FighterSelect({
   traits,
   onCharacter,
   onTrait,
+  action,
 }: {
   characters: Character[];
   value: Record<Side, string>;
   traits: Record<Side, string>;
   onCharacter: (side: Side, id: string) => void;
   onTrait: (side: Side, id: string) => void;
+  action: React.ReactNode;
 }) {
   const { language, t } = useApp();
   const [active, setActive] = useState<Side>("p1");
   const [touched, setTouched] = useState<Record<Side, boolean>>({ p1: false, p2: false });
   const [width, setWidth] = useState(0);
   const screen = useWindowDimensions();
-  const wide = width >= 620;
+  const insets = useSafeAreaInsets();
+  // 가로로 든 작은 휴대폰(폭 568~)도 세 칸으로 놓아야 시작 버튼이 첫 화면에 들어온다.
+  const wide = width >= 620 || (width >= 500 && screen.width > screen.height);
+  // 설정 창의 제목 줄(52)과 위아래 여백(16+10)을 뺀 높이
+  const stageHeight = Math.max(220, Math.min(460, screen.height - insets.top - insets.bottom - 52 - 26));
+  const short = stageHeight < 330;
+  const sideWidth = Math.min(220, width * (short && width < 700 ? 0.21 : 0.27));
   const byId = (id: string) => characters.find((c) => String(c.id) === id);
 
   const pick = (id: string) => {
@@ -98,15 +108,16 @@ export function FighterSelect({
         style={[
           s.fighter,
           { borderColor: selected ? color : "rgba(255,255,255,0.12)" },
-          selected && { shadowColor: color, shadowOpacity: 0.6, shadowRadius: 12, elevation: 4 },
-          wide ? { width: Math.min(220, width * 0.27) } : { flex: 1 },
+          selected && { shadowColor: color, shadowOpacity: 0.6, shadowRadius: 12 },
+          wide ? { width: sideWidth } : { flex: 1 },
+          wide && short && { padding: 6, gap: 5 },
         ]}
       >
         <View style={s.fighterHead}>
           <Text style={[s.tag, { backgroundColor: color }]}>{side === "p1" ? "1P" : "2P"}</Text>
           {selected && <Text style={[s.picking, { color }]}>{t("선택 중")}</Text>}
         </View>
-        <View style={[s.portrait, { height: wide ? 200 : 150 }]}>
+        <View style={[s.portrait, wide ? { flex: 1, minHeight: 50 } : { height: 150 }]}>
           {character?.img ? (
             <View style={[StyleSheet.absoluteFill, side === "p2" && { transform: [{ scaleX: -1 }] }]}>
               <CachedImage key={character.img} url={character.img} large fill transparent height="100%" />
@@ -150,12 +161,25 @@ export function FighterSelect({
   };
 
   // 화면 높이에 맞춰 로스터 칸 크기를 정한다(로스터가 화면 높이의 40% 안에 들어오게).
-  const columns = Math.max(4, Math.floor((wide ? width * 0.42 : width) / 70));
-  const rows = Math.ceil(characters.length / columns);
-  const byHeight = (screen.height * 0.4 - 6 * (rows - 1)) / rows - 18;
-  const cell = Math.round(Math.max(40, Math.min(wide ? 64 : 68, byHeight)));
+  // 넓은 화면은 시작 버튼(48)과 간격을 뺀 나머지에 전부 들어가는 가장 큰 칸을 찾는다.
+  let cell: number;
+  if (wide) {
+    const roomWidth = width - sideWidth * 2 - 20;
+    const roomHeight = stageHeight - 48 - 8 - 4;
+    cell = 0;
+    for (let columns = 4; columns <= 12; columns += 1) {
+      const rows = Math.ceil(characters.length / columns);
+      cell = Math.max(cell, Math.min((roomWidth - 6 * (columns - 1)) / columns - 4, (roomHeight - 6 * (rows - 1)) / rows - 24, 84));
+    }
+    cell = Math.floor(Math.max(34, cell));
+  } else {
+    const columns = Math.max(4, Math.floor(width / 70));
+    const rows = Math.ceil(characters.length / columns);
+    const byHeight = (screen.height * 0.4 - 6 * (rows - 1)) / rows - 18;
+    cell = Math.round(Math.max(40, Math.min(68, byHeight)));
+  }
   const roster = (
-    <View accessibilityRole="radiogroup" accessibilityLabel={t("캐릭터 선택")} style={[s.roster, wide ? { flex: 1 } : null]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={t("캐릭터 선택")} style={s.roster}>
       {characters.map((character) => {
         const id = String(character.id);
         const p1 = value.p1 === id && touched.p1;
@@ -174,7 +198,7 @@ export function FighterSelect({
             <View style={{ width: cell, height: cell, overflow: "hidden", borderRadius: 7, backgroundColor: character.color ? character.color + "40" : colors.surface2 }}>
               <CharacterIconImage {...characterFace(character)} width={cell} height={cell} />
             </View>
-            <Text numberOfLines={1} style={s.cellName}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={[s.cellName, cell < 42 && { fontSize: 10, paddingHorizontal: 0, letterSpacing: -0.3 }]}>
               {localized(character, language)}
             </Text>
             {p1 && <Text style={[s.badge, { left: 2, backgroundColor: SIDE_COLOR.p1 }]}>1P</Text>}
@@ -189,11 +213,14 @@ export function FighterSelect({
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ gap: 10, marginBottom: 16 }}>
       {width > 0 &&
         (wide ? (
-          <View style={s.wideRow}>
+          <View style={[s.wideRow, { height: stageHeight }]}>
             {fighter("p1")}
-            <ScrollView style={{ flex: 1, maxHeight: 340 }} contentContainerStyle={{ paddingVertical: 2 }}>
-              {roster}
-            </ScrollView>
+            <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+              <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={s.rosterRoom}>
+                {roster}
+              </ScrollView>
+              {action}
+            </View>
             {fighter("p2")}
           </View>
         ) : (
@@ -203,6 +230,7 @@ export function FighterSelect({
               {fighter("p2")}
             </View>
             {roster}
+            {action}
           </>
         ))}
     </View>
@@ -211,6 +239,7 @@ export function FighterSelect({
 
 const s = StyleSheet.create({
   wideRow: { flexDirection: "row", gap: 10, alignItems: "stretch" },
+  rosterRoom: { flexGrow: 1, justifyContent: "center", paddingVertical: 2 },
   narrowRow: { flexDirection: "row", gap: 8 },
   fighter: {
     gap: 8,

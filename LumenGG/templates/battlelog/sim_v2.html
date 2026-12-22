@@ -2,7 +2,7 @@
 {% load static %}
 {% load language_tags %}
 {% block title %}{% tr "대전 계산기" %} - LumenDB{% endblock title %}
-{% block style %}<link rel="stylesheet" href="{% static 'v2/calculator-select.css' %}?v=20261125b">{% endblock %}
+{% block style %}<link rel="stylesheet" href="{% static 'v2/calculator-select.css' %}?v=20261223a">{% endblock %}
 {% block content %}
 <section class="v2-page-head">
     <div>
@@ -38,6 +38,8 @@
             <input type="hidden" name="player{{ side }}_trait_card_id" data-fighter-trait>
         </section>
         {% if forloop.first %}
+        {# 가운데 칸: 로스터 아래에 시작 버튼을 붙여 첫 화면 안에 함께 보이게 한다. #}
+        <div class="fs-center">
         <section class="fs-roster" aria-label="{% tr "캐릭터 선택" %}">
             {% for character in characters %}
             <button class="fs-cell" type="button" data-character="{{ character.id }}" data-name="{{ character|character_name:current_language }}"
@@ -49,12 +51,13 @@
             </button>
             {% endfor %}
         </section>
+        <div class="fs-actions">
+            <button class="v2-button v2-button-primary fs-start" type="submit" disabled>{% tr "계산기 시작" %}</button>
+            <p class="fs-hint" data-fighter-hint></p>
+        </div>
+        </div>
         {% endif %}
         {% endfor %}
-    </div>
-    <div class="fs-actions">
-        <p class="fs-hint" data-fighter-hint></p>
-        <button class="v2-button v2-button-primary fs-start" type="submit" disabled>{% tr "계산기 시작" %}</button>
     </div>
 </form>
 
@@ -67,5 +70,5 @@
 </section>
 
 <script src="{% static "v2/session-history.js" %}"></script>
-<script src="{% static 'v2/calculator-select.js' %}?v=20261125b" defer></script>
+<script src="{% static 'v2/calculator-select.js' %}?v=20261223b" defer></script>
 {% endblock content %}

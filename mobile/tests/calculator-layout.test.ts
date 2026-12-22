@@ -56,9 +56,9 @@ test("card crops keep their aspect and the appearance keeps an unset HP button c
   assert.deepEqual(cropBackground({ x: 0.2, y: 0.1, w: 0.5, h: 0.3 }), { size: "200.00% auto", position: "40.00% 14.29%" });
   assert.ok(crop.w > 0 && crop.w < 1);
   assert.notDeepEqual(cardCrop("unknown", "b", 1), crop);
-  assert.equal(calculatorAppearance({}).hpButtons, null);
-  assert.equal(calculatorAppearance({ hpButtons: "8" }).hpButtons, "8");
-  assert.equal(calculatorAppearance({ hpButtons: "6" }).hpButtons, null);
+  assert.equal(calculatorAppearance({}).buttons.p1, null);
+  assert.equal(calculatorAppearance({ hpButtons: "8" }).buttons.p2, "8");
+  assert.equal(calculatorAppearance({ hpButtons: "6" }).buttons.p1, null);
 });
 
 test("token counters carry their token card image", () => {
@@ -80,9 +80,9 @@ test("app catalog fills token card images and the foresight max like the server"
     { id: 2, character_id: 8, type: "토큰", img: "yang.webp", localized: { ko: { name: "「양」 토큰" } } },
     { id: 3, character_id: 4, type: "공격", img: "attack.webp", localized: { ko: { name: "개러지 어택" } } },
   ];
-  const delphy = withCalculatorExtras({ controls: [{ type: "counter", key: "garage_token", label: "Garage" }] }, 4, cards, { garage_token: "개러지 토큰" });
+  const delphy: any = withCalculatorExtras({ controls: [{ type: "counter", key: "garage_token", label: "Garage" }] }, 4, cards, { garage_token: "개러지 토큰" });
   assert.equal(delphy.controls[0].token.img, "garage.webp");
-  const yohan = withCalculatorExtras({ controls: [{ type: "counter", key: "foresight_counter", label: "예지 카운터", max: 10 }] }, 12, cards);
+  const yohan: any = withCalculatorExtras({ controls: [{ type: "counter", key: "foresight_counter", label: "예지 카운터", max: 10 }] }, 12, cards);
   assert.equal(yohan.controls[0].max, 5);
   assert.equal(yohan.controls[0].token, undefined);
   const untouched = { controls: [{ type: "toggle", key: "x", label: "x" }] };

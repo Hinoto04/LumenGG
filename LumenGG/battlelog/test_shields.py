@@ -37,14 +37,29 @@ class FinfShieldTests(TestCase):
         self.act('shield', 30000); self.act('shield', 30000)
         self.assertEqual(shield_amount(self.session.player1_passive_state), 60000)
         self.act('shield_reset')
-        self.act('shield', 300); self.act('hp', 100); self.act('fp_reset')
-        self.assertEqual(self.session.player1_hp, 5100)
+        self.act('shield', 300); self.act('hp', -400); self.act('shield', 300); self.act('hp', 50); self.act('fp_reset')
+        self.assertEqual(self.session.player1_hp, 4950)
         self.assertEqual(shield_amount(self.session.player1_passive_state), 300)
         self.act('shield', -500)
         self.assertEqual(shield_amount(self.session.player1_passive_state), 0)
         self.act('shield', 300); self.act('shield_reset')
         self.assertEqual(shield_amount(self.session.player1_passive_state), 0)
-        self.assertEqual(self.session.player1_hp, 5100)
+        self.assertEqual(self.session.player1_hp, 4950)
+
+    def test_healing_stops_at_max_hp(self):
+        self.act('hp', 500)
+        self.assertEqual(self.session.player1_hp, 5000)
+        self.assertFalse(self.session.events.filter(event_type='hp').exists())
+        self.act('hp', -300); self.act('hp', 500)
+        self.assertEqual(self.session.player1_hp, 5000)
+        self.assertEqual(self.session.events.filter(event_type='hp').latest('id').amount, 300)
+        self.act('undo')
+        self.assertEqual(self.session.player1_hp, 4700)
+        # 상한이 생기기 전에 이미 넘은 체력은 회복을 눌러도 깎이지 않는다.
+        BattleSession.objects.filter(pk=self.session.pk).update(player1_hp=5300)
+        self.session.refresh_from_db()
+        self.act('hp', 100)
+        self.assertEqual(self.session.player1_hp, 5300)
 
     def test_undo_restores_hp_and_shield_without_erasing_later_gain(self):
         self.act('shield', 300); self.act('hp', -500); self.act('shield', 200); self.act('undo')

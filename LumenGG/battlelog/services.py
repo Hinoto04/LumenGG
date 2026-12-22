@@ -1101,6 +1101,13 @@ def apply_hp_delta(session, target, amount, user=None):
         absorbed = min(shield_before, -amount) if amount < 0 else 0
         before = getattr(locked, field)
         after = before + amount + absorbed
+        maximum = getattr(locked, prefix + '_initial_hp')
+        if amount > 0 and maximum > 0:
+            # 회복은 최대 체력까지만. 예전 기록처럼 이미 넘어 있으면 깎지는 않는다.
+            after = max(before, min(after, maximum))
+            if after == before:
+                return locked
+            amount = after - before
         setattr(locked, field, after)
         changed = [field, 'updated_at']
         if absorbed:

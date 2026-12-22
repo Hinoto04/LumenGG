@@ -282,6 +282,11 @@ export function reduceCalculator(
         const shield = applyHealthDelta(player, amount);
         if (shield.shield_absorbed) event.payload = shield;
         event.hp_after = player.hp;
+        if (amount > 0) {
+          // 이미 최대 체력이면 기록을 남기지 않고, 일부만 회복했으면 실제로 오른 만큼 적는다.
+          event.amount = player.hp - event.hp_before;
+          if (!event.amount) return state;
+        }
       }
       break;
     case "shield":

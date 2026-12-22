@@ -1,5 +1,5 @@
-import React, { useEffect, useSyncExternalStore } from "react";
-import { StyleSheet, View } from "react-native";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
+import { StyleSheet, Switch, View } from "react-native";
 import {
   calculatorAppearance,
   defaultAppearance,
@@ -10,6 +10,10 @@ import { preference, setPreference } from "./storage";
 import { useApp } from "./provider";
 import { Button, IconButton, Segmented, colors, radius } from "./ui";
 import { SettingRow } from "./setting-rows";
+import { BUTTON_MODES, isButtonMode, type ButtonMode, type Side } from "./calculator-pad";
+import { CalculatorLayoutEditor, type EditorCharacter } from "./calculator-layout-editor";
+import { useCalculatorLayouts } from "./calculator-layouts-store";
+import { playCalculatorSound, setCalculatorSoundEnabled } from "./calculator-sound";
 
 let current = defaultAppearance,
   loaded = false,
@@ -50,30 +54,92 @@ export function useCalculatorAppearance() {
   }, []);
   return value;
 }
-/** 계산기 설정 안의 화면 옵션 두 줄(화면 스타일·배경 밝기). 이 기기에만 저장된다. */
-export function CalculatorAppearanceRows() {
+const MODE_LABELS: Record<ButtonMode, string> = { "3": "3버튼", "4": "4버튼", "8": "8버튼", custom: "자율" };
+/** 계산기 설정 안의 버튼·화면 옵션. 이 기기에만 저장된다. */
+export function CalculatorAppearanceRows({
+  selected,
+  characters,
+}: {
+  /** 각 자리에서 쓰는 캐릭터 id. */
+  selected: Record<Side, string>;
+  characters: EditorCharacter[];
+}) {
   const { t } = useApp();
   const value = useCalculatorAppearance();
+  const layouts = useCalculatorLayouts();
+  const [editing, setEditing] = useState<Side | null>(null);
+  const setMode = (side: Side, mode: ButtonMode) =>
+    setCalculatorAppearance({ buttons: { ...value.buttons, [side]: mode } });
+  const nameOf = (side: Side) =>
+    characters.find((character) => character.id === selected[side])?.name;
   const step = (delta: number) =>
     setCalculatorAppearance({ brightness: value.brightness + delta });
   return (
     <>
-      <SettingRow
-        title="HP 버튼"
-        description="4버튼은 두 번째 줄에 보호막 버튼이 들어갑니다. 보호막 특성(핀프 등)은 8버튼이어도 4버튼 + 보호막 줄입니다."
-      >
-        <View style={{ width: 260 }}>
-          <Segmented
-            value={value.hpButtons || "4"}
-            onChange={(mode) =>
-              setCalculatorAppearance({ hpButtons: mode === "8" ? "8" : "4" })
+      {(["p1", "p2"] as const).map((side) => {
+        const mode = value.buttons[side] || "4";
+        const name = nameOf(side);
+        return (
+          <SettingRow
+            key={side}
+            title={`${side === "p1" ? "1P" : "2P"} ${t("버튼")}${name ? ` · ${name}` : ""}`}
+            description={
+              mode === "custom" && !layouts[selected[side]]
+                ? "저장된 자율 레이아웃이 없어 4버튼으로 보입니다."
+                : undefined
             }
-            values={[
-              { key: "4", label: "4버튼", icon: "grid-outline" },
-              { key: "8", label: "8버튼", icon: "apps-outline" },
-            ]}
-          />
-        </View>
+            below={
+              <Segmented
+                value={mode}
+                onChange={(next) => isButtonMode(next) && setMode(side, next)}
+                values={BUTTON_MODES.map((key) => ({ key, label: MODE_LABELS[key] }))}
+              />
+            }
+          >
+            <Button
+              label="레이아웃 편집"
+              icon="create-outline"
+              size="sm"
+              disabled={!selected[side]}
+              onPress={() => setEditing(side)}
+            />
+          </SettingRow>
+        );
+      })}
+      {editing && (
+        <CalculatorLayoutEditor
+          characters={[
+            ...characters.filter((character) => character.id === selected.p1 || character.id === selected.p2),
+            ...characters.filter((character) => character.id !== selected.p1 && character.id !== selected.p2),
+          ]}
+          initial={selected[editing]}
+          onClose={() => setEditing(null)}
+          onSaved={(id) => {
+            // 지금 그 캐릭터를 쓰는 자리에는 바로 적용한다.
+            if (id === selected[editing]) setMode(editing, "custom");
+            setEditing(null);
+          }}
+        />
+      )}
+      <SettingRow title="버튼 숫자에서 00 빼기" description="500 → 5">
+        <Switch
+          accessibilityLabel={t("버튼 숫자에서 00 빼기")}
+          value={value.shortNumbers}
+          onValueChange={(shortNumbers) => setCalculatorAppearance({ shortNumbers })}
+          trackColor={{ true: colors.accent }}
+        />
+      </SettingRow>
+      <SettingRow title="효과음">
+        <Switch
+          accessibilityLabel={t("효과음")}
+          value={value.sound}
+          onValueChange={(sound) => {
+            setCalculatorAppearance({ sound });
+            setCalculatorSoundEnabled(sound);
+            playCalculatorSound("hit2");
+          }}
+          trackColor={{ true: colors.accent }}
+        />
       </SettingRow>
       <SettingRow title="화면 스타일">
         <View style={{ width: 260 }}>

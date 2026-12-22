@@ -267,7 +267,7 @@ function Step({ item, delta, ctx, style }: { item: TrayItem; delta: number; ctx:
       onPress={() => ctx.send(item.key, value + delta)}
       style={({ pressed }) => [s.step, style, disabled && { opacity: 0.35 }, pressed && { transform: [{ scale: 0.95 }] }]}
     >
-      <Text style={[s.stepText, ctx.large && { fontSize: 28 }]}>{delta < 0 ? "−" : "+"}</Text>
+      <Text style={[s.stepText, ctx.large && { fontSize: 36 }]}>{delta < 0 ? "−" : "+"}</Text>
     </Pressable>
   );
 }
@@ -291,7 +291,7 @@ function Tile({ item, ctx, size }: { item: TrayItem; ctx: Ctx; size: "hero" | "s
   const height = ctx.large
     ? size === "hero" ? (ctx.level ? 120 : 150) : ctx.level ? 160 : 200
     : size === "hero" ? (ctx.level ? 58 : 72) : ctx.level ? 78 : 96;
-  const name = ctx.level === 0 ? <Text numberOfLines={1} style={[s.tileName, ctx.large && { fontSize: 15 }]}>{item.label}</Text> : null;
+  const name = ctx.level === 0 ? <Text numberOfLines={1} style={[s.tileName, ctx.large && { fontSize: 18 }]}>{item.label}</Text> : null;
   const label = `${item.label} ${stateText(item, ctx.words)}${item.hint ? `, ${item.hint}` : ""}`;
   if (item.kind === "counter") {
     const face = (
@@ -394,7 +394,7 @@ function ListRow({ group, ctx }: { group: PassiveGroup; ctx: Ctx }) {
     ctx.level < 2 ? <CardCrop ctx={ctx} cropKey={item.key} index={ctx.indexOf(item)} lit={lit} art={item.art} token={item.token} style={s.thumb} /> : null;
   const name = (text: string, wide = false) =>
     ctx.level === 0 || wide ? (
-      <Text numberOfLines={1} style={[s.rowName, wide && { maxWidth: undefined }, ctx.large && { fontSize: 16, paddingLeft: 8 }]}>{text}</Text>
+      <Text numberOfLines={1} style={[s.rowName, wide && { maxWidth: undefined }, ctx.large && { fontSize: 18, paddingLeft: 8 }]}>{text}</Text>
     ) : null;
   const big = ctx.large ? s.rowPartLarge : null;
   const stepStyle = ctx.large ? s.rowStepLarge : s.rowStep;
@@ -440,7 +440,7 @@ function ListRow({ group, ctx }: { group: PassiveGroup; ctx: Ctx }) {
                   blocked && !option.selected && { opacity: 0.4 },
                 ]}
               >
-                <Text numberOfLines={1} adjustsFontSizeToFit style={[s.rowChoiceText, ctx.large && { fontSize: 16 }, option.selected && { color: status.active ? "#111" : "#f2f0ea" }]}>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={[s.rowChoiceText, ctx.large && { fontSize: 19 }, option.selected && { color: status.active ? "#111" : "#f2f0ea" }]}>
                   {option.label}
                 </Text>
               </Pressable>
@@ -472,7 +472,7 @@ const s = StyleSheet.create({
     gap: 4,
   },
   shade: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(5,7,11,0.35)" },
-  tileName: { color: "#f2f0ea", fontSize: 12.5, fontWeight: "800", textShadowColor: "#000", textShadowRadius: 3 },
+  tileName: { color: "#f2f0ea", fontSize: 14, fontWeight: "800", textShadowColor: "#000", textShadowRadius: 3 },
   tileFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
   pill: {
     paddingVertical: 2,
@@ -482,7 +482,7 @@ const s = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.18)",
     backgroundColor: "rgba(5,7,11,0.7)",
     color: "#9ba4b4",
-    fontSize: 10.5,
+    fontSize: 12,
     fontWeight: "900",
     overflow: "hidden",
   },
@@ -497,7 +497,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  stepText: { color: "#f2f0ea", fontSize: 19, fontWeight: "800" },
+  stepText: { color: "#f2f0ea", fontSize: 25, fontWeight: "800" },
   listFrame: {
     gap: 5,
     padding: 5,
@@ -537,7 +537,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 4,
   },
-  rowChoiceText: { color: "#9ba4b4", fontSize: 12, fontWeight: "800" },
+  rowChoiceText: { color: "#9ba4b4", fontSize: 13.5, fontWeight: "800" },
   input: {
     minHeight: 34,
     borderRadius: 8,

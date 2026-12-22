@@ -16,8 +16,16 @@ test("old or malformed display preferences use a dark readable default", () => {
   assert.deepEqual(calculatorAppearance({ style: "clean", brightness: 0 }), {
     style: "clean",
     brightness: 0,
-    hpButtons: null,
+    buttons: { p1: null, p2: null },
+    shortNumbers: false,
+    sound: true,
   });
+  // 예전 설정(hpButtons 하나)은 두 플레이어 모두에 적용하고, 플레이어별 설정이 있으면 그것을 쓴다.
+  assert.deepEqual(calculatorAppearance({ hpButtons: "8" }).buttons, { p1: "8", p2: "8" });
+  assert.deepEqual(
+    calculatorAppearance({ hpButtons: "8", buttons: { p1: "custom", p2: "x" } }).buttons,
+    { p1: "custom", p2: "8" },
+  );
   assert.equal(calculatorAppearance({ brightness: 120 }).brightness, 100);
   assert.equal(calculatorAppearance({ brightness: -2 }).brightness, 0);
 });

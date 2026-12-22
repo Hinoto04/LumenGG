@@ -17,6 +17,11 @@ import { PassiveTray } from "./calculator-passive-tray-view";
 import { hpAppearance } from "./calculator-display";
 import { prefersShieldRow, shieldAmount, supportsShield } from "./calculator-shield";
 import { hpBar, hpButtonRows, HP_STEPS_4, HP_STEPS_8 } from "./calculator-layout";
+import { boardMode, keypadOpeners, KEYPAD_SYMBOLS, padInput, stepLabel, type PadItem } from "./calculator-pad";
+import { CustomPad, Keypad, KeypadOpeners, TONES, useKeypad } from "./calculator-pad-view";
+import { useCalculatorLayouts } from "./calculator-layouts-store";
+import { HpBadge, HpGhost, useHpFx } from "./calculator-hp-fx";
+import { playCalculatorSound, setCalculatorSoundEnabled } from "./calculator-sound";
 import { useApp } from "./provider";
 import { CachedImage } from "./ui";
 import { CharacterIconImage } from "./character-picker";
@@ -27,6 +32,10 @@ import type { CalculatorAppearance } from "./calculator-appearance";
 export default function CharacterCalculatorBoard(props: CalculatorBoardProps) {
   const { catalog, language } = useApp();
   const display = useCalculatorAppearance();
+  useEffect(() => {
+    setCalculatorSoundEnabled(display.sound);
+    return () => setCalculatorSoundEnabled(false);
+  }, [display.sound]);
   const [reduced, setReduced] = useState(true);
   const [foreground, setForeground] = useState(
     AppState.currentState === "active",
@@ -59,6 +68,7 @@ export default function CharacterCalculatorBoard(props: CalculatorBoardProps) {
     };
   }, []);
   const action = (value: Action) => {
+    playCalculatorSound("tap");
     intentUntil.current = Date.now() + 5000;
     if (["undo", "reset_session", "sudden_death"].includes(value.action))
       quietUntil.current = Date.now() + 1500;
@@ -66,7 +76,7 @@ export default function CharacterCalculatorBoard(props: CalculatorBoardProps) {
   };
   return (
     <>
-    <HpButtonChooser visible={!!props.state && !props.disabled && display.hpButtons === null} />
+    <HpButtonChooser visible={!!props.state && !props.disabled && (display.buttons.p1 === null || display.buttons.p2 === null)} />
     <CalculatorBoard
       {...props}
       onAction={action}
@@ -107,12 +117,19 @@ export default function CharacterCalculatorBoard(props: CalculatorBoardProps) {
             pendingHp={props.pendingHp[target]}
             pendingFp={props.pendingFp[target]}
             pendingShield={props.pendingShield[target]}
-            onShield={amount => props.onShield(target, amount)}
+            sudden={!!props.state?.sudden_death}
+            reduced={reduced}
+            onShield={(amount, immediate) => {
+              playCalculatorSound("tap");
+              props.onShield(target, amount, immediate);
+            }}
             onHp={(amount, immediate) => {
+              playCalculatorSound("tap");
               intentUntil.current = Date.now() + 5000;
               props.onHp(target, amount, immediate);
             }}
             onFp={(amount) => {
+              playCalculatorSound("tap");
               intentUntil.current = Date.now() + 5000;
               props.onFp(target, amount);
             }}
@@ -160,27 +177,38 @@ function HpButtonChooser({ visible }: { visible: boolean }) {
           <Text accessibilityRole="header" style={s.chooseTitle}>
             {t("HP 버튼 방식")}
           </Text>
-          <Text style={s.chooseNote}>{t("처음 한 번만 묻습니다. 나중에 계산기 설정에서 바꿀 수 있습니다.")}</Text>
+          <Text style={s.chooseNote}>{t("처음 한 번만 묻습니다. 플레이어별 지정과 자율 레이아웃은 계산기 설정에서 할 수 있습니다.")}</Text>
           <View style={{ flexDirection: "row", gap: 8 }}>
             {(
               [
                 ["4", t("4버튼"), [HP_STEPS_4]],
                 ["8", t("8버튼"), [HP_STEPS_8.slice(0, 4), HP_STEPS_8.slice(4)]],
+                ["3", t("3버튼"), null],
               ] as const
             ).map(([mode, label, rows]) => (
               <Pressable
                 key={mode}
                 accessibilityRole="button"
                 accessibilityLabel={label}
-                onPress={() => setCalculatorAppearance({ hpButtons: mode })}
+                onPress={() => setCalculatorAppearance({ buttons: { p1: mode, p2: mode } })}
                 style={({ pressed }) => [s.chooseOption, pressed && { borderColor: C.gold }]}
               >
                 <Text style={s.chooseLabel}>{label}</Text>
-                {preview(rows as unknown as number[][])}
+                {rows ? (
+                  preview(rows as unknown as number[][])
+                ) : (
+                  <View style={{ flexDirection: "row", gap: 3 }}>
+                    {keypadOpeners(false).map((kind) => (
+                      <Text key={kind} style={[s.chooseCell, { fontSize: 15, color: TONES[kind].text, backgroundColor: TONES[kind].face }]}>
+                        {KEYPAD_SYMBOLS[kind]}
+                      </Text>
+                    ))}
+                  </View>
+                )}
               </Pressable>
             ))}
           </View>
-          <Text style={s.chooseNote}>{t("4버튼은 두 번째 줄에 보호막 버튼이 들어갑니다. 보호막 특성(핀프 등)은 8버튼이어도 4버튼 + 보호막 줄입니다.")}</Text>
+          <Text style={s.chooseNote}>{t("4버튼은 두 번째 줄에 보호막 버튼이 들어갑니다. 3버튼은 누르거나 끌어서 텐키로 수치를 고릅니다.")}</Text>
         </View>
       </View>
     </Modal>
@@ -195,7 +223,9 @@ type PlayerProps = {
   pendingHp: number;
   pendingFp: number;
   pendingShield: number;
-  onShield: (amount: number) => void;
+  sudden: boolean;
+  reduced: boolean;
+  onShield: (amount: number, immediate?: boolean) => void;
   onHp: (amount: number, immediate?: boolean) => void;
   onFp: (amount: number) => void;
   onDamage: () => void;
@@ -231,11 +261,22 @@ function CharacterPlayer({
   onAction,
   motionAllowed,
   display,
+  sudden,
+  reduced,
 }: PlayerProps) {
   const { t } = useApp();
   const { width, height } = useWindowDimensions();
   // 세로 화면에서는 패널 높이가 화면의 절반 남짓이라 작은 크기로 그린다.
   const compact = height < 500 || height > width;
+  // 버튼 글자는 버튼 폭을 거의 채우게 키우되 "−500"이 "−50"처럼 잘리지 않는 크기로 정한다.
+  const [mainWidth, setMainWidth] = useState(0);
+  const gap = compact ? 4 : 6;
+  const fontMax = compact ? 26 : 38;
+  const fitFont = (count: number, ems: number) =>
+    mainWidth ? Math.max(10, Math.min(fontMax, Math.floor(((mainWidth - gap * (count - 1)) / count - 6) / ems))) : compact ? 12 : 20;
+  const short = display.shortNumbers;
+  const stepFont = fitFont(4, short ? 1.6 : 2.4);
+  const shieldFont = Math.min(stepFont, fitFont(3, 3.5));
   const mirrored = target === "p2";
   const theme = calculatorTheme(player.character);
   const health = hpAppearance(player.hp, player.initial_hp);
@@ -266,8 +307,20 @@ function CharacterPlayer({
   const low = bar.ratio <= 0.3;
   // HP 조작부는 항상 두 줄(4×2 기준) 높이. 4버튼이면 두 번째 줄이 보호막(모든 캐릭터 공통)이고,
   // 보호막 특성(핀프 등)은 8버튼 설정이어도 4버튼 + 보호막 줄이다.
-  const rows = hpButtonRows(display.hpButtons, prefersShieldRow(player), mirrored);
-  const hasShield = rows.length === 1 && supportsShield(player);
+  // 3버튼과 자율은 같은 자리를 통째로 쓴다.
+  const layout = useCalculatorLayouts()[String(player.character?.id ?? "")];
+  const mode = boardMode(display.buttons[target], prefersShieldRow(player), layout);
+  const rows = mode === "4" || mode === "8" ? hpButtonRows(mode, prefersShieldRow(player), mirrored) : [];
+  const hasShield = mode === "4" && supportsShield(player);
+  const input = (item: PadItem) => {
+    const next = padInput(item);
+    if (!next || disabled) return;
+    if (next.kind === "hp") onHp(next.amount, true);
+    else if (next.kind === "shield") onShield(next.amount, true);
+    else void onAction({ action: "shield_reset", target });
+  };
+  const keypad = useKeypad(mode === "3" && !disabled, input);
+  const fx = useHpFx({ id: player.character?.id, hp: player.hp, initial: player.initial_hp, shield, sudden, reduced });
   // 패시브 칸은 패널 높이의 28%(96~150)까지만, 나머지 높이는 HP·FP 조작부가 쓴다.
   const [panelHeight, setPanelHeight] = useState(0);
   // 태블릿처럼 큰 화면은 HP·FP 조작부가 충분히 크므로 패시브 칸을 2배 넘게(최대 340) 키운다.
@@ -276,10 +329,11 @@ function CharacterPlayer({
     ? Math.round(Math.max(200, Math.min(340, panelHeight * 0.44)))
     : Math.round(Math.max(96, Math.min(150, panelHeight * 0.28)));
   return (
-    <View
+    <Animated.View
       onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}
       style={[
         s.player,
+        { transform: [{ translateX: fx.anim.shake }] },
         { borderColor: low ? C.damage + "88" : theme.accent + "55", padding: compact ? 7 : 12, gap: compact ? 6 : 10 },
       ]}
     >
@@ -305,7 +359,7 @@ function CharacterPlayer({
         {illustrated && <View style={[StyleSheet.absoluteFill, { backgroundColor: "#0b0e14", opacity: 0.45 }]} />}
       </View>
       <View style={[s.controls, mirrored && { flexDirection: "row-reverse" }]}>
-        <View style={s.main}>
+        <View style={s.main} onLayout={(e) => setMainWidth(e.nativeEvent.layout.width)}>
           <View style={[s.head, mirrored && { flexDirection: "row-reverse" }]}>
             {!!avatar && (
               <View style={[s.avatar, compact && { width: 26, height: 26 }, { borderColor: theme.accent }]}>
@@ -330,7 +384,7 @@ function CharacterPlayer({
               style={[s.hp, mirrored && { flexDirection: "row-reverse" }]}
             >
               <Text maxFontSizeMultiplier={1} style={[s.hpValue, { color: player.hp <= 0 ? "#687183" : health.strong, fontSize: compact ? 26 : 40 }]}>
-                {player.hp}
+                {fx.shown}
               </Text>
               {!!shield && <Text style={[s.shieldValue, { fontSize: compact ? 13 : 17 }]}>+{shield}</Text>}
               {!!pendingHp && (
@@ -353,12 +407,13 @@ function CharacterPlayer({
               {t("손패")} {hand}
             </Text>
           </View>
-          <View style={[s.barTrack, mirrored && { flexDirection: "row-reverse" }]} pointerEvents="none">
+          <View style={[s.barTrack, { height: compact ? 10 : 14 }, mirrored && { flexDirection: "row-reverse" }]} pointerEvents="none">
             <View style={{ width: `${bar.hp * 100}%`, backgroundColor: health.strong }} />
+            <HpGhost fx={fx} />
             <View style={{ width: `${bar.shield * 100}%`, backgroundColor: "#5aa8f0" }} />
           </View>
           {rows.map((row, i) => (
-            <View key={i} style={s.hpButtons}>
+            <View key={i} style={[s.hpButtons, { gap }]}>
               {row.map((amount) => (
                 <Pressable
                   key={amount}
@@ -379,18 +434,17 @@ function CharacterPlayer({
                   <Text
                     adjustsFontSizeToFit
                     numberOfLines={1}
-                    maxFontSizeMultiplier={1.2}
-                    style={[s.hpStep, { color: amount < 0 ? C.damage : C.heal, fontSize: compact ? 15 : 20 }]}
+                    maxFontSizeMultiplier={1}
+                    style={[s.hpStep, { color: amount < 0 ? C.damage : C.heal, fontSize: stepFont }]}
                   >
-                    {amount > 0 ? "+" : "−"}
-                    {Math.abs(amount)}
+                    {stepLabel(amount, short)}
                   </Text>
                 </Pressable>
               ))}
             </View>
           ))}
           {hasShield && (
-            <View style={s.shieldRow}>
+            <View style={[s.shieldRow, { gap }]}>
               {[-100, 0, 100].map((step) => (
                 <Pressable
                   key={step}
@@ -402,13 +456,38 @@ function CharacterPlayer({
                   style={({ pressed }) => [s.shieldButton, disabled && { opacity: 0.4 }, pressed && { transform: [{ scale: 0.96 }] }]}
                 >
                   {/* 보호막 줄은 파란 버튼 셋으로 −100 · RESET · +100만 적는다. */}
-                  <Text adjustsFontSizeToFit numberOfLines={2} maxFontSizeMultiplier={1.2} style={[s.shieldText, { fontSize: compact ? 15 : 20 }]}>
-                    {step ? (step > 0 ? "+100" : "−100") : "RESET"}
+                  <Text adjustsFontSizeToFit numberOfLines={2} maxFontSizeMultiplier={1} style={[s.shieldText, { fontSize: shieldFont }]}>
+                    {step ? stepLabel(step, short) : "RESET"}
                     {!!step && pendingShield * step > 0 ? `\n${pendingShield > 0 ? "+" : "−"}${Math.abs(pendingShield)}` : ""}
                   </Text>
                 </Pressable>
               ))}
             </View>
+          )}
+          {mode === "custom" && !!layout && (
+            <CustomPad
+              slots={layout.slots}
+              mirrored={mirrored && layout.mirror}
+              short={short}
+              disabled={disabled}
+              gap={gap}
+              maxFont={compact ? 30 : 44}
+              prefix={`${label} `}
+              onInput={input}
+            />
+          )}
+          {mode === "3" && (
+            <KeypadOpeners
+              mirrored={mirrored}
+              gap={compact ? 6 : 10}
+              disabled={disabled}
+              prefix={`${label} `}
+              area={keypad.area}
+              onOpen={keypad.open}
+              onOver={keypad.over}
+              onChoose={keypad.choose}
+              onCancel={keypad.close}
+            />
           )}
         </View>
         <View style={[s.fp, { width: compact ? 54 : 76 }]}>
@@ -418,14 +497,14 @@ function CharacterPlayer({
             accessibilityLabel={`${label} FP ${player.fp}, ${t("초기화")}`}
             disabled={disabled}
             onPress={() => onAction({ action: "fp_reset", target })}
-            style={s.fpValue}
+            style={({ pressed }) => [s.fpValue, { minHeight: compact ? 64 : 92 }, pressed && { backgroundColor: "rgba(184,146,255,0.2)" }]}
           >
             <Text style={s.caption}>FP</Text>
             <Text
               adjustsFontSizeToFit
               numberOfLines={1}
               maxFontSizeMultiplier={1}
-              style={[s.fpNumber, { fontSize: compact ? 20 : 30, color: player.fp > 0 ? C.fp : player.fp < 0 ? C.damage : C.muted }]}
+              style={[s.fpNumber, { fontSize: compact ? 27 : 42, color: player.fp > 0 ? C.fp : player.fp < 0 ? C.damage : C.muted }]}
             >
               {player.fp > 0 ? "+" + player.fp : player.fp}
             </Text>
@@ -447,7 +526,19 @@ function CharacterPlayer({
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, { borderWidth: 2, borderRadius: 18, borderColor: theme.accent, opacity: pulse }]}
       />
-    </View>
+      {!!keypad.state && (
+        <Keypad
+          state={keypad.state}
+          hp={player.hp}
+          hpColor={health.strong}
+          prefix={`${label} `}
+          area={keypad.area}
+          onChoose={keypad.choose}
+          onClose={keypad.close}
+        />
+      )}
+      <HpBadge fx={fx} size={compact ? 26 : 40} />
+    </Animated.View>
   );
 }
 function Step({ label, text, disabled, compact, onPress }: { label: string; text: string; disabled: boolean; compact: boolean; onPress: () => void }) {
@@ -460,7 +551,7 @@ function Step({ label, text, disabled, compact, onPress }: { label: string; text
       onPress={onPress}
       style={({ pressed }) => [s.step, { flex: 1, minHeight: compact ? 34 : 44 }, disabled && { opacity: 0.4 }, pressed && { transform: [{ scale: 0.96 }] }]}
     >
-      <Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.stepText, { fontSize: compact ? 22 : 30 }]}>
+      <Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.stepText, { fontSize: compact ? 32 : 44 }]}>
         {text}
       </Text>
     </Pressable>
@@ -499,7 +590,7 @@ const s = StyleSheet.create({
   hp: { flexDirection: "row", alignItems: "baseline", gap: 3 },
   hpValue: { fontWeight: "900", letterSpacing: -1, fontVariant: ["tabular-nums"] },
   shieldValue: { color: "#8cc8ff", fontWeight: "800" },
-  barTrack: { height: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden", flexDirection: "row" },
+  barTrack: { height: 10, borderRadius: 7, backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden", flexDirection: "row" },
   pending: {
     position: "absolute",
     top: "100%",
@@ -536,7 +627,7 @@ const s = StyleSheet.create({
   },
   stepText: { color: C.fp, fontWeight: "800" },
   hpButtons: { flex: 1, minHeight: 34, flexDirection: "row", gap: 6 },
-  hpButton: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 12, alignItems: "center", justifyContent: "center", paddingHorizontal: 2 },
+  hpButton: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 12, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
   hpStep: { fontWeight: "900", fontVariant: ["tabular-nums"] },
   shieldRow: { flex: 1, minHeight: 34, flexDirection: "row", gap: 6 },
   shieldButton: {
@@ -548,11 +639,11 @@ const s = StyleSheet.create({
     backgroundColor: "rgba(40,90,140,0.22)",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 4,
+    paddingHorizontal: 1,
   },
   shieldText: { color: "#a9d6ff", fontSize: 15, fontWeight: "900", textAlign: "center" },
   chooseBackdrop: { flex: 1, backgroundColor: "rgba(2,4,8,0.65)", alignItems: "center", justifyContent: "center", padding: 16 },
-  chooseSheet: { width: 420, maxWidth: "100%", gap: 10, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)", backgroundColor: "#121722" },
+  chooseSheet: { width: 560, maxWidth: "100%", gap: 10, padding: 16, borderRadius: 18, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)", backgroundColor: "#121722" },
   chooseTitle: { color: C.text, fontSize: 18, fontWeight: "800" },
   chooseNote: { color: C.muted, fontSize: 12 },
   chooseOption: { flex: 1, gap: 8, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)", backgroundColor: "rgba(9,12,18,0.6)" },
