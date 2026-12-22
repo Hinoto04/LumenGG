@@ -5463,12 +5463,27 @@ body.play-lobby-page #root.play-embedded {
 
 /* 전적(components/Records.tsx) */
 .lobby-records {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.7em;
 }
 
 .record-summary {
   font-weight: 800;
   font-size: 0.9em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.lobby-records .lobby-card-head {
+  flex-wrap: wrap;
+  gap: 0.2em 0.6em;
+}
+
+.record-summary small {
+  display: inline-block;
+  margin-left: 0.5em;
+  color: var(--accent);
 }
 
 .record-list {
@@ -5476,13 +5491,15 @@ body.play-lobby-page #root.play-embedded {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35em;
 }
 
 .record-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5em;
+  gap: 0.35em 0.5em;
   padding: 0.45em 0.6em;
   border-radius: 0.6em;
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -5545,6 +5562,32 @@ a.record-row:focus-visible {
 }
 
 .record-text small {
+  color: var(--muted);
+}
+
+/* 윗단: 얼굴 · 이름 · 얼굴. 좁은 로비 오른쪽 열에서도 이름이 보이게 한 단을 다 쓴다. */
+.record-match {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.record-match b,
+.record-details {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-match b {
+  text-align: center;
+}
+
+.record-details {
   color: var(--muted);
 }
 
@@ -5875,6 +5918,10 @@ a.record-row:focus-visible {
   margin: 0;
   color: var(--muted);
   font-size: 0.85em;
+}
+
+.replay-save-note b {
+  color: var(--text);
 }
 
 .replay-save-actions {

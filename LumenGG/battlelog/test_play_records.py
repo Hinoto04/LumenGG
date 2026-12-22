@@ -135,6 +135,9 @@ class PlayRecordTests(TestCase):
         self.client.force_login(self.user)
         data = self.client.get(reverse('battlelog:playRecords')).json()
         self.assertEqual(data['summary'], {'win': 0, 'loss': 1, 'draw': 0})
+        self.assertEqual(data['summary_by_kind'], {
+            'pvp': {'win': 0, 'loss': 1, 'draw': 0}, 'ai': {'win': 0, 'loss': 0, 'draw': 0},
+        })
         row = data['records'][0]
         self.assertEqual((row['side'], row['result'], row['kind'], row['replay']), ('p1', 'loss', 'pvp', True))
         self.assertEqual(row['replay_url'], f'/battlelog/play/?replay={record.token}&seat=p1')
@@ -160,6 +163,36 @@ class PlayRecordTests(TestCase):
         )
         metadata = self.client.get(reverse('battlelog:playReplayCardMetadata', args=[record.token]), {'ids': card_id}).json()
         self.assertIn(str(card_id), metadata['cards'])
+
+    def test_summary_is_split_by_opponent_kind(self):
+        def record(token, winner, ai=False, status='finished'):
+            SimulatorGameRecord.objects.create(
+                token=token, player1_user=self.user, player1_controller='human',
+                player2_controller='ai' if ai else 'human', status=status, winner=winner, seats=['p1'],
+            )
+        record('a', 'p1')
+        record('b', 'p2')
+        record('c', 'p1', ai=True)
+        record('d', 'p1', ai=True)
+        record('e', '', ai=True)
+        record('f', '', status='abandoned')
+
+        self.client.force_login(self.user)
+        data = self.client.get(reverse('battlelog:playRecords')).json()
+        self.assertEqual(data['summary'], {'win': 3, 'loss': 1, 'draw': 1})
+        self.assertEqual(data['summary_by_kind'], {
+            'pvp': {'win': 1, 'loss': 1, 'draw': 0}, 'ai': {'win': 2, 'loss': 0, 'draw': 1},
+        })
+
+    def test_rows_drop_the_character_suffix_from_names(self):
+        SimulatorGameRecord.objects.create(
+            token='a', player1_user=self.user, player1_controller='human', player2_controller='human',
+            player1_name='나(이제벨)', player1_character={'name': '이제벨'},
+            player2_name='별(아)(루트)', player2_character={'name': '루트'}, status='finished', winner='p1', seats=['p1'],
+        )
+        self.client.force_login(self.user)
+        row = self.client.get(reverse('battlelog:playRecords')).json()['records'][0]
+        self.assertEqual((row['me']['name'], row['opponent']['name']), ('나', '별(아)'))
 
     def test_app_endpoint_returns_an_absolute_replay_url(self):
         from rest_framework.test import APIClient

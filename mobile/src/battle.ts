@@ -97,9 +97,17 @@ export interface BattleRecord {
   replay_url: string;
 }
 
+export interface RecordSummary {
+  win: number;
+  loss: number;
+  draw: number;
+}
+
 export interface BattleRecords {
   records: BattleRecord[];
-  summary: { win: number; loss: number; draw: number } | null;
+  summary: RecordSummary | null;
+  /** 상대 종류별 합계(예전 서버 응답에는 없다) */
+  summary_by_kind?: { pvp: RecordSummary; ai: RecordSummary };
   login_required?: boolean;
 }
 

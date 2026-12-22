@@ -89,7 +89,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const [error, setError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
   const [autoplay, setAutoplay] = useState(false);
-  const [panel, setPanel] = useState(false);
+  const [panel, setPanel] = useState<"save" | "share" | null>(null);
   const shown = useRef<number | null>(null);
   const playing = useFx((s) => s.playing || s.behind);
   const frames = useMemo(() => data?.frames ?? [], [data]);
@@ -99,8 +99,9 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   // 시점은 페이지를 다시 열지 않고 바꾼다. 앱(WebView)에서 큰 리플레이를 새 페이지로 한 번 더 받으면
   // 이전 페이지의 장면까지 메모리에 남아 화면이 죽을 수 있다.
   const [seat, setSeat] = useState<Side | "">(target.seat);
-  // 시점을 바꿀 때 보던 장면 번호. 두 자리의 장면은 같은 순간에 함께 기록되므로 번호가 맞는다.
-  const keepIndex = useRef(0);
+  // 불러온 뒤 보여 줄 장면: 처음에는 주소의 at(타이밍 지정 공유), 시점을 바꿀 때는 보던 장면.
+  // 두 자리의 장면은 같은 순간에 함께 기록되므로 번호가 맞는다.
+  const keepIndex = useRef((target.at ?? 1) - 1);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,7 +129,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
     if (!data) return;
     keepIndex.current = index;
     setAutoplay(false);
-    setPanel(false);
+    setPanel(null);
     // 이전 시점의 장면을 먼저 놓아 메모리를 비운다.
     shown.current = null;
     resetPlayback(null);
@@ -207,10 +208,6 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   if (!data) return null;
 
   const record = data.record;
-  const share = async () => {
-    const link = `${location.origin}${replayUrl({ token: record.token, seat: data.seat })}`;
-    usePlay.getState().flash((await copyText(link)) ? t("리플레이 링크를 복사했습니다") : link);
-  };
   const atEnd = index >= last;
   const otherSeats = data.seats.filter((seat) => seat !== data.seat);
   return (
@@ -223,10 +220,10 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
         <button
           type="button"
           className={`replay-icon${data.saved ? " is-saved" : ""}`}
-          aria-expanded={panel}
+          aria-expanded={panel === "save"}
           aria-label={data.saved ? t("저장한 리플레이") : t("리플레이 저장")}
           title={data.saved ? t("저장한 리플레이") : t("리플레이 저장")}
-          onClick={() => setPanel((value) => !value)}
+          onClick={() => setPanel((value) => (value === "save" ? null : "save"))}
         >
           {data.saved ? "★" : "☆"}
         </button>
@@ -240,7 +237,17 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
         >
           {t("기록")}
         </button>
-        <button type="button" className="replay-icon" aria-label={t("링크 복사")} title={t("링크 복사")} onClick={share}>
+        <button
+          type="button"
+          className="replay-icon"
+          aria-expanded={panel === "share"}
+          aria-label={t("공유")}
+          title={t("공유")}
+          onClick={() => {
+            setAutoplay(false);
+            setPanel((value) => (value === "share" ? null : "share"));
+          }}
+        >
           🔗
         </button>
         <a className="replay-exit" href={location.pathname} aria-label={t("리플레이 닫기")} title={t("리플레이 닫기")}>
@@ -291,14 +298,23 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
           </a>
         ))}
       </div>
-      {panel && (
+      {panel === "share" && (
+        <ReplayShare
+          token={record.token}
+          seat={data.seat}
+          index={index}
+          scene={`${sceneLabel(frames[index])} (${index + 1}/${frames.length})`}
+          onDone={() => setPanel(null)}
+        />
+      )}
+      {panel === "save" && (
         <ReplaySave
           key={data.saved ? "saved" : "new"}
           data={data}
           seat={data.seat}
           onSaved={(saved) => {
             setData((current) => (current ? { ...current, saved } : current));
-            if (saved) setPanel(false);
+            if (saved) setPanel(null);
           }}
         />
       )}
@@ -317,7 +333,43 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
 }
 
 /**
- * 리플레이 저장·공유. 저장한 리플레이는 보관 기간이 지나도 남고 로비의 "저장" 목록에 보인다.
+ * 리플레이 주소 공유. "타이밍 지정"이면 지금 보고 있는 장면에서 시작하는 주소를 복사한다.
+ * 재생 막대로 장면을 옮기면 시작 장면도 따라 바뀌므로, 보면서 고를 수 있다.
+ */
+function ReplayShare({ token, seat, index, scene, onDone }: { token: string; seat: Side; index: number; scene: string; onDone: () => void }) {
+  const [timed, setTimed] = useState(false);
+  const copy = async () => {
+    const link = `${location.origin}${replayUrl({ token, seat, ...(timed ? { at: index + 1 } : {}) })}`;
+    const copied = await copyText(link);
+    usePlay.getState().flash(copied ? t("리플레이 링크를 복사했습니다") : link);
+    if (copied) onDone();
+  };
+  return (
+    <div className="replay-save" role="group" aria-label={t("리플레이 공유")}>
+      <div className="record-chips" role="group" aria-label={t("시작 장면")}>
+        <button type="button" aria-pressed={!timed} className={timed ? "" : "is-active"} onClick={() => setTimed(false)}>
+          {t("처음부터")}
+        </button>
+        <button type="button" aria-pressed={timed} className={timed ? "is-active" : ""} onClick={() => setTimed(true)}>
+          {t("타이밍 지정")}
+        </button>
+      </div>
+      {timed && (
+        <p className="replay-save-note">
+          <b>{t("{scene}부터 봅니다.", { scene })}</b> {t("장면을 옮기면 시작할 곳이 바뀝니다.")}
+        </p>
+      )}
+      <div className="replay-save-actions">
+        <button type="button" className="btn-primary" onClick={copy}>
+          {t("링크 복사")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 리플레이 저장. 저장한 리플레이는 보관 기간이 지나도 남고 로비의 "저장" 목록에 보인다.
  * 그 게임의 플레이어는 공개해서 다른 플레이어가 "공개" 목록에서 찾아 보게 할 수 있다.
  */
 function ReplaySave({ data, seat, onSaved }: { data: ReplayData; seat: Side; onSaved: (saved: SavedInfo | null) => void }) {

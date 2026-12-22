@@ -574,7 +574,7 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 
 | 주소 | 설명 |
 |---|---|
-| `GET /battlelog/play/api/records/` | 로그인 계정의 최근 50게임 `{records: [...], summary: {win, loss, draw}}`. 비로그인은 `{login_required: true}` |
+| `GET /battlelog/play/api/records/` | 로그인 계정의 최근 50게임 `{records: [...], summary: {win, loss, draw}, summary_by_kind: {pvp, ai}}`(상대 종류별 합계). 비로그인은 `{login_required: true}` |
 | `GET /api/mobile/v1/simulator/records` | 앱(JWT). 같은 형태이고 `replay_url`이 절대 주소다 |
 | `GET /battlelog/play/api/replays/<token>/?seat=p1` | `{record, seat, seats, frames: [envelope…]}`. 토큰을 아는 사람은 볼 수 있다. 없거나 보관 기간이 지나면 404 |
 | `GET /battlelog/play/api/replays/<token>/card-metadata/?ids=` | 세션이 지워진 뒤에도 쓰는 카드 카탈로그 |
@@ -590,15 +590,18 @@ me{name, character}, opponent{name, character, controller}, started_at, finished
 
 화면
 
-- 로비 오른쪽 열의 전적·리플레이 카드(`components/Records.tsx`): 탭 "최근"(승패 합계, 최근 5게임, 더 보기로 50게임) ·
+- 로비 오른쪽 열의 전적·리플레이 카드(`components/Records.tsx`): 탭 "최근"(고른 상대 종류의 승패와 승률(무승부 제외), 최근 5게임, 더 보기로 50게임) ·
   "저장"(★, 🌐는 공개) · "공개"(검색, 더 보기). 로그인하지 않았으면 공개 리플레이만 보인다.
+  한 줄은 양쪽 캐릭터 얼굴 사이에 "vs 상대"를 적는다(왼쪽이 나). 이름 끝에 붙는 캐릭터("닉네임(이제벨)")는 서버가 떼고 준다.
   필터: 상대(전체·플레이어·AI)는 모든 탭, 결과(승리·패배)는 최근·저장 탭. 앱 전적 목록에도 상대 필터가 있다.
   리플레이가 남은 줄을 누르면 `?replay=<token>&seat=<내 자리>`로 연다. 앱은 대전 화면 아래 같은 목록을 두고 WebView로 연다
   (`battle-nav`가 `?replay=`를 WebView 안에 둔다).
 - 리플레이(`components/Replay.tsx`): 오른쪽 위(휴대폰은 위 가운데) 재생 막대. 처음·이전·재생/멈춤·다음, 장면 막대, 장면 번호.
   다음 장면으로 한 칸 갈 때는 그 사이 이벤트를 실제 대전처럼 재생하고, 건너뛸 때는 바로 그 장면을 보여 준다.
   키보드 ←/→, Home/End, 스페이스(재생). 보드는 누를 수 없고, 제한 시간·"상대 차례" 표시는 숨긴다. 마지막 장면에서 승패를 보여 준다.
-  ☆(저장한 리플레이는 ★)로 제목을 붙여 저장하고, 플레이어면 "공개 리플레이 목록에 올리기"를 고른다. 🔗는 리플레이 주소를 복사한다.
+  ☆(저장한 리플레이는 ★)로 제목을 붙여 저장하고, 플레이어면 "공개 리플레이 목록에 올리기"를 고른다. 🔗(공유)는 "처음부터"
+  또는 "타이밍 지정"으로 주소를 복사한다. 타이밍 지정은 지금 보는 장면 번호를 `&at=<1부터>`로 붙이고, 받은 사람은 그 장면에서 시작한다
+  (장면 수를 넘으면 마지막 장면).
 
 ## 다른 기기에서 이어하기
 

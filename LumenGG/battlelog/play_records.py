@@ -278,10 +278,18 @@ def _result(record, side):
     return 'win' if record.winner == side else 'loss'
 
 
+def _plain_name(name, character):
+    """대전에서 붙인 이름 끝의 캐릭터(「닉네임(이제벨)」)를 뗀다. 목록은 캐릭터 얼굴을 함께 보여 준다."""
+    suffix = f"({character.get('name')})"
+    plain = name[:-len(suffix)].rstrip() if character.get('name') and name.endswith(suffix) else name
+    return plain or name
+
+
 def record_row(record, side, now=None, *, has_replay=None):
     other = 'p2' if side == 'p1' else 'p1'
     names = {'p1': record.player1_name, 'p2': record.player2_name}
     characters = {'p1': record.player1_character or {}, 'p2': record.player2_character or {}}
+    names = {key: _plain_name(name or '', characters[key]) for key, name in names.items()}
     controllers = {'p1': record.player1_controller, 'p2': record.player2_controller}
     return {
         'token': record.token,
@@ -317,7 +325,7 @@ def _saved_model():
 
 
 def user_records(user, limit=RECORD_LIST_LIMIT):
-    """계정의 최근 전적과 합계. 합계는 끝난 게임만 센다."""
+    """계정의 최근 전적과 합계. 합계는 끝난 게임만 세고, 상대 종류(pvp·ai)별 합계는 ``summary_by_kind``."""
     from .models import SimulatorGameRecord
 
     from django.db.models import Count
@@ -343,14 +351,17 @@ def user_records(user, limit=RECORD_LIST_LIMIT):
         row['public'] = bool(saved.get(record.id))
         rows.append(row)
     summary = {'win': 0, 'loss': 0, 'draw': 0}
-    for winner, p1_user, p2_user in base.filter(status=SimulatorGameRecord.STATUS_FINISHED).values_list(
-        'winner', 'player1_user_id', 'player2_user_id',
+    by_kind = {'pvp': dict(summary), 'ai': dict(summary)}
+    for winner, p1_user, p2_user, *controllers in base.filter(status=SimulatorGameRecord.STATUS_FINISHED).values_list(
+        'winner', 'player1_user_id', 'player2_user_id', 'player1_controller', 'player2_controller',
     ):
         side = 'p1' if p1_user == user.id else 'p2' if p2_user == user.id else None
         if side is None:
             continue
-        summary['draw' if not winner else 'win' if winner == side else 'loss'] += 1
-    return {'records': rows, 'summary': summary}
+        result = 'draw' if not winner else 'win' if winner == side else 'loss'
+        summary[result] += 1
+        by_kind['ai' if 'ai' in controllers else 'pvp'][result] += 1
+    return {'records': rows, 'summary': summary, 'summary_by_kind': by_kind}
 
 
 def load_replay(record):

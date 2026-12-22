@@ -395,13 +395,18 @@ function RecordList({ characterOf }: { characterOf: (id?: number | null) => Char
   if (!user || !data || data.login_required) return null;
   const filtered = kind === "all" ? data.records : data.records.filter((row) => row.kind === kind);
   const rows = expanded ? filtered : filtered.slice(0, 5);
+  // 고른 상대 종류의 승패. 승률은 무승부를 빼고 센다.
+  const summary = kind === "all" ? data.summary : data.summary_by_kind?.[kind];
+  const decided = summary ? summary.win + summary.loss : 0;
   return (
     <View style={[styles.panel, { marginTop: space.lg }]}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text style={styles.title}>{t("전적")}</Text>
-        {data.summary && (
+        {summary && (
           <Text style={[styles.text, { fontWeight: "700" }]}>
-            {t("{win}승 {loss}패").replace("{win}", String(data.summary.win)).replace("{loss}", String(data.summary.loss))}
+            {t("{win}승 {loss}패").replace("{win}", String(summary.win)).replace("{loss}", String(summary.loss))}
+            {summary.draw > 0 && ` ${t("{n}무").replace("{n}", String(summary.draw))}`}
+            {decided > 0 && ` · ${t("승률 {n}%").replace("{n}", String(Math.round((summary.win / decided) * 100)))}`}
           </Text>
         )}
       </View>
@@ -442,15 +447,16 @@ function RecordList({ characterOf }: { characterOf: (id?: number | null) => Char
               style={battleStyles.recordRow}
             >
               <Text style={[battleStyles.recordResult, { color }]}>{t(RECORD_RESULTS[row.result] ?? row.result)}</Text>
-              <CharacterAvatar character={characterOf(row.opponent.character.id)} size={32} />
+              <CharacterAvatar character={characterOf(row.me.character.id)} size={32} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.text, { fontWeight: "700" }]} numberOfLines={1}>
-                  {row.opponent.name}
+                  {`vs ${row.opponent.name}`}
                 </Text>
                 <Text style={styles.muted} numberOfLines={1}>
                   {details.join(" · ")}
                 </Text>
               </View>
+              <CharacterAvatar character={characterOf(row.opponent.character.id)} size={32} />
               {row.replay && <Icon name="play-circle-outline" size={22} color={colors.accent} />}
             </Pressable>
           );

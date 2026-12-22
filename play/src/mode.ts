@@ -13,6 +13,8 @@ export interface LiveTarget {
 export interface ReplayTarget {
   token: string;
   seat: Side | "";
+  /** 처음 보여 줄 장면 번호(1부터). 없으면 첫 장면. */
+  at?: number;
 }
 
 export type AppMode =
@@ -26,6 +28,7 @@ export type AppMode =
  *   ?game=<view_token>&seat=p1&token=<seat_token>  실제 대전(좌석 생략 시 관전)
  *   ?game=<view_token>&seat=judge&token=<judge>     운영자 관전(judge-hidden: 카드 비공개)
  *   ?replay=<record_token>&seat=p1                   리플레이(지난 게임 다시 보기)
+ *          &at=12                                    그 장면(1부터)에서 시작(공유의 "타이밍 지정")
  *   ?fixtures#step=3&role=p1                         픽스처 보기(개발)
  *   (없음)                                           새 대전 만들기
  */
@@ -35,7 +38,11 @@ export function readMode(search = location.search): AppMode {
   const replay = query.get("replay");
   if (replay) {
     const seat = query.get("seat");
-    return { kind: "replay", target: { token: replay, seat: seat === "p1" || seat === "p2" ? seat : "" } };
+    const at = Number(query.get("at"));
+    return {
+      kind: "replay",
+      target: { token: replay, seat: seat === "p1" || seat === "p2" ? seat : "", ...(Number.isInteger(at) && at > 0 ? { at } : {}) },
+    };
   }
   const view = query.get("game");
   if (view) {
@@ -67,6 +74,7 @@ export function liveUrl(target: LiveTarget): string {
 export function replayUrl(target: ReplayTarget): string {
   const query = new URLSearchParams({ replay: target.token });
   if (target.seat) query.set("seat", target.seat);
+  if (target.at) query.set("at", String(target.at));
   const lang = new URLSearchParams(location.search).get("lang");
   if (lang) query.set("lang", lang);
   return `${location.pathname}?${query}`;

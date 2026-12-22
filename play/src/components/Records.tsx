@@ -5,9 +5,17 @@ import { getJson } from "../net/http";
 import { RESULT_LABELS } from "./recordResult";
 import type { RecordRow } from "./Replay";
 
+interface Summary {
+  win: number;
+  loss: number;
+  draw: number;
+}
+
 interface RecordsResponse {
   records: RecordRow[];
-  summary: { win: number; loss: number; draw: number } | null;
+  summary: Summary | null;
+  /** 상대 종류별 합계 */
+  summary_by_kind?: { pvp: Summary; ai: Summary };
   login_required?: boolean;
 }
 
@@ -55,6 +63,18 @@ function FilterChips<T extends string>({ label, options, value, onChange }: { la
   );
 }
 
+/** 승패와 승률. 승률은 무승부를 빼고 센다. */
+function SummaryText({ summary }: { summary: Summary }) {
+  const decided = summary.win + summary.loss;
+  return (
+    <span className="record-summary">
+      {t("{win}승 {loss}패", { win: summary.win, loss: summary.loss })}
+      {summary.draw > 0 && ` ${t("{n}무", { n: summary.draw })}`}
+      {decided > 0 && <small>{t("승률 {n}%", { n: Math.round((summary.win / decided) * 100) })}</small>}
+    </span>
+  );
+}
+
 /** 처음에 보여 줄 줄 수. 나머지는 "더 보기"로 편다. */
 const FIRST_ROWS = 5;
 
@@ -67,12 +87,13 @@ function playedAt(value: string | null | undefined): string {
 }
 
 function Portrait({ src, name }: { src?: string; name?: string }) {
-  return src ? <img className="record-icon" src={src} alt="" title={name} /> : <span className="record-icon is-empty" aria-hidden="true" />;
+  return src ? <img className="record-icon" src={src} alt={name ?? ""} title={name} /> : <span className="record-icon is-empty" aria-hidden="true" />;
 }
 
 /**
  * 전적·리플레이 한 줄.
- * - 내 전적(recent): 결과, 상대, 날짜. 저장한 게임은 ★.
+ * 윗단은 양쪽 캐릭터 얼굴(왼쪽이 나 또는 그 시점, 오른쪽이 상대) 사이에 이름, 아랫단은 결과와 날짜.
+ * - 내 전적(recent): 결과, "vs 상대", 날짜. 저장한 게임은 ★.
  * - 저장·공개 리플레이: 제목(없으면 "나 vs 상대")과 그 시점의 결과.
  */
 function RecordLine({ row, titled }: { row: RecordRow; titled: boolean }) {
@@ -82,16 +103,17 @@ function RecordLine({ row, titled }: { row: RecordRow; titled: boolean }) {
     row.turns > 0 ? t("{n}턴", { n: row.turns }) : "",
   ];
   const versus = t("{me} vs {opponent}", { me: row.me.name, opponent: row.opponent.name });
-  const heading = titled ? row.title || versus : row.opponent.name;
+  const heading = titled ? row.title || versus : t("vs {opponent}", { opponent: row.opponent.name });
   if (titled && row.title) details.unshift(versus);
   const content = (
     <>
-      <span className={`record-result is-${row.result}`}>{RESULT_LABELS[row.result]}</span>
-      <Portrait src={(titled ? row.me : row.opponent).character.icon_img} name={(titled ? row.me : row.opponent).character.name} />
-      <span className="record-text">
-        <b>{heading}</b>
-        <small>{details.filter(Boolean).join(" · ")}</small>
+      <span className="record-match">
+        <Portrait src={row.me.character.icon_img} name={row.me.character.name} />
+        <b title={heading}>{heading}</b>
+        <Portrait src={row.opponent.character.icon_img} name={row.opponent.character.name} />
       </span>
+      <span className={`record-result is-${row.result}`}>{RESULT_LABELS[row.result]}</span>
+      <small className="record-details">{details.filter(Boolean).join(" · ")}</small>
       {row.public && (
         <span className="record-flag" title={t("공개한 리플레이")} aria-label={t("공개한 리플레이")}>
           🌐
@@ -229,7 +251,8 @@ export function RecordsPanel() {
   }, [saved, tab]);
 
   if (!tab) return null;
-  const summary = records?.summary;
+  // 고른 상대 종류의 합계(결과 필터와는 상관없다)
+  const summary = kind ? records?.summary_by_kind?.[kind] : records?.summary;
   const tabs: [Tab, string][] = signedIn
     ? [
         ["recent", t("최근")],
@@ -242,12 +265,7 @@ export function RecordsPanel() {
     <section className="lobby-card lobby-records" aria-label={t("전적과 리플레이")}>
       <div className="lobby-card-head">
         <span className="lobby-kicker">{signedIn ? t("전적과 리플레이") : t("공개 리플레이")}</span>
-        {summary && tab === "recent" && (
-          <span className="record-summary">
-            {t("{win}승 {loss}패", { win: summary.win, loss: summary.loss })}
-            {summary.draw > 0 && ` ${t("{n}무", { n: summary.draw })}`}
-          </span>
-        )}
+        {summary && tab === "recent" && <SummaryText summary={summary} />}
       </div>
       {tabs.length > 0 && (
         <div className="record-tabs" role="tablist">

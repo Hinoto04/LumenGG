@@ -247,6 +247,8 @@ const words: Record<string, [string, string]> = {
   "AI와 대전": ["vs AI", "AI対戦"],
   전적: ["Records", "戦績"],
   "{win}승 {loss}패": ["{win}W {loss}L", "{win}勝 {loss}敗"],
+  "{n}무": ["{n}D", "{n}分"],
+  "승률 {n}%": ["Win rate {n}%", "勝率 {n}%"],
   "{n}턴": ["{n} turns", "{n}ターン"],
   승리: ["Win", "勝利"],
   패배: ["Loss", "敗北"],
