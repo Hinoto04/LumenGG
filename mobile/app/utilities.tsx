@@ -23,6 +23,13 @@ type Tool = {
 
 const allTools: Tool[] = [
   {
+    label: "캐릭터 추천",
+    description: "고른 캐릭터 중 하나를 무작위로 뽑기",
+    icon: "shuffle",
+    href: "/character-random",
+    visible: true,
+  },
+  {
     label: "루멘 파티",
     description: "2–4인 보드게임 모드",
     icon: "dice-outline",

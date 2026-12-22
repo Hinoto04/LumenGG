@@ -11,6 +11,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { playableCharacters } from "../src/character-pool";
 import { useApp } from "../src/provider";
 import type { Action, CalcState } from "../src/types";
 import { localized, newCalculator, reduceCalculator } from "../src/core";
@@ -53,8 +54,6 @@ import { SettingColumn, SettingRow, SettingSection } from "../src/setting-rows";
 import { characterWithTrait } from "../src/deck-rules";
 import { TournamentCalculatorControls } from "../src/tournament-calculator-controls";
 
-/** 세츠메이 캐릭터 id. */
-const NEUTRAL_CHARACTER_ID = 1;
 
 export default function Calculator() {
   const params = useLocalSearchParams<{
@@ -64,9 +63,7 @@ export default function Calculator() {
   }>();
   const { catalog, language, t, online, user, scope } = useApp();
   // 세츠메이(중립 카드 묶음)는 플레이 캐릭터가 아니므로 계산기에서 고를 수 없다.
-  const characters = (catalog?.characters || []).filter(
-    (c) => c.id !== NEUTRAL_CHARACTER_ID,
-  );
+  const characters = playableCharacters(catalog?.characters || []);
   const ui = calculatorUi(params.ui);
   const Board = CharacterCalculatorBoard;
   const [local, setLocal] = useState<CalcState | null>(null),

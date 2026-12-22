@@ -141,7 +141,7 @@ export function CharacterAvatar({
 }
 
 /** 얼굴 + 이름 타일 하나. 격자와 가로 줄 모두에서 쓴다. */
-function CharacterTile({
+export function CharacterTile({
   character,
   label,
   selected,
@@ -149,6 +149,7 @@ function CharacterTile({
   width,
   onPress,
   allIcon = false,
+  multiple = false,
 }: {
   character?: Character | null;
   label: string;
@@ -157,10 +158,12 @@ function CharacterTile({
   width: number;
   onPress: () => void;
   allIcon?: boolean;
+  /** 여럿을 고르는 격자. 고르지 않은 얼굴은 흐리게 보인다. */
+  multiple?: boolean;
 }) {
   return (
     <Pressable
-      accessibilityRole="radio"
+      accessibilityRole={multiple ? "checkbox" : "radio"}
       accessibilityLabel={label}
       accessibilityState={{ checked: selected }}
       onPress={() => {
@@ -198,6 +201,7 @@ function CharacterTile({
           character={character}
           size={size}
           selected={selected}
+          dim={multiple && !selected}
         />
       )}
       <Text

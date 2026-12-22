@@ -83,6 +83,10 @@ function Navigation() {
       <Stack.Screen name="qna" options={{ title: "QNA" }} />
       <Stack.Screen name="utilities" options={{ title: t("유틸리티") }} />
       <Stack.Screen
+        name="character-random"
+        options={{ title: t("캐릭터 추천") }}
+      />
+      <Stack.Screen
         name="party"
         options={{
           title: t("루멘 파티"),

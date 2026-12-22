@@ -17,6 +17,7 @@ import {
   useFocusEffect,
 } from "expo-router";
 import * as Crypto from "expo-crypto";
+import { NEUTRAL_CHARACTER_ID } from "../src/character-pool";
 import { useApp } from "../src/provider";
 import { localized, normalizeSearch } from "../src/core";
 import {
@@ -62,7 +63,6 @@ import {
   tapFeedback,
 } from "../src/ui";
 
-const NEUTRAL_CHARACTER_ID = 1;
 const KIMERA_CHARACTER_ID = 15;
 const CARD_RATIO = 1.4;
 
