@@ -61,8 +61,24 @@ note = "은연을 1개 남긴다. 2026-12-18 사용자 정리"
 
 모든 캐릭터를 한 번에 보려면 이름을 빼고 `check`만 씁니다. 새 캐릭터가 추가되면 `template`으로 빈 파일을 만듭니다(이미 있는 파일은 건드리지 않습니다).
 
+## AI에 반영
+
+AI는 이 파일을 옮긴 `LumenGG/battlelog/game/ai_combo_routes.json`을 읽습니다(`docs/`는 서버 이미지에 들어가지 않습니다).
+콤보를 고친 뒤에는 아래 명령을 돌리고 바뀐 JSON도 함께 커밋합니다. 잊으면 `battlelog.test_ai_combo`가 실패합니다.
+
+```powershell
+.venv\Scripts\python.exe scripts\ai_research\combo_routes.py export
+```
+
+AI는 콤보·캐치 차례마다 루트를 엔진으로 끝까지 따라가 보고, 남은 시간으로 다른 길도 봅니다. 더 센 길이 있으면 그쪽을 고릅니다.
+즉 루트는 "먼저 볼 길"입니다. 자세한 것은 `docs/AI_DECK_PROFILE.md` 「콤보 계획」에 있습니다.
+
+신경망 자가대전 리그(LumenConAI)에도 옮기려면 `export` 뒤에 LumenConAI 폴더에서 `python scripts/import_player_routes.py`를 돌리고
+`play_ai/combo_routes/player_routes.json`을 커밋합니다. 리그에서는 자리의 절반이 루트 카드를 겟하고 시동 카드를 레디하도록
+가산점을 받으며, 이긴 판의 선택이 학습에 남습니다. 효과는 리그 로그의 `[Routes]` 줄에 세대마다 나옵니다.
+
 ## 참고
 
-- 조건(`condition`)은 아직 사람이 읽는 글입니다. AI에 연결할 때 자주 쓰는 표현을 정해진 말로 바꿀 수 있습니다.
+- 조건(`condition`)은 사람이 읽는 글이고 AI는 보지 않습니다. 조건이 맞는지는 엔진으로 따라가 보면 드러나기 때문입니다.
 - 룰 해석이 불확실한 루트는 `note`에 그렇다고 적어 주세요. 엔진으로 따라가 보고 이어지지 않는 루트는 AI가 쓰지 않습니다.
 - LumenConAI의 `play_ai/combo_routes/*.json`과 덱 프로필의 `[[combo]]`는 카드 코드로 적는 AI용 형식입니다. 이 파일은 사람이 정리하는 원본입니다.

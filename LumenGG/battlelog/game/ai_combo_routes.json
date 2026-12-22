@@ -1,0 +1,2281 @@
+{
+ "characters": {
+  "2": {
+   "character": "니아",
+   "source": "6176a3d14522a647",
+   "combos": [
+    {
+     "name": "라이! 개틀링! 루트",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-004"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB01-AT-008"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-008"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-009"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-005"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-015"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "봄버·프렌지 루트",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-005"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-004"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-051"
+        ]
+       },
+       {
+        "codes": [
+         "ST3-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-007"
+        ]
+       },
+       {
+        "speed_min": 11,
+        "speed_max": 11,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-008"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-050"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-009"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-003"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-004"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "니야아앙 → 레피! 스크류!",
+     "route": [
+      [
+       {
+        "codes": [
+         "AWL-AT-013"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-040"
+        ]
+       },
+       {
+        "speed_min": 11,
+        "speed_max": 11,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-008"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-050"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "3": {
+   "character": "루트",
+   "source": "b198779d4300e628",
+   "combos": [
+    {
+     "name": "6·7속도 → 그라인더 슬링",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST2-005"
+        ]
+       },
+       {
+        "codes": [
+         "ST2-008"
+        ]
+       },
+       {
+        "codes": [
+         "CRS-AT-024"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST2-002"
+        ]
+       },
+       {
+        "speed_min": 6,
+        "speed_max": 6,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-019"
+        ]
+       },
+       {
+        "speed_min": 7,
+        "speed_max": 7,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST2-009"
+        ],
+        "speed_min": 8,
+        "speed_max": 8
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB01-AT-010"
+        ]
+       },
+       {
+        "codes": [
+         "ST2-005"
+        ]
+       },
+       {
+        "codes": [
+         "ST3-018"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-052"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "5": {
+   "character": "키스",
+   "source": "b43c08e72f364d1e",
+   "combos": [
+    {
+     "name": "8·9속도 → 어피어런스 블레이드",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST4-005"
+        ]
+       },
+       {
+        "codes": [
+         "ST3-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST4-004"
+        ]
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST4-005"
+        ]
+       },
+       {
+        "codes": [
+         "ST3-018"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST4-001"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "6": {
+   "character": "울프",
+   "source": "aab2a245a68d9e4b",
+   "combos": [
+    {
+     "name": "제트 라이징 8~13속도",
+     "route": [
+      [
+       {
+        "codes": [
+         "AWL-AT-038"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST5-004"
+        ]
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST5-005"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB01-AT-017"
+        ]
+       },
+       {
+        "codes": [
+         "ST5-006"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST5-007"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-047"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-040"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-039"
+        ]
+       },
+       {
+        "codes": [
+         "ST5-008"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       },
+       {
+        "codes": [
+         "ST5-009"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "제트 라이징 10~13속도",
+     "route": [
+      [
+       {
+        "codes": [
+         "AWL-AT-038"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB01-AT-017"
+        ]
+       },
+       {
+        "codes": [
+         "ST5-006"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST5-007"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-047"
+        ]
+       },
+       {
+        "speed_min": 11,
+        "speed_max": 11,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-039"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "제트 라이징 7~9속도",
+     "route": [
+      [
+       {
+        "codes": [
+         "AWL-AT-038"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST5-003"
+        ]
+       },
+       {
+        "speed_min": 7,
+        "speed_max": 7,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST5-004"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-033"
+        ]
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST5-005"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "7": {
+   "character": "비올라",
+   "source": "cfaafe53a2c85775",
+   "combos": [
+    {
+     "name": "페인 프리즌 적은 카드 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST6-009"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-038"
+        ],
+        "speed_min": 9,
+        "speed_max": 9
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-007"
+        ],
+        "speed_min": 10,
+        "speed_max": 10
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "8·10·12·13속도 → 아리나 바트망",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST6-009"
+        ]
+       },
+       {
+        "codes": [
+         "ST6-005"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-038"
+        ],
+        "speed_min": 8,
+        "speed_max": 8
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-006"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       },
+       {
+        "speed_min": 12,
+        "speed_max": 12,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-007"
+        ],
+        "speed_min": 14,
+        "speed_max": 15
+       },
+       {
+        "codes": [
+         "DFR-AT-020"
+        ],
+        "speed_min": 14,
+        "speed_max": 15
+       }
+      ]
+     ]
+    },
+    {
+     "name": "템포 드 두 두 번 (더스트 스윕)",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST6-009"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-038"
+        ],
+        "speed_min": 9,
+        "speed_max": 9
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-026"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-007"
+        ],
+        "speed_min": 15,
+        "speed_max": 15
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-026"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "템포 드 두 두 번 (세츠 슬래시)",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST6-009"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST3-018"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-026"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CRS-AT-037"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-038"
+        ],
+        "speed_min": 13,
+        "speed_max": 13
+       },
+       {
+        "codes": [
+         "PMP-AT-029"
+        ],
+        "speed_min": 13,
+        "speed_max": 13
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-026"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-007"
+        ],
+        "speed_min": 12,
+        "speed_max": 12
+       }
+      ]
+     ]
+    },
+    {
+     "name": "6·8속도 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-051"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-038"
+        ],
+        "speed_min": 6,
+        "speed_max": 6
+       },
+       {
+        "speed_min": 6,
+        "speed_max": 6,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-003"
+        ],
+        "speed_min": 8,
+        "speed_max": 8
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-051"
+        ]
+       },
+       {
+        "codes": [
+         "CB03-AT-035"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-054"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       },
+       {
+        "speed_min": 12,
+        "speed_max": 12,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "엔드리스 발라레 마무리",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-038"
+        ],
+        "speed_min": 6,
+        "speed_max": 6
+       },
+       {
+        "speed_min": 6,
+        "speed_max": 6,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-003"
+        ],
+        "speed_min": 8,
+        "speed_max": 8
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "DFR-AT-020"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "7·9·10속도 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-006"
+        ],
+        "speed_min": 7,
+        "speed_max": 7
+       },
+       {
+        "speed_min": 7,
+        "speed_max": 7,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-038"
+        ],
+        "speed_min": 9,
+        "speed_max": 9
+       },
+       {
+        "codes": [
+         "PMP-AT-029"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST6-007"
+        ],
+        "speed_min": 10,
+        "speed_max": 10
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "8": {
+   "character": "타오",
+   "source": "29681c2e0453fb2c",
+   "combos": [
+    {
+     "name": "양극 유성연섬권 피니시",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB02-AT-033"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-051"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-022"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-022"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-040"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-004"
+        ],
+        "speed_min": 11,
+        "speed_max": 11
+       },
+       {
+        "codes": [
+         "AWL-AT-047"
+        ]
+       },
+       {
+        "codes": [
+         "LMI-AT-050"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-053"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "PMP-AT-037"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "조화 패왕포효권",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "CB02-AT-033"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB01-AT-026"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-006"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-007"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "10·11속도 기본 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB02-AT-033"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "PMP-AT-051"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-022"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-004"
+        ],
+        "speed_min": 11,
+        "speed_max": 11
+       },
+       {
+        "codes": [
+         "AWL-AT-047"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-040"
+        ]
+       },
+       {
+        "codes": [
+         "LMI-AT-050"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-053"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "호신장 상쇄 → 낙화",
+     "route": [
+      [
+       {
+        "codes": [
+         "UNC-AT-004"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB01-AT-026"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-022"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "9": {
+   "character": "리타",
+   "source": "2be31dcc574e345f",
+   "combos": [
+    {
+     "name": "세이크리드 서클 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "LMI-AT-004"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "LMI-AT-009"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "LMI-AT-005"
+        ],
+        "speed_min": 1,
+        "speed_max": 1
+       }
+      ]
+     ]
+    },
+    {
+     "name": "12·13속도 마무리",
+     "route": [
+      [
+       {
+        "codes": [
+         "LMI-AT-004"
+        ]
+       },
+       {
+        "codes": [
+         "LMI-AT-008"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "LMI-AT-008"
+        ]
+       },
+       {
+        "codes": [
+         "CB01-AT-030"
+        ]
+       },
+       {
+        "speed_min": 12,
+        "speed_max": 12,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "PMP-AT-043"
+        ]
+       },
+       {
+        "codes": [
+         "LMI-AT-009"
+        ]
+       },
+       {
+        "speed_min": 13,
+        "speed_max": 13,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "10": {
+   "character": "레브",
+   "source": "3db2d12edf7f4e05",
+   "combos": [
+    {
+     "name": "벤전스 상쇄 → 시크릿 대거",
+     "route": [
+      [
+       {
+        "codes": [
+         "PMP-AT-032"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "PMP-AT-033"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-005"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-006"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-029"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "벤전스 → 에페 코르보",
+     "route": [
+      [
+       {
+        "codes": [
+         "PMP-AT-032"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-004"
+        ]
+       },
+       {
+        "speed_min": 7,
+        "speed_max": 7,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-005"
+        ]
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "11": {
+   "character": "린",
+   "source": "3a9695b34518d011",
+   "combos": [
+    {
+     "name": "나찰폭염사왕 피니시",
+     "route": [
+      [
+       {
+        "codes": [
+         "CRS-AT-006"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CRS-AT-008"
+        ]
+       },
+       {
+        "speed_min": 11,
+        "speed_max": 11,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CRS-AT-009"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB01-AT-031"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "12": {
+   "character": "요한",
+   "source": "4f92e31949a7ce66",
+   "combos": [
+    {
+     "name": "극적인 퇴장 마무리",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       },
+       {
+        "codes": [
+         "CRS-AT-018"
+        ]
+       },
+       {
+        "speed_min": 12,
+        "speed_max": 12,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CRS-AT-019"
+        ]
+       },
+       {
+        "codes": [
+         "CB02-AT-041"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "13": {
+   "character": "이제벨",
+   "source": "a8964000a9ef6ba1",
+   "combos": [
+    {
+     "name": "머시풀 럴러바이 피니시",
+     "route": [
+      [
+       {
+        "codes": [
+         "PMP-AT-006"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "PMP-AT-010"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "PMP-AT-006"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-027"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "PMP-AT-008"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "블러디 메리 역전",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB01-AT-036"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB03-AT-024"
+        ]
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-027"
+        ],
+        "speed_min": 9,
+        "speed_max": 9
+       }
+      ],
+      [
+       {
+        "codes": [
+         "PMP-AT-006"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "14": {
+   "character": "이오몽",
+   "source": "77f34f21d7695767",
+   "combos": [
+    {
+     "name": "6·7·8속도 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB02-AT-008"
+        ]
+       },
+       {
+        "codes": [
+         "CB02-AT-007"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-055"
+        ]
+       },
+       {
+        "speed_min": 6,
+        "speed_max": 6,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-017"
+        ]
+       },
+       {
+        "speed_min": 7,
+        "speed_max": 7,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-003"
+        ],
+        "speed_min": 8,
+        "speed_max": 8
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "12·13속도 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "CB02-AT-007"
+        ]
+       },
+       {
+        "codes": [
+         "CB02-AT-008"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-003"
+        ],
+        "speed_min": 12,
+        "speed_max": 12
+       },
+       {
+        "speed_min": 12,
+        "speed_max": 12,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-011"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-051"
+        ]
+       },
+       {
+        "codes": [
+         "CRS-AT-050"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "10~13속도 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB01-AT-001"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB02-AT-008"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-040"
+        ]
+       },
+       {
+        "speed_min": 11,
+        "speed_max": 11,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       },
+       {
+        "speed_min": 12,
+        "speed_max": 12,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       },
+       {
+        "codes": [
+         "CB02-AT-011"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "15": {
+   "character": "키메라",
+   "source": "982992a0b7ac0237",
+   "combos": [
+    {
+     "name": "루트킷 → 11·12속도 → 로켓",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST2-004"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST3-007"
+        ]
+       },
+       {
+        "codes": [
+         "ST6-007"
+        ]
+       },
+       {
+        "speed_min": 11,
+        "speed_max": 11,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "AWL-AT-009"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-050"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "ST1-009"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "16": {
+   "character": "무영",
+   "source": "55b9f319612bece1",
+   "combos": [
+    {
+     "name": "까치발 걷기 풀콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "CB03-AT-028"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB03-AT-028"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB03-AT-027"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-031"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-041"
+        ]
+       },
+       {
+        "codes": [
+         "RFS-AT-010"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-050"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "까치발 걷기 → 8·9·10속도",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB04-AT-031"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "RFS-AT-006"
+        ]
+       },
+       {
+        "speed_min": 8,
+        "speed_max": 8,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB03-AT-028"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB03-AT-027"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "17": {
+   "character": "핀프",
+   "source": "ed4ae1eee482d3da",
+   "combos": [
+    {
+     "name": "리볼버 런처 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB04-AT-033"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-051"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "DFR-AT-040"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "RFS-AT-025"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB03-AT-030"
+        ]
+       },
+       {
+        "codes": [
+         "RFS-AT-020"
+        ]
+       },
+       {
+        "speed_min": 9,
+        "speed_max": 9,
+        "types": [
+         "공격"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "24": {
+   "character": "부쿠키",
+   "source": "ec4adac81bec1c02",
+   "combos": [
+    {
+     "name": "5·6·7·8속도 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB04-AT-007"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-005"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-002"
+        ]
+       },
+       {
+        "speed_min": 5,
+        "speed_max": 5,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-003"
+        ]
+       },
+       {
+        "speed_min": 6,
+        "speed_max": 6,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-004"
+        ]
+       },
+       {
+        "speed_min": 7,
+        "speed_max": 7,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-005"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       },
+       {
+        "codes": [
+         "AWL-AT-050"
+        ]
+       }
+      ]
+     ]
+    },
+    {
+     "name": "10~14속도 콤보",
+     "route": [
+      [
+       {
+        "codes": [
+         "CB04-AT-007"
+        ]
+       },
+       {
+        "codes": [
+         "CB04-AT-005"
+        ]
+       },
+       {
+        "codes": [
+         "ST1-018"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-008"
+        ]
+       },
+       {
+        "speed_min": 10,
+        "speed_max": 10,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-009"
+        ]
+       },
+       {
+        "speed_min": 11,
+        "speed_max": 11,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-010"
+        ]
+       },
+       {
+        "speed_min": 12,
+        "speed_max": 12,
+        "types": [
+         "공격"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-011"
+        ]
+       },
+       {
+        "codes": [
+         "UNC-AT-052"
+        ]
+       }
+      ],
+      [
+       {
+        "codes": [
+         "CB04-AT-012"
+        ]
+       }
+      ]
+     ]
+    }
+   ]
+  }
+ }
+}

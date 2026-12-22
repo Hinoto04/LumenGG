@@ -326,12 +326,9 @@ def run_audit_game(
 
     from django.utils import timezone
 
-    from .ai import choose_action
-    from .ai_difficulty import apply_profile, decision_knobs
     from .ai_decisions import annotate_effect_codes
-    from .ai_outcomes import build_ready_evaluator
+    from .ai_player import decide_action
     from .engine import AutomaticGameEngine
-    from .neural_ai import choose_neural_action, neural_setting
 
     profiles = profiles or {}
     recorder = recorder or AuditRecorder()
@@ -349,16 +346,6 @@ def run_audit_game(
                 engine.observe(side, include_memory=True), engine.ruleset, judge=setting['judge'],
             )
             profile = profiles.get(side)
-            neural = neural_setting(profile)
-            if neural:
-                decision = choose_neural_action(engine, observation, side, neural, seed=f'{seed}:{index}', profile=profile)
-                if decision:
-                    decisions.append((side, decision, observation))
-                    continue
-            evaluator = build_ready_evaluator(
-                engine, observation, side, mode=setting['mode'], weights=weights, profile=profile,
-                engine_cells=bool(setting['engine_cells']), value_net=setting.get('value_net'),
-            )
             value_net = setting.get('value_net')
             if value_net and (value_net.get('get_scale') or value_net.get('catch_scale')):
                 from .ai_value import DEFAULT_MODEL_PATH, load_value_net
@@ -373,11 +360,10 @@ def run_audit_game(
             else:
                 value_net = None
             # 묶음 프로필에 난이도(``difficulty``, ai_difficulty)가 있으면 사이트 AI 대전처럼 적용한다(난이도 대전 비교).
-            knobs, ready_overrides = decision_knobs((profile or {}).get('difficulty'))
-            decision = choose_action(
-                observation, side, weights=weights, seed=f'{seed}:{index}',
-                profile=apply_profile(profile, ready_overrides),
-                ready_evaluator=evaluator, value_net=value_net, **knobs,
+            decision = decide_action(
+                engine, observation, side, weights=weights, seed=f'{seed}:{index}', profile=profile,
+                difficulty=(profile or {}).get('difficulty'), ready_mode=setting['mode'],
+                engine_cells=bool(setting['engine_cells']), ready_value_net=setting.get('value_net'), value_net=value_net,
             )
             if decision:
                 decisions.append((side, decision, observation))

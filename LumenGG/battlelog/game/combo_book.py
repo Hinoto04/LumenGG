@@ -7,11 +7,12 @@
 - 카드 이름 + 조건: ``"퀵 악센트 (6속도)"`` — 그 카드를 그 조건으로 쓸 때만
 - 여러 후보: ``"더스트 스윕 | 푸에테 앙 루멘"`` — 하나만 맞으면 된다
 
-여기서는 글을 구조로 바꾸고 틀린 곳을 찾기만 한다. AI가 루트를 쓰는 방법은 따로 정한다.
+여기서는 글을 구조로 바꾸고 틀린 곳을 찾기만 한다. AI는 이것을 옮긴 ``ai_combo_routes.json``을 ``ai_combo.py``로 쓴다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -23,6 +24,8 @@ CARD_TYPES = ('공격', '수비', '특수')
 ANY_CARD = '아무 카드'
 # 공용 카드(스탠딩 가드, 에어 슬래시 킥 등)는 캐릭터 1(세츠메이) 소속으로 들어 있고 모든 캐릭터가 쓴다.
 COMMON_CHARACTER_ID = 1
+# 키메라는 다른 캐릭터의 공격 기술(얼티밋 제외)을 덱에 넣는다(특성 「하요트 하 코데쉬」).
+CHIMERA_CHARACTER_ID = 15
 
 _SPEED = re.compile(r'^(\d+)(?:~(\d+))?속도$')
 _SPEED_BOUND = re.compile(r'^(\d+)속도(이하|이상)$')
@@ -204,8 +207,12 @@ def _parse_combo(raw: dict[str, Any], cards_by_name: dict[str, dict[str, Any]], 
             raise ComboBookError(f'{position}번째 칸: {error}') from None
         for option in options:
             for card_name in option.names:
-                owner = cards_by_name[card_name].get('character_id')
-                if character_id is not None and owner not in (None, COMMON_CHARACTER_ID, character_id):
+                card = cards_by_name[card_name]
+                owner = card.get('character_id')
+                borrowed = (
+                    character_id == CHIMERA_CHARACTER_ID and card.get('type') == '공격' and not card.get('ultimate')
+                )
+                if character_id is not None and owner not in (None, COMMON_CHARACTER_ID, character_id) and not borrowed:
                     raise ComboBookError(f'{position}번째 칸: "{card_name}"는 다른 캐릭터의 카드입니다.')
         route.append(options)
     condition = raw.get('condition') or []
@@ -229,3 +236,20 @@ def load_book(path: Path, cards: dict[str, dict[str, Any]], characters: dict[str
     if book.character and book.character != path.stem:
         errors.append(f'파일 이름({path.stem})과 character("{book.character}")가 다릅니다.')
     return book, errors
+
+
+def option_data(option: StepOption) -> dict[str, Any]:
+    """AI용 파일에 넣는 후보 하나. 비어 있는 조건은 뺀다."""
+    condition = option.condition
+    data = {
+        'codes': list(option.codes), 'speed_min': condition.speed_min, 'speed_max': condition.speed_max,
+        'positions': list(condition.positions), 'types': list(condition.card_types), 'keywords': list(condition.keywords),
+    }
+    return {key: value for key, value in data.items() if value not in (None, [])}
+
+
+def source_digest(path: Path) -> str:
+    """콤보 파일의 콤보 내용 지문. 주석·비고만 고치면 바뀌지 않는다."""
+    combos = tomllib.loads(path.read_text(encoding='utf-8')).get('combo') or []
+    text = '\n'.join(f"{combo.get('name')}:{combo.get('route')}" for combo in combos)
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]

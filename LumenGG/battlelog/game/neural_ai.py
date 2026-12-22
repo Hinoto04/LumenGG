@@ -63,6 +63,21 @@ def neural_setting(profile):
     return neural
 
 
+def _with_bonus(base):
+    """정책 점수에 ``bonus(행동)``을 더할 수 있는 에이전트(복사본 코드는 고치지 않는다). 가산은 스레드마다 따로 둔다."""
+    class BonusAgent(base):
+        local = threading.local()
+
+        def _score_candidates(self, obs, side, candidates, **kwargs):
+            logits, value, rival = super()._score_candidates(obs, side, candidates, **kwargs)
+            bonus = getattr(self.local, 'bonus', None)
+            if bonus is not None:
+                logits = logits + [bonus(candidate.action) for candidate in candidates]
+            return logits, value, rival
+
+    return BonusAgent
+
+
 def _agent(model, search):
     key = (model, bool(search))
     with _lock:
@@ -74,7 +89,7 @@ def _agent(model, search):
             from .neural.export.light_agent import LightweightLumenAgent
 
             options = SEARCH_OPTIONS if search else POLICY_OPTIONS
-            agent = LightweightLumenAgent(MODELS_DIR / model, name=f'neural:{model}', **options)
+            agent = _with_bonus(LightweightLumenAgent)(MODELS_DIR / model, name=f'neural:{model}', **options)
         except Exception:
             if _strict():
                 raise
@@ -86,12 +101,12 @@ def _agent(model, search):
         return agent
 
 
-def choose_neural_action(engine, observation, role, neural, *, seed, profile=None):
+def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None):
     """``ai.AIDecision``을 돌려준다. 고르지 못하면 ``None``(부르는 쪽이 TOML AI로 고른다).
 
     겟 페이즈에는 규칙 AI와 같은 안전 거름(``ai.close_holes``)을 먼저 거친다: 상대가 다음 레디에 반드시
     이기는 카드가 남는 겟은 후보에서 빼고 신경망이 나머지 중에서 고른다. 패 한도 버리기도 신경망이 고른
-    카드가 구멍을 열면 규칙 AI의 버리기로 바꾼다. ``profile``의 ``safety.close_holes``로 끌 수 있다.
+    카드가 구멍을 열면 규칙 AI의 버리기로 바꾼다. ``bonus``(행동 → 가산)는 정책 점수에 더한다. ``profile``의 ``safety.close_holes``로 끌 수 있다.
     """
     from .ai import AIDecision, close_holes
 
@@ -103,6 +118,9 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
     safe = close_holes(observation, role, legal, profile)
     if len(safe) < len(legal):
         observation = {**observation, 'legal_actions': safe}
+    local = getattr(agent, 'local', None)
+    if local is not None:
+        local.bonus = bonus
     try:
         decision = agent.select_action(engine, observation, role, 0, seed)
     except Exception:
@@ -110,6 +128,9 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
             raise
         logger.exception('신경망 AI가 수를 고르다 오류가 났습니다(model=%s, role=%s)', model, role)
         return None
+    finally:
+        if local is not None:
+            local.bonus = None
     if decision is None:
         return None
     legal_ids = {a.get('action_id') for a in observation.get('legal_actions') or []}

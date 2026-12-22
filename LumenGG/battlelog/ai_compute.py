@@ -107,13 +107,10 @@ def compute_decision(job):
     """Pure computation: build the engine from ``job`` and choose a move."""
     from django.utils.dateparse import parse_datetime
 
-    from .game.ai import choose_action
-    from .game.ai_difficulty import apply_profile, decision_knobs
     from .game.ai_decisions import annotate_effect_codes
-    from .game.ai_outcomes import build_ready_evaluator
+    from .game.ai_player import decide_action
     from .game.ai_value import load_get_bonus
     from .game.engine import AutomaticGameEngine
-    from .game.neural_ai import choose_neural_action, neural_setting
 
     engine = AutomaticGameEngine(
         job['state'], _worker_ruleset(job['release_id']), version=job['version'],
@@ -121,27 +118,15 @@ def compute_decision(job):
     )
     role = job['role']
     observation = annotate_effect_codes(engine.observe(role, include_memory=True), engine.ruleset)
-    # 덱 설정에 [neural]이 켜져 있으면 신경망이 둔다. 고르지 못하면 아래 TOML 규칙 AI로 돌아간다.
-    neural = neural_setting(job['profile'])
-    if neural:
-        decision = choose_neural_action(engine, observation, role, neural, seed=job['seed'], profile=job['profile'])
-        if decision is not None:
-            return decision
     # 레디 결과표: 기본은 카드별 수치표(table). 판정을 바꾸는 카드의 칸을 엔진으로 다시 볼지는
     # LUMEN_AI_TABLE_ENGINE_CELLS(기본 끔: 대전 측정에서 승률 차이가 없고 레디당 1초가 더 듦).
     # 부하가 높으면(engine_eval=False) 엔진 칸은 늘 생략한다.
     mode = job.get('ready_eval') or 'table'
     engine_cells = job['engine_eval'] and (mode != 'table' or job.get('table_engine_cells', False))
-    evaluator = build_ready_evaluator(
-        engine, observation, role, mode=mode,
-        weights=job['weights'], profile=job['profile'], engine_cells=engine_cells,
-    )
-    # 난이도(세션에 고정, ai_difficulty): 강도가 1보다 낮으면 덜 정확하게 고르고, 어려움은 상대 반복을 읽는다.
-    knobs, ready_overrides = decision_knobs(job.get('difficulty'))
-    return choose_action(
-        observation, role, weights=job['weights'], seed=job['seed'],
-        profile=apply_profile(job['profile'], ready_overrides), ready_evaluator=evaluator,
-        value_net=load_get_bonus(job.get('value_get')), **knobs,
+    return decide_action(
+        engine, observation, role, weights=job['weights'], seed=job['seed'], profile=job['profile'],
+        difficulty=job.get('difficulty'), ready_mode=mode, engine_cells=engine_cells,
+        value_net=load_get_bonus(job.get('value_get')), busy=not job['engine_eval'],
     )
 
 

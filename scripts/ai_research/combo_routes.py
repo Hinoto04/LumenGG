@@ -3,6 +3,7 @@
     .venv\\Scripts\\python.exe scripts\\ai_research\\combo_routes.py check            # 모든 파일 검사
     .venv\\Scripts\\python.exe scripts\\ai_research\\combo_routes.py check 비올라     # 한 캐릭터만
     .venv\\Scripts\\python.exe scripts\\ai_research\\combo_routes.py template         # 없는 캐릭터 파일만 새로 만든다
+    .venv\\Scripts\\python.exe scripts\\ai_research\\combo_routes.py export           # AI가 읽는 ai_combo_routes.json을 만든다
 
 카드 정보는 대전 묶음(기본 .temp/value-net/bundle_v3.json)에서 읽는다. 이미 있는 파일은 덮어쓰지 않는다.
 형식은 docs/characters/combos/README.md.
@@ -16,9 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'LumenGG'))
 
-from battlelog.game.combo_book import COMMON_CHARACTER_ID, load_book  # noqa: E402
+from battlelog.game.combo_book import COMMON_CHARACTER_ID, load_book, option_data, source_digest  # noqa: E402
 
 COMBO_DIR = ROOT / 'docs' / 'characters' / 'combos'
+ROUTES_PATH = ROOT / 'LumenGG' / 'battlelog' / 'game' / 'ai_combo_routes.json'
 DEFAULT_BUNDLE = ROOT / '.temp' / 'value-net' / 'bundle_v3.json'
 
 TEMPLATE_HEAD = '''# {name} 콤보 루트
@@ -113,9 +115,30 @@ def check(cards, characters, names):
     return 1 if failed else 0
 
 
+def export(cards, characters):
+    """AI(``battlelog/game/ai_combo.py``)가 읽는 파일로 옮긴다. TOML을 고친 뒤에는 꼭 다시 돌린다."""
+    result = {}
+    for path in sorted(COMBO_DIR.glob('*.toml')):
+        book, errors = load_book(path, cards, characters)
+        if errors:
+            print(f'{path.stem}: 오류가 있어 내보내지 않습니다. check로 확인하세요.')
+            return 1
+        if book.combos:
+            result[str(book.character_id)] = {
+                'character': book.character, 'source': source_digest(path),
+                'combos': [{'name': combo.name, 'route': [[option_data(option) for option in step] for step in combo.route]}
+                           for combo in book.combos],
+            }
+    ordered = dict(sorted(result.items(), key=lambda item: int(item[0])))
+    text = json.dumps({'characters': ordered}, ensure_ascii=False, indent=1) + '\n'
+    ROUTES_PATH.write_text(text, encoding='utf-8', newline='\n')
+    print(f'{ROUTES_PATH.name}: 캐릭터 {len(ordered)}명, 콤보 {sum(len(item["combos"]) for item in ordered.values())}개')
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=('check', 'template'))
+    parser.add_argument('command', choices=('check', 'template', 'export'))
     parser.add_argument('names', nargs='*', help='캐릭터 이름(check에서 범위를 좁힐 때)')
     parser.add_argument('--bundle', default=str(DEFAULT_BUNDLE), help='카드 정보를 읽을 대전 묶음 JSON')
     args = parser.parse_args()
@@ -125,6 +148,8 @@ def main():
     if args.command == 'template':
         make_templates(cards, characters)
         return 0
+    if args.command == 'export':
+        return export(cards, characters)
     return check(cards, characters, args.names)
 
 

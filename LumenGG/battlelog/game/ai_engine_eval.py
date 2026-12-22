@@ -91,28 +91,40 @@ class EngineReadyEvaluator:
         engine.engine_state['ready_cards'][side] = hypothesis_id
         return True
 
+    def _copy(self):
+        return AutomaticGameEngine(
+            fast_deepcopy(self.state), self.ruleset, version=self.version,
+            now=self.now, events=[], seed='ready-eval',
+        )
+
+    def _ready_both(self, engine, my_id, rival_id):
+        role, rival = self.role, _opponent(self.role)
+        already = (engine.engine_state.get('ready_cards') or {}).get(rival)
+        if already and already != rival_id and not self._swap_ready(engine, rival, already, rival_id):
+            return False
+        pending = [(role, my_id)] + ([] if already else [(rival, rival_id)])
+        # 먼저 레디해야 하는 쪽(예: 서드아이)이 있으면 가능한 쪽부터 낸다.
+        for _attempt in range(2):
+            for side, instance_id in list(pending):
+                if self._ready(engine, side, instance_id):
+                    pending.remove((side, instance_id))
+        return not pending
+
+    def ready_position(self, my_id, rival_id):
+        """두 카드를 레디한 엔진 사본(``ai_combo.ComboPotential``이 이어서 둔다). 레디할 수 없으면 ``None``."""
+        engine = self._copy()
+        return engine if self._ready_both(engine, my_id, rival_id) else None
+
     def _simulate(self, my_id, rival_id):
         from .ai import choose_action  # 순환 import 방지
 
         self.simulations += 1
         role, rival = self.role, _opponent(self.role)
-        engine = AutomaticGameEngine(
-            fast_deepcopy(self.state), self.ruleset, version=self.version,
-            now=self.now, events=[], seed='ready-eval',
-        )
+        engine = self._copy()
         before = _snapshot(engine, role)
         turn = engine.state.get('turn')
         try:
-            already = (engine.engine_state.get('ready_cards') or {}).get(rival)
-            if already and already != rival_id and not self._swap_ready(engine, rival, already, rival_id):
-                return None
-            pending = [(role, my_id)] + ([] if already else [(rival, rival_id)])
-            # 먼저 레디해야 하는 쪽(예: 서드아이)이 있으면 가능한 쪽부터 낸다.
-            for _attempt in range(2):
-                for side, instance_id in list(pending):
-                    if self._ready(engine, side, instance_id):
-                        pending.remove((side, instance_id))
-            if pending:
+            if not self._ready_both(engine, my_id, rival_id):
                 return None
             for step in range(self.max_steps):
                 if (

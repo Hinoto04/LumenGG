@@ -6,8 +6,10 @@
 
 - 쉬움: 강도 0.4
 - 보통: 강도 1.0 (지금 AI)
-- 어려움: 강도 1.0 + 상대(사람)가 최근 거듭 낸 카드 읽기(``ready.repetition``). AI끼리는 오히려 손해였지만
-  (ai_profile.DEFAULT_REPETITION), 사람은 같은 카드를 거듭 낸다(사람끼리 직전 카드 반복 15%).
+- 어려움: 낼 수 있는 가장 센 구성. 신경망 정책이 두고 콤보·캐치는 콤보 계획기가 정한다(``POWER``). 신경망을 쓰지
+  못하는 덱·서버에서는 규칙 AI가 강도 1.0 + 상대(사람)가 최근 거듭 낸 카드 읽기(``ready.repetition``)로 둔다.
+  거듭 낸 카드 읽기는 AI끼리는 오히려 손해였지만(ai_profile.DEFAULT_REPETITION), 사람은 같은 카드를 거듭 낸다
+  (사람끼리 직전 카드 반복 15%).
 - 자동: 그 플레이어가 최근 AI를 상대한 전적으로 강도를 정한다(``auto_difficulty``). 잘 이기는 사람에게는 어려움,
   자주 지는 사람에게는 강도를 낮춘다. 전적이 없으면 보통.
 """
@@ -94,6 +96,25 @@ def decision_knobs(difficulty):
             kwargs['ready_strategy'] = 'policy'
     ready = {'repetition': HARD_REPETITION} if difficulty.get('level') == HARD else {}
     return kwargs, ready
+
+
+# 탐색 없는 신경망 정책. 탐색을 켠 쪽보다 빠르고, 규칙 AI 상대로는 더 셌다.
+HARD_NEURAL = {'enabled': True, 'model': 'gen21', 'search': False}
+
+# 단계별 추가 판단(``ai_player``). 난이도가 없는 대전(예전 세션, AI 도구)은 보통과 같다.
+# 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 ``[neural] enabled = false``를 적으면 그 덱은 어려움에서도
+# 규칙 AI가 둔다. ``combo_potential``은 효과를 재지 못해 어디서도 켜지 않는다.
+POWER = {
+    EASY: {'combo_plan': False, 'combo_potential': False, 'neural': None, 'neural_combo': None},
+    NORMAL: {'combo_plan': True, 'combo_potential': False, 'neural': None, 'neural_combo': None},
+    HARD: {'combo_plan': True, 'combo_potential': False, 'neural': HARD_NEURAL, 'neural_combo': None},
+}
+
+
+def power_options(difficulty, observation=None, role=None):
+    """콤보 계획·콤보 기대 데미지·신경망을 쓸지. ``difficulty['options']``로 덮어쓸 수 있다(대전 비교용)."""
+    difficulty = difficulty if isinstance(difficulty, dict) else {}
+    return {**POWER.get(difficulty.get('level'), POWER[NORMAL]), **(difficulty.get('options') or {})}
 
 
 def apply_profile(profile, ready_overrides):

@@ -195,8 +195,11 @@ class TableReadyEvaluator:
     judgment; ``ai_matrix`` calls it only for columns left after pruning.
     """
 
-    def __init__(self, observation, role, *, table=None, rates=None, refiner=None, drift_limit=DRIFT_LIMIT):
+    def __init__(self, observation, role, *, table=None, rates=None, refiner=None, drift_limit=DRIFT_LIMIT,
+                 potential=None):
         self.observation = observation
+        # potential(카드, 상대 카드, 판정) → 내 콤보의 실제 데미지(ai_combo.ComboPotential). 없으면 수치표 평균.
+        self.potential = potential
         self.role = role
         self.table = table or default_table()
         self.rates = {**DEFAULT_RATES, **(rates or {})}
@@ -307,6 +310,10 @@ class TableReadyEvaluator:
         mine_gain = self.table.gain(mine, mine_result)
         theirs_gain = self.table.gain(rival_card, theirs_result)
         mine_gain, theirs_gain = self._with_catch(mine, rival_card, mine_result, theirs_result, mine_gain, theirs_gain)
+        if self.potential is not None and _judgment_combo(mine, mine_result):
+            damage = self.potential(mine, rival_card, mine_result)
+            if damage is not None:
+                mine_gain = {**mine_gain, 'damage': float(damage)}
         value = sum(self.rates[key] * (mine_gain[key] - theirs_gain[key]) for key in RESOURCES)
         if self.rival_hp > 0 and mine_gain['damage'] >= self.rival_hp:
             value += WIN_VALUE
@@ -574,6 +581,7 @@ READY_EVAL_MODES = ('table', 'engine', 'base')
 
 def build_ready_evaluator(
     engine, observation, role, *, mode='table', weights=None, profile=None, engine_cells=True, value_net=None,
+    combo_potential=False,
 ):
     """Ready-matrix evaluator for one decision, or ``None`` (printed stats only).
 
@@ -591,12 +599,22 @@ def build_ready_evaluator(
         return EngineReadyEvaluator(engine, role, weights=weights) if engine_cells else None
     table, rates = table_for_profile(profile)
     refiner = EngineReadyEvaluator(engine, role, weights=weights) if engine_cells else None
+    potential = None
+    if combo_potential:
+        if combo_potential == 'engine':
+            from .ai_combo import ComboPotential
+
+            potential = ComboPotential(engine, role, weights=weights)
+        else:
+            from .ai_combo_estimate import HandCombo
+
+            potential = HandCombo(engine, role)
     if value_net and float(value_net.get('scale') or 0):
         # value_net: {'path': value_net.json, 'scale': 10} (ai_value). 실험용, 운영 기본값은 끔.
         from .ai_value import load_value_net
 
         return ValueNetReadyEvaluator(
             observation, role, net=load_value_net(str(value_net['path'])), scale=float(value_net.get('scale', 10.0)),
-            table=table, rates=rates, refiner=refiner,
+            table=table, rates=rates, refiner=refiner, potential=potential,
         )
-    return TableReadyEvaluator(observation, role, table=table, rates=rates, refiner=refiner)
+    return TableReadyEvaluator(observation, role, table=table, rates=rates, refiner=refiner, potential=potential)
