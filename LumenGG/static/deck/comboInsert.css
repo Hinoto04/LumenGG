@@ -1,0 +1,95 @@
+/* 덱 설명에 콤보 루트 넣기(comboInsert.js) */
+.combo-insert-dialog {
+    width: min(640px, calc(100vw - 24px));
+    max-height: min(80vh, 720px);
+    padding: 16px;
+    border: 1px solid var(--v2-line);
+    border-radius: 10px;
+    color: var(--v2-text);
+    background: var(--v2-surface);
+}
+
+.combo-insert-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.combo-insert-dialog::backdrop {
+    background: rgba(0, 0, 0, .6);
+}
+
+.combo-insert-head,
+.combo-insert-filters,
+.combo-insert-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+
+.combo-insert-head {
+    justify-content: space-between;
+}
+
+.combo-insert-filters input[type="search"] {
+    flex: 1 1 180px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--v2-line);
+    border-radius: 6px;
+    color: inherit;
+    background: var(--v2-surface-2);
+}
+
+.combo-insert-dialog label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+}
+
+.combo-insert-dialog input[type="checkbox"] {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--v2-accent);
+}
+
+.combo-insert-list {
+    display: grid;
+    gap: 6px;
+    min-height: 60px;
+    overflow-y: auto;
+}
+
+.combo-insert-dialog .combo-insert-row {
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid var(--v2-line);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.combo-insert-row:has(input:checked) {
+    border-color: var(--v2-accent);
+}
+
+.combo-insert-row span {
+    display: grid;
+    min-width: 0;
+}
+
+.combo-insert-row small,
+.combo-insert-status {
+    color: var(--v2-muted);
+}
+
+.combo-insert-status {
+    margin: 0;
+}
+
+.combo-insert-status:empty {
+    display: none;
+}

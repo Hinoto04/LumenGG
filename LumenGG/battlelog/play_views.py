@@ -645,7 +645,7 @@ def _combo_route_queryset(user):
 
 def play_combo_routes(req):
     """GET: 공개 루트와 내 루트(``?character=``, ``?mine=1``, ``?q=``). POST: 새 루트 저장(로그인)."""
-    from .combo_research import ComboRouteError, clean_submission, route_row
+    from .combo_research import ComboRouteError, clean_submission, route_damages, route_row
     from .models import ComboResearchRoute
 
     if req.method == 'POST':
@@ -675,10 +675,28 @@ def play_combo_routes(req):
         from django.db.models import Q
 
         routes = routes.filter(Q(name__icontains=query) | Q(note__icontains=query) | Q(character_name__icontains=query))
+    routes = list(routes[:100])
+    damages = route_damages(routes)
     return JsonResponse({
-        'routes': [route_row(route, req.user) for route in routes[:100]],
+        'routes': [route_row(route, req.user, damages) for route in routes],
         'login_required': not req.user.is_authenticated,
     })
+
+
+def play_combo_export(req):
+    """GET: 볼 수 있는 루트를 글로. ``?ids=3,1``(적은 순서), ``images·conditions·effects·note=0``이면 뺀다."""
+    from .combo_export import MAX_EXPORT_ROUTES, OPTIONS, export_routes
+
+    if req.method != 'GET':
+        return JsonResponse({'ok': False, 'error': 'GET만 됩니다.'}, status=405)
+    ids = [int(item) for item in str(req.GET.get('ids') or '')[:400].split(',') if item.isascii() and item.isdigit()]
+    ids = list(dict.fromkeys(ids))[:MAX_EXPORT_ROUTES]
+    found = _combo_route_queryset(req.user).in_bulk([pk for pk in ids if pk < 2 ** 31])
+    routes = [found[pk] for pk in ids if pk in found]
+    if not routes:
+        return JsonResponse({'ok': False, 'error': '내보낼 콤보 루트가 없습니다.'}, status=404)
+    options = {key: req.GET.get(key) != '0' for key in OPTIONS}
+    return JsonResponse({'ok': True, 'count': len(routes), **export_routes(routes, options)})
 
 
 def play_combo_route(req, route_id):

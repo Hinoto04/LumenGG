@@ -7,6 +7,7 @@
   카드(시동기, 캐치한 카드)와 콤보로 쓴 카드를 순서대로 담는다. 캐치 뒤 콤보로 들어간 경우 캐치도 루트다.
 - 단계마다 쓴 속도(효과로 고른 속도면 ``speed_chosen``), 발동한 효과, 효과에서 고른 선택지를 붙인다.
   루트 카드가 아닌 카드(루멘 존·특성 등)의 효과는 ``effect`` 단계로 끼운다.
+- 데미지(``damage``)는 시동기까지 더한 합계다: 그 판정에서 상대가 받은 데미지 전부. 시동기 단계에는 판정 데미지를 적는다.
 - 조건: 콤보를 연 판정 때(시동기·판정 효과가 처리되기 전)의 HP·FP·카운터·토큰·상태, 시동기,
   루트 카드와 효과를 낸 카드가 그때 있던 영역. 판정 때 상태가 없으면 콤보 시작 때 상태를 쓴다.
 - 카드 조건은 카드 이름(``match: 'name'``) 또는 카드 조건(``match: 'rule'``: 속도 범위·판정 위치·
@@ -200,6 +201,9 @@ class _Battle:
         self.judged_snapshot = {}
         self.catch_steps = {'p1': [], 'p2': []}
         self.pending_effects = {'p1': [], 'p2': []}
+        # 콤보가 시작되기 전에 상대에게 준 데미지: 판정(시동기)과 전부(효과 포함)
+        self.hit_damage = {'p1': 0, 'p2': 0}
+        self.dealt_damage = {'p1': 0, 'p2': 0}
 
 
 def extract_combo_drafts(document, *, character_names=None):
@@ -252,6 +256,11 @@ def extract_combo_drafts(document, *, character_names=None):
                 if draft:
                     drafts.append(draft)
                 combo = None
+        elif kind == 'damage_dealt' and payload.get('target') in ('p1', 'p2'):
+            side, amount = _other(payload['target']), _amount(payload)
+            battle.dealt_damage[side] += amount
+            if payload.get('source') == 'battle':
+                battle.hit_damage[side] += amount
         elif kind == 'effect_resolved' and actor in ('p1', 'p2'):
             # 콤보 전(판정·캐치)의 효과와 선택: 콤보가 열리면 그 단계에 붙인다.
             battle.pending_effects[actor].append(('effect', _effect(payload)))
@@ -267,6 +276,13 @@ def extract_combo_drafts(document, *, character_names=None):
     for number, draft in enumerate(drafts, start=1):
         draft['number'] = number
     return drafts
+
+
+def _amount(payload):
+    try:
+        return int(payload.get('amount') or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _effect(payload):
@@ -307,6 +323,7 @@ def _start_combo(side, snapshot, battle, index):
         if instance_id == starter_id:
             step = _step('starter', instance_id, index)
             step['speed'] = battle.speeds.get(side)
+            step['damage'] = battle.hit_damage[side]
         else:
             step = catch_by_id.get(instance_id) or _step('catch', instance_id, index)
         route.append(step)
@@ -318,7 +335,7 @@ def _start_combo(side, snapshot, battle, index):
         'side': side,
         'snapshots': [battle.judged_snapshot.get(side), battle.catch_snapshot.get(side), snapshot],
         'route': route, 'starter': route[0] if route and route[0]['kind'] == 'starter' else None,
-        'effect_cards': [], 'pending_speed': {}, 'damage': 0,
+        'effect_cards': [], 'pending_speed': {}, 'damage': battle.dealt_damage[side],
     }
     last, waiting = None, []
     for kind, item in battle.pending_effects.get(side) or []:
@@ -383,10 +400,7 @@ def _record_combo_event(combo, kind, payload, index, last_step):
         if choice:
             last_step[side]['choices'].append(choice)
     elif kind == 'damage_dealt' and payload.get('target') == _other(side):
-        try:
-            combo['damage'] += int(payload.get('amount') or 0)
-        except (TypeError, ValueError):
-            pass
+        combo['damage'] += _amount(payload)
 
 
 def _finish_combo(combo, battle, index, players, character_names):
@@ -607,7 +621,27 @@ def clean_submission(body):
     }
 
 
-def route_row(route, user=None):
+def route_damages(routes):
+    """루트 id → (시동기를 포함한 데미지, 어림값인지).
+
+    예전에 저장한 루트는 콤보 데미지만 있고 시동기 단계에 데미지가 없다. 그때의 판정 데미지는 알 수 없으므로
+    시동기 카드에 적힌 데미지를 더하고 어림값으로 표시한다.
+    """
+    from card.models import Card
+
+    missing = {}
+    for route in routes:
+        starter = next((step for step in route.route or [] if step.get('kind') == 'starter'), None)
+        if starter and starter.get('damage') is None:
+            missing[route.id] = starter.get('code')
+    printed = dict(Card.objects.filter(code__in=set(missing.values())).values_list('code', 'damage')) if missing else {}
+    return {
+        route.id: (route.damage + (printed.get(missing.get(route.id)) or 0), route.id in missing) for route in routes
+    }
+
+
+def route_row(route, user=None, damages=None):
+    damage, estimated = (damages or route_damages([route]))[route.id]
     owner = bool(user and getattr(user, 'is_authenticated', False) and route.author_id == user.id)
     return {
         'id': route.id,
@@ -616,7 +650,8 @@ def route_row(route, user=None):
         'character': {'id': route.character_id, 'name': route.character_name},
         'route': copy.deepcopy(route.route),
         'conditions': copy.deepcopy(route.conditions),
-        'damage': route.damage,
+        'damage': damage,
+        'damage_estimated': estimated,
         'visibility': 'public' if route.is_public else 'private',
         'author': getattr(route.author, 'username', '') if route.author_id else '',
         'release_version': route.release_version,

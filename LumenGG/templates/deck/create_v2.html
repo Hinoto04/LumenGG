@@ -46,6 +46,7 @@
     </div>
     <div class="v2-admin-actions">
         <button class="v2-button" id="DescToggleBtn" onclick="ToggleDesc();" type="button">{% tr "덱 설명 열기" %}</button>
+        <button class="v2-button" type="button" data-combo-insert>{% tr "콤보 루트 넣기" %}</button>
     </div>
     <div id="DescriptionInput" class="v2-deck-description-input is-hidden">
         {{ form.description }}
@@ -155,4 +156,5 @@
 </script>
 <script src="{% static "v2/deck-builder.js" %}?v=20261111-keep-neutral"></script>
 <script src="{% static "deck/deckCardLink.js" %}?v=20260601-summernote-guard"></script>
+{% include "deck/_combo_insert.html" %}
 {% endblock content %}

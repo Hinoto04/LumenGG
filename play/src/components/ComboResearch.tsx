@@ -7,6 +7,7 @@ import { postJson } from "../net/http";
 import { currentTarget } from "../net/live";
 import type { ZoneName } from "../protocol";
 import { t } from "../i18n";
+import { ComboExport } from "./ComboExport";
 
 /**
  * 콤보 루트 연구(battlelog/combo_research.py).
@@ -124,7 +125,10 @@ export interface SavedComboRoute {
   character: { id: number; name: string };
   route: RouteStep[];
   conditions: ComboConditions;
+  /** 시동기를 포함한 데미지 */
   damage: number;
+  /** 예전에 저장한 루트: 시동기 데미지를 몰라 카드에 적힌 값을 더했다 */
+  damage_estimated?: boolean;
   visibility: "public" | "private";
   author: string;
   release_version: string;
@@ -188,6 +192,10 @@ function FilterChip({
       {label}
     </label>
   );
+}
+
+function routeDamage(route: SavedComboRoute): string {
+  return t("데미지 {n}", { n: route.damage_estimated ? t("약 {n}", { n: route.damage }) : route.damage });
 }
 
 const STEP_LABELS: Record<StepKind, string> = {
@@ -644,18 +652,23 @@ function ComboEditor({
   onSave,
   onCancel,
   onDelete,
+  onExport,
 }: {
   heading: string;
   character: { id: number; name: string };
-  damage: number;
+  /** 시동기를 포함한 데미지 글 */
+  damage: string;
   initial: EditorValue;
   saving: boolean;
   error: string | null;
   onSave: (value: EditorValue) => void;
   onCancel: () => void;
   onDelete?: () => void;
+  /** 저장한 루트를 글로 내보낸다. 고치는 중이면 저장 전 내용이라 막는다. */
+  onExport?: () => void;
 }) {
-  const [value, setValue] = useState<EditorValue>(() => clone(initial));
+  const [opened] = useState<EditorValue>(() => clone(initial));
+  const [value, setValue] = useState<EditorValue>(opened);
   return (
     <div className="combo-editor">
       <div className="combo-editor-head">
@@ -664,8 +677,13 @@ function ComboEditor({
         </button>
         <h3>{heading}</h3>
         <span className="muted">
-          {character.name} · {t("데미지 {n}", { n: damage })}
+          {character.name} · {damage}
         </span>
+        {onExport && (
+          <button type="button" className="btn-ghost combo-export-open" disabled={value !== opened} onClick={onExport}>
+            {t("글로 내보내기")}
+          </button>
+        )}
       </div>
       <div className="combo-editor-body">
         <div className="combo-editor-col">
@@ -735,16 +753,21 @@ function ComboEditor({
 // ---------------------------------------------------------------------------
 // 저장한 루트 목록(로비 훈련장 탭, 훈련장 시트)
 
-function RouteCard({ route, onOpen }: { route: SavedComboRoute; onOpen: () => void }) {
+function RouteCard({ route, picked, onOpen }: { route: SavedComboRoute; picked?: boolean; onOpen: () => void }) {
   return (
     <li>
-      <button type="button" className="combo-route-card" onClick={onOpen}>
+      <button
+        type="button"
+        className={picked ? "combo-route-card is-picked" : "combo-route-card"}
+        aria-pressed={picked}
+        onClick={onOpen}
+      >
         <span className="combo-route-card-title">
           <strong>{route.name}</strong>
           {route.visibility === "private" && <span className="combo-badge">{t("비공개")}</span>}
         </span>
         <span className="muted">
-          {route.character.name} · {t("데미지 {n}", { n: route.damage })} · {route.author}
+          {route.character.name} · {routeDamage(route)} · {route.author}
         </span>
         <span className="combo-route-line">
           {route.route
@@ -766,6 +789,9 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  /** 글로 내보낼 루트를 고르는 중이면 고른 순서대로. null이면 고르는 중이 아니다 */
+  const [picked, setPicked] = useState<number[] | null>(null);
+  const [exporting, setExporting] = useState<number[] | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -790,6 +816,10 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
     for (const route of routes ?? []) seen.set(route.character.id, route.character.name);
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [routes]);
+
+  if (exporting) {
+    return <ComboExport ids={exporting} onClose={() => setExporting(null)} />;
+  }
 
   if (open) {
     const route = open;
@@ -818,8 +848,11 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
             </button>
             <h3>{route.name}</h3>
             <span className="muted">
-              {route.character.name} · {t("데미지 {n}", { n: route.damage })} · {route.author}
+              {route.character.name} · {routeDamage(route)} · {route.author}
             </span>
+            <button type="button" className="btn-ghost combo-export-open" onClick={() => setExporting([route.id])}>
+              {t("글로 내보내기")}
+            </button>
           </div>
           <div className="combo-editor-body">
             <div className="combo-editor-col">
@@ -844,7 +877,7 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
       <ComboEditor
         heading={route.name}
         character={route.character}
-        damage={route.damage}
+        damage={routeDamage(route)}
         initial={{
           name: route.name,
           note: route.note,
@@ -855,6 +888,7 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
         saving={saving}
         error={error}
         onCancel={() => setOpen(null)}
+        onExport={() => setExporting([route.id])}
         onSave={(value) => send({ ...value })}
         onDelete={() => {
           if (window.confirm(t("이 콤보 루트를 지울까요? 되돌릴 수 없습니다."))) void send({ delete: true });
@@ -886,6 +920,14 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
           <input type="checkbox" checked={mine} disabled={loginRequired} onChange={(event) => setMine(event.target.checked)} />
           {t("내 루트만")}
         </label>
+        <button type="button" className="btn-ghost" onClick={() => setPicked(picked ? null : [])}>
+          {picked ? t("고르기 취소") : t("여러 개 내보내기")}
+        </button>
+        {picked && (
+          <button type="button" className="btn-primary" disabled={!picked.length} onClick={() => setExporting(picked)}>
+            {t("{n}개 내보내기", { n: picked.length })}
+          </button>
+        )}
       </div>
       {routes == null ? (
         <p className="muted">{t("불러오는 중…")}</p>
@@ -894,7 +936,16 @@ export function ComboLibrary({ characterIds, loginRequired = false }: { characte
       ) : (
         <ul className="combo-route-list">
           {shown.map((route) => (
-            <RouteCard key={route.id} route={route} onOpen={() => setOpen(route)} />
+            <RouteCard
+              key={route.id}
+              route={route}
+              picked={picked?.includes(route.id)}
+              onOpen={() => {
+                if (!picked) setOpen(route);
+                else if (picked.includes(route.id)) setPicked(picked.filter((id) => id !== route.id));
+                else if (picked.length < 20) setPicked([...picked, route.id]);
+              }}
+            />
           ))}
         </ul>
       )}
@@ -999,7 +1050,7 @@ export function ComboResearchSheet({ open, onClose, characterIds }: { open: bool
                 key={editing.number}
                 heading={t("새 콤보 루트")}
                 character={editing.character}
-                damage={editing.damage}
+                damage={t("데미지 {n}", { n: editing.damage })}
                 initial={{
                   name: editing.title,
                   note: "",

@@ -54,6 +54,7 @@
                     <span>{% tr "덱 설명" %}</span>
                     {{ form.description }}
                 </label>
+                <button class="v2-button" type="button" data-combo-insert>{% tr "콤보 루트 넣기" %}</button>
                 {% include "deck/_extensions.html" %}
             </form>
         </section>
@@ -138,4 +139,5 @@
 </script>
 <script src="{% static "v2/deck-builder-mobile.js" %}?v=20261111-keep-neutral"></script>
 <script src="{% static "deck/deckCardLink.js" %}?v=20260601-summernote-guard"></script>
+{% include "deck/_combo_insert.html" %}
 {% endblock content %}

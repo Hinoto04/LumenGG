@@ -36,6 +36,7 @@ urlpatterns = [
     path('play/api/quick/status/', play_views.play_quick_status, name='playQuickStatus'),
     path('play/api/watch/random/', play_views.play_watch_random, name='playWatchRandom'),
     path('play/api/combo-routes/', play_views.play_combo_routes, name='playComboRoutes'),
+    path('play/api/combo-routes/export/', play_views.play_combo_export, name='playComboExport'),
     path('play/api/combo-routes/<int:route_id>/', play_views.play_combo_route, name='playComboRoute'),
     path('play/api/combo-research/<str:view_token>/drafts/', play_views.play_combo_drafts, name='playComboDrafts'),
     path('party/', party_views.party_home, name='partyHome'),

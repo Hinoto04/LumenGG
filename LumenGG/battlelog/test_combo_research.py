@@ -6,6 +6,10 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
+from card.models import Card, Character
+from common.models import SiteSettings
+
+from .combo_export import condition_lines
 from .combo_research import ComboRouteError, clean_conditions, clean_submission, extract_combo_drafts
 from .game.engine import AutomaticGameEngine
 from .models import ComboResearchRoute
@@ -68,6 +72,9 @@ def research_document():
               selected_options=[{'id': '6', 'label': '6속도'}]),
         event('e4', 'effect_resolved', 'p2', card_instance_id='b1', card_code='ST1-011', card_label='스탠딩 가드',
               ability_id='x', effect_label='상대 효과'),
+        event('e4a', 'damage_dealt', 'p1', target='p2', amount=500, source='battle'),
+        event('e4b', 'damage_dealt', 'p1', target='p2', amount=100, source='effect'),
+        event('e4c', 'damage_dealt', 'p2', target='p1', amount=50, source='effect'),
         event('e5', 'catch_started', 'p1', owner='p1'),
         event('e6', 'card_moved', 'p1', card_instance_id='a2', from_zone='hand', to_zone='battle', to_player='p1',
               reason='catch', card_code='ST6-008', card_label='레그 돌'),
@@ -106,8 +113,10 @@ class ExtractDraftTests(SimpleTestCase):
         self.assertEqual(len(drafts), 1)
         draft = drafts[0]
         self.assertEqual(draft['character'], {'id': 7, 'name': '비올라'})
-        self.assertEqual(draft['damage'], 1000)
+        # 시동기 500 + 시동기 효과 100 + 콤보 400·600(내가 받은 데미지는 빼고)
+        self.assertEqual(draft['damage'], 1600)
         route = draft['route']
+        self.assertEqual([step['damage'] for step in route], [500, None, 400, None, 600])
         self.assertEqual(
             [(step['kind'], step['name'], step['speed'], step['speed_chosen']) for step in route],
             [
@@ -277,7 +286,7 @@ class CleanSubmissionTests(SimpleTestCase):
             clean_submission(self.body(route=[r for r in self.body()['route'] if r['kind'] != 'combo']))
 
 
-class ComboRouteAPITests(TestCase):
+class ComboRouteTestCase(TestCase):
     def setUp(self):
         users = get_user_model().objects
         self.author = users.create_user('author', password='x')
@@ -292,6 +301,8 @@ class ComboRouteAPITests(TestCase):
         body = {'name': '은연 콤보', 'note': '비고', 'visibility': 'public', 'release_version': 'r1', **draft, **changes}
         return self.post(reverse('battlelog:playComboRoutes'), body)
 
+
+class ComboRouteAPITests(ComboRouteTestCase):
     def test_save_needs_login_and_lists_public_and_own(self):
         self.assertEqual(self.save().status_code, 401)
         self.client.force_login(self.author)
@@ -300,7 +311,7 @@ class ComboRouteAPITests(TestCase):
         self.assertTrue(response.json()['route']['can_edit'])
         self.save(name='비공개', visibility='private')
         route = ComboResearchRoute.objects.get(name='은연 콤보')
-        self.assertEqual((route.character_id, route.release_version, route.damage), (7, 'r1', 1000))
+        self.assertEqual((route.character_id, route.release_version, route.damage), (7, 'r1', 1600))
 
         mine = self.client.get(reverse('battlelog:playComboRoutes'), {'mine': '1'}).json()['routes']
         self.assertEqual({row['name'] for row in mine}, {'은연 콤보', '비공개'})
@@ -359,6 +370,101 @@ class ComboRouteAPITests(TestCase):
         data = self.post(url, {'seat': 'p2', 'seat_token': 'b'}).json()
         self.assertEqual([draft['number'] for draft in data['drafts']], [1])
         self.assertEqual(data['drafts'][0]['side'], 'p1')
+
+
+class ComboExportTests(ComboRouteTestCase):
+    """글로 내보내기(combo_export.py)."""
+
+    def export(self, *routes, **options):
+        ids = ','.join(str(route.id) for route in routes)
+        return self.client.get(reverse('battlelog:playComboExport'), {'ids': ids, **options})
+
+    def make(self, **changes):
+        self.client.force_login(self.author)
+        response = self.save(**changes)
+        self.assertEqual(response.status_code, 201, response.content)
+        return ComboResearchRoute.objects.get(pk=response.json()['route']['id'])
+
+    def test_user_text_is_escaped(self):
+        draft = extract_combo_drafts(research_document())[0]
+        draft['route'][0]['name'] = '<img src=x onerror=alert(1)>'
+        draft['conditions']['cards'][0]['name'] = '<b>카드</b>'
+        route = self.make(**draft, name='<script>alert(1)</script>', note='첫 줄\n<i>둘째</i>')
+        data = self.export(route).json()
+        for raw in ('<script', '<img src=x', '<b>카드', '<i>'):
+            self.assertNotIn(raw, data['html'])
+        self.assertIn('첫 줄<br>&lt;i&gt;둘째&lt;/i&gt;', data['html'])
+        self.assertIn('<script>alert(1)</script>', data['text'])
+
+    def test_only_narrowed_conditions_are_written(self):
+        conditions = extract_combo_drafts(research_document())[0]['conditions']
+        conditions['fp'].update(min=2)
+        conditions['hp'].update(max=3000)
+        conditions['counters'][0].update(min=1, max=3)
+        conditions['counters'][1]['enabled'] = False
+        for state in conditions['states']:
+            state['require'] = 'any'
+        conditions['states'][0]['require'] = 'off'
+        for item in conditions['cards'][1:]:
+            item['enabled'] = False
+        conditions['cards'][0]['zones'] = ['hand', 'list']
+        lines = condition_lines(clean_conditions(conditions))
+        self.assertEqual(lines, [
+            '내 체력 3000 이하', 'FP 2 이상', f"손패·리스트에 「{conditions['cards'][0]['name']}」",
+            f"{conditions['counters'][0]['label']} 1 이상", f"{conditions['states'][0]['label']} 꺼짐",
+        ])
+
+    def test_options_order_and_visibility(self):
+        first, hidden = self.make(name='첫째'), self.make(name='숨김', visibility='private')
+        text = self.export(hidden, first).json()['text']
+        self.assertLess(text.index('숨김'), text.index('첫째'))
+        self.assertIn('비고', text)
+        self.assertIn('콤보 시작 조건', text)
+        bare = self.export(first, note='0', conditions='0', effects='0').json()
+        for heading in ('비고', '콤보 시작 조건', '효과와 선택'):
+            self.assertNotIn(heading, bare['text'])
+            self.assertNotIn(heading, bare['html'])
+        self.client.force_login(self.other)
+        self.assertEqual(self.export(hidden, first).json()['count'], 1)
+        self.assertEqual(self.export(hidden).status_code, 404)
+        self.assertEqual(self.client.get(reverse('battlelog:playComboExport'), {'ids': 'x,9²'}).status_code, 404)
+
+    def test_cards_link_and_show_images(self):
+        character = Character.objects.create(name='A', description='', group='', datas={})
+        step = extract_combo_drafts(research_document())[0]['route'][0]
+        item = Card.objects.create(name=step['name'], code=step['code'], character=character, img_mid='https://images.hinoto.kr/a.webp')
+        route = self.make()
+        html = self.export(route).json()['html']
+        self.assertIn(f'href="https://lumen.hinoto.kr/detail/{item.id}/"', html)
+        self.assertIn('src="https://images.hinoto.kr/a.webp"', html)
+        self.assertNotIn('<img', self.export(route, images='0').json()['html'])
+
+
+    def test_old_routes_add_the_printed_starter_damage(self):
+        """시동기 데미지를 적기 전에 저장한 루트는 카드에 적힌 데미지를 더한 어림값이다."""
+        route = self.make()
+        self.assertIn('데미지 1600 ', self.export(route).json()['text'])
+        route.route[0]['damage'] = None
+        route.damage = 1000
+        route.save()
+        character = Character.objects.create(name='A', description='', group='', datas={})
+        Card.objects.create(name='배드 캐쳐', code=route.route[0]['code'], character=character, damage=300)
+        self.assertIn('데미지 약 1300 ', self.export(route).json()['text'])
+        row = self.client.get(reverse('battlelog:playComboRoutes')).json()['routes'][0]
+        self.assertEqual((row['damage'], row['damage_estimated']), (1300, True))
+        # 고쳐 저장해도 어림값이 저장값에 더해지지 않는다.
+        url = reverse('battlelog:playComboRoute', args=[route.id])
+        self.assertEqual(self.post(url, {'name': '새 이름'}).json()['route']['damage'], 1300)
+        route.refresh_from_db()
+        self.assertEqual(route.damage, 1000)
+
+    def test_deck_editors_offer_the_picker(self):
+        SiteSettings.objects.create(name='갯수예외처리카드', setting={})
+        self.client.force_login(self.author)
+        for agent in ('Desktop', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile'):
+            response = self.client.get(reverse('deck:create'), HTTP_USER_AGENT=agent, follow=True)
+            self.assertContains(response, 'data-combo-insert')
+            self.assertContains(response, reverse('battlelog:playComboExport'))
 
 
 class CardRuleTests(SimpleTestCase):

@@ -1,0 +1,31 @@
+{% load static %}
+{% load language_tags %}
+<link rel="stylesheet" href="{% static "deck/comboInsert.css" %}?v=20261222">
+<dialog class="combo-insert-dialog" id="comboInsertDialog" aria-labelledby="comboInsertTitle"
+    data-routes-url="{% url "battlelog:playComboRoutes" %}"
+    data-export-url="{% url "battlelog:playComboExport" %}"
+    data-damage="{% tr "데미지" %}"
+    data-about="{% tr "약 " %}"
+    data-private="{% tr "비공개" %}"
+    data-loading="{% tr "불러오는 중..." %}"
+    data-empty="{% tr "이 캐릭터의 콤보 루트가 없습니다. 시뮬레이터 훈련장의 콤보 연구에서 저장할 수 있습니다." %}"
+    data-failed="{% tr "콤보 루트를 불러오지 못했습니다." %}">
+    <div class="combo-insert-head">
+        <strong id="comboInsertTitle">{% tr "콤보 루트 넣기" %}</strong>
+        <button class="v2-button" type="button" data-combo-close>{% tr "닫기" %}</button>
+    </div>
+    <div class="combo-insert-filters">
+        <input type="search" data-combo-search placeholder="{% tr "이름·비고 검색" %}" aria-label="{% tr "이름·비고 검색" %}">
+        <label><input type="checkbox" data-combo-mine> {% tr "내 루트만" %}</label>
+    </div>
+    <p class="combo-insert-status" data-combo-status role="status"></p>
+    <div class="combo-insert-list" data-combo-list></div>
+    <div class="combo-insert-options">
+        <label><input type="checkbox" data-combo-option="images" checked> {% tr "카드 이미지" %}</label>
+        <label><input type="checkbox" data-combo-option="conditions" checked> {% tr "시작 조건" %}</label>
+        <label><input type="checkbox" data-combo-option="effects" checked> {% tr "효과와 선택" %}</label>
+        <label><input type="checkbox" data-combo-option="note" checked> {% tr "비고" %}</label>
+    </div>
+    <button class="v2-button v2-button-primary" type="button" data-combo-submit disabled>{% tr "덱 설명에 넣기" %}</button>
+</dialog>
+<script src="{% static "deck/comboInsert.js" %}?v=20261222" defer></script>

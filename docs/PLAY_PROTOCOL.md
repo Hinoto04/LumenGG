@@ -744,6 +744,7 @@ API(모두 POST, JSON). 자리 토큰은 주소에 싣지 않고 본문 `token`�
 | `/battlelog/play/api/quick/` | `deck_id`, `formats?`(`single`·`bo3`·`endless` 목록 또는 쉼표 문자열), 예전 `format?` 하나, 둘 다 없으면 `endless`, `rooms?`(기본 `true`, `false`면 공개 방 배정 안 함) | 퀵 매치 대기 또는 방식이 겹치는 상대와 바로 짝짓기, 없으면 공개 방 빈자리(응답 `room.kind = "room"`). 대기 중 `room.quick_waiting`(고른 방식 중 하나로 기다리는 플레이어 수) |
 | `/battlelog/play/api/quick/status/` (GET) | 없음 | 퀵 매치 메뉴: `{ok, waiting, formats, live}` 지금 매칭을 기다리는 플레이어 수(전체·방식별)와 랜덤 관전으로 볼 수 있는 진행 중인 게임 수 |
 | `/battlelog/play/api/watch/random/` (GET) | 없음 | 랜덤 관전: 진행 중인 게임 하나 `{ok, view_token, url, p1, p2, turn, game_number}`(사람끼리의 대전 우선). `url`은 자리 토큰이 없는 관전자 주소라 비공개 카드는 가려진다. `?exclude=<view_token>`은 지금 보던 게임을 뺀다. 볼 게임이 없으면 404. 후보는 전적이 진행 중인 게임(로그인한 플레이어가 앉은 AI·방·퀵 매치, 10분 안에 움직임)이고, 내가 앉은 게임·훈련장·튜토리얼은 빠진다 |
+| `/battlelog/play/api/combo-routes/export/` (GET) | `?ids=3,1`(적은 순서, 최대 20개), `images`·`conditions`·`effects`·`note`=`0`이면 뺀다 | 콤보 루트 연구를 글로 내보낸다 `{ok, count, html, text}`(`combo_export.py`). 공개 루트와 내 루트만 되고, 볼 수 없는 루트는 빠진다(하나도 없으면 404). HTML은 인라인 스타일뿐이고 사용자 글은 모두 이스케이프한다. 콤보 연구 화면의 "글로 내보내기"와 덱 편집기의 "콤보 루트 넣기"(`static/deck/comboInsert.js`)가 쓴다 |
 
 대전이 만들어지면 `room.status = "started"`이고, 요청한 자리에게만 `play_url`(자기 좌석 주소)을 준다. 로비는 그 주소로 옮겨 간다.
 

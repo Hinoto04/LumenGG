@@ -8157,6 +8157,36 @@ a.record-row:focus-visible {
   color: var(--accent-2);
 }
 
+.combo-route-card.is-picked {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* 콤보 루트를 글로 내보내기(components/ComboExport.tsx) */
+.combo-export {
+  display: grid;
+  gap: 0.7em;
+}
+
+.combo-export-open {
+  margin-left: auto;
+}
+
+.combo-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  align-items: center;
+}
+
+.combo-export-preview {
+  width: 100%;
+  height: min(60vh, 34em);
+  border: 1px solid var(--line);
+  border-radius: 0.6em;
+  background: #fff;
+}
+
 .combo-badge {
   padding: 0.05em 0.5em;
   border: 1px solid var(--line);
