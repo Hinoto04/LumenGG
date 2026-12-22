@@ -35660,6 +35660,70 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertEqual(engine.state['turn'], 2)
         self.assertEqual(engine.engine_state['sudden_death_turns_remaining'], 2)
 
+    def _optional_passive_engine(self, event, phase, condition=None):
+        """``event``에 p1이 발동 여부를 고르는 패시브 하나만 둔 엔진."""
+        passive = attack('optional-passive', 'p1', code='OPTIONAL-PASSIVE')
+        passive.update({'type': '특성', 'frame': None, 'damage': None, 'face_up': True})
+        state = base_state([attack('p1-a', 'p1')], [attack('p2-a', 'p2')])
+        state['players']['p1']['zones']['passive'] = [passive]
+        state['phase'] = phase
+        release = ruleset(passive, attack('p1-a', 'p1'), attack('p2-a', 'p2'))
+        release['cards']['OPTIONAL-PASSIVE']['effect_definition'] = {
+            'schema_version': 1,
+            'abilities': [{
+                'id': 'optional-passive', 'kind': 'effect', 'mode': 'optional',
+                'timing': 'function', 'active_zones': ['passive'],
+                'trigger': {'event': event}, 'condition': condition,
+                'effects': [{
+                    'op': 'change_fp', 'player': {'controller': True}, 'amount': 1,
+                }],
+            }],
+        }
+        return AutomaticGameEngine(state, release, seed='both-skipped')
+
+    def test_both_skipped_lumen_advances_after_turn_end_decision(self):
+        # 밤의 장막(DFR-AT-021)으로 서로의 루멘 페이즈를 스킵한 턴에, 앞 턴의
+        # '턴 종료 시' 선택(별빛의 아이 ③ 등)이 남아 있으면 선택 뒤에 레디로 넘어간다.
+        engine = self._optional_passive_engine('turn_end', 'recovery')
+        engine.engine_state['step'] = 'phase_actions'
+        engine.engine_state['skip_phases'] = {
+            side: {'lumen': True} for side in ('p1', 'p2')
+        }
+
+        engine._advance_phase()
+        self.assertEqual(engine.state['phase'], 'lumen')
+        self.assertEqual(engine.engine_state['pending_decision']['kind'], 'optional_effect')
+        self.act(engine, 'p1', 'submit_decision', {'selected': ['accept']})
+
+        self.assertEqual(engine.state['players']['p1']['fp'], 1)
+        self.assertEqual(engine.state['turn'], 2)
+        self.assertEqual(engine.state['phase'], 'ready')
+        self.assertEqual(engine.engine_state['phase_passes'], [])
+        for side in ('p1', 'p2'):
+            self.assertIn('ready_card', {
+                action['type'] for action in engine.legal_actions(side)
+            })
+
+    def test_both_skipped_get_advances_after_phase_start_decision(self):
+        # 서로의 Get을 스킵한 턴에 Get 페이즈 시작 시 선택이 있으면 선택 뒤에 리커버리로 넘어간다.
+        engine = self._optional_passive_engine(
+            'phase_start', 'battle',
+            {'op': 'equals', 'left': 'context.phase', 'right': 'get'},
+        )
+        engine.engine_state['skip_get'] = {'p1': True, 'p2': True}
+
+        engine._advance_phase('get')
+        self.assertEqual(engine.state['phase'], 'get')
+        self.assertEqual(engine.engine_state['pending_decision']['kind'], 'optional_effect')
+        self.act(engine, 'p1', 'submit_decision', {'selected': ['accept']})
+
+        self.assertEqual(engine.state['players']['p1']['fp'], 1)
+        self.assertEqual(engine.state['phase'], 'recovery')
+        for side in ('p1', 'p2'):
+            self.assertIn('pass_phase', {
+                action['type'] for action in engine.legal_actions(side)
+            })
+
     def test_one_player_recovery_skip_keeps_phase_for_opponent(self):
         # Q-AUTO-022: '자신의 리커버리 페이즈를 스킵'은 그 플레이어의 처리만 건너뛴다.
         engine = self.make_engine([attack('p1-a', 'p1')], [attack('p2-a', 'p2')])

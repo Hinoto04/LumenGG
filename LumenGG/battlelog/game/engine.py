@@ -1453,6 +1453,8 @@ class AutomaticGameEngine:
                 continue
             if self._settle_replaced_get_action():
                 continue
+            if self._settle_fully_skipped_phase():
+                continue
             if self._auto_advance_actionless_phase():
                 continue
             if self._settle_unplayable_combo():
@@ -1799,14 +1801,30 @@ class AutomaticGameEngine:
         self._fire('phase_start', phase_start_context)
         if next_phase == 'get' and engine.get('current_actor') in PLAYER_SIDES:
             self._begin_get_turn(engine['current_actor'])
-        if next_phase == 'get' and not engine.get('get_order') and not self.is_waiting:
-            self._advance_phase('recovery')
-        if (
-            next_phase == 'lumen'
-            and all(side in (engine.get('phase_passes') or []) for side in PLAYER_SIDES)
-            and not self.is_waiting
-        ):
-            self._advance_phase()
+        self._settle_fully_skipped_phase()
+
+    def _settle_fully_skipped_phase(self):
+        """두 플레이어가 모두 스킵한 루멘·Get 페이즈를 끝낸다.
+
+        페이즈에 들어올 때 앞 턴의 '턴 종료 시'나 페이즈 시작 시 효과의 선택이 남아 있으면
+        그 자리에서는 넘어갈 수 없다. 행동할 플레이어가 없는 페이즈이므로 선택이 끝난 뒤
+        진행 루프(``_continue_steps``)에서 다시 확인하지 않으면 게임이 멈춘다.
+        """
+        if self.is_waiting:
+            return False
+        engine = self.engine_state
+        phase = self.state.get('phase')
+        if phase == 'get' and engine.get('step') == 'get_actions':
+            skipped = engine.get('get_skipped_players') or []
+            if all(side in skipped for side in PLAYER_SIDES):
+                self._advance_phase('recovery')
+                return True
+        elif phase == 'lumen' and engine.get('step') == 'phase_actions':
+            passed = engine.get('phase_passes') or []
+            if all(side in passed for side in PLAYER_SIDES):
+                self._advance_phase()
+                return True
+        return False
 
     def _complete_turn(self):
         previous_turn = _number(self.state.get('turn'), 1)
