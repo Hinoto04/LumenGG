@@ -45757,7 +45757,7 @@ class IntegratedAutomaticEffectReviewTests(TestCase):
         )
 
         self.assertTrue(result.passed, result.as_dict())
-        self.assertEqual(result.as_dict()['scenario_count'], 17)
+        self.assertEqual(result.as_dict()['scenario_count'], 19)
         by_id = {ability.ability_id: ability for ability in result.abilities}
         reuse = {
             item['name']: item

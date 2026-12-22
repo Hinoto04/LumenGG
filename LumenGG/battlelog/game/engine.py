@@ -5739,10 +5739,18 @@ class AutomaticGameEngine:
                 continue
             if not condition_matches(rule.get('condition'), condition_state, static_context):
                 continue
-            rules.append({
+            resolved = {
                 **fast_deepcopy(rule), 'controller': role, 'player': role,
                 'source': card.get('instance_id'),
-            })
+            }
+            if rule.get('usage_key') == 'cb02-at-026-battle-reuse':
+                # 템포 드 두 ①은 "다른" 비올라 기술 뒤에만 이을 수 있다. 자기 자신 바로
+                # 뒤만 아니면 2콤보도 된다(히트 후 캐치한 비올라 기술이 1콤보일 때).
+                # 최소 3콤보로 적힌 이전 릴리스도 같게 처리한다.
+                if (last_card or {}).get('instance_id') == card.get('instance_id'):
+                    continue
+                resolved['min_combo'] = 2
+            rules.append(resolved)
         modifiers = [
             *(self.engine_state.get('modifiers') or []),
             *(combo.get('proposal_modifiers') or []),

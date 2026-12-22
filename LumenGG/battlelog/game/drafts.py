@@ -4885,10 +4885,10 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
         }
         definition['combo_rules'] = [
             {
-                # The Battle-zone copy can only return after another Viola
-                # Technique has already occupied the second Combo slot.
+                # 배틀 존의 이 기술은 다른 비올라 기술 뒤에 다시 잇는다. 히트 후 캐치한
+                # 비올라 기술이 1콤보면 2콤보로도 쓸 수 있다. 자기 뒤는 엔진이 막는다.
                 'source_zones': ['battle'], 'allow_zones': ['battle'],
-                'min_combo': 3, 'ignore_speed': True,
+                'min_combo': 2, 'ignore_speed': True,
                 'allow_reuse': True,
                 'after_where': {'character_key': 'viola'},
                 'condition': copy.deepcopy(hidden_bond),

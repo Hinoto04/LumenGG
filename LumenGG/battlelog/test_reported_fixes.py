@@ -1751,6 +1751,58 @@ class TempoDeDeuxRepeatUseWaiverTests(SimpleTestCase):
         self.assertEqual(self.combo_damage(used_before=True), 300)
 
 
+class TempoDeDeuxAfterCatchTests(SimpleTestCase):
+    """템포 드 두 ①: 히트 후 다른 비올라 기술로 캐치해 콤보에 들어가면 2콤보로 다시 쓴다."""
+
+    def build(self, *, catcher='viola', old_release=False):
+        from .game.drafts import build_effect_draft
+        tempo = attack('tempo', 'p1', code='CB02-AT-026', frame=11, damage=300, hit='8', counter='콤보')
+        catch = attack('catch', 'p1', code='CATCH', frame=5, damage=600, hit='콤보')
+        follow = attack('follow', 'p1', code='FOLLOW', frame=12, damage=700)
+        tempo['character_key'] = follow['character_key'] = 'viola'
+        catch['character_key'] = catcher
+        foe = defense('foe', 'p2', top=None, mid=None, bottom=None)
+        cards = [tempo, catch, follow]
+        definition = build_effect_draft('CB02-AT-026', TEMPO_DE_DEUX_TEXT)
+        if old_release:
+            definition['combo_rules'][0]['min_combo'] = 3
+        engine = _combo_engine({'hand': cards}, [foe], cards, definitions={'CB02-AT-026': definition})
+        engine.state['players']['p1']['passive_state']['hidden_bond'] = {'count': 1, 'label': '은연'}
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'tempo')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        return engine
+
+    def firsts(self, engine):
+        return [
+            a['payload']['card_instance_id'] for a in engine.legal_actions('p1')
+            if a['type'] == 'select_combo_first'
+        ]
+
+    def test_reused_as_two_combo_after_viola_catch(self):
+        for old_release in (False, True):
+            with self.subTest(old_release=old_release):
+                engine = self.build(old_release=old_release)
+                _act(engine, 'p1', 'play_catch_card', 'catch')
+                self.assertIn('tempo', self.firsts(engine))
+                _act(engine, 'p1', 'select_combo_first', 'tempo')
+                _act(engine, 'p1', 'select_combo_followup', 'follow')
+                # ②로 두 번째 사용이라 보정을 받지 않는다. 3콤보는 -200.
+                damages = [e['payload']['amount'] for e in engine.events if e['type'] == 'damage_dealt']
+                self.assertEqual(damages[-3:], [600, 300, 500])
+
+    def test_other_character_catch_does_not_allow_reuse(self):
+        engine = self.build(catcher='other')
+        _act(engine, 'p1', 'play_catch_card', 'catch')
+        self.assertNotIn('tempo', self.firsts(engine))
+
+    def test_cannot_follow_itself_when_it_opened_the_combo(self):
+        engine = self.build()
+        combo = {'owner': 'p1', 'source': 'tempo', 'used': [], 'last_speed': 11}
+        self.assertFalse(engine._combo_zone_allowed('p1', engine._find_card('tempo'), 'battle', combo))
+
+
 class StateEffectTechniqueFilterTests(SimpleTestCase):
     """「X」 효과가 있는 기술은 효과 번호 바로 뒤에 상태 조건이 붙은 기술(①[[state:x]]:)이다."""
 

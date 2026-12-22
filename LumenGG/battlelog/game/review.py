@@ -130617,7 +130617,7 @@ def _run_cb02_at_026_combo_scenario(
     previous_speed=12, selected_speed=11, initial_use_recorded=True,
     previous_use_negated=False, numbered_negated=False,
     combo_used_count=1, consume=False, nevermore_lock=False,
-    source_already_used=False,
+    source_already_used=False, caught_starter=False,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     source = _sandbox_source_snapshot(card_snapshot)
@@ -130671,7 +130671,7 @@ def _run_cb02_at_026_combo_scenario(
             f'{source_zone}:{previous_speed}:{selected_speed}:'
             f'{initial_use_recorded}:{previous_use_negated}:'
             f'{numbered_negated}:{combo_used_count}:{consume}:'
-            f'{nevermore_lock}:{source_already_used}'
+            f'{nevermore_lock}:{source_already_used}:{caught_starter}'
         ),
         now=datetime(2026, 6, 1, tzinfo=timezone.utc),
     )
@@ -130696,7 +130696,11 @@ def _run_cb02_at_026_combo_scenario(
     if source_already_used:
         used.insert(0, live_source['instance_id'])
     combo = {
-        'owner': owner, 'source': live_source['instance_id'],
+        'owner': owner,
+        # 히트 후 캐치한 비올라 기술이 콤보를 열었으면 그 기술이 1콤보다.
+        'source': (
+            live_previous if caught_starter else live_source
+        )['instance_id'],
         'used': used, 'last_speed': previous_speed,
         'next_penalty': 100 * (len(used) + 1),
         'proposal_submitted': False, 'special': False,
@@ -130789,7 +130793,7 @@ def _review_cb02_at_026_definition(definition, card_snapshot, extra_root):
     combo_rules = [
         {
             'source_zones': ['battle'], 'allow_zones': ['battle'],
-            'min_combo': 3, 'ignore_speed': True,
+            'min_combo': 2, 'ignore_speed': True,
             'allow_reuse': True,
             'after_where': {'character_key': 'viola'},
             'condition': copy.deepcopy(hidden_bond),
@@ -130864,9 +130868,18 @@ def _review_cb02_at_026_definition(definition, card_snapshot, extra_root):
             ('predecessor-must-be-viola', 'p2', {
                 'predecessor_character': 'other',
             }, {'legal': False, 'reuse_rule_count': 0}),
-            ('battle-source-cannot-return-as-two-combo', 'p1', {
+            ('own-one-combo-cannot-be-followed-by-itself', 'p1', {
                 'combo_used_count': 0,
-            }, {'legal': False, 'reuse_rule_count': 1}),
+            }, {'legal': False, 'reuse_rule_count': 0}),
+            ('reuses-as-two-combo-after-caught-viola-starter', 'p1', {
+                'combo_used_count': 0, 'caught_starter': True,
+            }, {'legal': True, 'zone_allowed': True,
+                'speed_options': [11], 'reuse_rule_count': 1,
+                'applied_penalty': 0, 'combo_damage': 300}),
+            ('two-combo-after-caught-non-viola-starter-is-blocked', 'p2', {
+                'combo_used_count': 0, 'caught_starter': True,
+                'predecessor_character': 'other',
+            }, {'legal': False, 'reuse_rule_count': 0}),
             ('rule-is-inactive-from-hand', 'p2', {
                 'source_zone': 'hand',
             }, {'legal': False, 'zone_allowed': True,
