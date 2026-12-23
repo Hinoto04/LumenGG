@@ -7,6 +7,9 @@ AI 덱 설정(TOML)에 ``[neural]``이 있고 켜져 있으면 그 덱은 TOML �
     model = "gen21"     # neural/models/ 아래 폴더 이름. 생략하면 DEFAULT_MODEL
     search = true       # 엔진으로 몇 수 앞을 보는 탐색(레디 롤아웃·콤보·캐치·겟·효과). 끄면 정책만 쓴다(빠름)
 
+난이도 "어려움"(``ai_difficulty.HARD_NEURAL``)은 여기에 ``look``(레디 수읽기 세기)을 더한다. 모델 폴더에 승률 평가 신경망(critic)과
+사람 모방 정책(rival)이 있어야 하며, 사람 모방 정책을 상대 자리에 앉혀 낼 카드를 예측하고 엔진으로 맞붙여 본 기대 승률을 정책에 더한다.
+
 - 추론 코드는 ``neural/``(LumenConAI ``scripts/vendor_lumengg.py``가 만든 복사본)에 있고 NumPy만 쓴다.
 - 신경망이 고르지 못하거나 오류가 나면 ``None``을 돌려주고, 부르는 쪽이 TOML 규칙 AI로 고른다.
 - 설정 ``LUMEN_AI_NEURAL``(기본 켬)을 끄면 덱 설정과 관계없이 쓰지 않는다.
@@ -31,6 +34,9 @@ POLICY_OPTIONS = {
     # 레디는 1순위만 내지 않고 확률대로 뽑는다(온도 0.3, 5% 미만 선택지는 뺌). 같은 국면에 늘 같은 패를 내면 사람이 읽는다.
     'ready_sample': True,
 }
+# 레디 수읽기(``look``): 내 카드 몇 장 × 상대가 낼 법한 카드 몇 장을 엔진으로 맞붙여 볼지와 한 번에 쓸 시간(초).
+LOOK_SIZE = (4, 3)
+LOOK_SECONDS = 4.0
 
 _agents = {}
 
@@ -75,11 +81,17 @@ def _with_bonus(base):
                 logits = logits + [bonus(candidate.action) for candidate in candidates]
             return logits, value, rival
 
+        def _rule_weights(self):
+            return getattr(self.local, 'weights', None)
+
+        def _look_seconds(self):
+            return getattr(self.local, 'look_seconds', self.look_seconds)
+
     return BonusAgent
 
 
-def _agent(model, search):
-    key = (model, bool(search))
+def _agent(model, search, look=0.0):
+    key = (model, bool(search), float(look or 0))
     with _lock:
         if key in _agents:
             return _agents[key]
@@ -88,7 +100,9 @@ def _agent(model, search):
         try:
             from .neural.export.light_agent import LightweightLumenAgent
 
-            options = SEARCH_OPTIONS if search else POLICY_OPTIONS
+            options = SEARCH_OPTIONS if search else {
+                **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_size': LOOK_SIZE, 'look_seconds': LOOK_SECONDS,
+            }
             agent = _with_bonus(LightweightLumenAgent)(MODELS_DIR / model, name=f'neural:{model}', **options)
         except Exception:
             if _strict():
@@ -101,17 +115,22 @@ def _agent(model, search):
         return agent
 
 
-def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None):
+def load_agent(neural):
+    """설정(``[neural]``)의 에이전트. 처음 부를 때 모델을 읽는다(1초 안팎). 읽지 못하면 ``None``."""
+    return _agent(str(neural.get('model') or DEFAULT_MODEL), neural.get('search', True), neural.get('look'))
+
+
+def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None, weights=None, busy=False):
     """``ai.AIDecision``을 돌려준다. 고르지 못하면 ``None``(부르는 쪽이 TOML AI로 고른다).
 
     겟 페이즈에는 규칙 AI와 같은 안전 거름(``ai.close_holes``)을 먼저 거친다: 상대가 다음 레디에 반드시
     이기는 카드가 남는 겟은 후보에서 빼고 신경망이 나머지 중에서 고른다. 패 한도 버리기도 신경망이 고른
-    카드가 구멍을 열면 규칙 AI의 버리기로 바꾼다. ``bonus``(행동 → 가산)는 정책 점수에 더한다. ``profile``의 ``safety.close_holes``로 끌 수 있다.
+    카드가 구멍을 열면 규칙 AI의 버리기로 바꾼다. ``busy``면 레디 수읽기(``neural['look']``)를 건너뛴다. ``bonus``(행동 → 가산)는 정책 점수에 더한다. ``profile``의 ``safety.close_holes``로 끌 수 있다.
     """
     from .ai import AIDecision, close_holes
 
     model = str(neural.get('model') or DEFAULT_MODEL)
-    agent = _agent(model, neural.get('search', True))
+    agent = load_agent(neural)
     if agent is None:
         return None
     legal = list(observation.get('legal_actions') or [])
@@ -120,7 +139,8 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         observation = {**observation, 'legal_actions': safe}
     local = getattr(agent, 'local', None)
     if local is not None:
-        local.bonus = bonus
+        local.bonus, local.weights = bonus, weights
+        local.look_seconds = 0.0 if busy else LOOK_SECONDS
     try:
         decision = agent.select_action(engine, observation, role, 0, seed)
     except Exception:

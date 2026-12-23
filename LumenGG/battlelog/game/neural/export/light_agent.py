@@ -19,14 +19,16 @@ import numpy as np
 from battlelog.game.neural.features import (
     MAX_STATE_CARDS,
     NUM_ACTION_TYPES,
-    NUM_CARD_ZONES,
     CardCatalogEncoder,
     encode_candidates,
     encode_state,
     expand_legal_candidates,
 )
+from battlelog.game.neural.features.combo_feats import ComboView
+from battlelog.game.neural.features.state_encoder import STATE_FEAT_SLICE
 from battlelog.game.neural.lumen_bridge.fast_engine import AgentDecision
 from battlelog.game.neural.play_ai.guess_bayes import solve_hand_guess
+from battlelog.game.neural.play_ai.ready_lookahead import look_bonus, look_rows, ready_values, rival_distribution, rival_pool, seat_distribution
 from battlelog.game.neural.play_ai.ready_solver import ReadySolver
 from battlelog.game.neural.play_ai.tactical_search import (
     COMBO_ACTION_TYPES,
@@ -142,6 +144,13 @@ class NumpyLumenNet:
         self.num_layers = int(cfg['num_layers'])
         self.num_cards = int(cfg['num_cards'])
         self.num_chars = int(cfg['num_chars'])
+        # 버전 3 입력(이력·콤보 어림). 예전 모델의 설정에는 없어 그때의 크기로 읽고, 배우지 않은 칸은 버린다.
+        self.num_zones = int(cfg.get('num_zones') or 14)
+        self.card_flag_dim = int(cfg.get('card_flag_dim') or 4)
+        self.global_feat_dim = int(cfg['global_feat_dim'])
+        self.action_meta_dim = int(cfg['action_meta_dim'])
+        self.static_card_feats = bool(cfg.get('static_card_feats'))
+        self.full_hand = bool(cfg.get('full_hand'))
 
         # Precompute Opponent Ready key projections once
         all_card_in = np.concatenate(
@@ -157,9 +166,24 @@ class NumpyLumenNet:
         meta = json.loads((root / 'config.json').read_text(encoding='utf-8'))
         npz = np.load(root / 'weights_fp16.npz')
         weights = {k: npz[k] for k in npz.files}
+        if int((meta.get('extra') or {}).get('feature_version') or 1) < 2:
+            # 버전 1 모델은 상태 칸이 늘 0인 채로 배웠다. 배우지 않은 가중치가 섞이지 않게 0으로 둔다(play_ai.model과 같다).
+            for key in ('cls_proj.0.weight', 'value_global_skip.weight'):
+                weights[key] = weights[key].copy()
+                weights[key][:, STATE_FEAT_SLICE] = 0.0
         model = cls(meta['model_config'], weights)
         catalog = CardCatalogEncoder.load(root / 'catalog.npz')
         return model, catalog, meta
+
+    @classmethod
+    def load_helper(cls, export_dir: str | Path, name: str) -> NumpyLumenNet | None:
+        """레디 수읽기가 쓰는 보조 신경망(``critic`` 승률 평가, ``rival`` 사람 모방 정책). 모델 폴더에 없으면 ``None``."""
+        root = Path(export_dir)
+        path = root / f'{name}_fp16.npz'
+        if not path.is_file():
+            return None
+        npz = np.load(path)
+        return cls(json.loads((root / 'config.json').read_text(encoding='utf-8'))[f'{name}_config'], {k: npz[k] for k in npz.files})
 
     def encode_board(
         self,
@@ -175,6 +199,11 @@ class NumpyLumenNet:
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         w = self.w
         B, L = card_ids.shape
+        global_feats = global_feats[..., :self.global_feat_dim]
+        card_flags = card_flags[..., :self.card_flag_dim]
+        card_mask = card_mask.astype(np.bool_) & (card_zones < self.num_zones)
+        if self.static_card_feats:
+            dynamic_card_feats = None
 
         me_c = w['char_emb.weight'][np.clip(me_char_idx, 0, self.num_chars - 1)]
         rv_c = w['char_emb.weight'][np.clip(rival_char_idx, 0, self.num_chars - 1)]
@@ -188,7 +217,7 @@ class NumpyLumenNet:
         cids = np.clip(card_ids, 0, self.num_cards - 1)
         c_dsl = dynamic_card_feats if dynamic_card_feats is not None else w['card_feat_table'][cids]
         c_id = w['card_id_emb.weight'][cids]
-        z_safe = np.where(card_zones >= 0, np.clip(card_zones, 0, NUM_CARD_ZONES - 1), NUM_CARD_ZONES)
+        z_safe = np.where(card_zones >= 0, np.clip(card_zones, 0, self.num_zones - 1), self.num_zones)
         c_zone = w['zone_emb.weight'][z_safe]
         c_in = np.concatenate([c_dsl, c_id, c_zone, card_flags], axis=-1)
 
@@ -267,7 +296,7 @@ class NumpyLumenNet:
         )
 
         # Value Head
-        v_skip = _linear(global_feats, w['value_global_skip.weight'], w['value_global_skip.bias'])
+        v_skip = _linear(global_feats[..., :self.global_feat_dim], w['value_global_skip.weight'], w['value_global_skip.bias'])
         vh = _linear(ctx, w['value_ctx_head.1.weight'], w['value_ctx_head.1.bias'])
         vh = _gelu(vh)
         v_ctx = _linear(vh, w['value_ctx_head.4.weight'], w['value_ctx_head.4.bias'])
@@ -283,11 +312,11 @@ class NumpyLumenNet:
             ccids = np.clip(cand_card_ids, 0, self.num_cards - 1)
             cc_dsl = (
                 dynamic_cand_card_feats
-                if dynamic_cand_card_feats is not None
+                if dynamic_cand_card_feats is not None and not self.static_card_feats
                 else w['card_feat_table'][ccids]
             )
             cc_id = w['card_id_emb.weight'][ccids]
-            cq = np.concatenate([at_emb, cc_dsl, cc_id, cand_meta], axis=-1)
+            cq = np.concatenate([at_emb, cc_dsl, cc_id, cand_meta[..., :self.action_meta_dim]], axis=-1)
             cq = _linear(cq, w['cand_proj.0.weight'], w['cand_proj.0.bias'])
             cq = _layernorm(cq, w['cand_proj.1.weight'], w['cand_proj.1.bias'])
             cq = _gelu(cq)
@@ -352,7 +381,7 @@ class NumpyBatchValueEvaluator:
                     values[idx] = 0.0
                 continue
             obs = eng.observe(side, include_memory=True)
-            encoded_states.append(encode_state(obs, side, self.catalog))
+            encoded_states.append(encode_state(obs, side, self.catalog, full_hand=self.model.full_hand))
             non_term_indices.append(idx)
 
         if not encoded_states:
@@ -404,6 +433,9 @@ class LightweightLumenAgent:
         use_lookahead_effect: bool = True,
         lookahead_k: int = 4,
         ready_sample: bool = False,
+        ready_look: float = 0.0,
+        look_size: tuple[int, int] = (4, 3),
+        look_seconds: float = 3.0,
     ) -> None:
         self.name = name
         self.model, self.catalog, self.meta = NumpyLumenNet.load(export_dir)
@@ -424,6 +456,12 @@ class LightweightLumenAgent:
         self.lookahead_k = lookahead_k
         # True면 정책만 쓰는 레디(ready_mode='policy')에서 1순위만 내지 않고 확률대로 뽑는다(사람이 수를 읽지 못하게).
         self.ready_sample = ready_sample
+        # 0보다 크면 레디마다 맞붙여 본 기대 승률을 이 세기로 정책에 더한다(play_ai/ready_lookahead).
+        self.ready_look = float(ready_look)
+        self.look_size = look_size
+        self.look_seconds = look_seconds
+        self.critic = NumpyLumenNet.load_helper(export_dir, 'critic') if self.ready_look > 0 else None
+        self.rival_model = NumpyLumenNet.load_helper(export_dir, 'rival') if self.critic is not None else None
 
     def _score_candidates(
         self,
@@ -432,13 +470,20 @@ class LightweightLumenAgent:
         candidates: list[Any],
         *,
         compute_opp: bool = False,
+        engine: Any = None,
+        model: NumpyLumenNet | None = None,
     ) -> tuple[np.ndarray, float, np.ndarray | None]:
-        enc_st = encode_state(obs, side, self.catalog)
+        view = None
+        model = model or self.model
+        if engine is not None and model.card_flag_dim > 9:
+            view = ComboView(engine.ruleset.get('cards') or {}, obs, side)
+            candidates = view.annotate(candidates)
+        enc_st = encode_state(obs, side, self.catalog, combo_view=view, full_hand=model.full_hand)
         enc_ca = encode_candidates(candidates, self.catalog)
 
         L = max(1, min(len(enc_st.card_ids), MAX_STATE_CARDS))
         A = len(candidates)
-        feat_dim = self.model.w['card_feat_table'].shape[-1]
+        feat_dim = model.w['card_feat_table'].shape[-1]
         cids = np.zeros((1, L), dtype=np.int64)
         czones = np.full((1, L), -1, dtype=np.int64)
         cflags = np.zeros((1, L, enc_st.card_flags.shape[-1]), dtype=np.float32)
@@ -452,7 +497,7 @@ class LightweightLumenAgent:
             cmask[0, :n_c] = True
             cfeats[0, :n_c] = enc_st.card_feats[:n_c]
 
-        out = self.model.forward(
+        out = model.forward(
             enc_st.global_feats[None, :].astype(np.float32),
             np.array([enc_st.me_char_idx], dtype=np.int64),
             np.array([enc_st.rival_char_idx], dtype=np.int64),
@@ -470,6 +515,56 @@ class LightweightLumenAgent:
         val = float(1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, v_logit)))))
         opp_logits = out['opp_ready_logits'][0] if compute_opp and 'opp_ready_logits' in out else None
         return pol_logits, val, opp_logits
+
+    def _rule_weights(self) -> Any:
+        return None
+
+    def _look_seconds(self) -> float:
+        return self.look_seconds
+
+    def _state_values(self, engine: Any, side: str, observations: list[dict[str, Any]]) -> np.ndarray:
+        """평가 신경망으로 본 ``side``의 승률. 상대 레디를 담는 칸은 비워 둔다(이미 끝난 배틀 뒤의 국면이다)."""
+        cards = engine.ruleset.get('cards') or {}
+        states = [encode_state(o, side, self.catalog, combo_view=ComboView(cards, o, side), full_hand=self.critic.full_hand) for o in observations]
+        size = max(len(s.card_ids) for s in states) + 1
+        n, flags_dim = len(states), states[0].card_flags.shape[-1]
+        ids, zones = np.zeros((n, size), np.int64), np.full((n, size), -1, np.int64)
+        flags, mask = np.zeros((n, size, flags_dim), np.float32), np.zeros((n, size), np.bool_)
+        for i, s in enumerate(states):
+            k = len(s.card_ids)
+            ids[i, :k], zones[i, :k], flags[i, :k], mask[i, :k + 1] = s.card_ids, s.card_zones, s.card_flags, True
+            zones[i, k], flags[i, k, 2] = self.critic.num_zones - 1, 1.0       # 상대 종류: 사람(training.ppo3.KINDS)
+        out = self.critic.forward(
+            np.stack([s.global_feats for s in states]).astype(np.float32), np.array([s.me_char_idx for s in states]),
+            np.array([s.rival_char_idx for s in states]), ids, zones, flags, mask, compute_opp=False,
+        )['value_logit']
+        return 1.0 / (1.0 + np.exp(-np.clip(out, -30.0, 30.0)))
+
+    def _look_ready(
+        self, engine: Any, observation: dict[str, Any], side: str, candidates: list[Any], logits: np.ndarray, opp_logits: np.ndarray,
+    ) -> tuple[np.ndarray, dict[str, Any]] | None:
+        rivals = rival_pool(observation, side)
+        if not rivals:
+            return None
+        rows = look_rows(logits, [c.action.get('type') == 'ready_card' for c in candidates], self.look_size[0])
+        if len(rows) < 2:
+            return None
+        # 사람 모방 정책을 상대 자리에 앉혀 예측한다. 자가대국으로 배운 예측(opp_logits)은 실제 사람에게 "아무거나"보다 나빴다.
+        q = None
+        if self.rival_model is not None and len(rivals) > 1:
+            q = seat_distribution(engine, side, rivals, lambda obs, seat, cands, copied: LightweightLumenAgent._score_candidates(
+                self, obs, seat, cands, engine=copied, model=self.rival_model)[0])
+        if q is None:
+            q = rival_distribution(rivals, opp_logits, lambda code: self.catalog.encode_code(code)[0])
+        ids = [str((candidates[i].action.get('payload') or {}).get('card_instance_id')) for i in rows]
+        values, info = ready_values(
+            engine, observation, side, ids, rivals, q, lambda items: self._state_values(engine, side, items),
+            weights=self._rule_weights(), max_rivals=self.look_size[1], seconds=self._look_seconds(),
+        )
+        codes = [(candidates[i].card_codes or ('',))[0] for i in rows]
+        detail = {'win': {c: round(float(v), 3) for c, v in zip(codes, values) if v == v},
+                  'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2)}
+        return look_bonus(len(candidates), rows, values, self.ready_look), detail
 
     def select_action(
         self,
@@ -497,7 +592,7 @@ class LightweightLumenAgent:
         types = {str(c.action.get('type') or '') for c in candidates}
         is_ready = ('ready_card' in types and pend_kind == '')
         pol_logits, state_val, opp_logits = self._score_candidates(
-            observation, side, candidates, compute_opp=(is_ready and self.ready_mode == 'value_nash')
+            observation, side, candidates, compute_opp=is_ready and (self.ready_mode == 'value_nash' or self.critic is not None), engine=engine,
         )
         pol_probs = _softmax(pol_logits, axis=-1)
 
@@ -516,6 +611,12 @@ class LightweightLumenAgent:
                         details = dict(sol.details)
                         details['state_value'] = state_val
                         return AgentDecision(action=sol.action, selections={}, score=float(sol.score), details=details)
+            look = None
+            if self.critic is not None and opp_logits is not None and self._look_seconds() > 0:
+                look = self._look_ready(engine, observation, side, candidates, np.asarray(pol_logits, np.float64), opp_logits)
+            if look is not None:
+                pol_logits = pol_logits + look[0]
+                pol_probs = _softmax(pol_logits, axis=-1)
             if self.ready_sample:
                 best_i = sample_policy_index(pol_probs, f'{seed}:{side}:ready:{step_index}')
             else:
@@ -525,7 +626,7 @@ class LightweightLumenAgent:
                 selections=candidates[best_i].selections,
                 score=float(pol_probs[best_i]),
                 details={'mode': 'light_neural_ready', 'state_value': state_val,
-                         'ready_prob': round(float(pol_probs[best_i]), 3)},
+                         'ready_prob': round(float(pol_probs[best_i]), 3), **({'look': look[1]} if look else {})},
             )
 
         step_seed = f'{seed}:{step_index}'

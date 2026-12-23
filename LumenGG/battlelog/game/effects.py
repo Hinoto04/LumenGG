@@ -804,13 +804,24 @@ class EffectResolver:
     def _definition_for_card(self, card, zone=None):
         return self.engine._definition_for_card(card, zone)
 
-    def _active_cards(self, event_context):
+    def _active_cards(self, event_context, kind='abilities', event=None):
+        """효과가 있는 카드들. ``kind='continuous'``면 지속 효과가 있는 카드만, ``event``를 주면 그 이벤트에 유발될 수 있는 카드만 돌려준다."""
         source_id = event_context.get('source_card_instance_id')
         rows = []
+        index = self.engine._rule_index()
+        codes = None if index is None else index[kind] if event is None else index['events'].get(event, frozenset())
+        # 캐치 중인 카드는 효과가 통째로 바뀔 수 있어(_definition_for_card) 코드만 보고 건너뛰지 않는다.
+        pipeline = (self.state.get('engine') or {}).get('pipeline') or {}
+        replaced_id = pipeline.get('card_instance_id') if pipeline.get('kind') == 'catch_resolution' else None
         for side in PLAYER_SIDES:
             zones = ((self.state.get('players') or {}).get(side) or {}).get('zones') or {}
             for zone, cards in zones.items():
                 for card in cards:
+                    if (
+                        codes is not None and str(card.get('code') or '') not in codes
+                        and (replaced_id is None or card.get('instance_id') != replaced_id)
+                    ):
+                        continue
                     definition = self._definition_for_card(card, zone)
                     if not definition.get('abilities'):
                         continue
@@ -847,7 +858,9 @@ class EffectResolver:
                 not collected or event_type in PIGGYBACK_EXCLUDED_EVENTS
             ):
                 break
-            for controller, zone, card, definition in self._active_cards(event_context):
+            for controller, zone, card, definition in (
+                self._active_cards(event_context, 'with_other') if piggyback_pass else self._active_cards(event_context, event=event_type)
+            ):
                 if controller in excluded_controllers:
                     continue
                 if event_type == 'combo_end' and controller != event_context.get('combo_owner'):
@@ -1217,16 +1230,11 @@ class EffectResolver:
                 snapshots[key] = (value, fast_deepcopy(value))
             return snapshots[key][1]
 
-        for controller, zone, card, definition in self._active_cards(event_context):
-            for ability in definition.get('abilities') or []:
-                if card.get('numbered_effects_negated') and ability.get('kind') == 'effect':
-                    continue
-                if ability.get('mode') != 'continuous':
-                    continue
-                active_zones = ability.get('active_zones') or None
-                if active_zones is not None and zone not in active_zones:
-                    continue
-                context = {
+        shared = {}   # 문맥에서 능력마다 같은 부분(쪽마다 한 번만 만든다)
+
+        def base_context(controller):
+            if controller not in shared:
+                shared[controller] = {
                     **event_context, 'controller': controller, 'opponent': _opponent(controller),
                     'controller_hp': state_path(self.state, f'players.{controller}.hp', 0),
                     'controller_fp': state_path(self.state, f'players.{controller}.fp', 0),
@@ -1238,13 +1246,27 @@ class EffectResolver:
                     'opponent_turn_damage_received': state_path(
                         self.state, f'engine.turn_damage_received.{_opponent(controller)}', 0,
                     ),
-                    # 조건 검사는 읽기만 하므로 원본을 보고, 통과한 능력만 복사해 넘긴다.
-                    # (지속 효과는 매 단계 다시 모으므로 조건 검사 전 복사가 큰 비용이었다.)
-                    'source_card': card, 'source_card_instance_id': card.get('instance_id'),
-                    'source_zone': zone, 'ability_id': ability.get('id'),
                     'opponent_card': (
                         (((self.state.get('engine') or {}).get('battle') or {}).get(_opponent(controller)) or {}).get('card')
                     ),
+                }
+            return shared[controller]
+
+        for controller, zone, card, definition in self._active_cards(event_context, 'continuous'):
+            for ability in definition.get('abilities') or []:
+                if card.get('numbered_effects_negated') and ability.get('kind') == 'effect':
+                    continue
+                if ability.get('mode') != 'continuous':
+                    continue
+                active_zones = ability.get('active_zones') or None
+                if active_zones is not None and zone not in active_zones:
+                    continue
+                # 조건 검사는 읽기만 하므로 원본을 보고, 통과한 능력만 복사해 넘긴다.
+                # (지속 효과는 매 단계 다시 모으므로 조건 검사 전 복사가 큰 비용이었다.)
+                context = {
+                    **base_context(controller),
+                    'source_card': card, 'source_card_instance_id': card.get('instance_id'),
+                    'source_zone': zone, 'ability_id': ability.get('id'),
                 }
                 if condition_matches(ability.get('condition'), self.state, context):
                     context['source_card'] = snapshot(context['source_card'])

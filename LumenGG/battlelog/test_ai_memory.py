@@ -53,6 +53,25 @@ class PublicMemoryTests(SimpleTestCase):
         # 상대(p2)의 최근 6장만, 오래된 것부터
         self.assertEqual(memory['rival_recent_readies'], ['R2', 'R3', 'R4', 'R5', 'R6', 'R7'])
 
+    def test_battle_history_keeps_the_fp_both_sides_had_when_they_readied(self):
+        mine, rival = attack('mine', 'p1'), attack('rival-a', 'p2', frame=7)
+        engine = engine_with([mine, attack('mine-2', 'p1')], [rival, attack('rival-b', 'p2')])
+        engine.state['players']['p1']['fp'], engine.state['players']['p2']['fp'] = 3, 1
+        for side in ('p1', 'p2'):
+            action = next(item for item in engine.legal_actions(side) if item['type'] == 'pass_phase')
+            engine.submit_action(side, action['action_id'], {}, command_id=f'pass-{side}')
+        for side, card in (('p1', mine), ('p2', rival)):
+            action = next(item for item in engine.legal_actions(side)
+                          if item['type'] == 'ready_card' and item['payload']['card_instance_id'] == card['instance_id'])
+            engine.submit_action(side, action['action_id'], {}, command_id=f'ready-{side}')
+
+        entry = engine.observe('p2', include_memory=True)['memory']['battle_history'][-1]
+
+        # 판정이 끝나면 FP는 쓰여 사라지지만, 이력에는 레디를 낼 때의 값이 남는다.
+        self.assertEqual((entry['me'], entry['rival']), ('RIVAL-A', 'MINE'))
+        self.assertEqual((entry['me_fp'], entry['rival_fp']), (1, 3))
+        self.assertEqual((entry['me_result'], entry['rival_result']), ('countered', 'counter'))
+
 
 class BattleOutlookTests(SimpleTestCase):
     def observation(self, my_hand, rival_known, *, hidden=0):

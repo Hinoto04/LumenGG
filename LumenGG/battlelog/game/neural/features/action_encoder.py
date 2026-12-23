@@ -47,7 +47,8 @@ ACTION_VOCAB = (
 NUM_ACTION_TYPES = len(ACTION_VOCAB)
 ACTION_TYPE_TO_ID = {name: i for i, name in enumerate(ACTION_VOCAB)}
 
-ACTION_META_DIM = 14
+BASE_ACTION_META_DIM = 14
+ACTION_META_DIM = 17   # 끝 세 칸은 콤보 어림(features/combo_feats.py). 예전 모델은 앞 14칸만 읽는다
 
 
 @dataclass(frozen=True)
@@ -139,6 +140,7 @@ def _meta_vec(
         in_lumen,
         is_face_up,
         is_hidden_guess,
+        0.0, 0.0, 0.0,
     )
 
 
@@ -369,7 +371,7 @@ def encode_candidates(
 
     for i, cand in enumerate(candidates):
         type_ids[i] = ACTION_TYPE_TO_ID.get(cand.semantic_type, ACTION_TYPE_TO_ID['other'])
-        meta[i] = np.asarray(cand.meta, dtype=np.float32)
+        meta[i, :len(cand.meta)] = np.asarray(cand.meta, dtype=np.float32)
         if cand.card_codes:
             cids, cvecs = [], []
             for code in cand.card_codes:

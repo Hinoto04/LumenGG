@@ -98,8 +98,9 @@ def decision_knobs(difficulty):
     return kwargs, ready
 
 
-# 탐색 없는 신경망 정책. 탐색을 켠 쪽보다 빠르고, 규칙 AI 상대로는 더 셌다.
-HARD_NEURAL = {'enabled': True, 'model': 'gen21', 'search': False}
+# 신경망 정책 + 레디 수읽기(look: 맞붙여 본 기대 승률을 정책에 더하는 세기). 60과 150을 견줘 60으로 정했다.
+# 예전 구성으로 되돌리려면 {'enabled': True, 'model': 'gen21', 'search': False}.
+HARD_NEURAL = {'enabled': True, 'model': 'look1', 'search': False, 'look': 60}
 
 # 단계별 추가 판단(``ai_player``). 난이도가 없는 대전(예전 세션, AI 도구)은 보통과 같다.
 # 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 ``[neural] enabled = false``를 적으면 그 덱은 어려움에서도

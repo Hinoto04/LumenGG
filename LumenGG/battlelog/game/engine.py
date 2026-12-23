@@ -203,6 +203,7 @@ RESEARCH_SNAPSHOT_LIMIT = 40
 
 # AI 관측 기억에 넣는 상대의 최근 레디 카드 수
 RECENT_READY_MEMORY = 6
+BATTLE_HISTORY_MEMORY = 12
 
 
 class _ComboPairFound(Exception):
@@ -2338,6 +2339,8 @@ class AutomaticGameEngine:
                 'result': result.get(side),
                 'card': fast_deepcopy(battle[side]['card']),
                 'opponent_card': fast_deepcopy(battle[opponent(side)]['card']),
+                # 판정 때는 FP가 이미 쓰여 0이므로, 레디를 낼 때(공개 직전)의 값을 남긴다.
+                'fp': (battle.get('starting_fp') or {}).get(side) or 0,
             }
             if side in special_dodges and result.get(side) != 'dodge':
                 entry['dodged'] = True
@@ -11448,11 +11451,54 @@ class AutomaticGameEngine:
         cache[code] = definition
         return definition
 
+    def _rule_index(self):
+        """바뀌지 않는 규칙 묶음에서 미리 추린 카드 코드 목록. 고칠 수 있는 묶음(테스트 등)이면 ``None``.
+
+        지속 효과는 매 단계 모든 존의 카드를 훑어 다시 모은다. 해당 효과가 없는 카드를 코드만 보고 건너뛰게 한다.
+        """
+        ruleset = self.ruleset
+        if not getattr(ruleset, '_automatic_immutable_ruleset', False):
+            return None
+        index = getattr(ruleset, '_rule_index_cache', None)
+        if index is None:
+            rows = {
+                str(code): (card or {}).get('effect_definition') or {}
+                for code, card in (ruleset.get('cards') or {}).items()
+            }
+            index = {
+                'trait_negation': frozenset(c for c, d in rows.items() if (d.get('trait_negation') or {}).get('players') == 'both'),
+                'state_grants': frozenset(c for c, d in rows.items() if d.get('state_grants')),
+                'abilities': frozenset(c for c, d in rows.items() if d.get('abilities')),
+                'continuous': frozenset(
+                    c for c, d in rows.items()
+                    if any((ability or {}).get('mode') == 'continuous' for ability in d.get('abilities') or [])
+                ),
+            }
+            # 이벤트마다 그 이벤트에 유발될 수 있는 카드('with_other': 다른 유발에 얹혀 유발되는 카드)
+            events, riders = {}, set()
+            for code, row in rows.items():
+                for ability in row.get('abilities') or []:
+                    trigger = (ability or {}).get('trigger') or {}
+                    for name in trigger.get('events') or [trigger.get('event')]:
+                        events.setdefault(name, set()).add(code)
+                    if trigger.get('with_other_triggers'):
+                        riders.add(code)
+            index['events'] = {name: frozenset(codes) for name, codes in events.items()}
+            index['with_other'] = frozenset(riders)
+            ruleset._rule_index_cache = index
+        return index
+
     def _traits_negated(self):
         cards = self.ruleset.get('cards') or {}
+        index = self._rule_index()
+        negators = None if index is None else index['trait_negation']
+        if negators is not None and not negators:
+            return False
         for side in PLAYER_SIDES:
             for zone, live_cards in ((self.state.get('players') or {}).get(side, {}).get('zones') or {}).items():
                 for live_card in live_cards:
+                    if negators is not None and str(live_card.get('code') or '') not in negators:
+                        continue
                     definition = (
                         (cards.get(str(live_card.get('code') or '')) or {})
                         .get('effect_definition') or {}
@@ -11465,6 +11511,8 @@ class AutomaticGameEngine:
     def _refresh_continuous_state_grants(self):
         grants = {side: {} for side in PLAYER_SIDES}
         cards = self.ruleset.get('cards') or {}
+        index = self._rule_index()
+        granting = None if index is None else index['state_grants']
         traits_negated = self._traits_negated()
         for controller in PLAYER_SIDES:
             zones = (
@@ -11474,6 +11522,8 @@ class AutomaticGameEngine:
                 if zone == 'passive' and traits_negated:
                     continue
                 for live_card in live_cards:
+                    if granting is not None and str(live_card.get('code') or '') not in granting:
+                        continue
                     definition = (
                         (cards.get(str(live_card.get('code') or '')) or {})
                         .get('effect_definition') or {}
@@ -13118,17 +13168,33 @@ class AutomaticGameEngine:
             for entry in (self.engine_state.get('battle_result_history') or [])
             if entry.get('player') == role
         ][-RECENT_READY_MEMORY:]
+        history = self._battle_history(role)
         if readied:
             # 뒷면 레디 뒤에는 어느 카드를 냈는지 모른다: 손패와 섞어 후보로만 준다.
             pool = sorted(hand + readied, key=lambda card: (str(card.get('code')), str(card.get('instance_id'))))
             return {
                 'rival_hand': [], 'rival_ready_pool': pool, 'rival_hand_size': len(hand),
-                'rival_recent_readies': recent, 'own_recent_readies': own_recent,
+                'rival_recent_readies': recent, 'own_recent_readies': own_recent, 'battle_history': history,
             }
         return {
             'rival_hand': hand, 'rival_hand_size': len(hand), 'rival_recent_readies': recent,
-            'own_recent_readies': own_recent,
+            'own_recent_readies': own_recent, 'battle_history': history,
         }
+
+    def _battle_history(self, role):
+        """공개된 배틀 기록(오래된 것부터). 서로 어떤 카드를 냈고 그때 FP와 결과가 어땠는지. AI가 버릇을 읽는 데 쓴다."""
+        rounds = {}
+        for entry in (self.engine_state.get('battle_result_history') or [])[-4 * BATTLE_HISTORY_MEMORY:]:
+            key = 'me' if entry.get('player') == role else 'rival'
+            current = rounds.setdefault(entry.get('turn'), {})
+            if key in current:
+                # 한 턴에 배틀이 거듭되면 마지막 것만 남긴다.
+                current.clear()
+            current['turn'] = entry.get('turn')
+            current[key] = str((entry.get('card') or {}).get('code') or '')
+            current[f'{key}_result'] = entry.get('result')
+            current[f'{key}_fp'] = entry.get('fp') or 0
+        return list(rounds.values())[-BATTLE_HISTORY_MEMORY:]
 
     def _ui_card_ref(self, role, instance_id):
         """Locate a card by the position a role-filtered state exposes.

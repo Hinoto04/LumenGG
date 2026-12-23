@@ -60,11 +60,45 @@ CARD_ZONE_NAMES = (
     'rival_ultimate',
     'rival_battle',
     'rival_recent_ready',
+    # 여기부터는 대전 이력(FEATURE_VERSION 3). 예전 모델(num_zones=14)은 이 구역의 카드를 무시한다.
+    'me_history',
+    'rival_history',
 )
 NUM_CARD_ZONES = len(CARD_ZONE_NAMES)
 ZONE_TO_ID = {name: i for i, name in enumerate(CARD_ZONE_NAMES)}
-CARD_FLAG_DIM = 4  # [face_up, in_rival_ready_pool, recency_weight, is_passive]
-MAX_STATE_CARDS = 64
+# [face_up, in_rival_ready_pool, recency_weight, is_passive] + 버전 3: [지난 배틀 때 FP 우열, 결과(+1 이김 -1 짐),
+# 이번 턴 배틀, 인쇄값과 다른 속도, 인쇄값과 다른 데미지, 히트로 열 때의 콤보 이음 피해, 카운터로 열 때의 이음 피해]
+BASE_CARD_FLAG_DIM = 4
+CARD_FLAG_DIM = 11
+MAX_STATE_CARDS = 84
+HISTORY_TOKENS = 8   # 서로의 최근 배틀 8번까지 카드로 넣는다(비율은 12번까지 센다)
+HIT_RESULTS = ('hit', 'counter')
+
+
+def _battle_outcome(entry: dict[str, Any]) -> float:
+    """그 배틀을 내가 이겼으면 1, 졌으면 -1, 비겼거나 막혔으면 0."""
+    mine, theirs = entry.get('me_result') in HIT_RESULTS, entry.get('rival_result') in HIT_RESULTS
+    return float(mine) - float(theirs)
+
+
+def _habit_feats(history: list[dict[str, Any]], key: str, now_lead: float, catalog: CardCatalogEncoder) -> list[float]:
+    """낸 카드의 종류 비율(상·중·하단 공격, 수비), 같은 카드·같은 종류 반복률, 지금과 FP 우열이 같을 때의 비율."""
+    kinds, codes, same = [], [], []
+    other = 'rival' if key == 'me' else 'me'
+    for entry in history:
+        code = str(entry.get(key) or '')
+        feat = catalog.encode_code(code)[1]
+        kinds.append(3 if feat[1] else next((i for i in range(3) if feat[13 + i]), 3))
+        codes.append(code)
+        same.append(np.sign(_num(entry.get(f'{key}_fp')) - _num(entry.get(f'{other}_fp'))) == np.sign(now_lead))
+    n = len(kinds)
+    here = [k for k, s in zip(kinds, same) if s]
+    return (
+        [kinds.count(i) / max(1, n) for i in range(4)]
+        + [sum(a == b for a, b in zip(seq, seq[1:])) / max(1, n - 1) for seq in (codes, kinds)]
+        + [n / 12.0]
+        + [here.count(i) / max(1, len(here)) for i in range(4)] + [len(here) / 12.0]
+    )
 
 
 def _num(val: Any, default: float = 0.0) -> float:
@@ -112,6 +146,14 @@ def _extract_states_and_counters(player: dict[str, Any]) -> tuple[set[str], dict
             elif isinstance(v, dict):
                 if v.get('active'):
                     active_states.add(str(k))
+                # The engine's set_passive stores states as {'value': bool, ...}.
+                # Before FEATURE_VERSION 2 this form was ignored, so every state slot stayed 0.
+                val = v.get('value')
+                if isinstance(val, bool):
+                    if val:
+                        active_states.add(str(k))
+                elif isinstance(val, (int, float)) and 'count' not in v:
+                    counters[str(k)] = float(val)
                 if 'count' in v:
                     counters[str(k)] = _num(v.get('count'), 0.0)
 
@@ -185,8 +227,14 @@ def encode_state(
     catalog: CardCatalogEncoder,
     *,
     max_cards: int = MAX_STATE_CARDS,
+    combo_view: Any = None,
+    full_hand: bool = False,
 ) -> EncodedState:
-    """Encode an observation from ``side``'s legal perspective into model-ready arrays."""
+    """Encode an observation from ``side``'s legal perspective into model-ready arrays.
+
+    ``combo_view``(``combo_feats.ComboView``)를 주면 두 패의 카드마다 콤보를 열 때의 이음 피해를 카드 표시 끝 두 칸에 넣는다.
+    ``full_hand``: 상대가 먼저 엎어 냈을 때도 상대 패(내기 전의 패)를 보여 준다. 예전 모델은 이때 빈칸으로 배웠으므로 모델 설정을 따른다.
+    """
     rival_side = 'p2' if side == 'p1' else 'p1'
     state = observation.get('state') or {}
     players = state.get('players') or {}
@@ -218,7 +266,15 @@ def encode_state(
     rival_hand_count = len(rival_hand_raw)
     # Visible/remembered rival hand cards (zero cheating: only face_up or memory)
     known_rival_cards: list[dict[str, Any]] = []
-    if rival_hand_mem:
+    if full_hand and (rival_hand_mem or rival_ready_pool):
+        # 상대가 먼저 엎어 냈으면 기억은 "내기 전의 패"(rival_ready_pool)로만 온다. 어느 카드를 냈는지는 여전히 모른다.
+        known_rival_cards = rival_hand_mem or rival_ready_pool
+        remembered = {c.get('instance_id') for c in known_rival_cards}
+        # 지금 보이는 카드(방금 겟한 카드 등)는 기억 목록에서 빠져 있다.
+        known_rival_cards = known_rival_cards + [
+            c for c in rival_hand_raw if not c.get('hidden') and c.get('code') and c.get('instance_id') not in remembered
+        ]
+    elif rival_hand_mem:
         known_rival_cards = rival_hand_mem
     else:
         known_rival_cards = [c for c in rival_hand_raw if not c.get('hidden') and c.get('code')]
@@ -311,6 +367,13 @@ def encode_state(
     for cn in ALL_COUNTERS:
         g.append(min(2.0, rival_counters.get(cn, 0.0) / 5.0))
 
+    # 버전 3: 서로의 버릇과 이번 턴 배틀 결과. 예전 모델은 앞쪽 칸만 읽는다.
+    history = [e for e in (memory.get('battle_history') or []) if isinstance(e, dict) and e.get('me') and e.get('rival')]
+    g.extend(_habit_feats(history, 'rival', rival_fp - me_fp, catalog))
+    g.extend(_habit_feats(history, 'me', me_fp - rival_fp, catalog))
+    fought = bool(history) and int(_num(history[-1].get('turn'))) == int(turn)
+    g.extend([1.0 if fought else 0.0, _battle_outcome(history[-1]) if fought else 0.0])
+
     global_feats = np.asarray(g, dtype=np.float32)
 
     # Character indices
@@ -326,7 +389,7 @@ def encode_state(
     card_zones: list[int] = []
     card_flags: list[list[float]] = []
 
-    def add_card(card_obj: dict[str, Any] | str, zone_name: str, *, recency: float = 0.0) -> None:
+    def add_card(card_obj: dict[str, Any] | str, zone_name: str, *, recency: float = 0.0, past: tuple = (0.0, 0.0, 0.0), link: tuple = (0.0, 0.0)) -> None:
         if len(card_ids) >= max_cards:
             return
         if isinstance(card_obj, str):
@@ -334,6 +397,7 @@ def encode_state(
             face_up = 1.0
             in_pool = 1.0 if card_obj in pool_codes else 0.0
             is_pass = 0.0
+            shift = (0.0, 0.0)
         else:
             if card_obj.get('hidden') and not card_obj.get('code'):
                 return
@@ -342,10 +406,15 @@ def encode_state(
             face_up = 1.0 if card_obj.get('face_up') else 0.0
             in_pool = 1.0 if code in pool_codes else 0.0
             is_pass = 1.0 if '특성' in str(card_obj.get('type') or '') else 0.0
+            printed = catalog.encode_code(code)[1]
+            shift = (
+                (_num(card_obj.get('frame')) - printed[7] * 15.0) / 5.0 if printed[6] and card_obj.get('frame') is not None else 0.0,
+                _num(card_obj.get('damage')) / 1000.0 - printed[10] if printed[9] and card_obj.get('damage') is not None else 0.0,
+            )
         card_ids.append(cid)
         card_feats.append(cfeat)
         card_zones.append(ZONE_TO_ID[zone_name])
-        card_flags.append([face_up, in_pool, recency, is_pass])
+        card_flags.append([face_up, in_pool, recency, is_pass, *past, *shift, *link])
 
     # High-priority zones first: battle, hands, recent readies, lumen, ultimate, list, side, break
     for c in me_zones.get('battle') or []:
@@ -355,12 +424,18 @@ def encode_state(
         if isinstance(c, dict) and not c.get('hidden'):
             add_card(c, 'rival_battle')
     for c in me_hand:
-        add_card(c, 'me_hand')
+        add_card(c, 'me_hand', **({'link': combo_view.opening(c)} if combo_view else {}))
     for c in known_rival_cards:
-        add_card(c, 'rival_hand_known')
+        add_card(c, 'rival_hand_known', **({'link': combo_view.opening(c, rival=True)} if combo_view else {}))
     # Recent rival readies (up to 4 most recent with exponential recency weight)
     for age, code in enumerate(reversed(rival_recent[-4:])):
         add_card(code, 'rival_recent_ready', recency=0.5 ** age)
+    for age, entry in enumerate(reversed(history[-HISTORY_TOKENS:])):
+        lead = (_num(entry.get('me_fp')) - _num(entry.get('rival_fp'))) / 10.0
+        won = _battle_outcome(entry)
+        now = 1.0 if fought and age == 0 else 0.0
+        add_card(str(entry['me']), 'me_history', recency=0.85 ** age, past=(lead, won, now))
+        add_card(str(entry['rival']), 'rival_history', recency=0.85 ** age, past=(-lead, -won, now))
     for c in me_zones.get('lumen') or []:
         if isinstance(c, dict):
             add_card(c, 'me_lumen')
@@ -416,3 +491,12 @@ GLOBAL_FEAT_DIM = int(
     .global_feats.shape[0]
 )
 POOLED_STATE_DIM = GLOBAL_FEAT_DIM + 6 * CARD_FEAT_DIM
+
+# 2: states stored as {'value': bool} are encoded (they were always 0 in version 1).
+# 3: 대전 이력(구역 me_history·rival_history, 버릇 비율, 카드 표시 5칸)을 뒤에 덧붙였다. 새 칸은 모델 설정(num_zones,
+#    global_feat_dim, card_flag_dim)이 받을 때만 쓰이므로 버전 2 모델의 출력은 그대로다.
+FEATURE_VERSION = 2
+# Global feature slots for me/rival active states (see encode_state); version-1 checkpoints
+# never saw them non-zero, so their weights there are untrained init and get zeroed on load.
+STATE_FEAT_OFFSET = 36 + len(PHASES) + 1 + len(PENDING_KINDS)
+STATE_FEAT_SLICE = slice(STATE_FEAT_OFFSET, STATE_FEAT_OFFSET + 2 * len(ALL_STATES))

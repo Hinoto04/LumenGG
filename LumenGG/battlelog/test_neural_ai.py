@@ -1,5 +1,6 @@
 """신경망 AI(neural_ai): 덱 설정 [neural], 실제 엔진에서 한 수 고르기, 실패 시 TOML AI로 돌아가기."""
 
+import json
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from django.test import SimpleTestCase, override_settings
 from . import ai_compute
 from .game import neural_ai
 from .game.ai_decisions import annotate_effect_codes
+from .game.ai_player import decide_action
 from .game.ai_profile import ProfileError, parse_profile_text
 from .game.engine import AutomaticGameEngine
 from .test_automatic_engine import attack, base_state, defense, ruleset
@@ -74,6 +76,48 @@ class NeuralDecisionTests(SimpleTestCase):
                 self.assertEqual(decision.action['type'], 'ready_card')
                 self.assertIn(decision.action['action_id'], {a['action_id'] for a in obs['legal_actions']})
                 self.assertTrue(decision.details['ai'].startswith(f'neural:{neural_ai.DEFAULT_MODEL}'))
+
+    def look(self, engine, role='p1', **kwargs):
+        model = next((name for name in neural_ai.available_models() if (neural_ai.MODELS_DIR / name / 'critic_fp16.npz').is_file()), None)
+        if model is None:
+            self.skipTest('평가 신경망이 든 모델이 없다')
+        return neural_ai.choose_neural_action(
+            engine, observe(engine, role), role, {'enabled': True, 'model': model, 'search': False, 'look': 60}, seed='look', **kwargs,
+        )
+
+    def test_ready_look_ahead_plays_out_the_matchups_without_touching_the_game(self):
+        engine = ready_engine()
+        before = repr((engine.state, engine.engine_state))
+
+        decision = self.look(engine)
+
+        look = decision.details['look']
+        self.assertEqual(set(look['win']), {'P1-FAST', 'P1-SLOW', 'P1-GUARD'})
+        self.assertEqual(set(look['rival']), {'P2-FAST', 'P2-GUARD'})
+        self.assertTrue(all(0 <= value <= 1 for value in look['win'].values()))
+        self.assertEqual(repr((engine.state, engine.engine_state)), before)
+
+    def test_ready_look_ahead_does_not_depend_on_the_card_the_rival_already_readied(self):
+        looks = []
+        for code in ('P2-FAST', 'P2-GUARD'):
+            engine = ready_engine()
+            action = next(a for a in engine.legal_actions('p2') if a['type'] == 'ready_card' and a['payload']['card_instance_id'] == code.lower())
+            engine.submit_action('p2', action['action_id'], {})
+            looks.append({key: value for key, value in self.look(engine).details['look'].items() if key != 'sec'})
+
+        self.assertEqual(looks[0], looks[1])
+
+    def test_hard_difficulty_readies_with_the_look_ahead(self):
+        engine = ready_engine()
+
+        decision = decide_action(engine, observe(engine), 'p1', weights=None, seed='hard', difficulty={'level': 'hard', 'strength': 1.0})
+
+        self.assertEqual(decision.action['type'], 'ready_card')
+        self.assertIn('look', decision.details)
+        json.dumps(decision.details)      # 판단 기록은 JSON으로 저장된다
+
+    def test_busy_server_skips_the_ready_look_ahead(self):
+        self.assertNotIn('look', self.look(ready_engine(), busy=True).details)
 
     def test_same_seed_gives_the_same_move(self):
         neural = {'enabled': True, 'model': '', 'search': True}

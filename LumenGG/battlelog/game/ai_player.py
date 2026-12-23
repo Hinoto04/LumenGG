@@ -31,7 +31,7 @@ def decide_action(
         neural = neural_setting(profile if own else {'neural': power['neural']})
         if neural:
             decision = choose_neural_action(engine, observation, role, neural, seed=seed, profile=profile,
-                                            bonus=policy_bonus(engine, role, power['neural_combo']))
+                                            bonus=policy_bonus(engine, role, power['neural_combo']), weights=weights, busy=busy)
             if decision is not None:
                 return decision
         evaluator = build_ready_evaluator(

@@ -152,6 +152,17 @@ def _pick_acting_side(engine: Any) -> tuple[str | None, list[dict[str, Any]]]:
     return None, []
 
 
+def _next_observation(engine: Any) -> tuple[str | None, dict[str, Any] | None]:
+    """다음에 둘 쪽과 그 관측. 관측에 둘 수 있는 수가 들어 있으므로 따로 세지 않는다(같은 계산을 두 번 하지 않게)."""
+    pending = engine.engine_state.get('pending_decision') or {}
+    first = pending.get('owner') or engine.state.get('priority_player')
+    for side in (('p2', 'p1') if first == 'p2' else ('p1', 'p2')):
+        obs = observe_annotated(engine, side, include_memory=True, judge=True)
+        if meaningful_actions(obs.get('legal_actions')):
+            return side, obs
+    return None, None
+
+
 def run_match(
     initial_state: dict[str, Any],
     ruleset: ImmutableRuleset | dict[str, Any],
@@ -216,7 +227,7 @@ def run_match(
                 p2_decisions=p2_cnt,
             )
 
-        side, _actions = _pick_acting_side(engine)
+        side, obs = _next_observation(engine)
         if side is None:
             if advance_clock_if_needed(engine):
                 continue
@@ -241,7 +252,6 @@ def run_match(
             )
 
         t0 = time.perf_counter()
-        obs = observe_annotated(engine, side, include_memory=True, judge=True)
         decision = agents[side].select_action(engine, obs, side, step_idx, seed)
         dt = time.perf_counter() - t0
         if side == 'p1':

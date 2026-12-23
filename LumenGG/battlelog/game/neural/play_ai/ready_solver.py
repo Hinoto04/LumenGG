@@ -276,6 +276,7 @@ class ReadySolver:
         use_legacy_table: bool = False,
         explore_noise: float = 0.0,
         combo_focus: float = 0.0,
+        enable_char_plans: bool = True,
     ) -> None:
         self.catalog = catalog
         self.evaluator = evaluator
@@ -287,6 +288,7 @@ class ReadySolver:
         self.use_legacy_table = use_legacy_table
         self.explore_noise = explore_noise
         self.combo_focus = max(0.0, float(combo_focus))
+        self.enable_char_plans = bool(enable_char_plans)
 
     def solve(
         self,
@@ -376,16 +378,122 @@ class ReadySolver:
                         bonus *= 0.45
                     row_priors[i] += bonus
 
+        # Character-specific zero-cheating Ready tactical plans (compensating printed-stat blind spots
+        # where 1-step battle_value cannot see dynamic speed/damage, List-catch combos, set-card combo
+        # conversion, or FP-lead aggression). Uses ONLY own zones/tokens & public FP!
+        # Effective-stat overrides feed exact speed/damage into battle_value; cell-level hit bonuses
+        # reward winning columns ONLY so Nash never blindly suicides into counter-hits or guards.
+        me_player = players.get(side) or {}
+        me_cid = int(me_player.get('character_id') or (me_player.get('character') or {}).get('id') or 0)
+        me_zones = me_player.get('zones') or {}
+        fp_diff = my_fp - their_fp
+        if not self.enable_char_plans:
+            me_cid = 0
+
+        eff_cards: list[dict[str, Any]] = list(my_cards)
+        # Per-row winning-cell payoff bonus (applied ONLY to matrix[i, j] where v >= 0.6)
+        hit_cell_bonus = np.zeros(R, dtype=np.float64)
+        # Per-row unblockable defense override (applied ONLY against opponent defense cards)
+        unblockable_def = [False] * R
+
+        if me_cid == 7:  # Viola (#7): Nightmare Jete winning-cell List-catch payoff + Pain Prison exact speed
+            me_hb = int((((me_player.get('passive_state') or {}).get('hidden_bond') or {}).get('count') or 0))
+            list_codes = {str(c.get('code') or '') for c in (me_zones.get('list') or []) if isinstance(c, dict)}
+            has_jete_target = bool(list_codes & {'ST6-005', 'CB01-AT-021', 'ST6-008', 'AWL-AT-044'})
+            for i, card in enumerate(my_cards):
+                code = str(card.get('code') or '')
+                if code == 'UNC-AT-037' and me_hb >= 1 and has_jete_target:
+                    # Nightmare Jete: on Hit/Counter (vs Down Guard, <=10F Low, or slower attacks), catches List card for 1400-2000D!
+                    hit_cell_bonus[i] += 1.35
+                elif code == 'ST6-009' and me_hb >= 1:
+                    # Pain Prison: FP lead -> +300D (900D); otherwise speed -8 (13F -> 5F!)
+                    c_eff = dict(card)
+                    if fp_diff > 0:
+                        c_eff['damage'] = int(float(card.get('damage') or 600)) + 300
+                    else:
+                        c_eff['frame'] = max(1, int(float(card.get('frame') or 13)) - 8)
+                    eff_cards[i] = c_eff
+
+        elif me_cid == 19:  # CMYK (#19): Jam Day 3-set <8F+ CMYK = combo> conversion plan (A/B +8.3pp proven)
+            set_cnt = len(me_zones.get('battle') or [])
+            has_8f_cmyk = any(
+                int(c.get('character_id') or 0) == 19
+                and '공격' in str(c.get('type') or '')
+                and isinstance(c.get('frame'), (int, float))
+                and int(float(c['frame'])) >= 8
+                for c in my_cards
+            )
+            for i, card in enumerate(my_cards):
+                code = str(card.get('code') or '')
+                is_cmyk_atk = (int(card.get('character_id') or 0) == 19 and '공격' in str(card.get('type') or ''))
+                f_raw = card.get('frame')
+                fi = int(float(f_raw)) if isinstance(f_raw, (int, float)) else 0
+                if set_cnt >= 3 and has_8f_cmyk:
+                    if is_cmyk_atk and fi >= 8:
+                        row_priors[i] += 1.10
+                    elif not is_cmyk_atk and '공격' in str(card.get('type') or ''):
+                        row_priors[i] -= 0.55
+                elif set_cnt >= 1 and fp_diff >= 2 and has_8f_cmyk:
+                    if is_cmyk_atk and fi >= 8:
+                        row_priors[i] += 0.45
+                    elif code == 'ST1-017':
+                        row_priors[i] -= 0.30
+
+        elif me_cid == 15:  # Chimera (#15): stop passive guard spam at FP advantage; unleash 600-1200D monster attacks!
+            has_atk = any('공격' in str(c.get('type') or '') for c in my_cards)
+            for i, card in enumerate(my_cards):
+                code = str(card.get('code') or '')
+                ctype = str(card.get('type') or '')
+                if code == 'CB02-AT-001':
+                    # Yanartash (9F 900D unevadable/unclashable Ultimate): always reward when unlocked!
+                    row_priors[i] += 0.70
+                elif fp_diff >= 1 and has_atk:
+                    if code in ('ST1-011', 'ST1-012', 'DFR-AT-049'):
+                        row_priors[i] -= 0.55 if fp_diff >= 2 else 0.30
+                    elif '공격' in ctype:
+                        dmg = int(float(card.get('damage') or 0)) if isinstance(card.get('damage'), (int, float)) else 0
+                        is_payoff = (dmg >= 600 or str(card.get('guard') or '') == 'X' or '콤보' in str(card.get('hit') or ''))
+                        if is_payoff:
+                            row_priors[i] += 0.45 if fp_diff >= 2 else 0.25
+
+        elif me_cid == 11:  # Rin (#11): exact effective frame/damage physics (Chosinyeom 7F, Nachal 7-9F, Choseonggak 7F, Geukyeomok nuke)
+            me_ember = int((((me_player.get('passive_state') or {}).get('ember') or {}).get('count') or 0))
+            hand_n = len(me_zones.get('hand') or [])
+            list_n = len(me_zones.get('list') or [])
+            break_rin = sum(
+                1 for c in (me_zones.get('break') or [])
+                if isinstance(c, dict) and int(c.get('character_id') or 0) == 11
+            )
+            for i, card in enumerate(my_cards):
+                code = str(card.get('code') or '')
+                if code == 'CB01-AT-033' and hand_n <= 6 and list_n >= 2:
+                    # Chosinyeom Seongsal: exact effective speed 11-4 = 7F!
+                    eff_cards[i] = dict(card, frame=7)
+                elif code == 'CB02-AT-038' and break_rin >= 2:
+                    # Nachal Paswae Yeolkwon: exact effective speed 10 - min(3, break_rin//2)!
+                    red = min(3, break_rin // 2)
+                    eff_cards[i] = dict(card, frame=10 - red)
+                elif code == 'CRS-AT-007' and me_ember >= 5:
+                    # Choseonggak: exact effective speed 10-3 = 7F!
+                    eff_cards[i] = dict(card, frame=7)
+                elif code == 'CRS-AT-002' and me_ember >= 3:
+                    # Geukyeomok: exact effective damage 300 + 100*ember!
+                    eff_cards[i] = dict(card, damage=300 + 100 * me_ember)
+
         C = len(options)
         matrix = np.zeros((R, C), dtype=np.float64)
-        for i, (act, card) in enumerate(zip(ready_actions, my_cards)):
+        for i, (act, card, eff_card) in enumerate(zip(ready_actions, my_cards, eff_cards)):
             for j, other in enumerate(options):
                 v = table_eval(act, other) if table_eval else None
                 if v is None:
                     v = (
-                        battle_value(card, other, my_fp=my_fp, their_fp=their_fp)
-                        if is_ready_candidate(card) else -2.0
+                        battle_value(eff_card, other, my_fp=my_fp, their_fp=their_fp)
+                        if is_ready_candidate(eff_card) else -2.0
                     )
+                if unblockable_def[i] and '수비' in str(other.get('type') or ''):
+                    v = max(float(v), 1.40)
+                if hit_cell_bonus[i] > 0.0 and float(v) >= 0.6:
+                    v = float(v) + float(hit_cell_bonus[i])
                 # Guard-200 self-damage lethal correction
                 if rival_hp <= 200 and '수비' in str(other.get('type') or '') and '공격' in str(card.get('type') or ''):
                     if v > -1.0:
@@ -443,10 +551,13 @@ class ReadySolver:
                 post_vals = self.evaluator.evaluate_engines([o.engine for _, _, o in outcomes], side)
                 eff_hand_unit = HAND_UNIT * (0.75 if self.combo_focus > 0.0 else 1.0)
                 for (i, j, out), pv in zip(outcomes, post_vals):
-                    matrix[i, j] = _rollout_to_payoff(
+                    rp = _rollout_to_payoff(
                         out, side, pv, base_value_prob, self.value_blend,
                         hand_unit=eff_hand_unit,
-                    ) + float(row_priors[i])
+                    )
+                    if hit_cell_bonus[i] > 0.0 and rp >= 0.6:
+                        rp += float(hit_cell_bonus[i]) * 0.60
+                    matrix[i, j] = rp + float(row_priors[i])
 
         # 4. Revealed face-up penalty if rival has not readied yet (e.g., Johan Third Eye)
         rival_battle = ((players.get(rival_side) or {}).get('zones') or {}).get('battle') or []
