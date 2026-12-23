@@ -11,6 +11,8 @@ import type { Between, FxCond } from "./types";
 export interface FxCondContext {
   self?: PlayerState;
   rival?: PlayerState;
+  /** 연출을 낸 카드(모르거나 보이지 않으면 없음). 콤보 중 배틀 존의 여러 장 가운데 어느 카드인지 가린다 */
+  cause?: VisibleCard;
   selfCard?: VisibleCard;
   rivalCard?: VisibleCard;
   /** 이쪽 판정 결과(판정 연출에서만) */
@@ -118,6 +120,7 @@ export function condContext(
   return {
     self,
     rival,
+    cause: findVisible(envelope, extra.selfId),
     selfCard: findVisible(envelope, extra.selfId) ?? visibleCard(self?.zones.battle?.find((card) => !card.hidden)),
     rivalCard: findVisible(envelope, extra.rivalId) ?? visibleCard(rival?.zones.battle?.find((card) => !card.hidden)),
     result: extra.result,

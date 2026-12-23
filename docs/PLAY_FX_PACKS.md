@@ -180,7 +180,7 @@ import * as E from "../effectKit";
 | `mid` | self와 target 사이 가운데(상쇄에서 두 카드가 부딪히는 자리) |
 | `field` / `rivalField` | 이쪽 / 상대 필드 전체 |
 | `screen` | 화면 전체 |
-| `battle` `hand` `lumen` `list` `break` `side` `portrait` | 이쪽 배틀 존 카드 / 손패 / 루멘 존 / 리스트 / 브레이크 존 / 사이드 덱 / FP 숫자. 카드 한 장 크기로 가운데에 |
+| `battle` `hand` `lumen` `list` `break` `side` `portrait` | 이쪽 배틀 존 카드 / 손패 / 루멘 존 / 리스트 / 브레이크 존 / 사이드 덱 / FP 숫자. 카드 한 장 크기로 가운데에. `battle`은 콤보로 여러 장이 놓여 있으면 효과를 낸 카드, 그 카드가 배틀 존에 없으면 방금 콤보로 쓴 카드다 |
 | `rivalBattle` `rivalHand` `rivalLumen` `rivalList` `rivalBreak` `rivalSide` `rivalPortrait` | 상대의 같은 자리 |
 | `fromZone` / `toZone` | (이동 연출) 떠난 존 / 도착한 존 |
 | `sky` | (`from`에만) 목표 위쪽 화면 밖. `skew`(화면 너비 배율)만큼 옆에서 |

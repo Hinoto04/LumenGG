@@ -18,6 +18,7 @@ export type Range = number | [number, number];
  * field      이쪽 필드 전체 / rivalField 상대 필드 전체 / screen 화면 전체
  * fromZone   (이동) 카드가 떠난 영역 / toZone 카드가 들어간 영역
  * battle·hand·lumen·list·break·side·portrait  이쪽 배틀 존 카드·손패·루멘 존·리스트·브레이크 존·사이드 덱·초상의 FP 숫자(rival이 붙으면 상대 것). 카드 한 장 크기로 가운데에.
+ *   battle은 콤보로 여러 장이 놓여 있으면 효과를 낸 카드, 그 카드가 없으면 방금 콤보로 쓴 카드.
  *            효과가 무엇을 건드리는지 보여 줄 때 쓴다(상대 패를 고른다, 루멘 존에 놓는다 등)
  */
 export type FxAnchor =

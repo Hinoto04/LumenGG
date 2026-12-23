@@ -1,11 +1,11 @@
-import { later, showCutIn } from "../anim/fx";
+import { later, showCutIn, useFx } from "../anim/fx";
 import { timeWarp } from "../anim/timeWarp";
 import { LANGUAGE } from "../i18n";
 import { bodyRect, cardRectAnywhere, playBurst, playCardMotion, playClip, effectUrl, playText, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, POPUP_ID, PROJECTILE_MS, sideZoneRect } from "../anim/boardFx";
 import { artColor, playArt, spotsOn, tinted, type Rgb } from "../anim/art";
 import { cometOf, lookOf } from "../anim/looks";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
-import type { Side } from "../protocol";
+import type { Side, VisibleCard } from "../protocol";
 import { condMet, type FxCondContext } from "./conditions";
 import type { ArtStep, FxAnchor, FxStep, FxText, Range } from "./types";
 
@@ -54,17 +54,44 @@ const centerOf = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.to
 const cardScale = (rect: DOMRect) => Math.max(0.6, Math.min(1.4, rect.height / (vmin() * 12)));
 const rival = (field: "me" | "opp") => (field === "me" ? "opp" : "me");
 
-function visible(selector: string): DOMRect | null {
+/** 화면에 보이는 첫 요소(이동·효과 층의 그림은 뺀다) */
+function shown(selector: string): HTMLElement | null {
   for (const element of document.querySelectorAll<HTMLElement>(selector)) {
     if (element.closest(".move-layer, .fx-layer")) continue;
     const rect = element.getBoundingClientRect();
-    if (rect.width > 4 && rect.height > 4) return rect;
+    if (rect.width > 4 && rect.height > 4) return element;
   }
   return null;
 }
+const visible = (selector: string): DOMRect | null => shown(selector)?.getBoundingClientRect() ?? null;
 
-/** 그쪽 배틀 카드(없으면 배틀 존) */
-export const battleOf = (field: "me" | "opp") => visible(`.field-${field} .battle-zone .card`) ?? visible(`.field-${field} .battle-zone`);
+/**
+ * 그쪽 배틀 존에서 지금 쓰는 카드. 콤보 중에는 여러 장이 놓여 있고 맨 앞은 늘 1콤보 기술이므로,
+ * 효과를 낸 카드(세트 카드면 그것을 세트한 카드) → 콤보로 방금 쓴 카드 → 맨 앞 카드 순으로 찾는다.
+ */
+function battleCard(field: "me" | "opp", cause?: VisibleCard): HTMLElement | null {
+  const zone = `.field-${field} .battle-zone`;
+  for (const id of [cause?.attached_to ?? cause?.instance_id, useFx.getState().combo?.current]) {
+    const card = id ? shown(`${zone} [data-instance-id="${CSS.escape(id)}"]`) : null;
+    if (card) return card;
+  }
+  return shown(`${zone} .card`);
+}
+
+/** 그쪽 배틀 존에서 지금 쓰는 카드의 자리(없으면 배틀 존) */
+export const battleOf = (field: "me" | "opp", cause?: VisibleCard) => battleCard(field, cause)?.getBoundingClientRect() ?? visible(`.field-${field} .battle-zone`);
+
+/** 쏘는 그림이 나가는 자리: 돌진해 나간 카드가 아니라 그 카드가 놓여 있던 곳(크기는 배틀 존) */
+function launchRect(place: FxPlace): DOMRect | null {
+  const zone = visible(`.field-${place.field} .battle-zone`);
+  const card = battleCard(place.field, place.cond?.cause);
+  const parent = card?.offsetParent;
+  if (!zone || !card || !(parent instanceof HTMLElement) || !parent.classList.contains("battle-zone")) return zone;
+  const x = zone.left + parent.clientLeft + card.offsetLeft + card.offsetWidth / 2;
+  const y = zone.top + parent.clientTop + card.offsetTop + card.offsetHeight / 2;
+  return new DOMRect(x - zone.width / 2, y - zone.height / 2, zone.width, zone.height);
+}
+
 export const fieldRect = (field: "me" | "opp") => visible(`.field-${field}`);
 
 /** 그쪽 플레이어(p1·p2) */
@@ -95,7 +122,7 @@ function landedRect({ movedId, toZone }: FxPlace): DOMRect | null {
 function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
   switch (anchor) {
     case "self":
-      return cardRectAnywhere(place.source) ?? zoneOf(place.toZone) ?? zoneOf(place.fromZone) ?? battleOf(place.field);
+      return cardRectAnywhere(place.source) ?? zoneOf(place.toZone) ?? zoneOf(place.fromZone) ?? battleOf(place.field, place.cond?.cause);
     case "target":
       return cardRectAnywhere(place.target) ?? battleOf(rival(place.field));
     case "mid": {
@@ -117,7 +144,7 @@ function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
     case "toZone":
       return landedRect(place) ?? zoneOf(place.toZone);
     case "battle":
-      return battleOf(place.field);
+      return battleOf(place.field, place.cond?.cause);
     case "rivalBattle":
       return battleOf(rival(place.field));
     case "hand":
@@ -161,7 +188,7 @@ const DEFAULT_ART: Rgb = [150, 205, 255];
 
 /** self 쪽에서 상대를 보는 방향(도). 그림의 위쪽이 상대를 향하게 돌릴 각도 */
 function aimOf(place: FxPlace): number {
-  const from = visible(`.field-${place.field} .battle-zone`);
+  const from = launchRect(place);
   const to = rectOf("target", place);
   const fallback = place.field === "me" ? 0 : 180;
   if (!from || !to) return fallback;
@@ -174,7 +201,7 @@ function aimOf(place: FxPlace): number {
 function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
   const popup = step.at === "self" && place.source === POPUP_ID;
   // 쏘는 것은 돌진해 나간 카드가 아니라 이쪽 배틀 존에서 나간다
-  const rect = (step.to && step.at === "self" && !popup ? visible(`.field-${place.field} .battle-zone`) : null) ?? rectOf(step.at, place);
+  const rect = (step.to && step.at === "self" && !popup ? launchRect(place) : null) ?? rectOf(step.at, place);
   if (!rect) return false;
   const c = centerOf(rect);
   // 효과 발동으로 떠 있는 카드는 판 위 카드보다 훨씬 커서, 배율을 그대로 쓰면 화면을 덮는다
