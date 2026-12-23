@@ -96,7 +96,8 @@ float value(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y);
 }
 float lit(vec2 p) {
-  vec2 inside = step(vec2(0.), p) * step(p, vec2(1.));
+  // 그림 끝까지 결이 있는 그림은 네모난 경계가 보이므로 가장자리를 흐린다
+  vec2 inside = smoothstep(vec2(0.), vec2(.07), min(p, 1. - p));
   return texture2D(tex, p).r * inside.x * inside.y;
 }
 void main() {
