@@ -70,10 +70,11 @@ def _player(session, document, side):
     }
 
 
-DEFAULT_NAMES = {'플레이어1', '플레이어2'}
+# 이름 없이 만든 대전(앞 둘)과 로그인하지 않고 들어온 방(뒤 둘)의 자리 이름
+DEFAULT_NAMES = {'플레이어1', '플레이어2', '플레이어 1', '플레이어 2'}
 
 
-def viewer_players(session, document=None):
+def viewer_players(session, document=None, sides=('p1', 'p2')):
     """관전 화면에 보일 자리별 이름 ``{side: {name, controller, level}}``.
 
     세션에 저장된 이름은 뒤에 캐릭터가 붙어 있어(``이름(캐릭터)``) 떼어 낸다. AI 대전처럼 이름 없이 만든 대전은
@@ -90,6 +91,8 @@ def viewer_players(session, document=None):
         ('p1', session.player1_name, session.player1_controller),
         ('p2', session.player2_name, session.player2_controller),
     ):
+        if side not in sides:
+            continue
         name = str(stored or '')
         if name.endswith(')') and '(' in name:
             name = name[:name.rfind('(')].strip()
@@ -99,6 +102,21 @@ def viewer_players(session, document=None):
         level = (document.get('ai_difficulty') or {}).get('level') if ai else None
         result[side] = {'name': name, 'controller': controller, 'level': level}
     return result
+
+
+def opponent_player(session, document, seat):
+    """대전 중인 플레이어에게 줄 상대 자리의 이름 ``{상대: {name, controller, level}}``.
+
+    훈련장은 한 사람이 양쪽을 움직이고 튜토리얼은 각본이라 주지 않는다. 자동 난이도로 시작한 플레이어에게는
+    서버가 맞춘 강도 대신 고른 그대로 ``auto``를 준다.
+    """
+    if (document.get('practice') or {}).get('enabled') or document.get('tutorial'):
+        return None
+    other = 'p2' if seat == 'p1' else 'p1'
+    player = viewer_players(session, document, (other,))[other]
+    if player['level'] and (document.get('ai_difficulty') or {}).get('requested') == 'auto':
+        player['level'] = 'auto'
+    return {other: player}
 
 
 def watch_row(session):

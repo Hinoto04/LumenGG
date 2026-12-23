@@ -1,5 +1,5 @@
 import { panelStyle, profileOf } from "../profile";
-import { viewerName } from "../viewerName";
+import { opponentName, viewerName } from "../viewerName";
 import { AnimatePresence, animate as animateValue, motion, useAnimate } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type ProfilePanel, type Side, type ZoneName } from "../protocol";
@@ -223,7 +223,7 @@ function PassiveBadges({ player, manual }: { player: PlayerState; manual: boolea
 /** 초상에 적을 플레이어명. 훈련장은 한 사람이 양쪽을 움직이므로 적지 않는다. */
 function playerNameOf(envelope: PlayEnvelope, side: Side): string | undefined {
   if (envelope.role === "viewer" && envelope.viewer_players) return viewerName(envelope, side);
-  return envelope.practice?.enabled ? undefined : profileOf(envelope, side)?.name || undefined;
+  return envelope.practice?.enabled ? undefined : profileOf(envelope, side)?.name || opponentName(envelope, side);
 }
 
 function Portrait({

@@ -1,4 +1,4 @@
-import { viewerName } from "../viewerName";
+import { opponentName, viewerName } from "../viewerName";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { PlayEnvelope, PrepActive, PrepCatalogCard, PreparationClock } from "../protocol";
@@ -226,6 +226,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
   const mine = envelope.role === "viewer" ? null : preparation.players[me];
   const rival = preparation.players[opp];
   const rivalProfile = profileOf(envelope, opp);
+  const rivalName = rivalProfile?.name || opponentName(envelope, opp);
   const flash = usePlay((s) => s.flash);
   const registered = mine?.registered;
   const [draft, setDraft] = useState<PrepActive | null>(mine?.active ?? null);
@@ -469,8 +470,8 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
             )}
             <span>
               <small className="muted">
-                {envelope.controllers?.[opp] === "ai" ? t("상대 AI") : t("상대")}
-                {rivalProfile?.name && ` · ${rivalProfile.name}`}
+                {envelope.controllers?.[opp] === "ai" && !rivalName ? t("상대 AI") : t("상대")}
+                {rivalName && ` · ${rivalName}`}
               </small>
               <b>{rival.character.name}</b>
             </span>

@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from .models import LumenSimulatorSession
 from .play_records import capture
-from .simulator_services import serialize_simulator_session
+from .simulator_services import _viewer_players, serialize_simulator_session
 from . import test_play_records as records
 
 
@@ -87,13 +87,22 @@ class RandomWatchTests(TestCase):
         self.assertEqual(self.watch(exclude=first.view_token).status_code, 404)
         self.assertEqual(self.watch().json()['view_token'], first.view_token)
 
-    def test_viewers_see_player_names_and_seats_do_not_get_the_field(self):
+    def test_viewers_see_both_names_and_seats_see_the_opponent(self):
         session = self.start()
         players = serialize_simulator_session(session, '', '')['viewer_players']
         # 저장된 이름 뒤의 "(캐릭터)"는 뗀다.
         self.assertEqual(players['p1'], {'name': 'A', 'controller': 'human', 'level': None})
         self.assertEqual(players['p2']['name'], 'B')
-        self.assertIsNone(serialize_simulator_session(session, 'p1', session.player1_token)['viewer_players'])
+        seat = serialize_simulator_session(session, 'p1', session.player1_token)['viewer_players']
+        self.assertEqual(seat, {'p2': players['p2']})
+        # 로그인하지 않고 들어온 방의 자동 이름은 보내지 않는다.
+        session.document['seat_users'] = {}
+        session.player2_name = '플레이어 2(테스트)'
+        seat = serialize_simulator_session(session, 'p1', session.player1_token)['viewer_players']
+        self.assertEqual(seat['p2']['name'], '')
+        # 훈련장은 한 사람이 양쪽을 움직인다.
+        session.document['practice'] = {'enabled': True}
+        self.assertIsNone(_viewer_players(session, session.document, 'p1'))
 
     def test_viewers_see_the_account_name_and_the_ai_level(self):
         session = self.start()
@@ -104,6 +113,11 @@ class RandomWatchTests(TestCase):
         players = serialize_simulator_session(session, '', '')['viewer_players']
         self.assertEqual(players['p1']['name'], self.user.get_username())
         self.assertEqual(players['p2'], {'name': '연습 상대', 'controller': 'ai', 'level': 'hard'})
+        # 자동을 고른 본인에게는 맞춰진 강도를 알리지 않는다. 직접 고른 난이도는 그대로 보인다.
+        seat = ('p1', session.player1_token)
+        self.assertEqual(serialize_simulator_session(session, *seat)['viewer_players']['p2']['level'], 'auto')
+        session.document['ai_difficulty']['requested'] = 'hard'
+        self.assertEqual(serialize_simulator_session(session, *seat)['viewer_players']['p2']['level'], 'hard')
         # 계정이 없는 자리는 비워 두고 화면이 P1로 적는다.
         session.document['seat_users'] = {}
         self.assertEqual(serialize_simulator_session(session, '', '')['viewer_players']['p1']['name'], '')

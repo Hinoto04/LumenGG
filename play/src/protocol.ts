@@ -470,7 +470,8 @@ export interface ViewerPlayer {
   /** 이름을 알 수 없으면 빈 문자열 */
   name: string;
   controller: "human" | "ai";
-  level: "easy" | "normal" | "hard" | null;
+  /** auto는 자동 난이도를 고른 플레이어 본인에게만 온다(관전자는 실제 난이도) */
+  level: "auto" | "easy" | "normal" | "hard" | null;
 }
 
 /** 프로필 패널. 배경이 비어 있으면 기본 패널(원래 모양)이다. */
@@ -510,8 +511,8 @@ export interface PlayEnvelope {
   can_submit_commands: boolean;
   is_expired: boolean;
   controllers: Record<Side, "human" | "ai">;
-  /** 관전자에게만: 자리별 플레이어명과 AI 난이도. 예전 서버·리플레이에는 없다. */
-  viewer_players?: Record<Side, ViewerPlayer> | null;
+  /** 플레이어명과 AI 난이도: 관전자에게는 양쪽, 앉은 플레이어에게는 상대만. 훈련장·튜토리얼·예전 리플레이에는 없다. */
+  viewer_players?: Partial<Record<Side, ViewerPlayer>> | null;
   /** 자리별 프로필 패널·카드 슬리브. 비로그인·AI 자리는 null. 예전 서버·리플레이에는 없다. */
   player_profiles?: Record<Side, PlayerProfile | null>;
   state: GameState;

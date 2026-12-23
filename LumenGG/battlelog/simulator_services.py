@@ -2521,11 +2521,11 @@ def _practice_view(session, document, role):
 
 
 def _viewer_players(session, document, role):
-    """관전자에게만 주는 자리별 플레이어명·AI 난이도(``play_watch.viewer_players``)."""
-    if role in PLAYER_SIDES:
-        return None
-    from .play_watch import viewer_players
+    """플레이어명·AI 난이도. 관전자에게는 양쪽, 앉은 플레이어에게는 상대 것만(``play_watch``)."""
+    from .play_watch import opponent_player, viewer_players
 
+    if role in PLAYER_SIDES:
+        return opponent_player(session, document, role)
     return viewer_players(session, document)
 
 
