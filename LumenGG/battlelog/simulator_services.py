@@ -2492,6 +2492,15 @@ def _practice_view(session, document, role):
     return practice_view(session, document, role)
 
 
+def _viewer_players(session, document, role):
+    """관전자에게만 주는 자리별 플레이어명·AI 난이도(``play_watch.viewer_players``)."""
+    if role in PLAYER_SIDES:
+        return None
+    from .play_watch import viewer_players
+
+    return viewer_players(session, document)
+
+
 def _ai_client_view(session, role):
     """AI 상대의 레디를 이 화면이 계산하려면 받아야 할 파일(``ai_client.offer``). 사람 좌석에만 준다."""
     from . import ai_client
@@ -2559,6 +2568,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
             if (document.get('scenario') or {}).get('enabled') else None
         ),
         'ruleset_version': None,
+        'viewer_players': _viewer_players(session, document, role),
         'ai_client': _ai_client_view(session, role),
         'practice': _practice_view(session, document, role),
         'presence': simulator_presence_counts(session.view_token),

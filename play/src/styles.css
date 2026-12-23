@@ -379,6 +379,14 @@ button {
   text-overflow: ellipsis;
 }
 
+/* 관전 화면: 플레이어명 뒤에 캐릭터를 작게 */
+.portrait-name.is-player small {
+  margin-left: 0.5em;
+  color: var(--muted);
+  font-size: 0.8em;
+  font-weight: 500;
+}
+
 .hp-bar {
   position: relative;
   height: 1.45em;
@@ -3147,6 +3155,15 @@ button.prep-tile-name {
   .portrait-name {
     font-size: 0.78em;
     max-width: 5.5em;
+  }
+
+  /* 한 줄 초상은 좁아서 플레이어명만 남긴다(캐릭터는 얼굴로 안다) */
+  .portrait-name.is-player {
+    max-width: 8.5em;
+  }
+
+  .portrait-name.is-player small {
+    display: none;
   }
 
   .hp-bar {

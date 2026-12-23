@@ -1,3 +1,4 @@
+import { viewerName } from "../viewerName";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { liveUrl } from "../mode";
@@ -285,7 +286,9 @@ export function PauseNotice({
   const { me } = perspective(envelope);
   const who =
     envelope.role === "viewer"
-      ? String(clock.paused_by ?? "").toUpperCase()
+      ? clock.paused_by === "p1" || clock.paused_by === "p2"
+        ? viewerName(envelope, clock.paused_by)
+        : ""
       : clock.paused_by === me
         ? t("내가")
         : t("상대가");

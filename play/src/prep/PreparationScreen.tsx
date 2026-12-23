@@ -1,3 +1,4 @@
+import { viewerName } from "../viewerName";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { PlayEnvelope, PrepActive, PrepCatalogCard, PreparationClock } from "../protocol";
@@ -294,7 +295,8 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
         <header className="prep-head">
           <h1>{t("게임 {n} 준비", { n: preparation.game_number })}</h1>
           <p className="muted">
-            P1 {preparation.players.p1.ready ? t("준비 완료") : t("준비 중")} · P2 {preparation.players.p2.ready ? t("준비 완료") : t("준비 중")}
+            {viewerName(envelope, "p1")} {preparation.players.p1.ready ? t("준비 완료") : t("준비 중")} · {viewerName(envelope, "p2")}{" "}
+            {preparation.players.p2.ready ? t("준비 완료") : t("준비 중")}
           </p>
         </header>
       </main>

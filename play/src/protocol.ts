@@ -466,6 +466,13 @@ export interface MatchView {
   winner: Side | null;
 }
 
+export interface ViewerPlayer {
+  /** 이름을 알 수 없으면 빈 문자열 */
+  name: string;
+  controller: "human" | "ai";
+  level: "easy" | "normal" | "hard" | null;
+}
+
 export interface PlayEnvelope {
   protocol_version: typeof PLAY_PROTOCOL_VERSION;
   id: number;
@@ -477,6 +484,8 @@ export interface PlayEnvelope {
   can_submit_commands: boolean;
   is_expired: boolean;
   controllers: Record<Side, "human" | "ai">;
+  /** 관전자에게만: 자리별 플레이어명과 AI 난이도. 예전 서버·리플레이에는 없다. */
+  viewer_players?: Record<Side, ViewerPlayer> | null;
   state: GameState;
   legal_actions: LegalAction[];
   pending_decision: PendingDecision | null;

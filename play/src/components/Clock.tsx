@@ -1,3 +1,4 @@
+import { viewerName } from "../viewerName";
 import { useEffect, useState } from "react";
 import { useFx } from "../anim/fx";
 import { clockDeadline, clockSeen, useLive } from "../net/live";
@@ -54,7 +55,9 @@ export function ClockBadge({ envelope }: { envelope: PlayEnvelope }) {
     clock.owner === "both"
       ? ""
       : envelope.role === "viewer"
-        ? `${String(clock.owner ?? "").toUpperCase()} `
+        ? clock.owner === "p1" || clock.owner === "p2"
+          ? `${viewerName(envelope, clock.owner)} `
+          : ""
         : clock.owner === me
           ? t("내 ")
           : t("상대 ");

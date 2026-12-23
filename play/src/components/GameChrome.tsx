@@ -1,3 +1,4 @@
+import { viewerName } from "../viewerName";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { useFx, type PlaybackSpeed } from "../anim/fx";
@@ -394,7 +395,7 @@ export function GameOver({ envelope }: { envelope: PlayEnvelope | null }) {
   if (!fatal && envelope && status) {
     const { me } = perspective(envelope);
     if (!status.winner) title = t("무승부");
-    else if (envelope.role === "viewer") title = t("{who} 승리", { who: status.winner.toUpperCase() });
+    else if (envelope.role === "viewer") title = t("{who} 승리", { who: viewerName(envelope, status.winner) });
     else title = status.winner === me ? t("승리") : t("패배");
     if (match) {
       score = matchScoreText(match, envelope.role === "viewer" ? "p1" : me);
@@ -402,7 +403,7 @@ export function GameOver({ envelope }: { envelope: PlayEnvelope | null }) {
       if ((match.format === "bo3" || match.format === "bestof") && match.over && match.winner) {
         matchTitle =
           envelope.role === "viewer"
-            ? t("{who} 매치 승리", { who: match.winner.toUpperCase() })
+            ? t("{who} 매치 승리", { who: viewerName(envelope, match.winner) })
             : match.winner === me
               ? t("매치 승리")
               : t("매치 패배");

@@ -70,6 +70,37 @@ def _player(session, document, side):
     }
 
 
+DEFAULT_NAMES = {'플레이어1', '플레이어2'}
+
+
+def viewer_players(session, document=None):
+    """관전 화면에 보일 자리별 이름 ``{side: {name, controller, level}}``.
+
+    세션에 저장된 이름은 뒤에 캐릭터가 붙어 있어(``이름(캐릭터)``) 떼어 낸다. AI 대전처럼 이름 없이 만든 대전은
+    그 자리에 앉은 계정의 이름을 쓰고, 그것도 없으면 빈 문자열이다(화면이 P1·P2로 적는다).
+    AI 자리의 ``level``은 세션에 고정된 난이도(easy/normal/hard)이고, 난이도가 없는 대전은 None이다.
+    """
+    from .models import LumenSimulatorSession
+    from .play_rooms import _display_name
+    from .simulator_services import seat_user
+
+    document = session.document or {} if document is None else document
+    result = {}
+    for side, stored, controller in (
+        ('p1', session.player1_name, session.player1_controller),
+        ('p2', session.player2_name, session.player2_controller),
+    ):
+        name = str(stored or '')
+        if name.endswith(')') and '(' in name:
+            name = name[:name.rfind('(')].strip()
+        ai = controller == LumenSimulatorSession.CONTROLLER_AI
+        if not ai and (not name or name in DEFAULT_NAMES):
+            name = _display_name(seat_user(session, side), '')
+        level = (document.get('ai_difficulty') or {}).get('level') if ai else None
+        result[side] = {'name': name, 'controller': controller, 'level': level}
+    return result
+
+
 def watch_row(session):
     document = session.document or {}
     state = document.get('state') or {}

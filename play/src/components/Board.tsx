@@ -1,3 +1,4 @@
+import { viewerName } from "../viewerName";
 import { AnimatePresence, animate as animateValue, motion, useAnimate } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type Side, type ZoneName } from "../protocol";
@@ -222,9 +223,12 @@ function Portrait({
   player,
   side,
   active,
+  playerName,
   onOpen,
 }: {
   player: PlayerState;
+  /** 관전 화면: 캐릭터 이름 앞에 플레이어명을 적는다 */
+  playerName?: string;
   side: Side;
   active: boolean;
   onOpen?: () => void;
@@ -275,7 +279,14 @@ function Portrait({
         )}
       </div>
       <div className="portrait-info">
-        <span className="portrait-name">{String(character.name ?? player.name)}</span>
+        {playerName ? (
+          <span className="portrait-name is-player" title={`${playerName} · ${String(character.name ?? "")}`}>
+            {playerName}
+            <small>{String(character.name ?? "")}</small>
+          </span>
+        ) : (
+          <span className="portrait-name">{String(character.name ?? player.name)}</span>
+        )}
         <div className="hp-bar" aria-label={`HP ${hp}`}>
           {/* 닳은 만큼 잠깐 남았다가 따라 줄어드는 게이지 */}
           <motion.i
@@ -380,6 +391,7 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
           player={player}
           side={side}
           active={priority}
+          playerName={envelope.role === "viewer" && envelope.viewer_players ? viewerName(envelope, side) : undefined}
           onOpen={isManual(envelope) ? () => usePlay.getState().setPlayerSheet(side) : undefined}
         />
         {!compact && <LumenStrip side={side} player={player} actions={actions} onAction={onAction} />}
@@ -618,7 +630,7 @@ function statusText(envelope: PlayEnvelope, me: Side, actions: ActionIndex): str
   const status = envelope.engine_status;
   if (status.status === "finished") {
     if (!status.winner) return t("무승부");
-    return envelope.role === "viewer" ? t("{who} 승리", { who: status.winner.toUpperCase() }) : status.winner === me ? t("승리!") : t("패배");
+    return envelope.role === "viewer" ? t("{who} 승리", { who: viewerName(envelope, status.winner) }) : status.winner === me ? t("승리!") : t("패배");
   }
   if (envelope.role === "viewer") return t("관전 중");
   if (envelope.pending_decision && envelope.pending_decision.owner !== me && !envelope.practice?.enabled) return t("상대가 선택 중입니다");

@@ -86,3 +86,24 @@ class RandomWatchTests(TestCase):
         capture(second)
         self.assertEqual(self.watch(exclude=first.view_token).status_code, 404)
         self.assertEqual(self.watch().json()['view_token'], first.view_token)
+
+    def test_viewers_see_player_names_and_seats_do_not_get_the_field(self):
+        session = self.start()
+        players = serialize_simulator_session(session, '', '')['viewer_players']
+        # 저장된 이름 뒤의 "(캐릭터)"는 뗀다.
+        self.assertEqual(players['p1'], {'name': 'A', 'controller': 'human', 'level': None})
+        self.assertEqual(players['p2']['name'], 'B')
+        self.assertIsNone(serialize_simulator_session(session, 'p1', session.player1_token)['viewer_players'])
+
+    def test_viewers_see_the_account_name_and_the_ai_level(self):
+        session = self.start()
+        session.player1_name = '플레이어1(테스트)'
+        session.player2_name = '연습 상대(테스트)'
+        session.player2_controller = LumenSimulatorSession.CONTROLLER_AI
+        session.document['ai_difficulty'] = {'requested': 'auto', 'level': 'hard', 'strength': 1.0}
+        players = serialize_simulator_session(session, '', '')['viewer_players']
+        self.assertEqual(players['p1']['name'], self.user.get_username())
+        self.assertEqual(players['p2'], {'name': '연습 상대', 'controller': 'ai', 'level': 'hard'})
+        # 계정이 없는 자리는 비워 두고 화면이 P1로 적는다.
+        session.document['seat_users'] = {}
+        self.assertEqual(serialize_simulator_session(session, '', '')['viewer_players']['p1']['name'], '')
