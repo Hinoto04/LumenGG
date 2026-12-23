@@ -4,6 +4,7 @@ Used by the legacy start page (form), the game client lobby (JSON) and the
 mobile API (JWT), so deck permission and trait checks stay identical.
 """
 
+import random
 from urllib.parse import urlencode
 
 from django.urls import reverse
@@ -15,6 +16,8 @@ from .simulator_services import can_view_deck_for_simulator, create_simulator_se
 
 DECK_NOT_FOUND = '덱 ID를 확인해주세요.'
 AI_DECK_NOT_FOUND = 'AI 덱을 찾을 수 없습니다.'
+# 로비의 "랜덤 캐릭터": AI 덱 id 대신 이 값을 보내면 서버가 상대를 뽑는다.
+RANDOM_AI_DECK = 'random'
 
 
 def active_ai_decks():
@@ -29,6 +32,51 @@ def _load_ai_deck(ai_deck_id):
         return active_ai_decks().get(id=int(ai_deck_id))
     except (SimulatorAIDeck.DoesNotExist, ValueError, TypeError):
         raise ValueError(AI_DECK_NOT_FOUND) from None
+
+
+def random_ai_deck(player1_deck, regulation_version=None):
+    """등록된 AI 덱 가운데 무작위 하나. 캐릭터를 먼저 뽑아 덱이 많은 캐릭터가 더 자주 나오지 않게 한다.
+
+    설정 오류가 있는 AI(로비 목록에도 없다)와 ``player1_deck``과 규정이 맞지 않아 대전을 만들 수 없는 AI는
+    건너뛴다. 맞는 AI가 하나도 없으면 아무거나 돌려주고, 이유는 대전을 만드는 쪽이 알린다.
+    """
+    from .game.ai_profile import ProfileError
+
+    by_character = {}
+    for ai_deck in active_ai_decks():
+        try:
+            ai_deck.profile()
+        except ProfileError:
+            continue
+        by_character.setdefault(ai_deck.deck.character_id, []).append(ai_deck)
+    if not by_character:
+        raise ValueError(AI_DECK_NOT_FOUND)
+    groups = list(by_character.values())
+    random.shuffle(groups)
+    player1_valid = {}
+    first = None
+    for group in groups:
+        random.shuffle(group)
+        for ai_deck in group:
+            first = first or ai_deck
+            if _regulations_fit(player1_deck, ai_deck.deck, regulation_version, player1_valid):
+                return ai_deck
+    return first
+
+
+def _regulations_fit(player1_deck, ai_deck, chosen, player1_valid):
+    """``create_simulator_session``과 같은 방법으로 규정을 정했을 때 두 덱이 모두 통과하는지."""
+    from deck.validation import snapshot_deck, validate
+
+    mine, theirs = player1_deck.regulation_version, ai_deck.regulation_version
+    if chosen is None and mine and theirs and mine.pk != theirs.pk:
+        return False
+    version = chosen or mine or theirs
+    if version is None:
+        return True
+    if version.pk not in player1_valid:
+        player1_valid[version.pk] = validate(snapshot_deck(player1_deck, version))['is_valid']
+    return player1_valid[version.pk] and validate(snapshot_deck(ai_deck, version))['is_valid']
 
 
 def _load_deck(deck_id):
@@ -68,7 +116,8 @@ def start_session(
     deck becomes player 2's deck without a view check, since operators chose
     it. Without it an AI game still accepts any visible deck (older app
     versions and the legacy start page) and uses the deck's registered
-    profile when there is one.
+    profile when there is one. ``RANDOM_AI_DECK`` lets the server draw one of
+    the registered opponents (``random_ai_deck``).
 
     ``match_format`` (``play_match.MATCH_FORMATS``) limits how many games the
     same players continue with ``next_game``; quick match sets it.
@@ -76,8 +125,14 @@ def start_session(
     Errors that concern one deck are joined with spaces, matching the order the
     legacy start page reported them.
     """
+    from deck.regulations import accessible_versions
+    from deck.traits import trait_choices
+
     ai_deck = None
-    if opponent == 'ai' and ai_deck_id not in (None, ''):
+    random_ai = opponent == 'ai' and ai_deck_id == RANDOM_AI_DECK
+    if random_ai:
+        player2_deck = None  # 내 덱을 확인한 뒤에 뽑는다.
+    elif opponent == 'ai' and ai_deck_id not in (None, ''):
         ai_deck = _load_ai_deck(ai_deck_id)
         player2_deck = ai_deck.deck
     else:
@@ -86,22 +141,22 @@ def start_session(
     errors = []
     if not can_view_deck_for_simulator(user, player1_deck):
         errors.append('플레이어1 덱을 볼 권한이 없습니다.')
-    if not ai_deck and not can_view_deck_for_simulator(player2_user if player2_user is not None else user, player2_deck):
+    if player2_deck and not ai_deck and not can_view_deck_for_simulator(player2_user if player2_user is not None else user, player2_deck):
         errors.append('플레이어2 덱을 볼 권한이 없습니다.')
     if errors:
         raise PermissionError(errors)
 
-    from deck.regulations import accessible_versions
-    from deck.traits import trait_choices
-
-    for deck in (player1_deck, player2_deck):
-        if not deck.trait_card_id and trait_choices(deck.character_id).count() > 1:
-            raise ValueError('덱 작성 화면에서 사용할 특성을 선택해주세요.')
     regulation_version = None
     if regulation_version_id:
         regulation_version = accessible_versions(user).filter(pk=regulation_version_id).first()
         if not regulation_version:
             raise ValueError('선택할 수 없는 규정입니다.')
+    if random_ai:
+        ai_deck = random_ai_deck(player1_deck, regulation_version)
+        player2_deck = ai_deck.deck
+    for deck in (player1_deck, player2_deck):
+        if not deck.trait_card_id and trait_choices(deck.character_id).count() > 1:
+            raise ValueError('덱 작성 화면에서 사용할 특성을 선택해주세요.')
     player2_controller = (
         LumenSimulatorSession.CONTROLLER_AI if opponent == 'ai' else LumenSimulatorSession.CONTROLLER_HUMAN
     )

@@ -15,6 +15,7 @@ import {
   startedTutorials,
   createRoom,
   fetchAiDecks,
+  RANDOM_AI,
   fetchPublicDecks,
   fetchActiveGames,
   fetchPublicRooms,
@@ -208,6 +209,37 @@ function AiDeckRow({
   );
 }
 
+/** AI 목록 맨 위의 선택지: 서버가 등록된 AI 덱에서 무작위로 상대를 뽑는다 */
+function RandomAiRow({ selected, onPress }: { selected: boolean; onPress: () => void }) {
+  const { t } = useApp();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      accessibilityLabel={t("랜덤 캐릭터")}
+      onPress={onPress}
+      style={({ pressed }) => [
+        battleStyles.deckRow,
+        selected && battleStyles.aiRowSelected,
+        pressed && { opacity: 0.8 },
+      ]}
+    >
+      <View style={{ width: 52, height: 52, alignItems: "center", justifyContent: "center" }}>
+        <Icon name="shuffle" size={28} color={AI_ACCENT} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={battleStyles.deckName} numberOfLines={1}>
+          {t("랜덤 캐릭터")}
+        </Text>
+        <Text style={styles.muted} numberOfLines={2}>
+          {t("무작위로 뽑은 AI 덱과 대전합니다.")}
+        </Text>
+      </View>
+      {selected && <Icon name="checkmark-circle" size={22} color={AI_ACCENT} />}
+    </Pressable>
+  );
+}
+
 function TimerChoices({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <View>
@@ -385,6 +417,8 @@ export default function Battle() {
   const [aiDecks, setAiDecks] = useState<AiDeck[] | null>(null);
   const [aiFailed, setAiFailed] = useState(false);
   const [aiDeck, setAiDeck] = useState<AiDeck | null>(null);
+  // 랜덤 캐릭터를 골랐으면 aiDeck보다 우선한다.
+  const [aiRandom, setAiRandom] = useState(false);
   const [aiReadyTimer, setAiReadyTimer] = useState(10);
   const [aiEffectTimer, setAiEffectTimer] = useState(30);
   const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>("auto");
@@ -667,13 +701,14 @@ export default function Battle() {
   };
 
   const startAi = async () => {
-    if (!mine || !aiDeck) return;
+    const opponent = aiRandom ? RANDOM_AI : aiDeck?.id;
+    if (!mine || !opponent) return;
     setBusy(true);
     setError("");
     try {
       const session = await createBattle({
         p1_deck: mine,
-        ai_deck: aiDeck.id,
+        ai_deck: opponent,
         opponent: "ai",
         mode: "automatic",
         ready_timeout_seconds: aiReadyTimer,
@@ -682,7 +717,7 @@ export default function Battle() {
       });
       await openSeat(
         session.urls.p1,
-        `${characterName(deckById(mine)?.character_id ?? 0)} vs ${aiDeck.name} · AI 대전`,
+        `${characterName(deckById(mine)?.character_id ?? 0)} vs ${aiRandom ? t("랜덤 캐릭터") : aiDeck?.name} · AI 대전`,
       );
     } catch (exception) {
       setError(errorText(exception));
@@ -805,9 +840,15 @@ export default function Battle() {
         <PlayerSlot
           label="AI"
           accent={AI_ACCENT}
-          character={characterOf(aiDeck?.character_id)}
-          title={aiDeck ? aiDeck.name : t("AI 선택")}
-          subtitle={aiDeck ? `${aiCharacterName(aiDeck)} · ${aiDeck.style_label}` : t("아래에서 상대를 고릅니다.")}
+          character={aiRandom ? undefined : characterOf(aiDeck?.character_id)}
+          title={aiRandom ? t("랜덤 캐릭터") : aiDeck ? aiDeck.name : t("AI 선택")}
+          subtitle={
+            aiRandom
+              ? t("무작위로 뽑은 AI 덱과 대전합니다.")
+              : aiDeck
+                ? `${aiCharacterName(aiDeck)} · ${aiDeck.style_label}`
+                : t("아래에서 상대를 고릅니다.")
+          }
         />
       </View>
       <Text style={[styles.title, { marginBottom: space.sm }]}>{t("AI 상대")}</Text>
@@ -821,16 +862,22 @@ export default function Battle() {
       ) : !aiDecks.length ? (
         <Notice text={t("등록된 AI 덱이 없습니다.")} />
       ) : (
-        aiDecks.map((ai) => (
-          <AiDeckRow
-            key={ai.id}
-            ai={ai}
-            selected={aiDeck?.id === ai.id}
-            character={characterOf(ai.character_id)}
-            characterName={aiCharacterName(ai)}
-            onPress={() => setAiDeck(ai)}
-          />
-        ))
+        <>
+          <RandomAiRow selected={aiRandom} onPress={() => setAiRandom(true)} />
+          {aiDecks.map((ai) => (
+            <AiDeckRow
+              key={ai.id}
+              ai={ai}
+              selected={!aiRandom && aiDeck?.id === ai.id}
+              character={characterOf(ai.character_id)}
+              characterName={aiCharacterName(ai)}
+              onPress={() => {
+                setAiRandom(false);
+                setAiDeck(ai);
+              }}
+            />
+          ))}
+        </>
       )}
       <View style={[styles.panel, { marginTop: space.sm }]}>
         <Text style={[styles.muted, { marginBottom: 6 }]}>{t("AI 난이도")}</Text>
@@ -849,7 +896,7 @@ export default function Battle() {
         variant="primary"
         block
         loading={busy}
-        disabled={!mine || !aiDeck}
+        disabled={!mine || !(aiRandom || aiDeck)}
         onPress={startAi}
       />
     </>

@@ -8,6 +8,8 @@ export const EN: Record<string, string> = {
   "10장 생성": "Create 10",
   "AI 목록을 불러오지 못했습니다.": "Couldn't load the AI list.",
   "AI 상대": "AI opponent",
+  "랜덤 캐릭터": "Random character",
+  "무작위로 뽑은 AI 덱과 대전합니다.": "Play against a randomly drawn AI deck.",
   "AI와 대전": "vs AI",
   "HP·FP·패시브 조정": "Adjust HP · FP · passive",
   "HP가 0이 되었습니다": "HP reached 0",

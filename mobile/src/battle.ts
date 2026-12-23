@@ -30,7 +30,7 @@ export interface BattleRequest {
   /** 사람끼리 대전(예전 방식)에서 상대 덱. AI 대전은 ai_deck을 보낸다. */
   p2_deck?: number;
   /** 운영진이 등록한 AI 상대(SimulatorAIDeck) id. 그 AI의 덱과 성향으로 대전한다. */
-  ai_deck?: number;
+  ai_deck?: number | "random";
   opponent: Opponent;
   /** manual은 사람끼리만. 규칙 판정 없이 직접 조작하는 샌드박스. 훈련장은 보내지 않는다. */
   mode?: BattleMode;
@@ -88,6 +88,9 @@ export interface AiDeck {
   deck_id: number;
   deck_name: string;
 }
+
+/** AI 덱 id 대신 보내면 서버가 등록된 AI 덱에서 무작위로 상대를 뽑는다(battlelog/play_start.py RANDOM_AI_DECK). */
+export const RANDOM_AI = "random" as const;
 
 export async function fetchAiDecks(language: string): Promise<AiDeck[]> {
   const params = new URLSearchParams({ language });

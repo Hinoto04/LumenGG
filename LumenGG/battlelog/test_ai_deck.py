@@ -475,6 +475,66 @@ cards = ["AIH-001", "AIH-002"]
             self.assertEqual(response.status_code, 400)
             self.assertEqual(response.json()['error'], 'AI 덱을 찾을 수 없습니다.')
 
+    def test_random_ai_deck_draws_only_from_the_lobby_list(self):
+        shown = self.make_ai_deck()
+        self.make_ai_deck(name='숨김', is_active=False)
+        self.make_ai_deck(name='고장', profile_text='style = ')
+
+        for _ in range(3):
+            response = self.new_game(ai_deck='random')
+
+            self.assertEqual(response.status_code, 201, response.content)
+            session = LumenSimulatorSession.objects.get(view_token=response.json()['view_token'])
+            self.assertEqual(session.document['ai_deck']['id'], shown.id)
+            self.assertTrue(session.player2_name.startswith('연습 상대'))
+
+    def test_random_ai_deck_without_any_registered_ai_is_refused(self):
+        self.make_ai_deck(is_active=False)
+
+        response = self.new_game(ai_deck='random')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['error'], 'AI 덱을 찾을 수 없습니다.')
+
+    def test_random_ai_deck_draws_the_character_before_the_deck(self):
+        from card.models import Character
+        from .play_start import random_ai_deck
+
+        other = Character.objects.create(name='다른 캐릭터', datas={})
+        lonely = self.make_ai_deck(name='하나뿐', deck=Deck.objects.create(
+            name='다른 덱', author=self.decks[1].author, character=other,
+        ))
+        for index in range(5):
+            self.make_ai_deck(name=f'같은 캐릭터 {index}')
+
+        # 섞지 않으면 먼저 나온 묶음의 첫 덱이다. 묶음은 덱 6개가 아니라 캐릭터 2개다.
+        with patch('battlelog.play_start.random.shuffle') as shuffle:
+            self.assertEqual(random_ai_deck(self.decks[0]), lonely)
+
+        self.assertEqual(len(shuffle.call_args_list[0].args[0]), 2)
+
+    def test_random_ai_deck_skips_an_ai_under_another_regulation(self):
+        from deck.models import Regulation, RegulationVersion
+        from .play_start import random_ai_deck
+
+        mine, theirs = (
+            RegulationVersion.objects.create(regulation=Regulation.objects.create(name=name), version='1', rules={})
+            for name in ('내 규정', '다른 규정')
+        )
+        self.decks[0].regulation_version = mine
+        self.decks[1].regulation_version = theirs
+        self.decks[1].save()
+        self.make_ai_deck(name='다른 규정')
+        same = Deck.objects.create(
+            name='같은 규정 덱', author=self.decks[1].author, character=self.decks[1].character, regulation_version=mine,
+        )
+        fitting = self.make_ai_deck(name='같은 규정', deck=same)
+
+        with patch('deck.validation.validate', return_value={'is_valid': True, 'issues': []}):
+            drawn = {random_ai_deck(self.decks[0]).id for _ in range(20)}
+
+        self.assertEqual(drawn, {fitting.id})
+
     def test_old_clients_sending_a_deck_still_get_its_registered_profile(self):
         ai_deck = self.make_ai_deck()
 

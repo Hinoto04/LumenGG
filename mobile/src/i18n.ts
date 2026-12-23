@@ -234,6 +234,11 @@ const words: Record<string, [string, string]> = {
   뒤로: ["Back", "戻る"],
   "AI 선택": ["Choose AI", "AIを選択"],
   "AI 상대": ["AI opponents", "AI対戦相手"],
+  "랜덤 캐릭터": ["Random character", "ランダムキャラクター"],
+  "무작위로 뽑은 AI 덱과 대전합니다.": [
+    "Play against a randomly drawn AI deck.",
+    "ランダムに選ばれたAIデッキと対戦します。",
+  ],
   "아래에서 상대를 고릅니다.": [
     "Pick an opponent below.",
     "下から相手を選びます。",

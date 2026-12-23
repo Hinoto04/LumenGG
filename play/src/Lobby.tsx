@@ -75,10 +75,15 @@ function DifficultySelect({ value, onChange }: { value: AIDifficulty; onChange: 
   );
 }
 
-/** AI 상대 고르기: 등록된 AI 덱만 고를 수 있다 */
-function AIDeckPicker({ value, onChange }: { value: AIDeckRow | null; onChange: (deck: AIDeckRow) => void }) {
+/** 서버가 등록된 AI 덱에서 무작위로 상대를 뽑는다(battlelog/play_start.py RANDOM_AI_DECK) */
+const RANDOM_AI = "random";
+type AIChoice = AIDeckRow | typeof RANDOM_AI;
+
+/** AI 상대 고르기: 등록된 AI 덱 하나, 또는 랜덤 */
+function AIDeckPicker({ value, onChange }: { value: AIChoice | null; onChange: (choice: AIChoice) => void }) {
   const [rows, setRows] = useState<AIDeckRow[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const picked = value === RANDOM_AI ? null : value?.id;
 
   useEffect(() => {
     getJson<{ ai_decks: AIDeckRow[] }>("/battlelog/play/api/ai-decks/")
@@ -97,12 +102,28 @@ function AIDeckPicker({ value, onChange }: { value: AIDeckRow | null; onChange: 
         <p className="muted">{t("등록된 AI 덱이 없습니다.")}</p>
       ) : (
         <ul className="ai-deck-list">
+          <li>
+            <button
+              type="button"
+              className={value === RANDOM_AI ? "is-active" : ""}
+              aria-pressed={value === RANDOM_AI}
+              onClick={() => onChange(RANDOM_AI)}
+            >
+              <span className="ai-deck-face ai-deck-random" aria-hidden="true">
+                ?
+              </span>
+              <span className="ai-deck-text">
+                <b>{t("랜덤 캐릭터")}</b>
+                <small>{t("무작위로 뽑은 AI 덱과 대전합니다.")}</small>
+              </span>
+            </button>
+          </li>
           {rows.map((row) => (
             <li key={row.id}>
               <button
                 type="button"
-                className={value?.id === row.id ? "is-active" : ""}
-                aria-pressed={value?.id === row.id}
+                className={picked === row.id ? "is-active" : ""}
+                aria-pressed={picked === row.id}
                 onClick={() => onChange(row)}
               >
                 {row.character_img ? <img src={row.character_img} alt="" loading="lazy" /> : <span className="ai-deck-face" />}
@@ -389,7 +410,7 @@ export function Lobby() {
   const [mine, setMine] = useState<DeckRow[]>([]);
   const [loginRequired, setLoginRequired] = useState(false);
   const [p1, setP1] = useState<DeckRow | null>(null);
-  const [p2, setP2] = useState<AIDeckRow | null>(null);
+  const [p2, setP2] = useState<AIChoice | null>(null);
   // 사람끼리는 방·퀵 매치에서 만든다. 이 탭은 AI 대전만 만든다.
   const opponent = "ai" as const;
   const mode = "automatic" as const;
@@ -420,7 +441,7 @@ export function Lobby() {
     try {
       const data = await postJson<NewGame>("/battlelog/play/api/new/", {
         p1_deck: p1.id,
-        ai_deck: p2.id,
+        ai_deck: p2 === RANDOM_AI ? RANDOM_AI : p2.id,
         opponent,
         mode,
         ready_timeout_seconds: readyTimer,

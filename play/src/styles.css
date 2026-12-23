@@ -2976,6 +2976,14 @@ button.prep-tile-name {
   background: var(--bg-1);
 }
 
+.ai-deck-random {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font-size: 1em;
+  font-weight: 700;
+}
+
 .ai-deck-text {
   display: grid;
   gap: 0.1em;
