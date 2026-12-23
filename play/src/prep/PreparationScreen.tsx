@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import type { PlayEnvelope, PrepActive, PrepCatalogCard } from "../protocol";
+import type { PlayEnvelope, PrepActive, PrepCatalogCard, PreparationClock } from "../protocol";
 import { perspective, usePlay } from "../store";
 import { playSound } from "../sound/sfx";
 import { plainMarkup } from "../markup";
@@ -20,7 +20,7 @@ import {
   type PrepZone,
   type ValidationReport,
 } from "./model";
-import { cardCount, t } from "../i18n";
+import { cardCount, seconds, t } from "../i18n";
 import { DeckPicker, type DeckRow } from "../DeckPicker";
 import { matchScoreText } from "../matchFormat";
 
@@ -177,6 +177,39 @@ function DeckChange({ envelope, disabled }: { envelope: PlayEnvelope; disabled: 
   );
 }
 
+/** 준비 제한 시간. 다 되면 `onEnd`를 한 번 부르고, 잠시 뒤 서버가 게임을 시작한다. */
+function PrepClock({ clock, onEnd }: { clock: PreparationClock; onEnd: () => void }) {
+  const deadline = clock.local_deadline ?? 0;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  const total = clock.duration_seconds;
+  const remaining = Math.min(total, Math.max(0, Math.ceil((deadline - now) / 1000)));
+  const ended = remaining <= 0;
+  const end = useRef(onEnd);
+  end.current = onEnd;
+  useEffect(() => {
+    if (ended) end.current();
+  }, [ended]);
+  useEffect(() => {
+    if (remaining > 0 && remaining <= 5) playSound("tick");
+  }, [remaining]);
+  return (
+    <span
+      className={`clock-badge is-mine ${remaining <= 10 ? "is-urgent" : ""}`}
+      role="timer"
+      aria-label={t("준비 남은 시간 {seconds}초", { seconds: remaining })}
+      title={t("시간이 다 되면 지금 배치로 게임을 시작합니다.")}
+    >
+      <i style={{ width: `${total ? (remaining / total) * 100 : 0}%` }} />
+      <span>{ended ? t("곧 시작합니다") : `${t("준비")} ${seconds(remaining)}`}</span>
+    </span>
+  );
+}
+
 function limitText(count: number, limit: number | undefined): string {
   return limit == null ? `${count}` : `${count}/${limit}`;
 }
@@ -239,6 +272,19 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
       flash((error as Error).message);
     } finally {
       setSending(false);
+    }
+  };
+
+  // 시간이 다 되면 고치던 구성을 그대로 보낸다. 아직 시작할 수 없는 배치면 저장만 하고,
+  // 모자란 손패·리스트는 서버가 채워 시작한다.
+  const submitDraft = async () => {
+    if (!draft || !mine || mine.ready) return;
+    try {
+      const checked = await checkPreparation(draft);
+      const valid = !checked.issues.some((issue) => issue.severity === "error");
+      await sendPreparation(envelope, valid ? "ready" : "save", draft);
+    } catch {
+      /* 보내지 못해도 서버가 마지막으로 저장된 구성으로 시작한다 */
     }
   };
 
@@ -421,6 +467,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
           </div>
         )}
         <div className="prep-status">
+          {preparation.clock && <PrepClock clock={preparation.clock} onEnd={submitDraft} />}
           <span className={`btn-chip is-static ${ready ? "is-online" : ""}`}>{ready ? t("나 준비 완료") : t("나 준비 중")}</span>
           <span className={`btn-chip is-static ${rival.ready ? "is-online" : ""}`}>
             {envelope.controllers?.[opp] === "ai" ? t("상대 AI") : rival.ready ? t("상대 준비 완료") : t("상대 준비 중")}

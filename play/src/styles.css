@@ -2110,6 +2110,10 @@ button {
   gap: 0.4em;
 }
 
+.prep-status .clock-badge {
+  align-items: center;
+}
+
 /* 덱 준비: 상대 캐릭터(덱 구성은 보이지 않는다) */
 .prep-rival {
   --char-color: #b8b0a4;

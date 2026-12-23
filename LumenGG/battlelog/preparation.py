@@ -88,9 +88,14 @@ def next_preparation(previous, *, ai_sides=()):
 
 
 def preparation_view(preparation, side='viewer', *, operator=False):
+    from .preparation_timer import preparation_clock
+
     if not preparation:
         return None
     result = {k: preparation[k] for k in ('version', 'game_number', 'status')}
+    clock = preparation_clock(preparation)
+    if clock:
+        result['clock'] = clock
     result['players'] = {}
     for target, player in preparation['players'].items():
         row = {'ready': player['ready']}

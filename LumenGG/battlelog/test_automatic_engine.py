@@ -5412,6 +5412,18 @@ class AutomaticEngineTests(SimpleTestCase):
         self.assertIn('end_combo', {action.get('type') for action in initial_actions})
 
         engine.submit_action('p1', first['action_id'], {}, command_id='staged-first')
+        # 첫 카드를 되돌리고 다시 놓아도 제한 시간은 새로 채워지지 않는다.
+        clock = copy.deepcopy(engine.engine_state['clock'])
+        self.assertEqual((clock['kind'], clock['window'], clock['owner']), ('action', 'combo', 'p1'))
+        for action_type in ('cancel_combo_first', 'select_combo_first') * 2:
+            engine.now += timedelta(seconds=5)
+            action = next(
+                item for item in engine.legal_actions('p1')
+                if item.get('type') == action_type
+                and (item.get('payload') or {}).get('card_instance_id') in (None, second['instance_id'])
+            )
+            engine.submit_action('p1', action['action_id'], {})
+            self.assertEqual(engine.engine_state['clock'], clock)
         followup = next(
             action for action in engine.legal_actions('p1')
             if action.get('type') == 'select_combo_followup'

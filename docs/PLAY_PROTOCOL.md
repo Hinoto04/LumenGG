@@ -262,6 +262,12 @@ cd play; npm run build:django   # → LumenGG/static/play/play.js, play.css
 - 고칠 때마다 `preparation/check/`로 검사만 받아 오류를 보여 주고, 교체 횟수는 클라이언트도 같은 규칙으로 센다(`play/src/prep/model.ts`).
 - "준비 완료"는 기존 `preparation/` 엔드포인트(`preparation_action: ready`)로 보낸다. AI 좌석은 처음부터 준비 완료다.
 - 대전이 끝나면 종료 화면의 "다음 게임"(`next_game`)으로 같은 상대와 다시 준비한다.
+- **준비 제한 시간**: 방·퀵 매치의 자동 판정 대전은 게임마다 90초다(`preparation_timer.py`, 문서의 `preparation_seconds`).
+  레디 제한이 없는 방, 수동 대전, AI 대전, 훈련장, 대회에는 없다. `preparation.clock {duration_seconds, remaining_ms, grace_seconds}`로 보내고 제한이 없으면 필드가 없다.
+  화면이 열리는 시간 5초를 더해 두므로 화면에는 90초까지만 보인다. 준비 완료·철회로는 마감이 바뀌지 않는다.
+  0초가 되면 화면이 고치던 구성을 `ready`(시작할 수 없는 배치면 `save`)로 보내고, 서버는 3초 뒤 상태를 읽을 때 마지막 저장 구성으로 시작한다.
+  손패·리스트 장수가 맞지 않으면 채우고, 구성이 규정에 맞지 않으면 등록 덱을 쓴다.
+  덱 바꾸기는 마감까지 30초를 보장하되 게임마다 한 사람당 한 번뿐이다. 무한·방식 없는 방의 다음 게임은 준비하지 않은 사람이 접속해 있을 때만 시작한다.
 - 다음 게임 준비(게임 2부터)에서는 "덱 바꾸기"로 덱을 바꿀 수 있다(`preparation_action: select_deck`, `deck_id`).
   서버는 요청한 플레이어 계정으로 덱 권한을 보고, 이 대전의 규정으로 스냅숏을 만들어 등록 검증과 자동 모드 지원 카드를 확인한다
   (`preparation_services._next_game_registration`). 준비 완료 상태에서는 바꿀 수 없고, 바꾸면 상대(사람)의 준비 완료도 풀린다.
@@ -351,7 +357,9 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
   `clocks`로 누구의 어떤 타이머인지와 남은 초를 보여 주고, 10초 이하면 붉게 깜빡인다.
   - **효과 처리 제한(`kind: action`)**: 레디가 아닌 모든 행동 창(상대 시작 패 확인·루멘/회복 페이즈 종료·획득·콤보·캐치)에
     효과 처리 제한 시간이 걸린다. 결정(`kind: decision`)도 같은 시간을 쓴다. 행동을 하나 할 때마다 새로 센다
-    (동시에 유발된 효과를 하나씩 고르면 고를 때마다 다시 30초). 카드 여러 장을 옮기는 결정은 확정 한 번이 한 행동이다.
+    (동시에 유발된 효과를 하나씩 고르면 고를 때마다 다시 30초).
+    콤보를 확정하기 전에 첫 카드를 놓거나(`select_combo_first`) 되돌리는(`cancel_combo_first`) 것은 되풀이할 수 있어 새로 세지 않고
+    남은 시간을 이어 쓴다(`COMBO_STAGING_TYPES`). 즉 콤보 하나를 확정할 때까지가 한 번의 제한 시간이다. 카드 여러 장을 옮기는 결정은 확정 한 번이 한 행동이다.
     두 플레이어가 각자 해야 하는 창은 `owner: "both"`. 시간이 지나면 그 창을 끝내는 기본 행동을 대신 한다
     (시작 패 확인 완료·페이즈 종료·획득 안 함(필수면 첫 카드)·콤보 종료·캐치 종료), 이벤트는 `action_timeout`.
   - **표시 뒤부터 센다**: 새 타이머는 `seen: false`로 시작하고 마감은 `시작 + 제한 + CLOCK_ACK_WAIT_SECONDS(15초)`다.
@@ -665,6 +673,8 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
 1. `manage.py export_play_sample`이 설정된 DB에서 캐릭터 두 명과 그 카드 일부를 **읽기만** 해서
    `play/fixtures/source/sample.json`으로 내보낸다. 기본은 루트(3) 대 니아(2)이고 `-P1`, `-P2`로 바꾼다.
 2. 계약 테스트가 그 카드로 인메모리 SQLite에서 대전을 진행하며 각 단계를 저장한다.
+3. `manage.py export_fx_cards`가 모든 카드와 효과 목록을 **읽기만** 해서 `play/fixtures/fx-cards.json`으로 내보낸다
+   (연출 고르기용, `docs/PLAY_FX_PACKS.md`). 이것만 다시 뽑으려면 `-FxCards`를 붙인다.
 
 결과물:
 

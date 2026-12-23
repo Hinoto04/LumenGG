@@ -408,10 +408,21 @@ export interface PrepPlayer {
   active?: PrepActive;
 }
 
+export interface PreparationClock {
+  duration_seconds: number;
+  remaining_ms: number;
+  /** 0초가 된 뒤 서버가 게임을 시작하기까지 기다리는 시간 */
+  grace_seconds: number;
+  /** 받은 순간 + remaining_ms (클라이언트가 채운다) */
+  local_deadline?: number;
+}
+
 export interface PreparationView {
   version: number;
   game_number: number;
   status: "editing" | "playing";
+  /** 준비 제한 시간(방·퀵 매치). 없으면 제한이 없다. */
+  clock?: PreparationClock | null;
   players: Record<Side, PrepPlayer>;
 }
 

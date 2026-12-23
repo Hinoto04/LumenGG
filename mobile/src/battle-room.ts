@@ -5,6 +5,14 @@
 
 export type RoomKind = "room" | "quick";
 
+/** 대전 화면의 메뉴: AI와 대전 · 방 · 퀵 매치 · 훈련장 */
+export type BattleTab = "ai" | RoomKind | "practice";
+
+/** 저장해 둔 메뉴를 읽는다. 모르는 값이면 AI와 대전. */
+export function battleTab(value: unknown): BattleTab {
+  return value === "room" || value === "quick" || value === "practice" ? value : "ai";
+}
+
 export interface RoomSeat {
   present: boolean;
   name: string;

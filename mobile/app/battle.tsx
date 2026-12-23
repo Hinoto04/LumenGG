@@ -28,6 +28,8 @@ import {
   rememberQuickFormat,
   rememberRoom,
   roomState,
+  rememberBattleTab,
+  savedBattleTab,
   savedQuickFormat,
   savedDeckListView,
   rememberDeckListView,
@@ -57,6 +59,7 @@ import {
   type MatchFormat,
   type PublicRoom,
   type QuickStatus,
+  type BattleTab,
   type RoomKind,
   type RoomResponse,
   type RoomSeat,
@@ -103,8 +106,6 @@ interface DeckOption {
   character_id: number;
   note?: string;
 }
-
-type Tab = "ai" | RoomKind | "practice";
 
 const AI_ACCENT = "#5fc8c0";
 const TIMERS = [0, 10, 15, 30, 45, 60, 90, 120];
@@ -366,7 +367,19 @@ function SeatCard({ seat, label, character }: { seat: RoomSeat; label: string; c
 
 export default function Battle() {
   const { decks, catalog, language, user, bookmarks, t } = useApp();
-  const [tab, setTab] = useState<Tab>("ai");
+  // 마지막으로 보던 메뉴로 연다. 참가 중인 방이 있거나 그새 메뉴를 골랐으면 그쪽을 따른다.
+  const [tab, setTabState] = useState<BattleTab>("ai");
+  const tabChosen = useRef(false);
+  const setTab = (next: BattleTab) => {
+    tabChosen.current = true;
+    setTabState(next);
+    void rememberBattleTab(next);
+  };
+  useEffect(() => {
+    savedBattleTab().then((saved) => {
+      if (!tabChosen.current) setTabState(saved);
+    });
+  }, []);
   const [mine, setMine] = useState<number | null>(null);
   // AI 상대: 운영진이 등록한 AI 목록(웹 로비와 같은 목록)에서 고른다. null은 불러오는 중.
   const [aiDecks, setAiDecks] = useState<AiDeck[] | null>(null);
@@ -1320,7 +1333,7 @@ export default function Battle() {
         onChange={(v) => {
           // 방이나 퀵 매치에 참가 중이면 다른 사람 대전 탭으로는 옮기지 않는다(먼저 나가기).
           if (joined && v !== joined.kind && v !== "ai" && v !== "practice") return;
-          setTab(v as Tab);
+          setTab(v as BattleTab);
           setError("");
         }}
       />

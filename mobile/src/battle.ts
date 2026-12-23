@@ -1,4 +1,5 @@
 import { BASE_URL, request } from "./api";
+import { battleTab, type BattleTab } from "./battle-room";
 import type { JoinedRoom, MatchFormat, PublicRoom, QuickStatus, RoomResponse } from "./battle-room";
 import { preference, setPreference } from "./storage";
 import { deckListView, type DeckListView } from "./deck-list-view";
@@ -236,6 +237,11 @@ export const rememberQuickFormat = (formats: MatchFormat[]) => setPreference(QUI
 const DECK_LIST_KEY = "battle.deckList";
 export const savedDeckListView = async () => deckListView(await preference<unknown>(DECK_LIST_KEY, null));
 export const rememberDeckListView = (view: DeckListView) => setPreference(DECK_LIST_KEY, view);
+
+// 마지막으로 보던 대전 메뉴. 다음에 대전 화면을 열면 이 메뉴부터 보여 준다(웹 로비와 같다).
+const TAB_KEY = "battle.tab";
+export const savedBattleTab = async () => battleTab(await preference<unknown>(TAB_KEY, null));
+export const rememberBattleTab = (tab: BattleTab) => setPreference(TAB_KEY, tab);
 
 const ROOM_KEY = "battle.room";
 

@@ -25,6 +25,7 @@ from deck.models import Deck
 
 from .models import LumenSimulatorSession, SimulatorRoom
 from .play_match import MATCH_FORMATS, accepted_formats, common_format, normalize_match_formats
+from .preparation_timer import enable_preparation_timer
 from .play_start import opens_in_game_client, play_url, start_session
 from .simulator_services import can_view_deck_for_simulator
 
@@ -433,7 +434,7 @@ def _start(room):
         room.guest_ready = False
         room.save()
         return
-    room.session = session
+    room.session = enable_preparation_timer(session)
     room.status = SimulatorRoom.STATUS_STARTED
     room.error = ''
     room.save()

@@ -992,6 +992,39 @@ class ActionClockTests(SimpleTestCase):
         self.assertEqual(clock['owner'], 'p2')
         self.assertEqual(clock['duration_seconds'], 30)
 
+    def test_staging_a_combo_card_keeps_the_same_clock(self):
+        """콤보 첫 카드를 놓고 되돌리기를 되풀이해도 제한 시간이 새로 채워지지 않는다."""
+        from datetime import timedelta
+        from unittest.mock import patch
+        from .game.engine import CLOCK_GRACE_SECONDS, acknowledge_clock
+
+        engine = self.engine()
+        engine.state['phase'] = 'battle'
+        engine.engine_state.update(step='combo', combo={'owner': 'p1', 'used': [], 'cards': []})
+        staged = [{'type': 'select_combo_first', 'action_id': 'first', 'payload': {'card_instance_id': 'p1-a', 'combo_speed': 5}}]
+        cancel = [{'type': 'cancel_combo_first', 'action_id': 'cancel', 'payload': {}}]
+
+        def actions(_role, **_kwargs):
+            return cancel if engine.engine_state['combo'].get('initial_selection') else staged
+
+        with patch.object(engine, 'legal_actions', side_effect=actions), \
+                patch.object(engine, '_combo_actions', return_value=[{'type': 'select_combo_followup'}]), \
+                patch.object(engine, '_continue_steps'):
+            engine._clear_clock()
+            engine._sync_action_clock()
+            clock_id = engine.engine_state['clock']['id']
+            acknowledge_clock(engine.engine_state, 'p1', clock_id, self.start)
+            deadline = engine.engine_state['clock']['deadline']
+            for step in range(6):
+                engine.now = self.start + timedelta(seconds=4 * (step + 1))
+                engine.submit_action('p1', 'cancel' if step % 2 else 'first')
+                self.assertEqual(engine.engine_state['clock']['id'], clock_id)
+                self.assertEqual(engine.engine_state['clock']['deadline'], deadline)
+            engine.now = self.start + timedelta(seconds=30 + CLOCK_GRACE_SECONDS)
+            with patch.object(engine, 'end_combo') as end_combo:
+                self.assertTrue(engine.reconcile_clock())
+            end_combo.assert_called_once_with()
+
     def test_clock_counts_from_when_the_owner_saw_it(self):
         from datetime import timedelta
         from .game.engine import CLOCK_ACK_WAIT_SECONDS, acknowledge_clock

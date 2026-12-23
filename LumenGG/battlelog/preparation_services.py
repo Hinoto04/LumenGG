@@ -107,6 +107,9 @@ def perform_simulator_preparation(session, body, user=None):
         updated, start = apply_preparation(preparation, side, body, ruleset=ruleset, finished=finished, ai_sides=ai_sides, registration=registration)
         if updated is preparation:
             return locked
+        if action == 'select_deck':
+            from .preparation_timer import extend_for_deck_change
+            extend_for_deck_change(updated, side)
         return _store_preparation(locked, document, preparation, updated, start)
 
 
@@ -119,6 +122,8 @@ def _store_preparation(locked, document, preparation, updated, start):
         for p in document['state']['players'].values():
             p.update(hp=0, initial_hp=0, passive_state={}, zones={z: [] for z in p['zones']})
         document['initial_state'] = copy.deepcopy(document['state'])
+        from .preparation_timer import arm_preparation
+        arm_preparation(document, updated)
     if start and document.pop('judge_manual', False) and locked.ruleset_release_id:
         # 운영자가 수동 모드로 바꾼 것은 그 게임에만 적용한다. 다음 게임은 다시 자동 판정이다.
         locked.mode = 'automatic'
@@ -127,7 +132,7 @@ def _store_preparation(locked, document, preparation, updated, start):
         if locked.mode == 'automatic':
             from .automatic_services import initialize_automatic_document
             initialized = initialize_automatic_document(state, locked.ruleset_release, seed=f'{locked.view_token}:game:{updated["game_number"]}', settings=document.get('pending_settings'))
-            initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'ai_decks', 'pending_settings', 'tournament') if k in document})
+            initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'ai_decks', 'pending_settings', 'preparation_seconds', 'tournament') if k in document})
             document = initialized
         else:
             document.update(initial_state=copy.deepcopy(state), state=state, events=[])

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MATCH_FORMATS,
+  battleTab,
   createdAgo,
   isMatchFormat,
   matchFormatLabel,
@@ -18,6 +19,11 @@ import {
   type RoomSeat,
   type RoomView,
 } from "../src/battle-room";
+
+test("저장한 대전 메뉴를 읽고, 모르는 값이면 AI와 대전으로 연다", () => {
+  assert.deepEqual(["ai", "room", "quick", "practice"].map(battleTab), ["ai", "room", "quick", "practice"]);
+  assert.deepEqual([null, undefined, "bogus", 3].map(battleTab), ["ai", "ai", "ai", "ai"]);
+});
 
 const seat = (over: Partial<RoomSeat> = {}): RoomSeat => ({ present: true, name: "p", deck: null, ready: false, me: false, ...over });
 

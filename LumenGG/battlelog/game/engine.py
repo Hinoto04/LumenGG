@@ -51,6 +51,9 @@ CLOCK_ACK_WAIT_SECONDS = 15
 ACTION_CLOCK_SYSTEM_TYPES = {
     'pause_clock', 'resume_clock', 'request_rewind', 'answer_rewind', 'concede',
 }
+# 콤보를 확정하기 전에 첫 카드를 놓거나 되돌리는 행동. 몇 번이든 되풀이할 수 있으므로
+# 제한 시간을 새로 세지 않고 이어 쓴다.
+COMBO_STAGING_TYPES = {'select_combo_first', 'cancel_combo_first'}
 
 
 def _clock_grace_seconds(kind):
@@ -1076,7 +1079,7 @@ class AutomaticGameEngine:
             'command_id': str(command_id or ''),
             'action_type': action['type'],
         })
-        if action['type'] not in ACTION_CLOCK_SYSTEM_TYPES:
+        if action['type'] not in ACTION_CLOCK_SYSTEM_TYPES | COMBO_STAGING_TYPES:
             clock = self.engine_state.get('clock') or {}
             if clock.get('kind') == 'action' and not clock.get('paused'):
                 self._clear_clock()
@@ -1256,7 +1259,7 @@ class AutomaticGameEngine:
         return None, []
 
     def _sync_action_clock(self):
-        """레디가 아닌 모든 행동에 효과 처리 제한 시간을 건다(행동할 때마다 새로 센다)."""
+        """레디가 아닌 모든 행동에 효과 처리 제한 시간을 건다(행동할 때마다 새로 센다. 콤보 첫 카드 놓기·되돌리기는 제외)."""
         clock = self.engine_state.get('clock') or {}
         if clock.get('paused'):
             return

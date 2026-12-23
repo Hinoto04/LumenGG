@@ -1114,6 +1114,10 @@ def settle_automatic_session(session, *, advance=None):
     advance = advance or advance_ai_session
     was_automatic = session.mode == LumenSimulatorSession.MODE_AUTOMATIC
     version_before = session.version
+    if ((session.document or {}).get('preparation') or {}).get('deadline'):
+        from .preparation_timer import expire_preparation
+
+        session = expire_preparation(session)
     session = reconcile_automatic_session(session, both_players_disconnected=False)
     if session.mode == LumenSimulatorSession.MODE_AUTOMATIC:
         session = advance(session)

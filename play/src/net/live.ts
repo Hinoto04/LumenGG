@@ -199,6 +199,13 @@ export function connectLive(target: LiveTarget): () => void {
     if (incoming.clocks && typeof incoming.clocks.remaining_ms === "number") {
       incoming = { ...incoming, clocks: { ...incoming.clocks, local_deadline: Date.now() + incoming.clocks.remaining_ms } };
     }
+    const prepClock = incoming.preparation?.clock;
+    if (incoming.preparation && prepClock) {
+      incoming = {
+        ...incoming,
+        preparation: { ...incoming.preparation, clock: { ...prepClock, local_deadline: Date.now() + prepClock.remaining_ms } },
+      };
+    }
     const envelope = normalizeEnvelope(incoming);
     latestVersion = envelope.version;
     latestEnvelope = envelope;
@@ -228,6 +235,12 @@ export function connectLive(target: LiveTarget): () => void {
    */
   const scheduleClock = (envelope: PlayEnvelope) => {
     clearTimeout(clockTimer);
+    const prepClock = isPreparing(envelope) ? envelope.preparation?.clock : null;
+    if (prepClock?.local_deadline != null) {
+      const due = prepClock.local_deadline + prepClock.grace_seconds * 1000 - Date.now() + 400;
+      clockTimer = setTimeout(() => send({ type: "state" }), due > 0 ? due : 2000);
+      return;
+    }
     const clock = envelope.clocks;
     if (!clock?.deadline || clock.paused || envelope.engine_status.status !== "running") return;
     const due = (clockDeadline(clock) ?? Date.now()) - Date.now() + 400;
