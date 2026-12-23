@@ -1,8 +1,9 @@
 import { later, showCutIn } from "../anim/fx";
 import { timeWarp } from "../anim/timeWarp";
 import { LANGUAGE } from "../i18n";
-import { bodyRect, cardRectAnywhere, playBurst, playCardMotion, playClip, effectUrl, playText, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, POPUP_ID, sideZoneRect } from "../anim/boardFx";
-import { artColor, playArt, type Rgb } from "../anim/art";
+import { bodyRect, cardRectAnywhere, playBurst, playCardMotion, playClip, effectUrl, playText, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, POPUP_ID, PROJECTILE_MS, sideZoneRect } from "../anim/boardFx";
+import { artColor, playArt, spotsOn, tinted, type Rgb } from "../anim/art";
+import { cometOf, lookOf } from "../anim/looks";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
 import type { Side } from "../protocol";
 import { condMet, type FxCondContext } from "./conditions";
@@ -28,6 +29,10 @@ export interface FxPlace {
   /** (이동) 떠난·들어간 영역 */
   fromZone?: FxZone;
   toZone?: FxZone;
+  /** (이동) 옮겨지는 카드가 떠나기 직전에 있던 자리. 없으면 fromZone 가운데 */
+  fromRect?: DOMRect | null;
+  /** (이동) 옮겨지는 카드. 도착 영역에 그려져 있으면 toZone 대신 그 카드 자리를 쓴다 */
+  movedId?: string;
   /** 같은 카드가 연달아 주는 타격 순번(날아오는 그림을 조금씩 비껴 쏜다) */
   index?: number;
   /** 세트 색 순환: 숫자면 이 색, null이면 색 없이 monoParticles */
@@ -81,6 +86,12 @@ function spotOf(kind: "hand" | "lumen" | "list" | "break" | "side" | "portrait",
 
 const zoneOf = (zone: FxZone | undefined) => (zone ? sideZoneRect(zone.owner, zone.zone, zone.field) : null);
 
+/** 옮겨진 카드가 도착 영역에 그려져 있으면 그 자리(더미로 들어갔으면 null) */
+function landedRect({ movedId, toZone }: FxPlace): DOMRect | null {
+  if (!movedId || !toZone) return null;
+  return visible(`[data-drop-owner="${toZone.owner}"][data-drop-zone="${toZone.zone}"] [data-instance-id="${CSS.escape(movedId)}"]`);
+}
+
 function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
   switch (anchor) {
     case "self":
@@ -102,9 +113,9 @@ function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
     case "screen":
       return new DOMRect(0, 0, window.innerWidth, window.innerHeight);
     case "fromZone":
-      return zoneOf(place.fromZone);
+      return place.fromRect ?? zoneOf(place.fromZone);
     case "toZone":
-      return zoneOf(place.toZone);
+      return landedRect(place) ?? zoneOf(place.toZone);
     case "battle":
       return battleOf(place.field);
     case "rivalBattle":
@@ -141,6 +152,7 @@ export function textOf(text: FxText | undefined): string {
 /** 이 단계가 맞는 순간보다 얼마나 먼저 시작해야 하는지(ms, ×1) */
 export function leadOf(step: FxStep): number {
   if (step.do === "art") return step.to && !step.beam ? (step.ms ?? 260) + ((Math.max(1, step.n ?? 1) - 1) * (step.gap ?? 60)) / 2 : 0;
+  if (step.do === "projectile") return PROJECTILE_MS;
   if (step.do === "missile") return (step.ms ?? 420) + Math.max(0, (step.count ?? 1) - 1) * (step.gap ?? 85);
   return 0;
 }
@@ -201,25 +213,34 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
       playArt({ ...common, x: c.x + dx / 2, y: c.y + dy / 2, height: length, stretch: ((step.size ?? 1) * unit * 2) / Math.max(1, length), angle, ms: step.ms ?? 420, wipe: step.wipe ?? "up" });
       return true;
     }
+    // 그림을 옮기지 않고 미사일처럼 쏜다: 머리의 빛, 속성마다 다른 꼬리, 닿는 순간의 착탄(anim/looks.ts)
     const n = Math.max(1, step.n ?? 1);
+    const comet = cometOf(step.name);
+    const size = unit * (step.size ?? 1);
+    const scale = Math.max(0.5, Math.min(1.5, 0.55 + size / (vmin() * 15))) * (popup ? 0.85 : 1);
+    const picture = comet.sprite ? tinted(common.url, color) : null;
+    const length = Math.hypot(dx, dy);
     for (let i = 0; i < n; i++) {
       const [sx, sy] = step.scatter ?? [0, 0];
       const ox = n > 1 ? (Math.random() - 0.5) * sx * unit : 0;
       const oy = n > 1 ? (Math.random() - 0.5) * sy * unit : 0;
-      playArt({
-        ...common,
-        x: c.x,
-        y: c.y,
-        dx: dx + ox,
-        dy: dy + oy,
-        ease: step.ease ?? "in",
-        height: unit * (step.size ?? 1),
-        stretch: step.stretch,
-        angle,
-        // 닿은 뒤 잠깐 남았다 흩어지지 않고 바로 터지는 연출에 넘긴다
-        fade: step.fade ?? 0.92,
+      const delay = i * (step.gap ?? 60);
+      // 번갈아 좌우로 휘어, 여럿이면 부챗살처럼 퍼졌다 모인다
+      const side = i % 2 ? 1 : -1;
+      const arc = side * comet.arc * (0.55 + Math.random() * 0.7) * (length < unit * 1.5 ? 0.5 : 1);
+      missile(c, { x: e.x + ox, y: e.y + oy }, {
+        speed,
         ms: step.ms ?? 260,
-        delay: i * (step.gap ?? 60),
+        delay,
+        arc,
+        lift: comet.lift,
+        color,
+        scale,
+        head: comet.head * (step.alpha ?? 1),
+        trail: comet.trail,
+        impact: comet.impact,
+        gap: Math.max(1, Math.sqrt(n) * 0.9),
+        sprite: picture && comet.sprite ? { image: picture, height: Math.max(vmin() * 3.2, size * 0.8), mode: comet.sprite, angle: comet.sprite === "up" ? ((step.angle ?? 0) * Math.PI) / 180 : 0 } : undefined,
       });
     }
     return true;
@@ -234,9 +255,10 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
     const [ox, oy] = turn((step.x ?? 0) + (n > 1 ? (Math.random() - 0.5) * sx : 0), (step.y ?? 0) + (n > 1 ? (Math.random() - 0.5) * sy : 0));
     const [dx, dy] = step.drift ? turn(step.drift[0], step.drift[1]) : [0, 0];
     const height = unit * (step.size ?? 1.8);
+    const look = lookOf(step.name);
     // 화면 위 끝에 붙은 자리(상대 손패)로 떨어지는 그림은 화면 밖에서 끝나지 않게 내려 앉힌다
     const sink = step.aim === false && step.drift ? Math.max(0, height * 0.38 - (c.y + oy + dy)) : 0;
-    playArt({
+    const art = {
       ...common,
       x: c.x + ox,
       y: c.y + oy + sink,
@@ -249,7 +271,15 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
       flip: n > 1 && step.trail ? !!step.flip !== (i % 2 === 1) : step.flip,
       ms: step.ms ?? 460,
       delay: i * (step.gap ?? 70),
-    });
+    };
+    playArt(art);
+    // 그림에서 떨어져 나가는 불티·조각·빛가루. 여럿을 한꺼번에 그리면 나눠 가진다
+    const scale = Math.max(0.55, Math.min(1.25, height / (vmin() * 20))) * (popup ? 0.8 : 1);
+    if (look.pop) burst(look.pop[0], art.x, art.y, { color, scale: scale * look.pop[1], speed, delay: art.delay, amount: 1 / Math.sqrt(n) });
+    if (look.shed && !step.solid) {
+      const [preset, count] = look.shed;
+      for (const spot of spotsOn(art, Math.ceil((count * (step.alpha ?? 1)) / Math.sqrt(n)))) burst(preset, spot.x, spot.y, { color, scale, speed, delay: spot.at, angle: spot.out, spread: 110 });
+    }
   }
   return true;
 }

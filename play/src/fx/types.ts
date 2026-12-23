@@ -25,7 +25,31 @@ export type FxAnchor =
   | "battle" | "hand" | "lumen" | "list" | "break" | "side" | "portrait"
   | "rivalBattle" | "rivalHand" | "rivalLumen" | "rivalList" | "rivalBreak" | "rivalSide" | "rivalPortrait";
 
+/**
+ * 이 효과가 카드를 옮기는 길. 앵커는 카드를 쓴 쪽 기준이고, self는 효과를 낸 카드 자신이다.
+ * 예: 리스트에서 가져온다 { from: "list", to: "hand" }, 이 기술을 브레이크한다 { from: "self", to: "break" }
+ */
+export interface MoveTag {
+  from?: FxAnchor;
+  to?: FxAnchor;
+}
+
 interface StepBase {
+  /**
+   * (effects·ability) 효과가 발동할 때가 아니라, 그 효과로 카드가 이 길로 실제로 옮겨질 때마다 낸다.
+   * 0 = 카드가 떠나는 때. 자리는 fromZone(떠난 자리)·toZone(도착한 자리)으로 적는다(fx/moveSteps.ts)
+   */
+  move?: MoveTag;
+  /**
+   * (effects·ability) 이 효과로 그 카운터(passive_state 키)가 실제로 줄어들 때, 사라지는 하나하나의 자리마다 낸다.
+   * 그 자리는 fromZone으로 적는다. 사라지는 모습 자체는 묶음의 counters가 맡는다
+   */
+  spent?: string;
+  /**
+   * (effects·ability) 이 효과로 데미지가 실제로 들어갈 때마다 낸다. rival은 상대가, self는 효과를 쓴 쪽이 받을 때(체력 지불 포함).
+   * 0 = 데미지 숫자가 나오는 순간. 날아가는 그림은 그때 닿게 먼저 쏘고, 숫자도 그만큼 기다린다
+   */
+  dealt?: "rival" | "self";
   /** 맞는 순간(판정) 또는 켜지는 순간(상태)에서 얼마나 뒤에(ms, ×1). 음수면 먼저. 날아가는 연출은 엔진이 날아가는 시간만큼 알아서 먼저 쏜다 */
   t?: number;
   /** 색상각(도). 주면 프리셋·그림 색 대신 이 색으로 물든다 */
@@ -543,6 +567,8 @@ export interface FxPack {
   moves?: MoveRule[];
   /** 이 캐릭터가 카드를 세트할 때 */
   attached?: AttachFx;
+  /** 카운터·토큰(passive_state 키)이 줄어들 때, 배경이나 개수 표시에서 사라지는 하나하나의 자리(fromZone)에 내는 연출 */
+  counters?: Record<string, FxStep[]>;
   /** passive_state 키 → 연출 */
   states?: Record<string, StateFx>;
 }

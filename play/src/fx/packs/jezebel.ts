@@ -39,6 +39,7 @@ export default definePack({
       { shape: "ring", count: 1, speed: [0, 0], life: [0.5, 0.55], size: [3, 3], sizeEnd: [26, 30], colors: [[[255, 120, 130], [120, 0, 20]]], alpha: 0.7 },
     ],
   },
+  counters: { spider_token: [E.vanish("web", { size: 1.7, drift: [0, 0], c: ROSE })[0]] },
   cards: {
     "CB01-AT-037": E.on(hit("카니발", ...bite({ size: 1.4 }), mist(2.4, { t: 30 }), p("drain", 0.8, { t: 60 })), { n1: E.cast("fangs", E.mend("self", { c: ROSE, t: 260 })), n2: E.cast("web", E.fly("lumen", "rivalBattle", "spider", { size: 0.8, n: 4, gap: 70, scatter: [0.9, 0.5], ms: 420, t: 560 }), E.slower()) }, { healed: [E.mend("target", { c: ROSE })] }),
     "CB01-AT-038": E.on(hit("헌팅 웹", snare(2.6), art("lines", { size: 2.6, grow: [1.3, 0.7], ms: 420, alpha: 0.5 })), { n1: E.cast("web", E.gainFp(2, { size: 0.65 }, "spider")) }),
@@ -55,10 +56,10 @@ export default definePack({
     "PMP-AT-007": E.on(hit("블러드 메이든", brier(2.2, { angle: 90, x: -0.6, y: 0 }), brier(2.2, { angle: -90, x: 0.6, y: 0 }), mist(2.2, { t: 80 })), { n1: E.cast("thorns", E.bleed(6), E.strike("thorns", 2, { size: 1.3 })), n2: E.cast("thorns", E.bleed(6), E.leave("side", { t: 860 })) }),
     "PMP-AT-008": E.on(hit("아라크네포비아", snare(3.1), p("venom", 0.9), mist(2.2, { t: 80 })), { n2: [snare(2, { at: "self" }), snare(3, { at: "rivalBattle", t: 280, ms: 900 }), E.down("rivalBattle", { t: 460, c: ROSE }), p("venom", 0.7, { at: "rivalBattle", t: 320 })] }),
     "PMP-AT-009": E.on(hit("피의 만찬", ...bite({ size: 1.7 }), mist(3, { t: 30 }), art("rose", { aim: false, size: 2, spin: 60, wipe: "out", ms: 860, c: ROSE, t: 70 }), p("wound", 1, { t: 40 })), { n1: E.cast("fangs", E.bleed(7)), n2: E.cast(["rose", ROSE], E.fly("battle", "self", "droplet", { size: 0.55, n: 5, gap: 60, scatter: [0.7, 0.5], ms: 380, t: 420 }), E.mend("self", { c: ROSE, t: 460 })) }, { healed: [E.mend("target", { c: ROSE })] }),
-    "PMP-AT-010": E.on(act("여제의 영역", { guard: [...wall({ size: 1.25 }), brier(2, { at: "self", y: 0 })], clash: [brier(2.1, { at: "self", y: 0 }), snare(1.6, { at: "mid" })] }), { n1: [...E.bleed(4), brier(1.8, { at: "self", y: 0, t: 240 })], n2: [snare(2.2, { at: "lumen", t: 80 }), snare(2.8, { at: "rivalHand", t: 460, ms: 760 }), E.fly("lumen", "rivalHand", "web", { size: 0.7, n: 3, gap: 70, scatter: [1.2, 0.6], spin: 160, ms: 320, t: 480 })], n3: [brier(2.4, { at: "rivalBattle", t: 260, y: 0 }), E.down("rivalBattle", { t: 440, c: ROSE }), ...E.bleed(5)] }),
+    "PMP-AT-010": E.on(act("여제의 영역", { guard: [...wall({ size: 1.25 }), brier(2, { at: "self", y: 0 })], clash: [brier(2.1, { at: "self", y: 0 }), snare(1.6, { at: "mid" })] }), { n1: [...E.bleed(4), brier(1.8, { at: "self", y: 0, t: 240 })], n2: [snare(2.2, { at: "lumen", t: 80 }), snare(2.8, { at: "rivalHand", t: 460, ms: 760 }), E.fly("lumen", "rivalHand", "web", { size: 0.7, n: 3, gap: 70, scatter: [1.2, 0.6], spin: 160, ms: 320, t: 480 }), E.shatter("lumen", 8)], n3: [brier(2.4, { at: "rivalBattle", t: 260, y: 0 }), E.down("rivalBattle", { t: 440, c: ROSE }), ...E.bleed(5)] }),
     "PMP-AT-011": E.on(hit("어딕티드", slash(40), mist(1.8, { c: [220, 60, 190], t: 40 }), p("charm", 0.5, { t: 60 })), { n1: E.cast("arc", E.bleed(3), E.discardRival(1, { t: 820 })) }),
     "PMP-AT-012": E.on(act("호러블 킨드레드", { any: [snare(2.2, { at: "self", ms: 1000 }), mist(1.9, { at: "self" })] }), { n1: [...E.bleed(3), mist(1.9, { at: "self", t: 300 })], n2: [E.fly("hand", "self", "droplet", { size: 0.5, n: 2, gap: 70, ms: 300, t: 260, c: [235, 20, 55] }), ...E.catching("web", { size: 1.1, spin: 160 }), snare(2.3, { at: "rivalHand", t: 740, ms: 620 })] }),
-    "RFS-AT-046": E.on(hit("바이올런트 위도우", snare(2.3), rake(20, { size: 2.1, t: 50 }), rake(-20, { size: 2.1, t: 120, flip: true })), { n1: E.cast("web", E.bleed(4), E.leave("rivalLumen", { t: 780 }), E.spot("rivalLumen", "web", { size: 1.9, wipe: "out", ms: 620, t: 800 })), n2: E.cast("spider", E.spot("rivalHand", "web", { size: 2.2, wipe: "out", ms: 820, t: 220 }), E.spot("rivalHand", "claws", { size: 2, wipe: "down", trail: true, ms: 420, t: 1040 })) }),
+    "RFS-AT-046": E.on(hit("바이올런트 위도우", snare(2.3), rake(20, { size: 2.1, t: 50 }), rake(-20, { size: 2.1, t: 120, flip: true })), { n1: E.cast("web", E.bleed(4), E.leave("rivalLumen", { t: 780 }), E.spot("rivalLumen", "web", { size: 1.9, wipe: "out", ms: 620, t: 800 })), n2: E.cast("spider", E.onHurt(E.spot("hand", "web", { size: 2.2, wipe: "out", ms: 820 }), E.spot("hand", "claws", { size: 2, wipe: "down", trail: true, ms: 420 })), E.leave("list")) }),
     "RFS-AT-047": E.on(hit("필로우 톡신", mist(2.2, { c: [170, 60, 220] }), p("venom", 0.6), ...punch({ size: 1.3 })), { n1: E.cast("smoke", E.bleed(3)), n2: E.cast("smoke", E.fly("lumen", "rivalBattle", "spider", { size: 0.8, n: 4, gap: 70, scatter: [0.9, 0.5], ms: 420, t: 480 }), E.strip({ t: 480 })) }),
     "PMP-AT-004": E.on({
       name: "디자이어 키스",
@@ -68,16 +69,16 @@ export default definePack({
     "CB01-AT-036": E.on({
       name: "블러디 메리",
       judged: { when: "landed", steps: [{ do: "burst", at: "target", preset: "bloodMist", scale: 1.3 }] },
-    }, { n1: [...E.bleed(9), mist(2.6, { at: "self", t: 360 }), { do: "screen", effect: "vignette", in: 240, ms: 520, out: 320, strength: 0.7, hue: 350 }], n2: [E.up("battle", { size: 2, c: [255, 40, 70] }), E.spot("battle", "droplet", { size: 0.5, n: 6, gap: 40, scatter: [1.4, 0.8], drift: [0, -0.7], ms: 620, t: 320, c: [235, 20, 55] })], n3: [mist(2.2, { at: "self" }), ...E.breaking({ c: [235, 20, 55] }), E.spot("lumen", "web", { size: 2, grow: [1.1, 0.5], ms: 700, t: 420, fade: 0.5 })] }, { healed: [E.fly("lumen", "target", "droplet", { size: 0.5, n: 6, gap: 50, scatter: [0.7, 0.4], ms: 360, t: 300, c: [255, 60, 90] }), ...E.mend("target", { t: 320, c: [255, 90, 120] })] }),
+    }, { n1: [...E.bleed(9), mist(2.6, { at: "self", t: 360 }), { do: "screen", effect: "vignette", in: 240, ms: 520, out: 320, strength: 0.7, hue: 350 }], n2: [E.up("battle", { size: 2, c: [255, 40, 70] }), E.spot("battle", "droplet", { size: 0.5, n: 6, gap: 40, scatter: [1.4, 0.8], drift: [0, -0.7], ms: 620, t: 320, c: [235, 20, 55] })], n3: [mist(2.2, { at: "self" }), ...E.breaking({ c: [235, 20, 55] })] }, { healed: [E.fly("lumen", "target", "droplet", { size: 0.5, n: 6, gap: 50, scatter: [0.7, 0.4], ms: 360, t: 300, c: [255, 60, 90] }), ...E.mend("target", { t: 320, c: [255, 90, 120] })] }),
     "CB03-AT-024": E.on({
       name: "스파이더링 브루드",
       judged: { when: "landed", replaceClash: true, steps: [{ do: "sprite", name: "jezebel_web", at: "target", scale: 1.9, ms: 1500 }] },
-    }, { n1: E.cast("web", E.earn("spider", 2, "rivalList"), E.spot("rivalList", "web", { size: 1.9, wipe: "out", ms: 720, t: 420 })), n2: E.cast("web", E.earn("spider", 1, "rivalList")) }, { healed: [E.mend("target", { c: ROSE })] }),
+    }, { n1: E.cast("web", E.travel("self", "rivalList", "spider"), E.spot("rivalList", "web", { size: 1.9, wipe: "out", ms: 720, t: 420 })), n2: E.cast("web", E.travel("self", "rivalList", "spider")) }, { healed: [E.mend("target", { c: ROSE })] }),
     "CB04-AT-027": E.on({
       name: "머시풀 럴러바이",
       // 첫 타격은 기술 자체의 데미지, 그 뒤가 거미 한 마리당 200
       hit: { skipFirst: true, steps: [{ do: "sprite", name: "hit_spark", at: "target", scale: 1, hue: 350, ms: 480, hold: 380 }] },
-    }, { n1: E.cast("web", E.fly("rivalList", "lumen", "spider", { size: 0.9, n: 4, gap: 80, scatter: [0.8, 0.4], ms: 520, t: 720 })), n2: E.cast("claws", E.paced()) }),
+    }, { n1: E.cast("web", E.spot("rivalList", "web", { size: 1.9, wipe: "out", ms: 720, t: 320 }), E.strike(["spider", ROSE], 5, { size: 0.7, scatter: [1.4, 0.7] })), n2: E.cast("claws", E.paced()) }),
   },
   moves: [
     {

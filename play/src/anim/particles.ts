@@ -54,6 +54,8 @@ export interface EmitOptions {
   amount?: number;
   /** 색상각(도). 주면 프리셋의 색 대신 이 색으로 물든다 */
   hue?: number;
+  /** 이 색으로 물든다(hue보다 먼저). 흰빛·은빛처럼 색상각으로 못 적는 색에 쓴다 */
+  color?: Rgb;
   /** 뿜는 방향(도, 0 = 오른쪽, 90 = 아래). 없으면 사방 */
   angle?: number;
   /** 방향 주위로 퍼지는 각(도) */
@@ -64,7 +66,7 @@ export interface EmitOptions {
   delay?: number;
 }
 
-const MAX_PARTICLES = 1800;
+const MAX_PARTICLES = 2600;
 const particles: Particle[] = [];
 let canvas: HTMLCanvasElement | null = null;
 let ctx: CanvasRenderingContext2D | null = null;
@@ -132,6 +134,42 @@ function glowSprite(c: Rgb, soft = false): HTMLCanvasElement {
   g.fillStyle = gradient;
   g.fillRect(0, 0, size, size);
   if (glowCache.size > 256) glowCache.clear();
+  glowCache.set(key, sprite);
+  return sprite;
+}
+
+/** 충격파: 바깥 가장자리가 밝고 안쪽으로 옅게 번지며, 둘레가 고르지 않다 */
+function waveSprite(c: Rgb): HTMLCanvasElement {
+  const key = `w${c[0] >> 4},${c[1] >> 4},${c[2] >> 4}`;
+  const found = glowCache.get(key);
+  if (found) return found;
+  const size = 256;
+  const half = size / 2;
+  const sprite = document.createElement("canvas");
+  sprite.width = sprite.height = size;
+  const g = sprite.getContext("2d")!;
+  const [r, gg, b] = c;
+  const gradient = g.createRadialGradient(half, half, half * 0.35, half, half, half);
+  gradient.addColorStop(0, `rgba(${r},${gg},${b},0)`);
+  gradient.addColorStop(0.62, `rgba(${r},${gg},${b},0.16)`);
+  gradient.addColorStop(0.83, `rgba(${r},${gg},${b},0.6)`);
+  gradient.addColorStop(0.88, `rgba(${(r + 255) >> 1},${(gg + 255) >> 1},${(b + 255) >> 1},0.85)`);
+  gradient.addColorStop(0.925, `rgba(${r},${gg},${b},0.5)`);
+  gradient.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+  g.fillStyle = gradient;
+  g.fillRect(0, 0, size, size);
+  // 둘레를 고르지 않게 깎는다
+  g.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 46; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const d = half * (0.7 + Math.random() * 0.36);
+    const w = half * (0.06 + Math.random() * 0.2);
+    const hole = g.createRadialGradient(half + Math.cos(a) * d, half + Math.sin(a) * d, 0, half + Math.cos(a) * d, half + Math.sin(a) * d, w);
+    hole.addColorStop(0, `rgba(0,0,0,${0.25 + Math.random() * 0.45})`);
+    hole.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = hole;
+    g.fillRect(0, 0, size, size);
+  }
   glowCache.set(key, sprite);
   return sprite;
 }
@@ -204,7 +242,7 @@ const isAdditive = (shape: Shape) => shape !== "shard" && shape !== "feather" &&
 function draw(g: CanvasRenderingContext2D, p: Particle) {
   const t = p.age / p.life;
   const fadeIn = Math.min(1, t / 0.08);
-  const fadeOut = p.shape === "ring" ? 1 - t : Math.min(1, (1 - t) / 0.45);
+  const fadeOut = p.shape === "ring" ? (1 - t) ** 1.6 : Math.min(1, (1 - t) / 0.45);
   const alpha = p.alpha * fadeIn * fadeOut;
   if (alpha <= 0.01) return;
   const size = mix(p.size0, p.size1, t);
@@ -229,29 +267,29 @@ function draw(g: CanvasRenderingContext2D, p: Particle) {
       // 꼬리는 머리에서 멀수록 옅어진다
       const tx = x - p.vx * p.trail;
       const ty = y - p.vy * p.trail;
+      // 머리는 밝고 꼬리로 갈수록 가늘어지는 빛줄기(끝에 점을 찍으면 핀처럼 보인다)
+      const length = Math.hypot(x - tx, y - ty) || 1;
+      const nx = ((ty - y) / length) * size * 0.62;
+      const ny = ((x - tx) / length) * size * 0.62;
       const line = g.createLinearGradient(x, y, tx, ty);
-      line.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},1)`);
+      line.addColorStop(0, "rgba(255,255,255,0.95)");
+      line.addColorStop(0.22, `rgba(${c[0]},${c[1]},${c[2]},0.95)`);
       line.addColorStop(1, `rgba(${c[0]},${c[1]},${c[2]},0)`);
-      g.strokeStyle = line;
-      g.lineWidth = size;
-      g.lineCap = "round";
+      g.fillStyle = line;
       g.beginPath();
-      g.moveTo(x, y);
+      g.moveTo(x + ((x - tx) / length) * size * 0.9, y + ((y - ty) / length) * size * 0.9);
+      g.lineTo(x + nx, y + ny);
       g.lineTo(tx, ty);
-      g.stroke();
-      // 머리의 흰 점
-      g.fillStyle = "rgba(255,255,255,0.9)";
-      g.beginPath();
-      g.arc(x, y, size * 0.6, 0, Math.PI * 2);
+      g.lineTo(x - nx, y - ny);
+      g.closePath();
       g.fill();
       break;
     }
     case "ring": {
-      g.strokeStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-      g.lineWidth = Math.max(0.5, p.size0 * 0.08 * (1 - t) + 1);
-      g.beginPath();
-      g.arc(x, y, size, 0, Math.PI * 2);
-      g.stroke();
+      // 선이 아니라 안쪽으로 번지는 충격파. 퍼질수록 얇아진다
+      const sprite = waveSprite(c);
+      const r = size * 1.12;
+      g.drawImage(sprite, x - r, y - r, r * 2, r * 2);
       break;
     }
     case "star": {
@@ -656,6 +694,111 @@ const PRESETS: Record<string, Spec[]> = {
     { shape: "shard", count: 14, speed: [40, 100], life: [0.4, 0.7], size: [0.6, 1.1], colors: [[[255, 230, 210], [200, 70, 50]]], g: 80, drag: 1.8, spin: 10 },
     { shape: "spark", count: 20, speed: [70, 150], life: [0.2, 0.4], size: [0.25, 0.45], colors: [[WHITE, [255, 160, 90]]], drag: 3, trail: 0.05 },
   ],
+  // ---- 날아가는 빛의 꼬리와 착탄(anim/looks.ts). 색은 부르는 쪽이 입힌다
+  /** 빛 덩이: 밝은 심, 뒤에 남는 빛 안개, 흩날리는 알갱이 */
+  comet: [
+    { shape: "glow", count: 1, speed: [2, 8], life: [0.18, 0.34], size: [0.95, 1.5], sizeEnd: [0.15, 0.3], colors: [[WHITE, GOLD]], drag: 4 },
+    { shape: "fire", count: 1, speed: [1, 5], life: [0.4, 0.75], size: [1.1, 1.6], sizeEnd: [2.2, 3.2], colors: [[GOLD, GOLD]], g: -3, drag: 2, alpha: 0.3, jitter: 0.4 },
+    { shape: "glow", count: 1, speed: [4, 22], life: [0.45, 1], size: [0.16, 0.36], sizeEnd: [0.03, 0.06], colors: [[WHITE, GOLD]], g: 5, drag: 1.8, wobble: 0.5, jitter: 0.8 },
+  ],
+  /** 불길 꼬리 */
+  fireTrail: [
+    { shape: "fire", count: 1, speed: [2, 7], life: [0.24, 0.45], size: [1.3, 2], sizeEnd: [0.3, 0.6], colors: [[FIRE_HOT, FIRE_DEEP]], g: -10, drag: 3 },
+    { shape: "glow", count: 1, speed: [5, 20], life: [0.5, 1.1], size: [0.2, 0.42], sizeEnd: [0.04, 0.08], colors: [[FIRE_HOT, FIRE]], g: -12, drag: 1.6, wobble: 0.6, jitter: 0.6 },
+    { shape: "smoke", count: 1, speed: [1, 4], life: [0.5, 0.9], size: [0.8, 1.2], sizeEnd: [2.4, 3.4], colors: [[[70, 60, 60], [30, 25, 25]]], g: -6, drag: 2, alpha: 0.35, jitter: 0.4 },
+  ],
+  /** 칼날: 길게 그어지는 은빛 줄과 쇳가루 */
+  bladeTrail: [
+    { shape: "spark", count: 1, speed: [8, 26], life: [0.14, 0.26], size: [0.22, 0.42], colors: [[WHITE, ICE]], drag: 2, trail: 0.12, spread: 14 },
+    { shape: "fire", count: 1, speed: [0, 2], life: [0.18, 0.3], size: [0.7, 1], sizeEnd: [0.2, 0.3], colors: [[ICE, ICE_DEEP]], drag: 3, alpha: 0.55 },
+  ],
+  /** 주먹·빔: 공기를 밀며 지나간 두꺼운 빛과 바람 줄기 */
+  forceTrail: [
+    { shape: "fire", count: 1, speed: [1, 5], life: [0.2, 0.36], size: [2, 2.9], sizeEnd: [0.7, 1.1], colors: [[GOLD, FIRE]], drag: 3, alpha: 0.75 },
+    { shape: "spark", count: 1, speed: [20, 60], life: [0.14, 0.28], size: [0.18, 0.34], colors: [[WHITE, GOLD]], drag: 2.4, trail: 0.08, spread: 40, jitter: 1.4 },
+    { shape: "smoke", count: 1, speed: [2, 6], life: [0.35, 0.6], size: [1.2, 1.8], sizeEnd: [3, 4], colors: [[[210, 205, 200], [120, 115, 110]]], drag: 2, alpha: 0.2, jitter: 0.8 },
+  ],
+  /** 깃털·꽃잎·음표: 살랑이며 남는 옅은 빛 */
+  driftTrail: [
+    { shape: "fire", count: 1, speed: [0, 3], life: [0.35, 0.6], size: [0.9, 1.3], sizeEnd: [0.3, 0.5], colors: [[GOLD, GOLD]], drag: 2, alpha: 0.42 },
+    { shape: "glow", count: 1, speed: [3, 12], life: [0.6, 1.2], size: [0.16, 0.34], sizeEnd: [0.03, 0.06], colors: [[WHITE, GOLD]], g: 9, drag: 1.4, wobble: 0.9, jitter: 0.9 },
+  ],
+  frostTrail: [
+    { shape: "fire", count: 1, speed: [0, 3], life: [0.4, 0.7], size: [1, 1.5], sizeEnd: [2, 2.8], colors: [[ICE, ICE_DEEP]], drag: 2, alpha: 0.28 },
+    { shape: "glow", count: 1, speed: [3, 14], life: [0.5, 1.1], size: [0.18, 0.36], sizeEnd: [0.04, 0.07], colors: [[WHITE, ICE]], g: 14, drag: 1.6, wobble: 0.5, jitter: 0.8 },
+  ],
+  voltTrail: [
+    { shape: "glow", count: 1, speed: [2, 8], life: [0.12, 0.22], size: [0.9, 1.4], sizeEnd: [0.1, 0.2], colors: [[WHITE, ICE_DEEP]], drag: 4 },
+    { shape: "spark", count: 1, speed: [40, 110], life: [0.08, 0.18], size: [0.18, 0.32], colors: [[WHITE, ICE]], drag: 3, trail: 0.05, spread: 360 },
+  ],
+  metalTrail: [
+    { shape: "spark", count: 1, speed: [30, 80], life: [0.2, 0.42], size: [0.2, 0.36], colors: [[WHITE, [255, 200, 80]]], g: 120, drag: 1.6, trail: 0.045, spread: 90 },
+    { shape: "smoke", count: 1, speed: [1, 4], life: [0.3, 0.5], size: [0.7, 1], sizeEnd: [1.8, 2.4], colors: [[[190, 190, 200], [100, 100, 115]]], drag: 2, alpha: 0.22 },
+  ],
+  venomTrail: [
+    { shape: "fire", count: 1, speed: [0, 3], life: [0.35, 0.6], size: [0.8, 1.2], sizeEnd: [1.6, 2.2], colors: [[[190, 40, 120], [90, 0, 60]]], drag: 2, alpha: 0.35 },
+    { shape: "glow", count: 1, speed: [4, 14], life: [0.4, 0.8], size: [0.18, 0.34], sizeEnd: [0.03, 0.06], colors: [[WHITE, [230, 60, 150]]], g: 16, drag: 1.6, jitter: 0.6 },
+  ],
+  bloodTrail: [
+    { shape: "fire", count: 1, speed: [1, 4], life: [0.25, 0.45], size: [0.7, 1.05], sizeEnd: [0.2, 0.3], colors: [[[230, 20, 40], [120, 0, 15]]], g: 10, drag: 2, alpha: 0.8 },
+    { shape: "dot", count: 1, speed: [4, 18], life: [0.35, 0.6], size: [0.12, 0.28], sizeEnd: [0.05, 0.1], colors: [[[230, 25, 45], [120, 0, 15]]], g: 60, drag: 1, jitter: 0.5 },
+  ],
+  /** 빛 착탄: 섬광, 충격파, 튀는 빛줄기, 오래 남는 빛가루와 빛 안개 */
+  magicHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.18, 0.2], size: [4.5, 5], sizeEnd: [12, 13], colors: [[WHITE, GOLD]], alpha: 1 },
+    { shape: "ring", count: 1, speed: [0, 0], life: [0.32, 0.38], size: [1.5, 1.5], sizeEnd: [11, 13], colors: [[WHITE, GOLD]], alpha: 0.8 },
+    { shape: "spark", count: 16, speed: [40, 105], life: [0.2, 0.42], size: [0.25, 0.48], colors: [[WHITE, GOLD]], g: 30, drag: 3.2, trail: 0.045 },
+    { shape: "fire", count: 7, speed: [8, 24], life: [0.4, 0.75], size: [1.8, 2.8], sizeEnd: [3.5, 5], colors: [[GOLD, GOLD]], g: -6, drag: 2.4, alpha: 0.32 },
+    { shape: "glow", count: 18, speed: [10, 46], life: [0.6, 1.3], size: [0.22, 0.5], sizeEnd: [0.04, 0.08], colors: [[WHITE, GOLD]], g: 10, drag: 2, wobble: 0.5 },
+  ],
+  /** 베임: 날카로운 줄기가 사방으로, 쇳불티가 떨어진다 */
+  bladeHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.12, 0.14], size: [4, 4.5], sizeEnd: [9, 10], colors: [[WHITE, ICE]], alpha: 0.95 },
+    { shape: "spark", count: 9, speed: [90, 190], life: [0.12, 0.24], size: [0.3, 0.55], colors: [[WHITE, ICE]], drag: 3, trail: 0.08 },
+    { shape: "spark", count: 14, speed: [30, 90], life: [0.3, 0.6], size: [0.2, 0.36], colors: [[WHITE, [255, 220, 170]]], g: 130, drag: 1.8, trail: 0.03 },
+  ],
+  /** 주먹·빔 착탄: 큰 충격파와 먼지 */
+  forceHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.2, 0.22], size: [6, 7], sizeEnd: [17, 19], colors: [[WHITE, GOLD]], alpha: 1 },
+    { shape: "ring", count: 2, speed: [0, 0], life: [0.34, 0.5], size: [2, 3], sizeEnd: [16, 23], colors: [[WHITE, GOLD]], alpha: 0.9, stagger: 0.06 },
+    { shape: "spark", count: 24, speed: [60, 150], life: [0.22, 0.48], size: [0.32, 0.6], colors: [[WHITE, GOLD]], g: 60, drag: 3, trail: 0.05 },
+    { shape: "smoke", count: 8, speed: [16, 40], life: [0.5, 0.9], size: [2, 3], sizeEnd: [5, 7], colors: [[[215, 205, 195], [110, 100, 95]]], drag: 2.6, alpha: 0.34 },
+    { shape: "shard", count: 8, speed: [40, 95], life: [0.4, 0.75], size: [0.4, 0.9], colors: [[[240, 235, 225], [130, 120, 115]]], g: 150, drag: 1.4, spin: 10 },
+  ],
+  frostHit: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.16, 0.18], size: [4, 4.5], sizeEnd: [11, 12], colors: [[WHITE, ICE]], alpha: 0.95 },
+    { shape: "shard", count: 12, speed: [24, 70], life: [0.45, 0.85], size: [0.5, 1.1], colors: [[[235, 250, 255], [120, 190, 240]]], g: 110, drag: 1.5, spin: 9 },
+    { shape: "fire", count: 7, speed: [8, 22], life: [0.5, 0.95], size: [1.8, 2.6], sizeEnd: [4, 5.4], colors: [[ICE, ICE_DEEP]], drag: 2, alpha: 0.32 },
+    { shape: "glow", count: 14, speed: [10, 40], life: [0.6, 1.2], size: [0.2, 0.42], sizeEnd: [0.04, 0.08], colors: [[WHITE, ICE]], g: 20, drag: 1.8, wobble: 0.4 },
+  ],
+  bloodHit: [
+    { shape: "dot", count: 16, speed: [24, 80], life: [0.35, 0.7], size: [0.16, 0.5], sizeEnd: [0.06, 0.14], colors: [[[235, 25, 45], [110, 0, 12]]], g: 150, drag: 1.4 },
+    { shape: "fire", count: 5, speed: [6, 18], life: [0.35, 0.6], size: [1.6, 2.4], sizeEnd: [3.2, 4.4], colors: [[[220, 20, 40], [90, 0, 12]]], drag: 2.4, alpha: 0.5 },
+  ],
+  // ---- 그림이 지나간 자리에서 떨어져 나가는 것(한 자리에 하나씩)
+  slashSpark: [{ shape: "spark", count: 1, speed: [30, 100], life: [0.16, 0.4], size: [0.2, 0.42], colors: [[WHITE, ICE]], g: 50, drag: 2.8, trail: 0.05, spread: 70 }],
+  mote: [{ shape: "glow", count: 1, speed: [3, 16], life: [0.5, 1.2], size: [0.22, 0.48], sizeEnd: [0.04, 0.08], colors: [[WHITE, GOLD]], g: -10, drag: 1.5, wobble: 0.7, jitter: 0.8 }],
+  mist: [{ shape: "fire", count: 1, speed: [3, 11], life: [0.5, 1], size: [1.6, 2.6], sizeEnd: [3.6, 5.4], colors: [[GOLD, GOLD]], g: -6, drag: 1.8, alpha: 0.26, jitter: 1 }],
+  flameLick: [
+    { shape: "fire", count: 1, speed: [4, 12], life: [0.3, 0.6], size: [1.2, 2.1], sizeEnd: [0.2, 0.5], colors: [[FIRE_HOT, FIRE_DEEP]], g: -46, drag: 2, wobble: 0.4, alpha: 0.75 },
+    { shape: "glow", count: 1, speed: [6, 20], life: [0.6, 1.3], size: [0.18, 0.4], sizeEnd: [0.03, 0.07], colors: [[FIRE_HOT, FIRE]], g: -22, drag: 1.3, wobble: 0.8 },
+  ],
+  voltSpark: [{ shape: "spark", count: 1, speed: [50, 130], life: [0.08, 0.22], size: [0.2, 0.36], colors: [[WHITE, ICE]], drag: 3, trail: 0.05 }],
+  debris: [
+    { shape: "shard", count: 1, speed: [16, 60], life: [0.45, 0.9], size: [0.4, 0.95], colors: [[[240, 238, 235], [130, 125, 130]]], g: 130, drag: 1.3, spin: 10 },
+    { shape: "glow", count: 1, speed: [8, 30], life: [0.4, 0.8], size: [0.2, 0.4], sizeEnd: [0.04, 0.08], colors: [[WHITE, GOLD]], g: 20, drag: 2 },
+  ],
+  frostBit: [
+    { shape: "shard", count: 1, speed: [10, 40], life: [0.5, 1], size: [0.35, 0.8], colors: [[[240, 252, 255], [130, 195, 240]]], g: 90, drag: 1.5, spin: 8 },
+    { shape: "fire", count: 1, speed: [3, 10], life: [0.5, 1], size: [1.2, 1.8], sizeEnd: [2.8, 3.8], colors: [[ICE, ICE_DEEP]], drag: 1.6, alpha: 0.2 },
+  ],
+  petal: [{ shape: "feather", count: 1, speed: [6, 24], life: [0.8, 1.6], size: [0.45, 0.85], colors: [[[255, 200, 225], [230, 90, 150]]], g: 12, drag: 1.6, spin: 3, wobble: 1.1, alpha: 0.95 }],
+  /** 짧은 섬광(폭발 그림의 가운데) */
+  flare: [
+    { shape: "glow", count: 1, speed: [0, 0], life: [0.2, 0.24], size: [3, 3.5], sizeEnd: [10, 11], colors: [[WHITE, GOLD]], alpha: 0.95 },
+    { shape: "spark", count: 13, speed: [50, 130], life: [0.18, 0.4], size: [0.25, 0.48], colors: [[WHITE, GOLD]], g: 40, drag: 3, trail: 0.05 },
+    { shape: "fire", count: 5, speed: [10, 26], life: [0.35, 0.65], size: [1.6, 2.4], sizeEnd: [3.4, 4.6], colors: [[GOLD, GOLD]], drag: 2.4, alpha: 0.32 },
+  ],
   /** 미사일 착탄: 작은 폭발 */
   blast: [
     { shape: "glow", count: 1, speed: [0, 0], life: [0.18, 0.2], size: [5, 5], sizeEnd: [13, 14], colors: [[WHITE, FIRE]], alpha: 1 },
@@ -673,6 +816,17 @@ const COMMON_PRESETS = new Set(Object.keys(PRESETS));
 function retint(pair: [Rgb, Rgb], hue: number): [Rgb, Rgb] {
   const bright = pair[0][0] + pair[0][1] + pair[0][2] > 700;
   return [bright ? hsl(hue, 1, 0.92) : hsl(hue, 0.9, 0.62), hsl(hue, 0.95, 0.55)];
+}
+
+/** 프리셋의 색을 이 색으로 바꾼다. 연기는 그 색이 살짝 도는 어두운 색 */
+function dye(pair: [Rgb, Rgb], color: Rgb, shape: Shape): [Rgb, Rgb] {
+  const toward = (to: number, k: number): Rgb => [mix(color[0], to, k) | 0, mix(color[1], to, k) | 0, mix(color[2], to, k) | 0];
+  if (shape === "smoke") {
+    const dark = pair[0][0] + pair[0][1] + pair[0][2] < 330;
+    return dark ? [toward(20, 0.72), toward(8, 0.88)] : [toward(170, 0.35), toward(60, 0.45)];
+  }
+  const bright = pair[0][0] + pair[0][1] + pair[0][2] > 700;
+  return [toward(255, bright ? 0.82 : 0.45), toward(0, 0.12)];
 }
 
 function spawn(spec: Spec, x: number, y: number, options: EmitOptions, count: number, angleOverride?: number) {
@@ -703,7 +857,7 @@ function spawn(spec: Spec, x: number, y: number, options: EmitOptions, count: nu
       vx = -vx;
       vy = -vy;
     }
-    const pair = options.hue == null ? pick(spec.colors) : retint(pick(spec.colors), options.hue + rand(-12, 12));
+    const pair = options.color ? dye(pick(spec.colors), options.color, spec.shape) : options.hue == null ? pick(spec.colors) : retint(pick(spec.colors), options.hue + rand(-12, 12));
     const size0 = rand(...spec.size) * u;
     particles.push({
       x: px,
@@ -869,9 +1023,14 @@ interface Missile {
   delay: number;
   ts: number;
   hue?: number;
+  color?: Rgb;
+  /** 꼬리 알갱이 사이 간격 배율(여럿을 한꺼번에 쏠 때 늘린다) */
+  gap: number;
+  sprite?: { image: HTMLCanvasElement; height: number; mode: "dir" | "spin" | "up"; angle: number };
   scale: number;
   last: { x: number; y: number };
   carry: number;
+  heading: number;
   onHit?: () => void;
   trail: keyof typeof PRESETS;
   impact: keyof typeof PRESETS | null;
@@ -904,6 +1063,9 @@ export function missile(
     lift?: number;
     /** 머리 크기 배율 */
     head?: number;
+    gap?: number;
+    /** 머리에 얹는 그림(anim/art.ts의 tinted) */
+    sprite?: Missile["sprite"];
   } = {},
 ): number {
   if (!surface()) return 0;
@@ -921,9 +1083,13 @@ export function missile(
     delay: (options.delay ?? 0) / 1000,
     ts: Math.max(1, options.speed ?? 1),
     hue: options.hue,
+    color: options.color,
+    gap: options.gap ?? 1,
+    sprite: options.sprite,
     scale: options.scale ?? 1,
     last: { ...a },
     carry: 0,
+    heading: Math.atan2(dy, dx),
     onHit: options.onHit,
     trail: options.trail ?? "exhaust",
     impact: options.impact === undefined ? "blast" : options.impact,
@@ -947,7 +1113,7 @@ function stepMissiles(dt: number) {
     // 처음엔 느리게 떠올랐다가 가속한다
     const head = bezier(m, t * t * (0.4 + 0.6 * t) + t * (1 - t) * 0.6);
     // 지나온 길을 따라 촘촘히 분사 연기를 남긴다
-    const gap = unit() * 0.7 * m.scale;
+    const gap = unit() * 0.7 * m.scale * m.gap;
     const dist = Math.hypot(head.x - m.last.x, head.y - m.last.y);
     m.carry += dist;
     const n = Math.floor(m.carry / gap);
@@ -960,13 +1126,14 @@ function stepMissiles(dt: number) {
         const py = mix(m.last.y, head.y, k);
         for (const spec of PRESETS[m.trail] ?? []) {
           if (reduced() && Math.random() > 0.4) continue;
-          spawn(spec, px, py, { scale: m.scale, hue: m.hue, speed: m.ts, angle: back, spread: 60 }, 1);
+          spawn(spec, px, py, { scale: m.scale, hue: m.hue, color: m.color, speed: m.ts, angle: back, spread: 60 }, 1);
         }
       }
     }
+    if (dist > 0.5) m.heading = Math.atan2(head.y - m.last.y, head.x - m.last.x);
     m.last = head;
     if (t >= 1) {
-      if (m.impact) burst(m.impact, m.b.x, m.b.y, { scale: m.scale, hue: m.hue, speed: m.ts });
+      if (m.impact) burst(m.impact, m.b.x, m.b.y, { scale: m.scale, hue: m.hue, color: m.color, speed: m.ts, amount: 1 / Math.sqrt(m.gap) });
       m.onHit?.();
       continue;
     }
@@ -981,15 +1148,29 @@ function drawMissiles(g: CanvasRenderingContext2D) {
     const u = unit() * m.scale * m.head;
     const x = m.last.x;
     const y = m.last.y;
-    const hot = m.hue == null ? FIRE_HOT : hsl(m.hue, 1, 0.85);
-    const deep = m.hue == null ? FIRE : hsl(m.hue, 0.95, 0.55);
-    g.globalAlpha = 1;
+    const own = m.color;
+    const hot: Rgb = own ? [mix(own[0], 255, 0.6) | 0, mix(own[1], 255, 0.6) | 0, mix(own[2], 255, 0.6) | 0] : m.hue == null ? FIRE_HOT : hsl(m.hue, 1, 0.85);
+    const deep = own ?? (m.hue == null ? FIRE : hsl(m.hue, 0.95, 0.55));
+    g.globalAlpha = m.sprite ? 0.75 : 1;
     g.drawImage(glowSprite(deep), x - u * 3, y - u * 3, u * 6, u * 6);
     g.drawImage(glowSprite(hot), x - u * 1.3, y - u * 1.3, u * 2.6, u * 2.6);
     g.fillStyle = "#fff";
     g.beginPath();
     g.arc(x, y, u * 0.45, 0, Math.PI * 2);
-    g.fill();
+    if (!m.sprite) g.fill();
+    else {
+      const { image, height, mode, angle } = m.sprite;
+      const w = (height * image.width) / image.height;
+      // 나는 동안 살짝 커졌다가 제 크기로
+      const k = 0.7 + 0.3 * Math.min(1, (m.age / m.dur) * 3);
+      g.save();
+      g.translate(x, y);
+      g.rotate(mode === "dir" ? m.heading + Math.PI / 2 + angle : mode === "spin" ? angle + m.age * 14 : angle);
+      g.scale(k, k);
+      g.globalAlpha = 1;
+      g.drawImage(image, -w / 2, -height / 2, w, height);
+      g.restore();
+    }
   }
 }
 

@@ -50,6 +50,7 @@ const requested = new Set<string>();
 const packs = new Map<string, FxPack>();
 const cardIndex = new Map<string, CardFx>();
 const stateIndex = new Map<string, StateFx>();
+const counterIndex = new Map<string, FxStep[]>();
 const moveRules: MoveRule[] = [];
 let lastNames = "";
 /** 묶음을 새로 받을 때마다 오른다(받기 전에 그려진 화면이 다시 그려지게) */
@@ -64,6 +65,7 @@ function install(slug: string, pack: FxPack) {
     for (const key of [code, ...(fx.aliases ?? [])]) cardIndex.set(key.toUpperCase(), fx);
   }
   for (const [key, fx] of Object.entries(pack.states ?? {})) stateIndex.set(key, fx);
+  for (const [key, steps] of Object.entries(pack.counters ?? {})) counterIndex.set(key, steps);
   moveRules.push(...(pack.moves ?? []));
   // 이 묶음이 쓰는 빛 그림을 미리 받아 둔다(처음 쓸 때 늦지 않게)
   for (const name of artsOf(pack)) preloadArt(effectUrl(`fx_${name}`));
@@ -80,6 +82,7 @@ function* stepsOf(pack: FxPack): Generator<FxStep> {
   for (const steps of Object.values(pack.base ?? {})) yield* (steps as FxStep[] | undefined) ?? [];
   for (const rule of pack.moves ?? []) yield* rule.steps;
   yield* pack.attached?.steps ?? [];
+  for (const steps of Object.values(pack.counters ?? {})) yield* steps;
   for (const fx of Object.values(pack.states ?? {})) yield* fx.onset ?? [];
 }
 
@@ -211,6 +214,11 @@ export function packStateFx(key: string): StateFx | undefined {
   const studio = studioStates?.get(key);
   if (studio) return studio;
   return stateIndex.get(key);
+}
+
+/** 그 카운터가 줄어드는 모습 */
+export function packCounterFx(key: string): FxStep[] | undefined {
+  return counterIndex.get(key);
 }
 
 /** 받은 묶음들의 이름·카운터 이동 연출 */

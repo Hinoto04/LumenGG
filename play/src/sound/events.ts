@@ -28,7 +28,8 @@ export function soundForEvent(event: GameEvent, base: PlayEnvelope, me: Side) {
     // battle_judged: 판정 소리는 돌진 연출(anim/clash.ts)이 부딪히는 순간에 낸다.
     case "hp_changed": {
       const amount = Number(payload.amount ?? 0);
-      if (amount) playSound(amount < 0 ? "damage" : "heal");
+      // 데미지 소리는 재생기가 맞는 순간에 낸다
+      if (amount > 0) playSound("heal");
       return;
     }
     case "fp_changed": {

@@ -1,5 +1,6 @@
 import type { FxAnchor, FxStep } from "./types";
 import { art, type Opt, type Steps, type Tint } from "./kit";
+import { breakage, isTrail, journey, tagged, vanish as gone } from "./moveSteps";
 
 export * from "./kit";
 
@@ -8,6 +9,9 @@ export * from "./kit";
  *
  * 시간: 0이 카드가 다 뜬 때, 1100ms쯤 뒤에 다음 이벤트(체력·카드 이동)가 온다. 그래서 0~300은 떠 있는 카드에서,
  * 300~1000은 효과가 닿는 자리(손패·루멘 존·초상·배틀 존)에서 일어난다.
+ *
+ * 카드를 옮기거나 부수는 도우미(cardsTo·fetch·leave·discard·banish·bounce·shatter·breaking)는 예외다. 발동할 때는 아무것도 그리지 않고,
+ * 비용·고르기를 거쳐 카드가 실제로 옮겨지는 순간에 그린다(fx/moveSteps.ts). 옮겨진 카드마다 한 번씩 나오므로 장수는 읽는 사람을 위한 것이다.
  */
 
 const flat = (steps: Opt): Opt => ({ aim: false, ...steps });
@@ -20,11 +24,14 @@ const UPRIGHT = new Set(["mech", "blaze", "cat", "rabbit", "note", "bird", "shie
 /** 한 자리에서 다른 자리로 날아가 t에 닿는다 */
 export const fly = (from: FxAnchor, to: FxAnchor, name: string, o: Opt = {}) => art(name, { ...(UPRIGHT.has(name) ? { aim: false } : {}), at: from, to, size: 0.7, ms: 380, t: 620, ease: "linear", ...o });
 
-/** 이 기술이 부서진다: 떠 있는 카드에 금이 가고 조각이 튄다 */
-export const breaking = (o: Opt = {}) => [
-  me("crack", { size: 1.9, wipe: "out", reveal: 0.2, ms: 900, fade: 0.6, ...o }),
-  me("shards", { size: 2.3, grow: [0.45, 1.35], spin: 30, ms: 680, t: 360, fade: 0.35, ...o }),
-];
+/** 이동 연출에 물려줄 색(시간·크기는 실제 이동에 맞춘다) */
+const look = ({ c, alpha }: Opt): Pick<Opt, "hue" | "color" | "alpha"> => ({
+  ...(c == null ? {} : typeof c === "number" ? { hue: c } : { color: c }),
+  ...(alpha == null ? {} : { alpha }),
+});
+
+/** 이 기술이 부서진다: 브레이크되는 순간 금이 가고 빛이 터진다 */
+export const breaking = (o: Opt = {}) => breakage({ from: "self", to: "break" }, look(o));
 const mote = (n: number) => (n <= 1 ? 1 : n <= 3 ? 0.75 : 0.55);
 /** 자신이 FP를 얻는다: 기운이 모여 초상으로 날아간다 */
 export const gainFp = (n = 4, o: Opt = {}, name = "star") => [
@@ -70,12 +77,14 @@ export const redo = (t = 380, o: Opt = {}) => [
   spot("rivalBattle", "rewind", { size: 1.7, spin: -330, ms: 860, fade: 0.65, t, ...o }),
 ];
 /** 카드 몇 장이 옮겨 간다 */
-export const cardsTo = (from: FxAnchor, to: FxAnchor, n = 1, o: Opt = {}) => fly(from, to, "card", { size: 0.7, n, gap: 90, scatter: [0.8, 0.1], spin: 200, ms: 400, ...o });
+export const cardsTo = (from: FxAnchor, to: FxAnchor, _n = 1, o: Opt = {}): FxStep[] => journey({ from, to }, look(o));
+/** 카드가 옮겨지는 동안 그림이 따라간다. from이 self면 이 카드 자신이거나 새로 놓이는 토큰·사이드 덱의 카드다(어디서 오든 맞는다) */
+export const travel = (from: FxAnchor, to: FxAnchor, name: string, o: Opt = {}): FxStep[] =>
+  journey({ ...(from === "self" ? {} : { from }), to }, look(o)).map((step) => (isTrail(step) ? { ...step, name, size: 0.5, ...(UPRIGHT.has(name) ? { spin: 0 } : {}) } : step));
+/** 이 효과로 카드가 from에서 to로 실제로 옮겨질 때 이 그림들을 낸다(0 = 떠나는 때, 460 = 도착). 자리는 fromZone·toZone으로 적는다 */
+export const onMove = (from: FxAnchor | null, to: FxAnchor, ...steps: Steps): FxStep[] => tagged({ ...(from ? { from } : {}), to }, steps.flat());
 /** 상대 기술이 무효가 되어 손으로 되돌아간다 */
-export const bounce = (t = 420, o: Opt = {}) => [
-  spot("rivalBattle", "ring", { size: 2.2, grow: [1.2, 0.4], ms: 360, t: t - 220, ...o }),
-  fly("rivalBattle", "rivalHand", "card", { size: 0.9, spin: -260, ms: 380, t: t + 320, ...o }),
-];
+export const bounce = (_t = 420, o: Opt = {}) => journey({ from: "rivalBattle", to: "rivalHand" }, look(o));
 /** 회복: 십자 빛이 피어오른다 */
 export const mend = (at: FxAnchor = "target", o: Opt = {}) => [
   spot(at, "plus", { size: 1.7, y: 0.25, drift: [0, -0.5], grow: [0.6, 1.1], ms: 900, fade: 0.45, c: [130, 255, 170], ...o }),
@@ -87,11 +96,12 @@ export const jolt = (at: FxAnchor = "target", o: Opt = {}): FxStep[] => [
   spot(at, "volt", { size: 1.7, grow: [0.5, 1.1], ms: 320, alpha: 0.7, ...o }),
 ];
 /** 체력을 지불한다: 자기 몸에서 핏방울이 뽑혀 카드로 빨려 든다 */
-export const bleed = (n = 5, o: Opt = {}): FxStep[] => [
-  fly("hand", "self", "droplet", { size: 0.5, n, gap: 70, scatter: [0.6, 0.6], ms: 420, t: 560, c: [235, 20, 55], ...o }),
-  spot("hand", "smoke", { size: 1.7, spin: 40, grow: [0.6, 1.1], ms: 620, t: 40, alpha: 0.6, c: [200, 20, 55] }),
-  me("ring", { size: 2, grow: [1.2, 0.4], ms: 420, t: 480, c: [235, 20, 55] }),
-];
+export const bleed = (n = 5, o: Opt = {}): FxStep[] =>
+  onHurt(
+    fly("hand", "self", "droplet", { size: 0.5, n, gap: 50, scatter: [0.6, 0.6], ms: 420, t: 420 + (n - 1) * 25, c: [235, 20, 55], ...o }),
+    spot("hand", "smoke", { size: 1.7, spin: 40, grow: [0.6, 1.1], ms: 620, alpha: 0.6, c: [200, 20, 55] }),
+    spot("self", "ring", { size: 1.8, grow: [1.2, 0.4], ms: 420, t: 360, c: [235, 20, 55] }),
+  );
 /** FP가 0이 된다: 고리가 오므라들며 꺼진다 */
 export const zeroFp = (at: FxAnchor, o: Opt = {}) => [
   spot(at, "ring", { size: 2, grow: [1.3, 0.15], ms: 520, fade: 0.8, t: 420, ...o }),
@@ -147,18 +157,26 @@ const MOTIF: Record<string, Opt> = {
 };
 /** 색을 정한 그림 이름: "arc" 또는 ["arc", 색] */
 export type Motif = string | [string, Tint];
+/** 옮겨지는 카드를 별 대신 따라갈 만한, 작아도 알아보이는 그림 */
+const FOLLOWS = new Set(["star5", "petals", "feather", "snowflake", "dagger", "gear", "taiji", "note", "bird", "rabbit", "cat", "rose", "spider", "skull", "blaze", "flame", "scissors", "moon", "crescent_moon", "lantern"]);
 const named = (m: Motif): [string, Opt] => (typeof m === "string" ? [m, {}] : [m[0], { c: m[1] }]);
 /** 카드의 그림을 떠 있는 카드에 띄우고, 이어서 효과가 하는 일을 보인다 */
 export const cast = (motif: Motif, ...rest: Steps): Steps => {
   const [name, tint] = named(motif);
-  return [me(name, { size: 1.4, grow: [0.5, 1.05], ms: 600, fade: 0.5, ...MOTIF[name], ...tint }), ...rest];
+  const trailing = FOLLOWS.has(name) ? { name, ...(UPRIGHT.has(name) ? { spin: 0 } : {}), ...look(tint) } : null;
+  const follow = (step: FxStep): FxStep => (trailing && isTrail(step) ? ({ ...step, ...trailing } as FxStep) : step);
+  return [me(name, { size: 1.4, grow: [0.5, 1.05], ms: 600, fade: 0.5, ...MOTIF[name], ...tint }), ...rest.map((item) => (Array.isArray(item) ? item.map(follow) : follow(item)))];
 };
 
-/** 상대에게 효과 데미지를 준다: 그림이 날아가 데미지가 들어가는 순간에 닿는다 */
-export const strike = (motif: Motif, n = 1, o: Opt = {}) => {
+/** 상대에게 효과 데미지를 준다: 데미지가 들어갈 때 그림이 날아가 닿고, 그 순간 숫자가 나온다 */
+export const strike = (motif: Motif, n = 1, o: Opt = {}): FxStep[] => {
   const [name, tint] = named(motif);
-  return fly("self", "rivalHand", name, { size: 1.1, n, gap: 90, scatter: n > 1 ? [0.8, 0.6] : [0, 0], ms: 340, t: 1040, ease: "in", ...tint, ...o });
+  return onHit(fly("self", "rivalHand", name, { size: 1.1, n, gap: 60, scatter: n > 1 ? [0.8, 0.6] : [0, 0], ms: 340, t: 0, ease: "in", ...tint, ...o }));
 };
+/** 이 효과의 데미지가 상대에게 들어갈 때마다 낸다. 0 = 숫자가 나오는 순간(날아가는 그림은 t: 0으로 적는다). 연타면 한 대에 하나씩 쏜다 */
+export const onHit = (...steps: Steps): FxStep[] => steps.flat().map((step) => ({ ...step, dealt: "rival" as const }));
+/** 이 효과로 자신이 데미지를 받거나 체력을 지불할 때 */
+export const onHurt = (...steps: Steps): FxStep[] => steps.flat().map((step) => ({ ...step, dealt: "self" as const }));
 /** 자신이 FP를 잃는다 / 상대가 FP를 잃는다: 빛이 떨어져 꺼진다 */
 const spill = (at: FxAnchor, n: number, o: Opt) => [
   spot(at, "ring", { size: 1.9, grow: [1.3, 0.3], ms: 460, t: 240, fade: 0.7, ...o }),
@@ -254,38 +272,26 @@ export const unblockable = (o: Opt = {}) => [
 export const undodgeable = (o: Opt = {}) => [...bind("rivalBattle", o), spot("rivalBattle", "reticle", { size: 1.9, grow: [1.4, 0.9], spin: 60, ms: 720, t: 220, fade: 0.6, ...(o.c != null ? { c: o.c } : {}) })];
 
 /** 어떤 자리의 카드가 부서진다 */
-export const shatter = (at: FxAnchor, n = 1, o: Opt = {}) => [
-  spot(at, "card", { size: 0.9, n, gap: 70, scatter: n > 1 ? [0.9, 0.1] : [0, 0], grow: [0.7, 1.05], ms: 420, t: 260, fade: 0.8, ...o }),
-  spot(at, "shards", { size: 1.4, n, gap: 70, scatter: n > 1 ? [0.9, 0.1] : [0, 0], grow: [0.4, 1.3], ms: 520, t: 560, ...o }),
-];
+export const shatter = (at: FxAnchor, _n = 1, o: Opt = {}) => breakage({ from: at, to: at.startsWith("rival") ? "rivalBreak" : "break" }, look(o));
 /** 손패를 버린다: 카드가 손에서 리스트로 떨어진다 / 상대가 버린다 */
-export const discard = (n = 1, o: Opt = {}) => cardsTo("hand", "list", n, { t: 660, ...o });
-export const discardRival = (n = 1, o: Opt = {}) => [
-  spot("rivalHand", "ring", { size: 1.7, grow: [1.2, 0.4], ms: 360, t: 220, ...o }),
-  cardsTo("rivalHand", "rivalList", n, { t: 700, ...o }),
-];
+export const discard = (n = 1, o: Opt = {}) => cardsTo("hand", "list", n, o);
+export const discardRival = (n = 1, o: Opt = {}) => cardsTo("rivalHand", "rivalList", n, o);
 /** 상대 배틀 존 기술을 리스트로 보낸다 */
-export const banish = (from: FxAnchor = "rivalBattle", o: Opt = {}) => [
-  spot(from, "swirl", { size: 2, spin: 300, wipe: "turn", ms: 460, t: 200, ...o }),
-  fly(from, "rivalList", "card", { size: 0.9, spin: -260, ms: 400, t: 760, ...o }),
-];
+export const banish = (from: FxAnchor = "rivalBattle", o: Opt = {}) => journey({ from, to: "rivalList" }, look(o), "swirl");
 /** 리스트·브레이크 존·사이드 덱에서 카드를 가져온다: 그 자리가 빛나고 카드가 온다 */
-export const fetch = (from: FxAnchor, to: FxAnchor = "hand", n = 1, o: Opt = {}) => [
-  spot(from, "star", { size: 1.6, grow: [0.4, 1.1], ms: 420, t: 140, ...o }),
-  cardsTo(from, to, n, { t: 680, ...o }),
-  spot(to, "ring", { size: 1.5, grow: [0.4, 1.2], ms: 400, t: 700, ...o }),
+export const fetch = (from: FxAnchor, to: FxAnchor = "hand", _n = 1, o: Opt = {}) => [
+  // 배틀 존으로 가는 것은 "여기서 쓸 수 있다"는 효과다. 발동할 때 그 자리를 밝히고, 실제로 쓸 때 카드를 따라간다
+  ...(to === "battle" ? [spot(from, "star", { size: 1.6, grow: [0.4, 1.1], ms: 620, t: 300, ...look(o) }), spot(from, "ring", { size: 1.7, grow: [0.5, 1.2], ms: 560, t: 340, ...look(o) })] : []),
+  ...journey({ from, to }, look(o), "glow"),
 ];
 /** 이 기술이 다른 자리로 간다 */
-export const leave = (to: FxAnchor, o: Opt = {}) => [
-  fly("battle", to, "card", { size: 0.95, spin: 220, ms: 440, t: 700, ...o }),
-  spot(to, "ring", { size: 1.5, grow: [0.4, 1.2], ms: 400, t: 720, ...o }),
-];
+export const leave = (to: FxAnchor, o: Opt = {}) => journey({ from: "self", to }, look(o));
 /** 이 기술의 데미지가 크게 오른다 */
 export const surge = (at: FxAnchor = "battle", o: Opt = {}) => [
   spot(at, "lines", { size: 2.5, ms: 480, t: 300, alpha: 0.6, ...o }),
   up(at, { size: 1.9, ...o }),
 ];
-/** 카운터·토큰을 얻는다 / 없앤다: 그림이 어떤 자리에 놓이거나 사라진다 */
+/** 카운터·토큰을 얻는다: 그림이 어떤 자리에 놓인다 */
 export const earn = (motif: Motif, n = 1, at: FxAnchor = "lumen", o: Opt = {}) => {
   const [name, tint] = named(motif);
   return [
@@ -293,13 +299,13 @@ export const earn = (motif: Motif, n = 1, at: FxAnchor = "lumen", o: Opt = {}) =
     spot(at, "ring", { size: 1.5, grow: [0.4, 1.2], ms: 420, t: 640, ...tint }),
   ];
 };
-export const spend = (motif: Motif, n = 1, at: FxAnchor = "lumen", o: Opt = {}) => {
-  const [name, tint] = named(motif);
-  return [
-    spot(at, name, { size: 0.9, n, gap: 60, scatter: n > 1 ? [0.9, 0.3] : [0, 0], grow: [1.1, 0.3], ms: 620, t: 200, fade: 0.6, ...tint, ...o }),
-    spot(at, "ring", { size: 1.6, grow: [1.2, 0.3], ms: 460, t: 320, fade: 0.7, ...tint }),
-  ];
-};
+/**
+ * 이 효과로 카운터가 실제로 줄어들 때, 사라지는 자리에서 그림이 하나씩 to로 날아간다(불씨가 카드로 모인다).
+ * key는 passive_state 키. 사라지기만 하는 효과는 아무것도 적지 않아도 된다(묶음의 counters가 그 자리에 그린다)
+ */
+export const drain = (key: string, name: string, to: FxAnchor, o: Opt = {}): FxStep[] => [{ ...fly("fromZone", to, name, { size: 0.7, ms: 400, t: 520, ...o }), spent: key }];
+/** (묶음의 counters) 카운터 하나가 사라지는 모습 */
+export const vanish = (name: string, { c, ...o }: Opt = {}): FxStep[] => gone(name, { ...o, ...look({ c }) });
 /** 상태가 된다: 그림이 카드를 둘러싸고 자신의 자리에 내려앉는다 */
 export const become = (motif: Motif, o: Opt = {}) => {
   const [name, tint] = named(motif);

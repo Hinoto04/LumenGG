@@ -203,6 +203,7 @@ function PassiveBadges({ player, manual }: { player: PlayerState; manual: boolea
       {items.map((item) => (
         <i
           key={item.key}
+          data-passive={item.key}
           className={`is-${item.kind} ${item.kind === "state" && !item.value ? "is-off" : ""} ${
             item.kind === "counter" && !item.value ? "is-zero" : ""
           } ${item.active ? "is-active" : ""}`}

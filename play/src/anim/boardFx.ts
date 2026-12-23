@@ -252,13 +252,15 @@ function toScreenEdge(point: { x: number; y: number }, ux: number, uy: number): 
 
 /** 물러남 → 빔이 다 뻗기까지(×1, ms). 판정 돌진·브레이크는 이 뒤에 */
 export const BEAM_MS = 1050;
+/** 쏘기 시작해 빔이 상대에게 닿기까지(×1, ms) */
+export const BEAM_HIT_MS = 530;
 
 /**
  * 패왕포효권 -동-: 카드가 상대 반대쪽으로 살짝 물러났다가, 상대 카드(없으면 상대 배틀 존) 쪽으로 빔을 쏜다.
- * 빔은 상대 카드를 지나 화면 끝까지 뻗는다. 했으면 true.
+ * 빔은 상대 카드를 지나 화면 끝까지 뻗는다. 카드가 이미 부서졌으면 그 자리(배틀 존)에서 쏜다. 했으면 true.
  */
 export function playBeam(fromId: string | undefined, toId: string | undefined, fallback: "me" | "opp", speed: number, name = "tao_beam"): boolean {
-  const from = cardRect(fromId);
+  const from = cardRect(fromId) ?? zoneRect(fallback === "me" ? "opp" : "me");
   const to = cardRect(toId) ?? zoneRect(fallback);
   if (!from || !to) return false;
   const k = 1 / Math.max(speed, 1);
@@ -316,6 +318,8 @@ export function playBeam(fromId: string | undefined, toId: string | undefined, f
 
 /** 조준 → 다트가 날아가 꽂히기까지(×1, ms). 판정 돌진은 이 뒤에 시작한다 */
 export const DART_MS = 950;
+/** 다트가 꽂히는 때(×1, ms) */
+export const DART_HIT_MS = 780;
 /** 꽂힌 다트·균열이 남아 있는 시간(돌진이 끝날 때까지) */
 const DART_STAY_MS = 1500;
 
@@ -419,6 +423,8 @@ export function playDart(fromId: string | undefined, toId: string | undefined, s
 
 /** 가시가 하나씩 솟아 마지막 가시가 상대 카드를 뚫기까지(×1, ms) */
 export const NEEDLE_MS = 900;
+/** 마지막 가시까지 닿는 때(×1, ms) */
+export const NEEDLE_HIT_MS = 430;
 
 /**
  * 니들 스파이크(AWL-AT-042)가 상대 방어를 무시했다: 니들 스파이크 카드에서 상대 카드 쪽으로 가시가 하나씩
@@ -811,6 +817,9 @@ export function playStamp(name: string, target: DOMRect | null, speed: number, c
   return true;
 }
 
+/** 날아가는 그림이 닿기까지(ms ×1) */
+export const PROJECTILE_MS = 260;
+
 /**
  * 날아가는 그림(오른쪽을 향한 가로 그림): from에서 to 카드로 날아가 꽂히고 불꽃이 튄다.
  * 여러 번 맞히는 기술은 index로 조금씩 비껴 쏜다. 길이(ms, ×1)를 돌려준다(못 했으면 0).
@@ -839,7 +848,7 @@ export function playProjectile(
   const length = to.width * 1.5;
   const tint = tintFilter(hue);
   const node = sprite({ name, x: start.x, y: start.y, width: length, height: length * 0.42, originX: 0.9, angle, glow, className: spin ? "is-spin" : "" });
-  const fly = 260 * k;
+  const fly = PROJECTILE_MS * k;
   node.animate(
     [
       { opacity: 0, translate: "0px 0px", filter: tint || "none" },

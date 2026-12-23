@@ -77,11 +77,11 @@ export default definePack({
     "DFR-AT-037": E.on({
       name: "폭우참",
       hit: { steps: [{ do: "projectile", name: "muyoung_feather", sparkHue: 200 }] },
-    }, { n1: E.cast("feather", E.fly("lumen", "rivalHand", "feather", { size: 0.9, n: 5, gap: 80, scatter: [0.8, 0.5], ms: 380, t: 1020, ease: "in" })) }),
+    }, { n1: E.cast("feather") }),
     "RFS-AT-001": E.on({
       name: "극검 -무영참-",
       judged: { when: "landed", replaceClash: true, steps: [{ do: "stroke", name: "muyoung_slash", ms: 1200, angle: 0, height: 0.42 }] },
-    }, { n1: [ink(2.2, { at: "self", aim: false }), E.fly("self", "lumen", "sword", { size: 1.1, n: 5, gap: 90, scatter: [1.4, 0.1], ms: 340, t: 640 }), E.spot("lumen", "blaze", { size: 1.9, spin: 120, ms: 620, t: 640 }), E.up("lumen", { t: 700 })], n2: [ghost(1.8, { at: "self" }), ...E.breaking(), E.fly("self", "lumen", "sword", { size: 1.1, n: 3, gap: 90, scatter: [1.2, 0.1], ms: 340, t: 820 })] }),
+    }, { n1: [ink(2.2, { at: "self", aim: false }), E.travel("self", "lumen", "sword"), E.onMove(null, "lumen", E.spot("toZone", "blaze", { size: 1.9, spin: 120, ms: 620, t: 460 })), E.up("lumen", { t: 700 })], n2: [ghost(1.8, { at: "self" }), ...E.breaking(), E.travel("self", "lumen", "sword")] }),
   },
   states: {
     blue_flame: {

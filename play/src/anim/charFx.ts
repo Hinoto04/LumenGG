@@ -1,10 +1,15 @@
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard } from "../protocol";
-import { bodyId, cardRectAnywhere, playMissile, POPUP_ID, sideZoneRect } from "./boardFx";
+import { BEAM_HIT_MS, BEAM_MS, bodyId, cardRectAnywhere, MISSILE_MS, playBeam, playMissile, POPUP_ID, sideZoneRect } from "./boardFx";
 import { useCatalog } from "../catalog";
-import { packAttachFx, packBaseFx, packCardFx, packMoveRules, packTheme } from "../fx/loader";
+import { packAttachFx, packBaseFx, packCardFx, packCounterFx, packMoveRules, packTheme } from "../fx/loader";
 import { condContext, condMet, type FxCondContext } from "../fx/conditions";
-import { runSteps, runStepsNow, type FxPlace } from "../fx/recipe";
-import type { CardFx, FxStep, MoveMatch, MoveRule } from "../fx/types";
+import { leadOf, runSteps, runStepsNow, type FxPlace } from "../fx/recipe";
+import { breakage, isTrail, journey, vanish } from "../fx/moveSteps";
+import { isInternalState } from "../passives";
+import { counterSpots } from "./counterSpots";
+import { TAO_BEAM_ABILITY } from "./cardFx";
+import { later } from "./fx";
+import type { CardFx, FxAnchor, FxStep, MoveMatch, MoveRule, MoveTag } from "../fx/types";
 
 /**
  * 캐릭터 카드 연출: 재생기(playback.ts)가 이벤트마다 부르면, 그 카드·캐릭터의 연출 묶음(fx/packs, docs/PLAY_FX_PACKS.md)을 찾아 그린다.
@@ -142,6 +147,12 @@ export function judgedReplacesClash(payload: Record<string, unknown>): boolean {
   return (["p1", "p2"] as const).some((side) => judgedReplacesClashOf(payload, side));
 }
 
+/** 돌진을 대신하는 판정 연출이 쏘아져 닿기까지(ms ×1) */
+export function judgedLead(payload: Record<string, unknown>, side: Side): number {
+  const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string }>>;
+  return Math.max(260, leadTime(packCardFx(String(cards[side]?.card_code ?? ""))?.judged?.steps ?? []));
+}
+
 /** 그 쪽 카드의 판정 연출이 그 카드의 돌진(맞히는 장면)을 대신하는지 */
 export function judgedReplacesClashOf(payload: Record<string, unknown>, side: Side): boolean {
   const cards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string }>>;
@@ -153,13 +164,12 @@ export function judgedReplacesClashOf(payload: Record<string, unknown>, side: Si
 
 /**
  * 콤보·캐치로 쓴 카드가 데미지를 넣는 타격: 그 카드가 부딪히는 순간(impact, ms ×1)에 판정 때와 같은 연출을 낸다.
- * 콤보 전용 연출(combo)이 있는 카드는 쓰는 순간에 이미 냈으므로 뺀다.
+ * 콤보 전용 연출(combo)이 있는 카드는 콤보에서 그것을 낸다.
  */
 export function charStrike(ctx: FxContext, victim: Side, payload: Record<string, unknown>, impact: number) {
   const found = findCard(ctx.envelope, payload.source_card_instance_id);
   if (!found) return;
   const fx = packCardFx(codeOf(found.card));
-  if (fx?.combo && payload.source === "combo") return;
   const by = other(victim);
   const source = found.card.instance_id;
   const cond = condContext(ctx.envelope, by, ctx.me, {
@@ -169,7 +179,8 @@ export function charStrike(ctx: FxContext, victim: Side, payload: Record<string,
     damage: -Number(payload.amount ?? 0),
     lethal: Number(payload.after ?? 1) <= 0,
   });
-  let steps = fx?.judged ? passing(fx.judged.steps, cond) : [];
+  const main = payload.source === "combo" && fx?.combo ? fx.combo.steps : fx?.judged?.steps;
+  let steps = main ? passing(main, cond) : [];
   if (!steps.length && !ownHit(fx)) steps = baseAttack(ctx, by, found.card);
   if (!steps.length) return;
   runSteps(steps, { field: fieldOf(ctx, by), source, target: bodyId(victim), cond, theme: themeOf(ctx, by) }, impact, ctx.speed, ctx.dur);
@@ -196,58 +207,113 @@ export function charGuessed(ctx: FxContext, side: Side, payload: Record<string, 
   runSteps(steps, { field: fieldOf(ctx, side), source: found.card.instance_id, target: bodyId(other(side)), cond, theme: themeOf(ctx, side) }, 120, ctx.speed, ctx.dur);
 }
 
-/** 효과가 발동해 카드가 크게 떠 있을 때(delay ms 뒤, 카드가 다 뜬 무렵): 카드의 ability 연출, 없으면 캐릭터 공통 */
-export function charAbility(ctx: FxContext, side: Side, card: VisibleCard, abilityId: unknown, delay = 160) {
-  const fx = packCardFx(codeOf(card));
+/** 이 효과의 전용 연출(발동할 때 + 카드가 옮겨질 때) */
+function abilitySteps(code: string, abilityId: unknown): FxStep[] | undefined {
+  const fx = packCardFx(code);
   const own = fx?.ability;
   const id = String(abilityId ?? "");
   const tail = id.split("-").pop() ?? "";
-  const steps = fx?.effects?.[effectKey(id, codeOf(card))] ?? (own && (!own.only || own.only.includes(tail)) ? own.steps : baseOf(ctx, side)?.ability);
+  return fx?.effects?.[effectKey(id, code)] ?? (own && (!own.only || own.only.includes(tail)) ? own.steps : undefined);
+}
+
+/** 효과가 발동해 카드가 크게 떠 있을 때(delay ms 뒤, 카드가 다 뜬 무렵): 카드의 ability 연출, 없으면 캐릭터 공통. 카드 이동은 charEffectMoved가 그린다 */
+export function charAbility(ctx: FxContext, side: Side, card: VisibleCard, abilityId: unknown, delay = 160) {
+  const own = abilitySteps(codeOf(card), abilityId)?.filter((step) => !step.move && !step.spent && !step.dealt);
+  const steps = own?.length ? own : baseOf(ctx, side)?.ability;
   if (!steps?.length) return;
   const rivalCard = battleCardOf(ctx.envelope, other(side));
   const cond = condContext(ctx.envelope, side, ctx.me, { selfId: card.instance_id, rivalId: rivalCard });
   runSteps(steps, { field: fieldOf(ctx, side), source: POPUP_ID, target: rivalCard, cond, theme: themeOf(ctx, side) }, delay, ctx.speed, ctx.dur);
 }
 
-/** 체력 변화: 원인 카드의 hit 연출(폭우참 깃털, 스핀 드릴, 럴러바이 거미 등). 다음 이벤트가 기다릴 시간(ms ×1), 없으면 0 */
-export function charHpChanged(ctx: FxContext, side: Side, payload: Record<string, unknown>): number {
-  if (Number(payload.amount ?? 0) >= 0) return ownResult(ctx, side, payload, "healed");
+/** 데미지 연출이 닿는 때(ms ×1, 지금부터)와 다음 이벤트가 기다릴 시간. 숫자와 체력은 impact에 맞춘다 */
+export interface HitTiming {
+  impact: number;
+  wait: number;
+}
+
+/** 단계들이 0에 맞춰 닿으려면 얼마나 먼저 쏴야 하는지 */
+const leadTime = (steps: FxStep[]) => Math.max(0, ...steps.map((step) => leadOf(step) - (step.t ?? 0)));
+
+/**
+ * 체력 변화: 원인 카드의 hit 연출(폭우참 깃털, 스핀 드릴 등), 효과 데미지면 그 효과의 dealt 연출.
+ * lead: 이보다 먼저 닿지 않게 한다(카드 타격이 부딪히는 때, 마무리 전에 숨을 고르는 시간)
+ * more: 같은 쪽 데미지가 이어진다. 연타면 한 대에 그림 하나만 쏜다
+ */
+export function charHpChanged(ctx: FxContext, side: Side, payload: Record<string, unknown>, lead = 0, more = false): HitTiming {
+  if (Number(payload.amount ?? 0) >= 0) return { impact: 0, wait: ownResult(ctx, side, payload, "healed") };
   const sourceId = payload.source_card_instance_id ? String(payload.source_card_instance_id) : "";
-  if (!sourceId) return 0;
+  const effect = payload.source === "effect";
+  const by = effect ? effectBehind(sourceId, side) : undefined;
+  if (!sourceId && !by) return { impact: lead, wait: 0 };
   const found = findCard(ctx.envelope, sourceId);
   streak = streak.id === sourceId ? { id: sourceId, count: streak.count + 1 } : { id: sourceId, count: 0 };
   moveStreak = { rule: null, count: 0 };
-  const rivalCard = battleCardOf(ctx.envelope, side);
+  const owner = by?.side ?? found?.side ?? other(side);
+  const own = owner === side;
   // 데미지 연출은 맞은 플레이어의 몸(손패 쪽, 명치)에 꽂힌다
   const target = bodyId(side);
-  const hit = packCardFx(codeOf(found?.card))?.hit;
-  if (hit) {
-    if (hit.skipFirst && streak.count === 0) return 0;
-    const by = found?.side ?? other(side);
-    const cond = condContext(ctx.envelope, by, ctx.me, {
-      selfId: sourceId,
-      rivalId: rivalCard,
+  const place: FxPlace = {
+    field: fieldOf(ctx, owner),
+    source: sourceId || undefined,
+    target,
+    index: streak.count,
+    cond: condContext(ctx.envelope, owner, ctx.me, {
+      selfId: sourceId || undefined,
+      rivalId: battleCardOf(ctx.envelope, other(owner)),
       index: streak.count,
       damage: -Number(payload.amount ?? 0),
       lethal: Number(payload.after ?? 1) <= 0,
-    });
-    return runStepsNow(hit.steps, { field: fieldOf(ctx, by), source: sourceId, target, index: streak.count, cond, theme: themeOf(ctx, by) }, ctx.speed, ctx.dur);
+    }),
+    theme: themeOf(ctx, owner),
+  };
+  /** 단계들이 같은 순간에 닿게 쏜다. 뒤이어 터지는 그림(after)은 그 순간에 낸다 */
+  const land = (steps: FxStep[], after: FxStep[] = []): HitTiming => {
+    const impact = Math.max(lead, leadTime(steps));
+    runSteps(steps, place, impact, ctx.speed, ctx.dur);
+    runSteps(after, place, impact, ctx.speed, ctx.dur);
+    return { impact, wait: impact + Math.max(200, ...steps.map((step) => step.hold ?? 0)) };
+  };
+  const hit = packCardFx(codeOf(found?.card))?.hit;
+  if (hit && !own && !(hit.skipFirst && streak.count === 0)) return land(hit.steps);
+  if (!effect) return { impact: lead, wait: 0 };
+
+  const dealt = by?.steps.filter((step) => step.dealt === (own ? "self" : "rival")) ?? [];
+  const steps = more || streak.count > 0 ? dealt.map((step) => (step.do === "art" && step.to ? { ...step, n: 1 } : step)) : dealt;
+  // 효과로 자신이 데미지를 받거나 체력을 지불한다(N.A.B.I가 빗나감 등)
+  if (own) return land(steps.length ? steps : (packCardFx(codeOf(found?.card))?.backlash?.steps ?? SELF_HURT));
+  // 패왕포효권 -동- ①: 카드가 부서진 자리에서 빔이 뻗어 닿는 순간 500이 들어간다
+  if (by?.ability === TAO_BEAM_ABILITY) {
+    const delay = Math.max(0, lead - BEAM_HIT_MS);
+    later(ctx.dur(delay), () => playBeam(sourceId, target, fieldOf(ctx, side), ctx.speed));
+    return { impact: delay + BEAM_HIT_MS, wait: delay + BEAM_MS };
   }
-  // 효과로 자신이 데미지를 받는다(N.A.B.I가 빗나감 등)
-  if (found?.side === side && payload.source === "effect") return ownResult(ctx, side, payload, "backlash");
-  // 핀프의 효과 데미지(복서 건 100×2, 리니어 버스터, 아머 피어서 등): 파츠에서 미사일을 쏴 꽂는다
-  if (found && found.side !== side && payload.source === "effect" && isFinf(ctx.envelope, found.side)) {
-    return playMissile(launcherRect(ctx, found.side, sourceId), target, fieldOf(ctx, side), ctx.speed, streak.count);
-  }
-  // 효과가 상대에게 준 데미지: 캐릭터 공통 연출
-  if (found && found.side !== side && payload.source === "effect") {
-    const steps = baseOf(ctx, found.side)?.extra;
-    if (steps?.length) {
-      const cond = condContext(ctx.envelope, found.side, ctx.me, { selfId: sourceId, rivalId: rivalCard, index: streak.count, damage: -Number(payload.amount ?? 0) });
-      return runStepsNow(steps, { field: fieldOf(ctx, found.side), source: sourceId, target, index: streak.count, cond, theme: themeOf(ctx, found.side) }, ctx.speed, ctx.dur);
+  const burst = baseOf(ctx, owner)?.extra ?? [];
+  if (!steps.length) {
+    // 핀프의 효과 데미지(리니어 버스터, 아머 피어서 등): 파츠에서 미사일을 쏴 꽂는다
+    if (isFinf(ctx.envelope, owner)) {
+      const delay = Math.max(0, lead - MISSILE_MS);
+      later(ctx.dur(delay), () => playMissile(launcherRect(ctx, owner, sourceId), target, fieldOf(ctx, side), ctx.speed, place.index));
+      return { impact: delay + MISSILE_MS, wait: delay + MISSILE_MS + 200 };
     }
+    return land(EFFECT_SHOT, burst);
   }
-  return 0;
+  // 맞은 자리에 터지는 그림이 이미 있으면 공통 연출을 겹치지 않는다
+  return land(steps, steps.some((step) => step.do === "art" && !step.to) ? [] : burst);
+}
+
+/** 전용 그림이 없는 효과 데미지: 원인 카드에서 캐릭터 색의 빛이 날아간다 */
+const EFFECT_SHOT: FxStep[] = [{ do: "art", name: "star", at: "self", to: "target", size: 0.8, n: 1, ms: 300, ease: "in", spin: 180 }];
+/** 전용 그림이 없는, 자신이 받는 효과 데미지 */
+const SELF_HURT: FxStep[] = [
+  { do: "art", name: "burst", at: "target", size: 1.5, grow: [0.4, 1], ms: 340 },
+  { do: "art", name: "volt", at: "target", size: 1.7, grow: [0.5, 1.1], ms: 320, alpha: 0.7 },
+];
+
+/** 이 데미지를 낸 효과. 그 카드의 효과 중 이쪽에 데미지를 주는 연출이 있는 것을 먼저, 없으면 마지막에 발동한 것 */
+function effectBehind(sourceId: string, victim: Side): Activation | undefined {
+  const mine = activations.filter((item) => item.sourceId === sourceId).reverse();
+  return mine.find((item) => item.steps.some((step) => step.dealt === (item.side === victim ? "self" : "rival"))) ?? mine[0];
 }
 
 /** 핀프(캐릭터 이름, 또는 루멘 존에 파츠를 둔 플레이어) */
@@ -308,7 +374,7 @@ function matches(match: MoveMatch, move: Move): boolean {
  * 카드 이동(재생기가 카드를 옮긴 뒤): 카드의 moved 연출, 아니면 묶음의 이름·카운터 이동 연출(파츠, 거미).
  * landing: 날아가는 카드가 도착하는 때(ms ×1).
  */
-export function charCardMoved(ctx: FxContext, move: Move, landing: number) {
+export function charCardMoved(ctx: FxContext, move: Move, landing: number): boolean {
   const { from, to, fromZone, toZone, card, counterKey } = move;
   const place: FxPlace = {
     field: fieldOf(ctx, to),
@@ -322,7 +388,7 @@ export function charCardMoved(ctx: FxContext, move: Move, landing: number) {
   const moved = packCardFx(codeOf(card))?.moved;
   if (moved && matches(moved, move)) {
     play(moved.steps, moved.afterLanding);
-    return;
+    return true;
   }
   const name = card.hidden ? "" : String((card as VisibleCard).name ?? "");
   const rule = packMoveRules().find(
@@ -337,12 +403,136 @@ export function charCardMoved(ctx: FxContext, move: Move, landing: number) {
     const special = !card.hidden && !counterKey && toZone === "lumen" && fromZone !== "lumen" && String(printed(card as VisibleCard, "type") ?? "").includes("특수");
     const steps = special && Number(ctx.envelope.state.turn ?? 0) > 0 ? baseOf(ctx, to)?.place : undefined;
     if (steps?.length) play(steps, true);
-    return;
+    return !!steps?.length;
   }
   const index = moveStreak.rule === rule ? moveStreak.count + 1 : 0;
   moveStreak = { rule, count: index };
-  if (rule.throttle && index >= rule.throttle.after && index % rule.throttle.every) return;
+  if (rule.throttle && index >= rule.throttle.after && index % rule.throttle.every) return true;
   play(rule.steps, rule.afterLanding);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// 효과로 카드가 옮겨질 때. 서버는 발동(effect_resolved)을 먼저 알리고, 비용·고르기를 거친 뒤에 옮긴다(card_moved).
+// 그래서 발동한 효과를 기억해 두었다가 옮겨지는 순간에 그 효과의 이동 연출을 낸다.
+
+interface Activation {
+  side: Side;
+  ability: string;
+  sourceId: string;
+  steps: FxStep[];
+  turn: number;
+  /** 아직 이 효과를 처리하는 중일 수 있다(다음 판정·페이즈 전). 지나면 길이 맞는 이동만 잇는다 */
+  fresh: boolean;
+  /** 카드를 옮긴 적이 있다 */
+  moved: boolean;
+  /** 옮긴 토큰 수(많으면 줄여 그린다) */
+  tokens: number;
+}
+let activations: Activation[] = [];
+
+/** 효과로 옮겨진 것만 잇는다(겟·레디·배틀 정리는 뺀다) */
+const EFFECT_REASONS = new Set(["effect", "discard", "break", "card_effect", "battle_card_invalidated"]);
+/** 콤보·캐치로 내거나 사용 비용으로 옮긴 카드. 효과에 그 길의 연출이 적혀 있을 때만 잇는다("리스트에서 쓸 수 있다") */
+const USE_REASONS = new Set(["combo_presented", "borrowed_combo", "catch", "play_cost"]);
+
+export function clearActivations() {
+  activations = [];
+}
+
+/** 새 판정·페이즈: 앞 효과의 처리는 끝났다 */
+export function settleActivations() {
+  for (const item of activations) item.fresh = false;
+}
+
+/** 효과가 발동했다: 카드를 옮길 때 낼 연출을 기억해 둔다 */
+export function armEffectMoves(ctx: FxContext, side: Side, payload: Record<string, unknown>) {
+  const turn = Number(ctx.envelope.state.turn ?? 0);
+  activations = activations.filter((item) => item.turn === turn);
+  for (const item of activations) if (item.moved) item.fresh = false;
+  const sourceId = String(payload.card_instance_id ?? "");
+  const code = String(payload.card_code ?? "").toUpperCase() || codeOf(findCard(ctx.envelope, sourceId)?.card);
+  const steps = (abilitySteps(code, payload.ability_id) ?? []).filter((step) => step.move || step.spent || step.dealt);
+  activations.push({ side, ability: String(payload.ability_id ?? ""), sourceId, steps, turn, fresh: true, moved: false, tokens: 0 });
+}
+
+function anchorFits(anchor: FxAnchor | undefined, side: Side, zone: string, by: Side, isSource: boolean): boolean {
+  if (!anchor) return true;
+  if (anchor === "self") return isSource;
+  if (anchor.startsWith("rival")) return side === other(by) && anchor.slice(5).toLowerCase() === zone;
+  return side === by && anchor === zone;
+}
+const tagFits = (tag: MoveTag, move: Move, by: Side, isSource: boolean) =>
+  anchorFits(tag.from, move.from, move.fromZone, by, isSource) && anchorFits(tag.to, move.to, move.toZone, by, isSource);
+
+/**
+ * 효과로 카드가 옮겨졌다(재생기가 카드를 옮긴 직후): 그 효과의 이동 연출, 없으면 캐릭터 색의 자취.
+ * fromRect: 카드가 떠나기 직전의 자리. staged: 카드·캐릭터의 다른 이동 연출(charCardMoved)이 이미 나왔다
+ */
+export function charEffectMoved(ctx: FxContext, move: Move, reason: string, fromRect: DOMRect | null, staged: boolean) {
+  const use = USE_REASONS.has(reason);
+  if (!use && !EFFECT_REASONS.has(reason)) return;
+  const id = move.card.hidden ? "" : String(move.card.instance_id ?? "");
+  // 처리가 끝난 효과라도 아직 옮긴 카드가 없으면 남는다("사용 후 …을 사이드 덱으로 보낸다"처럼 예약된 이동)
+  // 손패 제한으로 버리는 것도 같은 reason(discard)이라, 처리가 끝난 효과에는 버리기를 잇지 않는다
+  const live = activations.filter((item) => item.fresh || (!item.moved && reason !== "discard") || (!!id && item.sourceId === id)).reverse();
+  const play = (by: Activation, steps: FxStep[]) => {
+    by.moved = true;
+    const cond = condContext(ctx.envelope, by.side, ctx.me, { selfId: by.sourceId || undefined, rivalId: battleCardOf(ctx.envelope, other(by.side)) });
+    const place: FxPlace = {
+      field: fieldOf(ctx, by.side),
+      source: id || undefined,
+      movedId: id || undefined,
+      fromRect,
+      fromZone: { owner: move.from, zone: move.fromZone, field: fieldOf(ctx, move.from) },
+      toZone: { owner: move.to, zone: move.toZone, field: fieldOf(ctx, move.to) },
+      cond,
+      theme: themeOf(ctx, by.side),
+    };
+    // 거미·단검처럼 여럿이 잇달아 옮겨지는 토큰은 하나에 자취 하나, 여덟 뒤로는 셋 중 하나만 그린다
+    if (move.counterKey) {
+      by.tokens += 1;
+      if (by.tokens > 8 && by.tokens % 3) return;
+      steps = steps.map((step) => (isTrail(step) ? { ...step, n: 1, size: 0.9, scatter: [0, 0] } : step));
+    }
+    runSteps(steps, place, 0, ctx.speed, ctx.dur);
+  };
+  for (const item of live) {
+    const steps = item.steps.filter((step) => step.move && tagFits(step.move, move, item.side, !!id && item.sourceId === id));
+    if (!steps.length) continue;
+    play(item, steps);
+    return;
+  }
+  const latest = live.find((item) => item.fresh);
+  if (staged || use || reason === "discard" || !latest || move.counterKey) return;
+  play(latest, move.toZone === "break" ? breakage({}) : journey({}));
+}
+
+/**
+ * 카운터·토큰이 줄어든다(재생기가 개수를 바꾸기 직전): 배경이나 개수 표시에서 사라지는 하나하나의 자리에 연출을 낸다.
+ * 다음 이벤트가 기다릴 시간(ms ×1)을 돌려준다.
+ */
+export function charCounterSpent(ctx: FxContext, side: Side, key: string, before: number, after: number): number {
+  if (after >= before || isInternalState(key)) return 0;
+  const field = fieldOf(ctx, side);
+  const spots = counterSpots(field, side, key, before, after);
+  if (!spots.length) return 0;
+  const gone = packCounterFx(key) ?? vanish();
+  // 없앤 효과가 카운터를 끌어다 쓰면(불씨가 카드로 모인다) 그 그림도 같은 자리에서 떠난다
+  const by = [...activations].reverse().find((item) => item.side === side && item.steps.some((step) => step.spent === key));
+  const own = by?.steps.filter((step) => step.spent === key) ?? [];
+  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: by?.sourceId || undefined, rivalId: battleCardOf(ctx.envelope, other(side)) });
+  for (const { rect, delay, mark } of spots) {
+    runSteps(mark ? gone : [...gone, ...own], { field, source: by?.sourceId || undefined, fromRect: rect, cond, theme: themeOf(ctx, side) }, delay, ctx.speed, ctx.dur);
+  }
+  return Math.max(...spots.map((spot) => spot.delay)) + 340;
+}
+
+/** 개수로 세지 않는 토큰(개러지)이 판에서 사라진다. rect: 사라지기 직전의 자리 */
+export function charTokenGone(ctx: FxContext, side: Side, rect: DOMRect | null): number {
+  if (!rect) return 0;
+  runSteps(vanish(), { field: fieldOf(ctx, side), fromRect: rect, theme: themeOf(ctx, side) }, 0, ctx.speed, ctx.dur);
+  return 340;
 }
 
 /** 카드 세트: 세트한 캐릭터의 attached 연출(CMYK 음표). 다음 이벤트가 기다릴 시간(ms ×1) */
@@ -365,15 +555,4 @@ export function charComboOpened(ctx: FxContext, side: Side, sourceId: unknown): 
   const target = bodyId(other(side));
   const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: rivalCard });
   return runStepsNow(comboOpen.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target, cond, theme: themeOf(ctx, side) }, ctx.speed, ctx.dur);
-}
-
-/** 콤보로 쓴 카드: 그 카드의 combo 연출(제트 라이징 긁어 올리기) */
-export function charComboCard(ctx: FxContext, side: Side, cardId: unknown): number {
-  const found = findCard(ctx.envelope, cardId);
-  const combo = packCardFx(codeOf(found?.card))?.combo;
-  if (!combo) return 0;
-  const rivalCard = battleCardOf(ctx.envelope, other(side));
-  const target = bodyId(other(side));
-  const cond = condContext(ctx.envelope, side, ctx.me, { selfId: found?.card.instance_id, rivalId: rivalCard });
-  return runStepsNow(combo.steps, { field: fieldOf(ctx, side), source: found?.card.instance_id, target, cond, theme: themeOf(ctx, side) }, ctx.speed, ctx.dur);
 }
