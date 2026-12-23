@@ -3,7 +3,8 @@
  *
  *   node scripts/capture_play_fx.mjs <할 일.json> <저장 폴더> [주소=http://localhost:5178] [탭 수=4]
  *
- * 할 일 파일: { cards: {id: 카드 정보}, shots: [{ name, card_id, character: {id, name}, moment, side?, states?, rival_id? }] }
+ * 할 일 파일: { cards: {id: 카드 정보}, shots: [{ name, card_id, character: {id, name}, moment, side?, states?, rival_id?, moves?, at? }] }
+ * spends: 효과가 없애는 카운터·토큰, hits: 효과가 주는 데미지, moves: 효과가 카드를 옮기는 도착 영역들(발동에 이어 실제로 옮긴다), at: 이 장면만 찍는 때를 바꾼다("hit+180"은 데미지 숫자가 나온 순간부터)
  * 사진 하나는 저장 폴더/<name>.png로, 연출이 처음 그려진 때부터 AT(ms ×1) 시점들을 가로로 이어 붙이기 전의 낱장(-0, -1, -2)이다.
  * 브라우저는 ~/AppData/Local/ms-playwright의 헤드리스 크로미움이나 CHROME 환경 변수를 쓴다.
  */
@@ -106,6 +107,12 @@ async function open() {
       proto[key] = function (...args) { window.__fxFirst ??= window.__realNow(); return own.apply(this, args); };
     }`,
   });
+  // 날아가는 데미지 숫자(anim/stats.ts)가 처음 나온 때를 안다
+  await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `new MutationObserver((list) => {
+      for (const { addedNodes } of list) for (const node of addedNodes) if (node.classList?.contains("tone-damage")) window.__fxHit ??= window.__realNow();
+    }).observe(document, { childList: true, subtree: true });`,
+  });
   await send("Page.navigate", { url: `${origin}/?fixtures&capture#step=20&role=p1` });
   for (let i = 0; i < 100; i++) {
     await sleep(200);
@@ -131,10 +138,14 @@ async function worker() {
     await run(`(async () => {
       window.__fxCapture.play({ ...${JSON.stringify({ character, moment, side, states, speed: 1 })}, card: { ...window.__cards[${card_id}], card_id: ${card_id} } });
       await new Promise((r) => setTimeout(r, 4000));
+      for (let i = 0; i < 80 && window.__fxFirst == null; i++) { // PC가 바쁘면 묶음을 받는 데 더 걸린다
+        if (i % 20 === 19) window.__fxCapture.play({ ...${JSON.stringify({ character, moment, side, states, speed: 1 })}, card: { ...window.__cards[${card_id}], card_id: ${card_id} } });
+        await new Promise((r) => setTimeout(r, 200));
+      }
     })()`);
   }
   for (let shot = queue.shift(); shot; shot = queue.shift()) {
-    const input = { card: { card_id: shot.card_id }, character: shot.character, moment: shot.moment, side: shot.side, states: shot.states, speed: 1 };
+    const input = { card: { card_id: shot.card_id }, character: shot.character, moment: shot.moment, side: shot.side, states: shot.states, moves: shot.moves, spends: shot.spends, hits: shot.hits, speed: 1 };
     await run(`(async () => {
       const shot = ${JSON.stringify(input)};
       const meta = (id) => ({ ...window.__cards[id], card_id: Number(id) });
@@ -143,7 +154,7 @@ async function worker() {
       window.__fxCapture.play({ ...shot, moment: "none" }); // 판을 먼저 놓고 그림을 받는다
       await new Promise((r) => setTimeout(r, 60));
       await Promise.all([...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 2500); })));
-      window.__fxFirst = undefined;
+      window.__fxFirst = window.__fxHit = undefined;
       window.__fxCapture.play(shot);
     })()`);
     // 처음 그려질 때까지. 아무것도 안 그려지면 판정이 끝날 무렵을 찍는다
@@ -153,8 +164,15 @@ async function worker() {
       if (first == null) await sleep(25);
     }
     if (first == null) warnings.add(`${shot.name}: 아무것도 그려지지 않음`);
-    for (let k = 0; k < AT.length; k++) {
-      if (first != null) await run(`new Promise((r) => setTimeout(r, Math.max(0, window.__fxFirst + ${AT[k] / SPEED} - window.__realNow())))`);
+    const at = shot.at ?? AT;
+    for (let k = 0; k < at.length; k++) {
+      const onHit = /^hit\+(\d+)$/.exec(at[k]);
+      if (onHit) {
+        for (let i = 0; i < 600 && (await run(`window.__fxHit == null`)); i++) await sleep(12);
+        if (await run(`window.__fxHit == null`)) warnings.add(`${shot.name}: 데미지 숫자가 나오지 않음`);
+        else await run(`new Promise((r) => setTimeout(r, Math.max(0, window.__fxHit + ${Number(onHit[1]) / SPEED} - window.__realNow())))`);
+      } else
+      if (first != null) await run(`new Promise((r) => setTimeout(r, Math.max(0, window.__fxFirst + ${at[k] / SPEED} - window.__realNow())))`);
       const { result } = await send("Page.captureScreenshot", { format: "jpeg", quality: 88 });
       writeFileSync(path.join(outDir, `${shot.name}-${k}.jpg`), Buffer.from(result.data, "base64"));
     }

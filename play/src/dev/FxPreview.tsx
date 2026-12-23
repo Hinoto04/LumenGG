@@ -5,6 +5,7 @@ import { BALLARE_RIBBON_ENABLED } from "../anim/cardFx";
 import { useExecutionNight } from "../backdrops";
 import { loadAllFxPacks } from "../fx/loader";
 import type { FxPack } from "../fx/types";
+import { CardFxPanel } from "./CardFxPanel";
 import type { BoardCard, GameEvent, PlayEnvelope, Side } from "../protocol";
 
 /**
@@ -41,9 +42,40 @@ function battleIds(envelope: PlayEnvelope, me: Side) {
   };
 }
 
+/** 왼쪽 아래 연출 미리보기: 카드·효과를 골라 보는 탭과, 상태·연타처럼 따로 만든 장면 탭 */
 export function FxPreview() {
-  const envelope = usePlay((state) => state.envelope);
   const [open, setOpen] = useState(true);
+  const [tab, setTab] = useState<"cards" | "scenes">("cards");
+  if (!open) {
+    return (
+      <button type="button" className="fx-preview-toggle" onClick={() => setOpen(true)}>
+        연출
+      </button>
+    );
+  }
+  return (
+    // 글자를 치는 동안 픽스처 막대의 단축키(←→ 단계, 1·2·3 자리)가 듣지 않게 한다
+    <div className={`fx-preview ${tab === "cards" ? "is-wide" : ""}`} aria-label="연출 미리보기" onKeyDown={(event) => event.stopPropagation()}>
+      <div className="fx-preview-head">
+        <span className="fx-preview-tabs">
+          <button type="button" className={tab === "cards" ? "is-on" : ""} onClick={() => setTab("cards")}>
+            카드·효과
+          </button>
+          <button type="button" className={tab === "scenes" ? "is-on" : ""} onClick={() => setTab("scenes")}>
+            상태·장면
+          </button>
+        </span>
+        <button type="button" onClick={() => setOpen(false)} aria-label="닫기">
+          ×
+        </button>
+      </div>
+      {tab === "cards" ? <CardFxPanel /> : <ScenePreview />}
+    </div>
+  );
+}
+
+function ScenePreview() {
+  const envelope = usePlay((state) => state.envelope);
   // 캐릭터 연출 묶음(fx/packs)을 모두 받아 카드·상태마다 버튼을 자동으로 만든다
   const [packs, setPacks] = useState<FxPack[]>([]);
   useEffect(() => {
@@ -324,22 +356,9 @@ export function FxPreview() {
     send(next, [{ type: "card_moved", actor: me, payload: { from_player: me, to_player: owner, from_zone: "battle", to_zone: "lumen", card_instance_id: mine, card_label: name } }]);
   };
 
-  if (!open) {
-    return (
-      <button type="button" className="fx-preview-toggle" onClick={() => setOpen(true)}>
-        연출
-      </button>
-    );
-  }
   const battleHint = canBattle ? undefined : "양쪽 배틀 존에 카드가 있는 단계(예: 20-battle)에서 쓸 수 있습니다";
   return (
-    <div className="fx-preview" aria-label="연출 미리보기">
-      <div className="fx-preview-head">
-        <b>연출 미리보기</b>
-        <button type="button" onClick={() => setOpen(false)} aria-label="닫기">
-          ×
-        </button>
-      </div>
+    <>
       <button type="button" disabled={!canBattle} title={battleHint} onClick={() => pierce("ST6-004", "guard")}>
         블랙 다트(방어 무시)
       </button>
@@ -570,6 +589,6 @@ export function FxPreview() {
         CMYK 세트(음표)
       </button>
       {!canBattle && <small>{battleHint}</small>}
-    </div>
+    </>
   );
 }

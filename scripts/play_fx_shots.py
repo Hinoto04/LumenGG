@@ -1,10 +1,10 @@
 """캐릭터별 연출 스크린샷 표를 만든다 → docs/fx-shots/<묶음>.jpg
 
-개발 서버(play-vite, 주소 --origin)가 떠 있어야 한다. 카드 목록은 DB에서 뽑은 파일을 읽는다
-(항목: id, code, name, ch, chid, type, pos, body, d, sp, g, ult, img / chars: id, name).
+개발 서버(play-vite, 주소 --origin)가 떠 있어야 한다. 카드 목록은 play/fixtures/fx-cards.json을 읽는다
+(없으면 .\\scripts\\export-play-fixtures.ps1 -FxCards로 만든다. DB를 읽기만 한다).
 
-  .venv\\Scripts\\python.exe scripts\\play_fx_shots.py --cards cards.json 세츠메이 부쿠키
-  .venv\\Scripts\\python.exe scripts\\play_fx_shots.py --cards cards.json --only ST1-016 세츠메이
+  .venv\\Scripts\\python.exe scripts\\play_fx_shots.py 세츠메이 부쿠키
+  .venv\\Scripts\\python.exe scripts\\play_fx_shots.py --only ST1-016 세츠메이
 
 카드 한 장이 한 칸이고, 왼쪽부터 맞은 직후·한창·사라질 무렵 세 장면이다. 공용 카드(세츠메이)는 --as로 쓰는 캐릭터를 고른다.
 """
@@ -46,14 +46,14 @@ def label(moment):
 
 
 def effect_moments(slug):
-    """묶음 파일에서 카드마다 효과 연출이 있는 순간을 읽는다: {코드: ['fx:n1', …, 'healed']}"""
+    """묶음 파일에서 카드마다 효과 연출이 있는 순간과, 그중 카드가 옮겨지는 효과를 읽는다: {코드: {moments: ['fx:n1', …, 'healed'], moved: ['fx:n1']}}"""
     script = """import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url';
 const { build } = createRequire(pathToFileURL(process.argv[1] + '/play/package.json'))('esbuild');
 const out = await build({ entryPoints: [process.argv[1] + '/play/src/fx/packs/' + process.argv[2] + '.ts'], bundle: true, format: 'esm', write: false });
 const pack = (await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'))).default;
 const found = {};
 for (const [code, fx] of Object.entries(pack.cards ?? {})) if (fx.effects)
-  found[code] = [...Object.keys(fx.effects).map((key) => 'fx:' + key), ...['healed', 'backlash'].filter((key) => fx[key]), ...['right', 'wrong'].filter((key) => fx.guessed?.[key]?.length)];
+  found[code] = { moved: Object.entries(fx.effects).filter(([, steps]) => steps.some((step) => step.move)).map(([key]) => 'fx:' + key), moments: [...Object.keys(fx.effects).map((key) => 'fx:' + key), ...['healed', 'backlash'].filter((key) => fx[key]), ...['right', 'wrong'].filter((key) => fx.guessed?.[key]?.length)] };
 console.log(JSON.stringify(found));"""
     done = subprocess.run(['node', '--input-type=module', '-e', script, str(ROOT), slug], capture_output=True, text=True, encoding='utf8')
     if done.returncode:
@@ -61,14 +61,24 @@ console.log(JSON.stringify(found));"""
     return json.loads(done.stdout)
 
 
+# 카드를 옮기는 효과는 발동할 때, 카드가 떠날 때, 도착할 때를 찍는다(연출이 처음 그려진 때부터 ms)
+MOVED_AT = [300, 1180, 1480]
+# 카운터·토큰을 없애는 효과는 발동할 때, 없어지는 때와 그 직후
+SPENT_AT = [300, 1380, 1600]
+# 데미지를 주는 효과는 발동할 때, 데미지 숫자가 나온 순간(그림이 닿아 있어야 한다)과 그 직후
+HIT_AT = [300, 'hit+0', 'hit+180']
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('characters', nargs='+')
-    parser.add_argument('--cards', required=True)
+    parser.add_argument('--cards', default=str(ROOT / 'play' / 'fixtures' / 'fx-cards.json'))
     parser.add_argument('--only', nargs='*', help='이 코드만')
     parser.add_argument('--as', dest='user', default='', help='카드를 쓰는 캐릭터(기본: 카드 주인)')
     parser.add_argument('--moments', nargs='*', help='이 순간만 찍는다')
     parser.add_argument('--effects', action='store_true', help='효과 번호마다 발동하는 순간을 찍는다(카드 묶음에 effects가 있는 카드만) → <묶음>-effects.jpg')
+    parser.add_argument('--hits', action='store_true', help='데미지를 주는 효과만, 데미지가 들어가는 순간을 찍는다 → <묶음>-hits.jpg')
+    parser.add_argument('--at', nargs='*', help='찍는 때 셋(ms). hit+0은 데미지 숫자가 나온 순간')
     parser.add_argument('--states', nargs='*', default=[])
     parser.add_argument('--side', default='me')
     parser.add_argument('--out', default=str(ROOT / 'docs' / 'fx-shots'))
@@ -90,8 +100,24 @@ def main():
         user = args.user or name
         written = effect_moments(SLUG[names[name]]) if args.effects else {}
         cards = [c for c in data['cards'] if (not args.effects or c['code'] in written) and c['ch'] == name and c['type'] in ('공격', '수비', '특수') and (not args.only or c['code'] in args.only)]
+        hits = {c['code']: [f"fx:{e['key']}" for e in c['effects'] if e.get('hits')] for c in data['cards']} if args.hits else {}
+        if args.hits:
+            cards = [c for c in cards if hits[c['code']]]
         shots = [{'name': f"{c['id']}-{m}", 'card_id': c['id'], 'character': {'id': names[user], 'name': user}, 'moment': m, 'side': args.side, 'states': args.states,
-                  'title': f"{c['name']} · {label(m)}"} for c in cards for m in (args.moments or (written[c['code']] if args.effects else moments(c)))]
+                  'title': f"{c['name']} · {label(m)}"} for c in cards for m in (hits.get(c['code']) or args.moments or (written[c['code']]['moments'] if args.effects else moments(c)))]
+        by_id = {c['id']: c for c in cards}
+        for shot in shots:
+            card = by_id[shot['card_id']]
+            effect = next((e for e in card.get('effects', []) if f"fx:{e['key']}" == shot['moment']), {})
+            shot['moves'], shot['spends'], shot['hits'] = effect.get('moves') or [], effect.get('spends') or [], effect.get('hits') or []
+            if shot['hits']:
+                shot['at'] = HIT_AT
+            elif shot['spends']:
+                shot['at'] = SPENT_AT
+            elif shot['moves'] or shot['moment'] in written.get(card['code'], {}).get('moved', []):
+                shot['at'] = MOVED_AT
+            if args.at:
+                shot['at'] = args.at
         folder = Path(tempfile.mkdtemp(prefix='fxshots-'))
         used = {str(s['card_id']) for s in shots}
         (folder / 'job.json').write_text(json.dumps({'cards': {k: v for k, v in metas.items() if k in used}, 'shots': shots}, ensure_ascii=False), encoding='utf8')
@@ -105,7 +131,7 @@ def main():
                 continue
             w, h = frames[0].size
             # 세로 화면은 아래쪽 손패가 비어 있어 자른다. 상대가 치는 장면은 손패까지 다 보인다
-            box = (0, 0, w, h if args.effects or args.side == 'opp' or w > h else round(h * 0.66))
+            box = (0, 0, w, h if args.effects or args.hits or args.side == 'opp' or w > h else round(h * 0.66))
             small = [f.crop(box).resize((args.tile, round(args.tile * (box[3] - box[1]) / w)), Image.LANCZOS) for f in frames]
             tile = Image.new('RGB', ((args.tile + 1) * len(small) + 5, small[0].height + 20), (14, 16, 24))
             for i, frame in enumerate(small):
@@ -118,7 +144,7 @@ def main():
             sheet = Image.new('RGB', (cols * tw, -(-len(tiles) // cols) * th), (30, 33, 44))
             for i, tile in enumerate(tiles):
                 sheet.paste(tile, (i % cols * tw, i // cols * th))
-            target = out / f"{SLUG[names[name]]}{'-' + SLUG[names[user]] if user != name else ''}{'-effects' if args.effects else ''}.jpg"
+            target = out / f"{SLUG[names[name]]}{'-' + SLUG[names[user]] if user != name else ''}{'-hits' if args.hits else '-effects' if args.effects else ''}.jpg"
             sheet.save(target, quality=82)
             print(f'  → {target} {sheet.size} {target.stat().st_size // 1024}KB')
         shutil.rmtree(folder, ignore_errors=True)

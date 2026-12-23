@@ -27,7 +27,7 @@ export interface PreviewSetup {
 /** 판정 결과(이쪽 → 상대) 미리보기 짝 */
 export const RESULTS: { value: string; rival: string; label: string }[] = [
   { value: "hit", rival: "failed_defense", label: "히트" },
-  { value: "counter", rival: "failed_attack", label: "카운터" },
+  { value: "counter", rival: "countered", label: "카운터" },
   { value: "guarded", rival: "guard", label: "막힘(상대 방어)" },
   { value: "opponent_dodge", rival: "dodge", label: "피해짐(상대 회피)" },
   { value: "clash", rival: "clash", label: "상쇄" },

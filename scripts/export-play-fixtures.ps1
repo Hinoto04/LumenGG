@@ -5,13 +5,18 @@
 # 2. The contract test plays a scripted game with those cards on the in-memory
 #    SQLite test database and saves every step's envelopes plus cards.json.
 #
-# -Synthetic skips step 1 and uses built-in placeholder cards (no database).
+# 3. export_fx_cards lists every card for the effect browser on the fixture page
+#    (play/fixtures/fx-cards.json, read-only as well).
+#
+# -FxCards runs only step 3 and keeps the existing steps.
+# -Synthetic skips steps 1 and 3 and uses built-in placeholder cards (no database).
 # See docs/PLAY_PROTOCOL.md.
 param(
     [string]$OutDir = (Join-Path (Split-Path $PSScriptRoot -Parent) 'play\fixtures'),
     [string]$P1 = '3',
     [string]$P2 = '2',
-    [switch]$Synthetic
+    [switch]$Synthetic,
+    [switch]$FxCards
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,6 +26,21 @@ if (-not (Test-Path -LiteralPath $python)) { $python = 'python' }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+
+function Export-FxCards {
+    Push-Location (Join-Path $root 'LumenGG')
+    try {
+        & $python -X utf8 manage.py export_fx_cards --out (Join-Path $OutDir 'fx-cards.json')
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    finally { Pop-Location }
+}
+
+if ($FxCards) {
+    Export-FxCards
+    exit 0
+}
+
 Get-ChildItem -LiteralPath $OutDir -Filter 'step-*.json' | Remove-Item -Confirm:$false
 $sample = Join-Path $OutDir 'source\sample.json'
 
@@ -51,5 +71,6 @@ finally {
 }
 
 if ($code -ne 0) { exit $code }
+if (-not $Synthetic) { Export-FxCards }
 $count = (Get-ChildItem -LiteralPath $OutDir -Filter 'step-*.json').Count
 Write-Output "Saved $count fixture files to $OutDir"
