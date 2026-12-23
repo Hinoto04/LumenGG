@@ -5,7 +5,7 @@ from django.test import SimpleTestCase
 from .game.drafts import build_effect_draft
 from .game.engine import AutomaticGameEngine
 from .test_automatic_engine import attack, base_state, defense, ruleset
-from .test_reported_fixes import SAFETY_DISTANCE_TEXT
+from .test_reported_fixes import PROVIDENCE_ACQUIRE_ABILITY, SAFETY_DISTANCE_TEXT
 
 
 def safety_distance_engine(my_frame, their_frame, *, ready='mine', spare_top='방어'):
@@ -391,3 +391,69 @@ class MujinSkipConvenienceTests(SimpleTestCase):
         payload = engine.observe('p1')['pending_decision']
         self.assertEqual(payload.get('convenience'), 'decline')
         self.assertEqual(payload.get('convenience_rule'), 'mujin_skip')
+
+
+class ProvidenceAutoConvenienceTests(SimpleTestCase):
+    """섭리의 궤 자동 발동: 항상 발동하고, 다른 효과와 함께 유발되면 섭리의 궤를 먼저 발동한다."""
+
+    def engine(self, other_mode=None):
+        """p1의 기술이 브레이크되어 섭리의 궤(와 ``other_mode`` 효과)가 유발된 상태."""
+        broken = attack('broken', 'p1', code='BROKEN')
+        listed = attack('listed', 'p1', code='LISTED')
+        providence = attack('providence', 'p1', code='CB02-AT-002')
+        other = attack('other', 'p1', code='OTHER')
+        for card in (providence, other):
+            card.update({'type': '특수', 'face_up': True})
+        state = base_state([broken], [], p1_fp=0)
+        zones = state['players']['p1']['zones']
+        zones['list'] = [listed]
+        # 다른 효과를 앞에 두어 첫 번째 선택지라서 고르는 것이 아님을 확인한다.
+        zones['lumen'] = [other, providence] if other_mode else [providence]
+        rules = ruleset(broken, listed, providence, other)
+        rules['cards']['CB02-AT-002']['effect_definition'] = {
+            'schema_version': 1, 'abilities': [PROVIDENCE_ACQUIRE_ABILITY],
+        }
+        if other_mode:
+            rules['cards']['OTHER']['effect_definition'] = {'schema_version': 1, 'abilities': [{
+                'id': 'other-n1', 'kind': 'effect', 'mode': other_mode, 'timing': 'cleanup',
+                'visibility': 'public',
+                'active_zones': ['lumen'], 'trigger': {'event': 'card_broken'},
+                'effects': [{'op': 'change_fp', 'player': {'controller': True}, 'amount': 1}],
+            }]}
+        engine = AutomaticGameEngine.initialize(state, rules, seed='providence', run_startup=False)
+        engine.break_card('broken', reason='effect')
+        engine._continue()
+        return engine
+
+    def assert_acquire_choice(self, engine):
+        decision = engine.observe('p1')['pending_decision']
+        self.assertEqual(decision['kind'], 'effect_choice')
+        self.assertEqual([option['id'] for option in decision['options']], ['listed'])
+        # 어느 기술을 가져올지는 직접 고른다.
+        self.assertNotIn('convenience_select', decision)
+
+    def test_single_trigger_accepts(self):
+        engine = self.engine()
+        decision = engine.observe('p1')['pending_decision']
+        self.assertEqual(decision['kind'], 'optional_effect')
+        self.assertEqual(decision.get('convenience'), 'accept')
+        self.assertEqual(decision.get('convenience_rule'), 'providence_auto')
+        engine._submit_decision('p1', decision['id'], ['accept'])
+        engine._continue()
+        self.assert_acquire_choice(engine)
+
+    def test_providence_goes_first_among_simultaneous_effects(self):
+        for mode in ('mandatory', 'optional'):
+            with self.subTest(mode=mode):
+                engine = self.engine(mode)
+                decision = engine.observe('p1')['pending_decision']
+                self.assertEqual(decision['kind'], 'effect_order')
+                self.assertEqual(decision.get('convenience_rule'), 'providence_auto')
+                picked = [o for o in decision['options'] if o['id'] in decision['convenience_select']]
+                self.assertEqual([o['card_code'] for o in picked], ['CB02-AT-002'])
+                engine._submit_decision('p1', decision['id'], decision['convenience_select'])
+                engine._continue()
+                self.assert_acquire_choice(engine)
+
+    def test_opponent_sees_no_hint(self):
+        self.assertNotIn('convenience_select', self.engine('mandatory').observe('p2')['pending_decision'])

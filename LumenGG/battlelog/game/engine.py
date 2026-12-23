@@ -344,6 +344,7 @@ CONVENIENCE_RULES = {
     'CB03-AT-034': 'safety_distance',
     'CRS-AT-020': 'pandora_box',
     'CB01-AT-025': 'mujin_skip',
+    'CB02-AT-002': 'providence_auto',
 }
 
 
@@ -12851,6 +12852,8 @@ class AutomaticGameEngine:
         - 판도라 박스(CRS-AT-020): 사이드 덱의 효과는 발동한다. 루멘 존의 효과는
           디제스터 원 상태가 아니면 발동하고, 이미 디제스터 원이면 발동하지 않는다.
         - 음양순환극 무진(CB01-AT-025): 루멘 페이즈와 배틀 페이즈 외에는 발동하지 않는다.
+        - 섭리의 궤(CB02-AT-002): 항상 발동한다. 다른 효과와 함께 유발되어 순서를 고를 때는
+          _convenience_order가 섭리의 궤를 먼저 고른다.
         게임 시작 시 효과의 자동 발동은 화면이 선택지의 trigger_event로 직접 처리한다
         (순서 힌트는 주지 않는다).
         """
@@ -12865,6 +12868,8 @@ class AutomaticGameEngine:
         if owner not in PLAYER_SIDES or not accept:
             return None
         try:
+            if code == 'CB02-AT-002':
+                return 'accept'
             if code == 'CB01-AT-025':
                 return 'decline' if self._mujin_skipped(accept) else None
             if code == 'CB03-AT-034':
@@ -12921,6 +12926,19 @@ class AutomaticGameEngine:
         if not hidden or len(hidden) == len(options or []):
             return None
         return hidden
+
+    def _convenience_order(self, decision, options):
+        """설정 · 편의성: 순서 선택에서 화면이 대신 먼저 고를 선택지 id 목록(하나).
+
+        - 섭리의 궤 자동 발동: 다른 효과와 함께 유발되면 섭리의 궤 ①을 먼저 발동한다.
+          임의 효과는 순서 선택에서 고르면 그대로 발동한다.
+        """
+        if (decision or {}).get('kind') != 'effect_order':
+            return None
+        return next((
+            [str(option.get('id'))] for option in options or []
+            if option.get('ability_id') == 'cb02-at-002-n1'
+        ), None)
 
     def _convenience_selection(self, decision, options):
         """설정 · 편의성: 카드를 고르는 선택에 화면이 대신 고를 카드 id 목록.
@@ -13019,6 +13037,12 @@ class AutomaticGameEngine:
                 if hidden:
                     decision_payload['convenience_hide'] = hidden
                     decision_payload['convenience_rule'] = 'mujin_skip'
+                first = self._convenience_order(
+                    decision, decision_payload.get('options'),
+                )
+                if first:
+                    decision_payload['convenience_select'] = first
+                    decision_payload['convenience_rule'] = 'providence_auto'
         observation = {
             'state': self._observation_state(role) if include_state else None,
             'legal_actions': self._with_action_ui(role, self.player_actions(role)),

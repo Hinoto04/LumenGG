@@ -241,6 +241,9 @@ export const EN: Record<string, string> = {
   "음양순환극 무진 자동 스킵": "Yin-Yang Cycle Mujin auto-skip",
   "루멘 페이즈와 배틀 페이즈 외의 페이즈에서 음양순환극 무진이 자동으로 발동하지 않기로 선택됩니다.":
     "Outside the Lumen and Battle phases, Yin-Yang Cycle Mujin is automatically set not to activate.",
+  "섭리의 궤 자동 발동": "Arc of Providence auto-activate",
+  "섭리의 궤의 효과가 유발되면 항상 자동으로 발동합니다. 다른 효과와 동시에 유발되면 섭리의 궤를 먼저 발동합니다.":
+    "Arc of Providence's effect always activates automatically when triggered. If it triggers together with other effects, Arc of Providence activates first.",
   "X-05 자동 장착": "X-05 auto-equip",
   "덱의 Parts가 4장뿐이고 부위(L ARM·R ARM·LEG·OPTION)가 모두 다르면, 게임 시작 시 X-05 솔다트의 효과로 4장을 모두 루멘 존에 배치합니다.":
     "If your deck has exactly 4 Parts, each for a different slot (L ARM, R ARM, LEG, OPTION), X-05 Soldat places all 4 in the Lumen zone at game start.",

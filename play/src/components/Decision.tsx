@@ -307,7 +307,7 @@ export function DecisionPanel({
     kind === "effect_order" &&
     options.length > 0 &&
     options.every((option) => option.trigger_event === "game_start");
-  // X-05 자동 장착: 서버가 고른 카드 목록을 그대로 보낸다.
+  // X-05 자동 장착·섭리의 궤 먼저 발동: 서버가 고른 선택지를 그대로 보낸다.
   const hintedSelect =
     hintRule && hintRule in convenienceItems && !convenienceItems[hintRule]
       ? undefined

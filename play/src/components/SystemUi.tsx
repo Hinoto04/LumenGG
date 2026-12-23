@@ -436,6 +436,11 @@ const CONVENIENCE_ITEMS: { key: ConvenienceItem; card: string; rules: string[] }
     card: "음양순환극 무진 자동 스킵",
     rules: ["루멘 페이즈와 배틀 페이즈 외의 페이즈에서 음양순환극 무진이 자동으로 발동하지 않기로 선택됩니다."],
   },
+  {
+    key: "providence_auto",
+    card: "섭리의 궤 자동 발동",
+    rules: ["섭리의 궤의 효과가 유발되면 항상 자동으로 발동합니다. 다른 효과와 동시에 유발되면 섭리의 궤를 먼저 발동합니다."],
+  },
 ];
 
 function ConvenienceDetail({ onBack }: { onBack: () => void }) {
