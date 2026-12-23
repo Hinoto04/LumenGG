@@ -8,7 +8,8 @@ AI 덱 설정(TOML)에 ``[neural]``이 있고 켜져 있으면 그 덱은 TOML �
     search = true       # 엔진으로 몇 수 앞을 보는 탐색(레디 롤아웃·콤보·캐치·겟·효과). 끄면 정책만 쓴다(빠름)
 
 난이도 "어려움"(``ai_difficulty.HARD_NEURAL``)은 여기에 ``look``(레디 수읽기 세기)을 더한다. 모델 폴더에 승률 평가 신경망(critic)과
-사람 모방 정책(rival)이 있어야 하며, 사람 모방 정책을 상대 자리에 앉혀 낼 카드를 예측하고 엔진으로 맞붙여 본 기대 승률을 정책에 더한다.
+사람 모방 정책(rival)이 있어야 한다. 레디마다 사람 모방 정책을 상대 자리에 앉히고 이번 대전에서 본 그 사람의 버릇을 더해 낼 카드를 예측한
+뒤, 내 카드를 하나씩 엔진으로 맞붙여 본 기대 승률로 고른다. 자가대국으로 배운 정책은 이때 쓰지 않는다(``LOOK_PRIOR``).
 
 - 추론 코드는 ``neural/``(LumenConAI ``scripts/vendor_lumengg.py``가 만든 복사본)에 있고 NumPy만 쓴다.
 - 신경망이 고르지 못하거나 오류가 나면 ``None``을 돌려주고, 부르는 쪽이 TOML 규칙 AI로 고른다.
@@ -34,9 +35,14 @@ POLICY_OPTIONS = {
     # 레디는 1순위만 내지 않고 확률대로 뽑는다(온도 0.3, 5% 미만 선택지는 뺌). 같은 국면에 늘 같은 패를 내면 사람이 읽는다.
     'ready_sample': True,
 }
-# 레디 수읽기(``look``): 내 카드 몇 장 × 상대가 낼 법한 카드 몇 장을 엔진으로 맞붙여 볼지와 한 번에 쓸 시간(초).
-LOOK_SIZE = (4, 3)
+# 레디 수읽기(``look``): 상대의 유력한 카드 두 장에는 내 카드를 모두 붙여 보고, 그중 나은 몇 장만 남겨 상대 카드 몇 장까지 붙일지. 그리고 한 번에 쓸 시간(초).
+LOOK_SIZE = (4, 4)
 LOOK_SECONDS = 4.0
+# 고를 때 정책 점수를 믿는 정도(0 = 맞붙여 본 값만)와 상대의 버릇을 처음에 믿는 정도(맞아 온 만큼 스스로 커진다).
+# 2026-12-23 라이브 첫 9판의 레디 99번을 실제 사람이 낸 카드로 채점하니 정책은 "아무거나"와 같았다(턴당 체력 차 -110 대 -119).
+# 정책을 빼고 버릇을 더하면 +90 안팎이었다.
+LOOK_PRIOR = 0.0
+LOOK_HABIT = 0.7
 
 _agents = {}
 
@@ -102,6 +108,7 @@ def _agent(model, search, look=0.0):
 
             options = SEARCH_OPTIONS if search else {
                 **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_size': LOOK_SIZE, 'look_seconds': LOOK_SECONDS,
+                'look_prior': LOOK_PRIOR, 'look_habit': LOOK_HABIT,
             }
             agent = _with_bonus(LightweightLumenAgent)(MODELS_DIR / model, name=f'neural:{model}', **options)
         except Exception:

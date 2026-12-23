@@ -28,7 +28,9 @@ from battlelog.game.neural.features.combo_feats import ComboView
 from battlelog.game.neural.features.state_encoder import STATE_FEAT_SLICE
 from battlelog.game.neural.lumen_bridge.fast_engine import AgentDecision
 from battlelog.game.neural.play_ai.guess_bayes import solve_hand_guess
-from battlelog.game.neural.play_ai.ready_lookahead import look_bonus, look_rows, ready_values, rival_distribution, rival_pool, seat_distribution
+from battlelog.game.neural.play_ai.ready_lookahead import (
+    fp_lead, habit_distribution, look_rows, look_scores, ready_values, rival_distribution, rival_pool, seat_distribution,
+)
 from battlelog.game.neural.play_ai.ready_solver import ReadySolver
 from battlelog.game.neural.play_ai.tactical_search import (
     COMBO_ACTION_TYPES,
@@ -434,8 +436,10 @@ class LightweightLumenAgent:
         lookahead_k: int = 4,
         ready_sample: bool = False,
         ready_look: float = 0.0,
-        look_size: tuple[int, int] = (4, 3),
+        look_size: tuple[int, int] = (4, 4),
         look_seconds: float = 3.0,
+        look_prior: float = 0.0,
+        look_habit: float = 0.0,
     ) -> None:
         self.name = name
         self.model, self.catalog, self.meta = NumpyLumenNet.load(export_dir)
@@ -456,10 +460,13 @@ class LightweightLumenAgent:
         self.lookahead_k = lookahead_k
         # True면 정책만 쓰는 레디(ready_mode='policy')에서 1순위만 내지 않고 확률대로 뽑는다(사람이 수를 읽지 못하게).
         self.ready_sample = ready_sample
-        # 0보다 크면 레디마다 맞붙여 본 기대 승률을 이 세기로 정책에 더한다(play_ai/ready_lookahead).
+        # 0보다 크면 레디마다 맞붙여 본 기대 승률에 이 세기로 비례해 고른다(play_ai/ready_lookahead).
+        # look_size = (상대 카드 두 장과 모두 붙여 본 뒤 남길 내 카드 수, 붙여 볼 상대 카드 수)
         self.ready_look = float(ready_look)
         self.look_size = look_size
         self.look_seconds = look_seconds
+        # 수읽기를 한 레디에서 정책 점수를 믿는 정도(0이면 맞붙여 본 값만)와, 이번 대전에서 본 상대의 버릇을 처음에 믿는 정도.
+        self.look_prior, self.look_habit = look_prior, look_habit
         self.critic = NumpyLumenNet.load_helper(export_dir, 'critic') if self.ready_look > 0 else None
         self.rival_model = NumpyLumenNet.load_helper(export_dir, 'rival') if self.critic is not None else None
 
@@ -546,7 +553,7 @@ class LightweightLumenAgent:
         rivals = rival_pool(observation, side)
         if not rivals:
             return None
-        rows = look_rows(logits, [c.action.get('type') == 'ready_card' for c in candidates], self.look_size[0])
+        rows = look_rows(logits, [c.action.get('type') == 'ready_card' for c in candidates])
         if len(rows) < 2:
             return None
         # 사람 모방 정책을 상대 자리에 앉혀 예측한다. 자가대국으로 배운 예측(opp_logits)은 실제 사람에게 "아무거나"보다 나빴다.
@@ -556,15 +563,20 @@ class LightweightLumenAgent:
                 self, obs, seat, cands, engine=copied, model=self.rival_model)[0])
         if q is None:
             q = rival_distribution(rivals, opp_logits, lambda code: self.catalog.encode_code(code)[0])
+        history = (observation.get('memory') or {}).get('battle_history') or []
+        q = habit_distribution(q, [str(c['code']) for c in rivals], history, fp_lead(observation, side), self.look_habit)
         ids = [str((candidates[i].action.get('payload') or {}).get('card_instance_id')) for i in rows]
         values, info = ready_values(
             engine, observation, side, ids, rivals, q, lambda items: self._state_values(engine, side, items),
-            weights=self._rule_weights(), max_rivals=self.look_size[1], seconds=self._look_seconds(),
+            weights=self._rule_weights(), max_rivals=self.look_size[1], seconds=self._look_seconds(), narrow=self.look_size[0],
         )
+        scores = look_scores(logits, rows, values, self.ready_look, self.look_prior)
+        if scores is None:
+            return None
         codes = [(candidates[i].card_codes or ('',))[0] for i in rows]
         detail = {'win': {c: round(float(v), 3) for c, v in zip(codes, values) if v == v},
                   'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2)}
-        return look_bonus(len(candidates), rows, values, self.ready_look), detail
+        return scores, detail
 
     def select_action(
         self,
@@ -615,12 +627,11 @@ class LightweightLumenAgent:
             if self.critic is not None and opp_logits is not None and self._look_seconds() > 0:
                 look = self._look_ready(engine, observation, side, candidates, np.asarray(pol_logits, np.float64), opp_logits)
             if look is not None:
-                pol_logits = pol_logits + look[0]
-                pol_probs = _softmax(pol_logits, axis=-1)
+                pol_probs = _softmax(look[0], axis=-1)
             if self.ready_sample:
-                best_i = sample_policy_index(pol_probs, f'{seed}:{side}:ready:{step_index}')
+                best_i = sample_policy_index(pol_probs, f'{seed}:{side}:ready:{step_index}', temperature=1.0 if look is not None else None)
             else:
-                best_i = int(np.argmax(pol_logits))
+                best_i = int(np.argmax(pol_probs))
             return AgentDecision(
                 action=candidates[best_i].action,
                 selections=candidates[best_i].selections,

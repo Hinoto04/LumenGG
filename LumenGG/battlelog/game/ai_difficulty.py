@@ -98,9 +98,9 @@ def decision_knobs(difficulty):
     return kwargs, ready
 
 
-# 신경망 정책 + 레디 수읽기(look: 맞붙여 본 기대 승률을 정책에 더하는 세기). 60과 150을 견줘 60으로 정했다.
-# 예전 구성으로 되돌리려면 {'enabled': True, 'model': 'gen21', 'search': False}.
-HARD_NEURAL = {'enabled': True, 'model': 'look1', 'search': False, 'look': 60}
+# 신경망 정책 + 레디 수읽기(look: 맞붙여 본 기대 승률에 비례해 고르는 세기. 클수록 가장 나은 카드에 몰린다).
+# 수읽기 없는 구성으로 되돌리려면 {'enabled': True, 'model': 'gen21', 'search': False}.
+HARD_NEURAL = {'enabled': True, 'model': 'look2', 'search': False, 'look': 120}
 
 # 단계별 추가 판단(``ai_player``). 난이도가 없는 대전(예전 세션, AI 도구)은 보통과 같다.
 # 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 적은 신경망은 난이도에 신경망이 없을 때만 쓴다(``neural_choice``).

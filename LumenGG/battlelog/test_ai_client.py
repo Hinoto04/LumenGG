@@ -23,6 +23,7 @@ from . import ai_client, ai_client_files, automatic_services
 from . import test_automatic_engine as engine_tests
 from .ai_compute import choose_ai_decision
 from .game import ai_job
+from .game.ai_difficulty import HARD_NEURAL
 from .models import LumenSimulatorSession
 from .play_start import start_session
 from .routing import websocket_urlpatterns
@@ -213,7 +214,7 @@ class AIClientSessionTests(TestCase):
 
     def test_a_missing_file_never_blocks_the_game_state(self):
         session = self.new_session()
-        with patch.object(ai_client.ai_client_files, 'model_file', side_effect=KeyError('look1')), \
+        with patch.object(ai_client.ai_client_files, 'model_file', side_effect=KeyError('model')), \
                 self.assertLogs('battlelog.ai_client', level='ERROR'):
             envelope = serialize_simulator_session(session, 'p1', session.player1_token)
 
@@ -230,7 +231,7 @@ class AIClientSessionTests(TestCase):
 
         stale = reverse('battlelog:playAIFile', kwargs={'kind': 'engine', 'name': 'engine', 'digest': '0' * 16})
         self.assertEqual(self.client.get(stale).status_code, 404)
-        self.assertEqual(self.client.get(files['model'].replace('look1', 'nothing')).status_code, 404)
+        self.assertEqual(self.client.get(files['model'].replace(HARD_NEURAL['model'], 'nothing')).status_code, 404)
 
     def test_the_ai_readies_the_card_the_browser_picked(self):
         session = self.at_ai_ready(self.new_session())

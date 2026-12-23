@@ -92,19 +92,85 @@ def hide_ready(engine: Any, rival: str) -> Any:
     return copied
 
 
-def look_rows(logits: np.ndarray, is_ready: list[bool], rows: int, margin: float = 6.0) -> list[int]:
-    """맞붙여 볼 내 후보: 정책 점수 상위 ``rows``개(1위보다 ``margin`` 넘게 낮은 것은 뺀다)."""
-    return [int(i) for i in np.argsort(-logits)[:rows] if is_ready[i] and logits[i] > logits.max() - margin]
+# 이번 대전에서 배운 버릇. 값은 사람 대전 기록에서, 처음 보는 사람들의 카드를 가장 잘 맞힌 것이다.
+HABIT_WIDTH, HABIT_PRIOR, HABIT_BASE, HABIT_GAIN = 1.5, 2.0, 0.2, 0.5
 
 
-def look_bonus(count: int, rows: list[int], values: np.ndarray, strength: float, temperature: float = 0.3) -> np.ndarray:
-    """정책 점수에 더할 값. 뽑기 온도로 나눠지므로 미리 곱해 둔다. 재지 않은 후보는 사실상 내지 않는다."""
+def habit_distribution(q: np.ndarray, codes: list[str], history: list[dict[str, Any]], lead: float, trust: float) -> np.ndarray:
+    """상대가 비슷한 FP 상황에서 냈던 카드 쪽으로 예측 ``q``를 옮긴다.
+
+    사람마다 다르다: 같은 상황에 같은 수를 고집하는 사람도, 늘 섞는 사람도 있다. 이번 대전에서 "비슷한 상황에서 냈던 카드"가
+    실제로 맞아 온 만큼만 믿는다. ``trust``는 처음의 믿음(0이면 끈다), ``lead``는 상대의 FP 우위, ``history``는 공개된 배틀 기록.
+    """
+    past = [(str(e['rival']), float(e.get('rival_fp') or 0) - float(e.get('me_fp') or 0)) for e in history if e.get('rival')]
+    if not past or trust <= 0:
+        return q
+    cards, leads = np.array([c for c, _ in past]), np.array([x for _, x in past])
+    evidence = 0.0
+    for t in range(1, len(past)):
+        near = np.exp(-np.abs(leads[:t] - leads[t]) / HABIT_WIDTH)
+        if near.sum() > 0.3:
+            hit = (near[cards[:t] == cards[t]].sum() + HABIT_PRIOR / 7) / (near.sum() + HABIT_PRIOR)
+            evidence += float(np.log(hit / HABIT_BASE))
+    weight = 1.0 / (1.0 + np.exp(-(np.log(trust / (1.0 - trust)) + HABIT_GAIN * evidence)))
+    near = np.exp(-np.abs(leads - lead) / HABIT_WIDTH)
+    seen = np.array([near[cards == code].sum() for code in codes])
+    if seen.sum() <= 0.2:
+        return q
+    return (1.0 - weight) * q + weight * (seen + HABIT_PRIOR * q) / (seen.sum() + HABIT_PRIOR)
+
+
+def fp_lead(observation: dict[str, Any], role: str) -> float:
+    """상대의 FP 우위(내 FP보다 얼마나 많은지)."""
+    players = (observation.get('state') or {}).get('players') or {}
+    fp = {side: float((players.get(side) or {}).get('fp') or 0) for side in ('p1', 'p2')}
+    return fp['p2' if role == 'p1' else 'p1'] - fp[role]
+
+
+def look_rows(logits: np.ndarray, is_ready: list[bool], rows: int = 0, margin: float = 6.0) -> list[int]:
+    """맞붙여 볼 내 후보: 정책 점수 상위 ``rows``개(1위보다 ``margin`` 넘게 낮은 것은 뺀다). 0이면 전부.
+
+    정책이 아주 낮게 본 카드가 실제 사람에게는 정답일 때가 많아(하단만 치는 상대에게 하단 가드 등) 사이트는 전부 본다.
+    """
+    order = [int(i) for i in np.argsort(-logits)]
+    if rows:
+        order = [i for i in order[:rows] if logits[i] > logits.max() - margin]
+    return [i for i in order if is_ready[i]]
+
+
+def expect_counterplay(
+    grid: np.ndarray, q: np.ndarray, prior: np.ndarray, strength: float, temperature: float, reply: float, rounds: int = 200,
+) -> np.ndarray:
+    """상대가 내 선택 비율을 어느 정도 읽고 맞받아친다고 볼 때의 카드별 기대 승률(``grid @ q``를 대신한다).
+
+    내 비율은 ``prior``(정책 점수)와 기대 승률로, 상대 비율은 예측 ``q``와 상대의 기대 승률로 정해지고, 서로 맞물리는 점을 찾는다.
+    ``reply``가 0이면 상대는 예측대로만 내고, 클수록 내가 자주 내는 카드를 이기는 쪽으로 옮겨 온다. 그래서 한 장만 고집하면
+    그 카드의 값이 스스로 떨어져, 값이 비슷한 카드끼리 섞게 된다.
+    """
+    base = prior / temperature
+    y, mean = q.copy(), np.zeros(len(grid))
+    for i in range(rounds):
+        x = base + strength * (grid @ y)
+        x = np.exp(x - x.max())
+        mean += (x / x.sum() - mean) / (i + 1)          # 평균 비율에 맞받아치게 하면 진동하지 않고 모인다
+        y = q * np.exp(-reply * (mean @ grid - (mean @ grid).min()))
+        y = y / y.sum()
+    return grid @ y
+
+
+def look_scores(logits: np.ndarray, rows: list[int], values: np.ndarray, strength: float, prior: float) -> np.ndarray | None:
+    """레디를 뽑을 점수(softmax하면 확률). 재지 않은 후보는 내지 않고, 하나도 재지 못했으면 ``None``.
+
+    ``strength``는 기대 승률을, ``prior``는 정책 점수를 믿는 정도다. 라이브 첫 9판(레디 99번)에서 실제 사람이 낸 카드로 채점하니
+    자가대국으로 배운 정책은 "아무거나"와 같았고, 정책을 빼고(0) 기대 승률로만 고르면 턴당 체력 차가 약 200 나아졌다.
+    """
     good = ~np.isnan(values)
     if not good.any():
-        return np.zeros(count)
-    add = np.full(count, -4.0)
-    add[rows] = np.where(good, (values - np.nanmax(values)) * strength, 0.0) * temperature
-    return add
+        return None
+    out = np.full(len(logits), -np.inf)
+    at = np.asarray(rows)[good]
+    out[at] = prior * (logits[at] - logits[at].max()) + strength * (values[good] - values[good].max())
+    return out
 
 
 def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = 14) -> None:
@@ -143,8 +209,12 @@ def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = 14) -
 def ready_values(
     engine: Any, observation: dict[str, Any], role: str, card_ids: list[str], rivals: list[dict[str, Any]], q: np.ndarray,
     value: Callable[[list[dict[str, Any]]], np.ndarray], *, weights: Any = None, max_rivals: int = 5, cover: float = 0.9, seconds: float = 6.0,
+    narrow: int = 0,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """카드마다의 기대 승률(재지 못했으면 nan)과 자세한 값. ``value``는 관측 목록 → 승률."""
+    """카드마다의 기대 승률(재지 못했으면 nan)과 자세한 값. ``value``는 관측 목록 → 승률.
+
+    ``narrow``를 주면 가장 그럴듯한 상대 카드 두 장에는 내 카드를 모두 붙여 보고, 나은 ``narrow``장만 남겨 나머지 상대 카드와 붙인다.
+    """
     from battlelog.game.ai_combo import _PlanEngine, clone
     from battlelog.game.ai_engine_eval import EngineReadyEvaluator
     from battlelog.game.engine import AutomaticGameEngine
@@ -183,14 +253,30 @@ def ready_values(
     base = Evaluator(engine, role, weights=weights)
     t0 = time.monotonic()
     grid = np.full((len(card_ids), len(keep)), np.nan)
-    waiting, cells = [], []
-    for b, j in enumerate(keep):            # 가장 그럴듯한 상대 카드부터 모든 내 카드를 잰다
+    rows = list(range(len(card_ids)))
+    waiting: list[dict[str, Any]] = []
+    cells: list[tuple[int, int]] = []
+
+    def settle() -> None:
+        if waiting:
+            for (a, b), v in zip(cells, value(waiting)):
+                grid[a, b] = float(v)
+            waiting.clear()
+            cells.clear()
+
+    for b, j in enumerate(keep):            # 가장 그럴듯한 상대 카드부터 잰다
         spent = time.monotonic() - t0
         if b >= 2 and spent * (b + 1) / b > seconds:      # 하나를 더 재면 제한 시간을 넘긴다. 한 장에만 맞추면 위험하므로 두 장까지는 잰다
             break
-        for a, mine in enumerate(card_ids):
+        if narrow and b == 2:
+            settle()
+            first = np.nan_to_num(grid[:, :2], nan=0.0) @ q[keep[:2]]
+            rows = sorted(int(a) for a in np.argsort(-first)[:narrow])
+        for a in rows:
+            if time.monotonic() - t0 > 1.5 * seconds:      # 콤보가 길어 두 장도 다 못 재는 국면의 상한. 잰 카드끼리만 견준다
+                break
             try:
-                sim = base.ready_position(mine, rivals[j]['instance_id'])
+                sim = base.ready_position(card_ids[a], rivals[j]['instance_id'])
                 if sim is None:
                     continue
                 play_battle(sim, role, weights)
@@ -202,36 +288,12 @@ def ready_values(
             else:
                 waiting.append(sim.observe(role, include_memory=True))
                 cells.append((a, b))
-    if waiting:
-        for (a, b), v in zip(cells, value(waiting)):
-            grid[a, b] = float(v)
+    settle()
+    # 낼 수 없는 상대 카드(열이 빈 것)와 못 낸 내 카드(칸이 빈 것)를 뺀다
+    done = ~np.isnan(grid[rows]).all(axis=0)
+    rows = [a for a in rows if not np.isnan(grid[a, done]).any()]
     w = q[keep] / q[keep].sum()
-    done = ~np.isnan(grid).any(axis=0)      # 시간이 모자라 못 잰 상대 카드는 뺀다
-    out = grid[:, done] @ (w[done] / w[done].sum()) if done.any() else np.full(len(card_ids), np.nan)
-    return out, {'grid': grid, 'rivals': [rivals[j]['code'] for j in keep], 'q': w, 'sec': time.monotonic() - t0}
-
-
-def step_values(
-    engine: Any, role: str, cands: list[Any], rows: list[int], value: Callable[[list[dict[str, Any]]], np.ndarray],
-) -> np.ndarray:
-    """겟·효과 선택: 후보를 하나씩 실제로 골라 본 바로 다음 국면의 승률. 고를 수 없던 후보는 nan."""
-    from battlelog.game.ai_combo import clone
-
-    out, waiting, at = np.full(len(rows), np.nan), [], []
-    for k, i in enumerate(rows):
-        copied = clone(engine)
-        copied.chosen = (cands[i].action,)
-        try:
-            copied.submit_action(role, cands[i].action['action_id'], cands[i].selections, command_id='look-step')
-        except Exception:
-            continue
-        copied.__class__ = type(engine)
-        if copied.engine_state.get('status') != 'running':
-            winner = copied.engine_state.get('winner')
-            out[k] = 0.5 if winner is None else float(winner == role)
-        else:
-            waiting.append(copied.observe(role, include_memory=True))
-            at.append(k)
-    if waiting:
-        out[at] = value(waiting)
-    return out
+    out = np.full(len(card_ids), np.nan)
+    if rows and done.any():
+        out[rows] = grid[np.ix_(rows, np.flatnonzero(done))] @ (w[done] / w[done].sum())
+    return out, {'grid': grid, 'rivals': [rivals[j]['code'] for j in keep], 'q': w, 'done': done, 'sec': time.monotonic() - t0}
