@@ -132,7 +132,7 @@ def _store_preparation(locked, document, preparation, updated, start):
         if locked.mode == 'automatic':
             from .automatic_services import initialize_automatic_document
             initialized = initialize_automatic_document(state, locked.ruleset_release, seed=f'{locked.view_token}:game:{updated["game_number"]}', settings=document.get('pending_settings'))
-            initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'ai_decks', 'pending_settings', 'preparation_seconds', 'tournament') if k in document})
+            initialized.update({k: document[k] for k in ('games', 'match', 'seat_users', 'ai_policy', 'ai_deck', 'ai_decks', 'ai_difficulty', 'pending_settings', 'preparation_seconds', 'tournament') if k in document})
             document = initialized
         else:
             document.update(initial_state=copy.deepcopy(state), state=state, events=[])
