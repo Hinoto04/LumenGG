@@ -8,8 +8,8 @@ export type Banner =
   | { id: number; kind: "phase"; title: string; sub?: string }
   /** big: 콤보·캐치처럼 크게 터뜨리는 알림(충격파 고리와 화면 가장자리 빛이 함께 나온다) */
   | { id: number; kind: "text"; title: string; tone?: Tone; big?: boolean; sub?: string; scale?: number }
-  /** 효과로 고른 패를 양쪽이 함께 확인하는 연출(요한 선언 등) */
-  | { id: number; kind: "card"; title: string; sub?: string; card: VisibleCard; tone?: Tone; backdrop?: string };
+  /** 효과로 고른 패를 양쪽이 함께 확인하는 연출(요한 선언 등). side를 주면 가운데가 아니라 그쪽 효과 발동 카드가 뜨는 자리에 띄운다 */
+  | { id: number; kind: "card"; title: string; sub?: string; card: VisibleCard; tone?: Tone; backdrop?: string; side?: Side };
 
 export type Tone = "good" | "bad" | "neutral";
 
@@ -196,9 +196,12 @@ export function later(ms: number, run: () => void) {
 
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 
+const atSide = (banner: WithoutId<Banner> | null) => banner?.kind === "card" && !!banner.side;
+
 export function showBanner(banner: WithoutId<Banner>, ms: number) {
   const id = fxId();
-  useFx.setState({ banner: { ...banner, id } as Banner });
+  // 효과 발동 카드와 같은 자리에 뜨는 배너는 아직 떠 있는 발동 카드를 대신한다
+  useFx.setState({ banner: { ...banner, id } as Banner, ...(atSide(banner) ? { activation: null } : {}) });
   later(ms, () => {
     if (useFx.getState().banner?.id === id) useFx.setState({ banner: null });
   });
@@ -214,7 +217,7 @@ export function showRibbon(ribbon: Omit<Ribbon, "id">, ms: number) {
 
 export function showActivation(activation: Omit<Activation, "id">, ms: number) {
   const id = fxId();
-  useFx.setState({ activation: { ...activation, id }, ribbon: null });
+  useFx.setState((state) => ({ activation: { ...activation, id }, ribbon: null, ...(atSide(state.banner) ? { banner: null } : {}) }));
   later(ms, () => {
     if (useFx.getState().activation?.id === id) useFx.setState({ activation: null });
   });

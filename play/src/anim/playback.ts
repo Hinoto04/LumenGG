@@ -1346,10 +1346,13 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
           tone: envelope.role === "viewer" ? "neutral" : correct === mine ? "good" : "bad",
           // 요한: 적중하면 공개된 카드 뒤에 예언의 마법진을 잠깐 깐다(빗나가면 아무것도 없음)
           backdrop: cardFx && correct ? "yohan_oracle_circle" : undefined,
+          // 배틀 존을 가리지 않게, 선언한 쪽의 효과 발동 카드가 뜨는 자리에 띄운다
+          side: actor === "p1" || actor === "p2" ? actor : undefined,
         },
-        dur(2200),
+        dur(2000),
       );
-      return { envelope, ms: 1200 };
+      // 가로 화면에서는 이 자리가 초상을 가린다. 결과(FP·데미지)가 초상에 닿기 전에 사라지게 한다
+      return { envelope, ms: 1500 };
     }
 
     default:

@@ -3661,6 +3661,62 @@ button.prep-tile-name {
   pointer-events: none;
 }
 
+/* 선언 결과는 효과 발동 카드(.fx-activation)와 같은 자리, 같은 크기로 띄운다. 좁은 화면에서는 둘 다 가운데 */
+.fx-banner.at-side {
+  --act-w: min(calc(var(--cw) * 2.2), 36vw, 44dvh);
+  padding: 0;
+  background: none;
+}
+
+.fx-banner.at-side.is-mine {
+  justify-self: start;
+  margin-left: max(16px, 7vw);
+}
+
+.fx-banner.at-side.is-theirs {
+  justify-self: end;
+  margin-right: max(16px, 7vw);
+}
+
+.fx-banner.at-side .fx-banner-card {
+  width: var(--act-w);
+}
+
+.fx-banner.at-side .fx-banner-card > .card-large {
+  --lw: var(--act-w);
+  display: block;
+}
+
+.fx-banner.at-side .fx-banner-backdrop {
+  /* 화면 가장자리에서 잘리지 않게 조금 줄인다 */
+  width: 190%;
+}
+
+.fx-banner.at-side .fx-banner-sub,
+.fx-banner.at-side strong {
+  position: relative;
+  padding: 0.25em 0.9em;
+  border-radius: 0.6em;
+  background: rgba(20, 20, 20, 0.88);
+}
+
+.fx-banner.at-side strong {
+  padding: 0.12em 0.5em;
+  font-size: 2em;
+}
+
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
+  .fx-banner.at-side {
+    --act-w: min(calc(var(--cw) * 2.2), 44vw, 40dvh);
+  }
+
+  .fx-banner.at-side.is-mine,
+  .fx-banner.at-side.is-theirs {
+    justify-self: center;
+    margin: 0;
+  }
+}
+
 /* 요한 홀짝 적중: 공개된 카드 뒤에 예언의 마법진이 잠깐 깔린다 */
 .fx-banner-backdrop {
   position: absolute;

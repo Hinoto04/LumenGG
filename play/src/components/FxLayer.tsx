@@ -18,7 +18,7 @@ export function FxLayer({ me }: { me: Side }) {
         {banner && (
           <motion.div
             key={banner.id}
-            className={`fx-banner kind-${banner.kind} ${"tone" in banner && banner.tone ? `tone-${banner.tone}` : ""} ${"big" in banner && banner.big ? "is-big" : ""}`}
+            className={`fx-banner kind-${banner.kind} ${"tone" in banner && banner.tone ? `tone-${banner.tone}` : ""} ${"big" in banner && banner.big ? "is-big" : ""} ${banner.kind === "card" && banner.side ? `at-side ${banner.side === me ? "is-mine" : "is-theirs"}` : ""}`}
             style={"scale" in banner && banner.scale ? ({ "--banner-scale": banner.scale } as CSSProperties) : undefined}
             initial={{ opacity: 0, scale: 0.7 }}
             animate={{ opacity: 1, scale: 1 }}
