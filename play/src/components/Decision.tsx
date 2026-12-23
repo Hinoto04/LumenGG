@@ -152,7 +152,7 @@ export function requiredText(minimum: number, maximum: number): string {
  * 선택지를 한 줄(넘치면 줄바꿈)에 놓는다. 존별로 줄을 나누면 동시에 유발된 효과가 많을 때
  * 창이 너무 길어지므로, 존은 카드 오른쪽 위 표시(zoneTag)로 알린다. 카드가 아닌 선택지는 마지막에.
  */
-function orderOptions(options: DecisionOption[]): DecisionOption[] {
+export function orderOptions(options: DecisionOption[]): DecisionOption[] {
   return [...options.filter((option) => option.ui?.card), ...options.filter((option) => !option.ui?.card)];
 }
 
@@ -181,7 +181,7 @@ function zoneTag(ref: CardRef, me: string): string {
   return ref.owner === me ? t("내 {zone}", { zone }) : t("상대 {zone}", { zone });
 }
 
-function optionCard(envelope: PlayEnvelope, option: DecisionOption): BoardCard | null {
+export function optionCard(envelope: PlayEnvelope, option: DecisionOption): BoardCard | null {
   const ref = option.ui?.card;
   if (!ref) return null;
   const board = envelope.state.players[ref.owner]?.zones[ref.zone]?.[ref.index] ?? null;

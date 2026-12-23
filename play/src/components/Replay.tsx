@@ -13,6 +13,7 @@ import { RESULT_LABELS } from "./recordResult";
 import { logEntries } from "../logEntries";
 import { LogPanel, type ReplayLogEntry } from "./LogPanel";
 import { setLogOpen, usePanels } from "./PanelToggle";
+import { ReplayChoice, replayAnswer } from "./ReplayChoice";
 
 /** GET /battlelog/play/api/replays/<token>/ (서버 battlelog/play_records.py) */
 export interface RecordRow {
@@ -57,6 +58,8 @@ interface ReplayData {
 
 /** 자동 재생: 장면 연출이 끝난 뒤 다음 장면까지 쉬는 시간 */
 const AUTOPLAY_PAUSE_MS = 900;
+/** 플레이어의 선택을 보여 주는 장면은 읽을 수 있게 더 쉰다. */
+const AUTOPLAY_CHOICE_MS = 2400;
 
 /**
  * 게임 전체 기록. 장면마다 그 장면까지 오는 사이의 이벤트가 들어 있으므로, 그 장면 상태로 항목을 만들고
@@ -99,6 +102,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const last = Math.max(frames.length - 1, 0);
   const logOpen = usePanels((s) => s.logOpen);
   const log = useMemo(() => replayLog(frames), [frames]);
+  const answer = useMemo(() => replayAnswer(frames, index), [frames, index]);
   // 시점은 페이지를 다시 열지 않고 바꾼다. 앱(WebView)에서 큰 리플레이를 새 페이지로 한 번 더 받으면
   // 이전 페이지의 장면까지 메모리에 남아 화면이 죽을 수 있다.
   const [seat, setSeat] = useState<Side | "">(target.seat);
@@ -184,9 +188,9 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
       setAutoplay(false);
       return;
     }
-    const timer = setTimeout(() => setIndex((value) => Math.min(value + 1, last)), AUTOPLAY_PAUSE_MS);
+    const timer = setTimeout(() => setIndex((value) => Math.min(value + 1, last)), answer ? AUTOPLAY_CHOICE_MS : AUTOPLAY_PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [autoplay, index, last, playing]);
+  }, [answer, autoplay, index, last, playing]);
 
   const go = useCallback(
     (next: number) => {
@@ -337,6 +341,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
         />
       )}
     </div>
+    {answer && !playing && <ReplayChoice key={index} envelope={frames[index]} answer={answer} />}
     {/* 리플레이 막대는 backdrop-filter라 고정 위치 자식의 기준이 되므로 기록 패널은 밖에 둔다. */}
     {frames[index] && (
         <LogPanel

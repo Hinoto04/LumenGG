@@ -6016,6 +6016,84 @@ a.record-row:focus-visible {
 }
 
 /* 리플레이에는 제한 시간과 "상대 차례" 표시가 의미 없다(그때의 시계일 뿐이다). */
+/* 리플레이: 플레이어에게 떴던 선택과 고른 답(components/ReplayChoice.tsx). 보기만 하고 클릭은 보드로 지나간다. */
+.replay-choice {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  margin: auto;
+  width: min(34em, calc(100vw - 24px));
+  height: fit-content;
+  max-height: 70dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  padding: 0.8em 1em;
+  border-radius: 0.9em;
+  border: 1px solid rgba(91, 190, 176, 0.5);
+  background: rgba(24, 24, 24, 0.97);
+  box-shadow: 0 0.8em 2.4em rgba(0, 0, 0, 0.55);
+  font-size: 0.9em;
+  text-align: center;
+  pointer-events: none;
+}
+
+.replay-choice p {
+  margin: 0;
+}
+
+.replay-choice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+}
+
+.replay-choice-prompt {
+  line-height: 1.45;
+}
+
+.replay-choice-options {
+  display: flex;
+  /* 선택지가 넘치면 여기만 잘려 고른 답은 늘 보인다 */
+  min-height: 0;
+  overflow: hidden;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+}
+
+.replay-choice-option {
+  display: grid;
+  justify-items: center;
+  gap: 0.3em;
+  max-width: 9em;
+  padding: 0.4em 0.6em;
+  border-radius: 0.6em;
+  border: 1px solid var(--line);
+  font-size: 0.8em;
+  opacity: 0.5;
+}
+
+.replay-choice-option.is-picked {
+  border-color: var(--accent-2);
+  background: rgba(91, 190, 176, 0.18);
+  opacity: 1;
+}
+
+.replay-choice-answer {
+  font-weight: 800;
+  color: var(--accent-2);
+}
+
+.replay-choice-answer em {
+  font-style: normal;
+  color: #e08a90;
+}
+
 .app.is-replay .clock-badge,
 .app.is-replay .btn-primary.is-waiting {
   display: none;
