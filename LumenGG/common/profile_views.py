@@ -3,13 +3,15 @@
 탭마다 필요한 것만 조회한다. 다른 사람의 프로필에서는 꾸미기·계정 탭이 없고, 공개된 덱과 볼 수 있는 대회만 보인다.
 """
 
+import json
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
 from django.db.models import Count, IntegerField, OuterRef, Prefetch, Q, Subquery
 from django.db.models.functions import Coalesce
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -18,17 +20,11 @@ from card.models import Character
 from deck.models import CardInDeck, Deck, DeckLike
 from tournament.history import attach_result, hosted_tournaments, joined_tournaments
 
-from .achievements import ACHIEVEMENTS, achievement_rows, evaluate, unlocked_panels
-from .cosmetics import (
-    DEFAULT_SLEEVE,
-    PANELS,
-    panel_for,
-    sleeve_choices,
-    sleeve_exists,
-    user_data,
-)
-from .language import get_language, translated_character_field, ui_text
-from .models import UserAchievement, UserData
+from . import customization, unlocks as unlock_notices
+from .achievements import achievement_groups, evaluate
+from .cosmetics import panel_for, user_data
+from .language import get_language, ui_text
+from .models import UserAchievement
 
 DECKS_PER_PAGE = 12
 TOURNAMENTS_PER_PAGE = 10
@@ -112,25 +108,19 @@ def _tournament_tab(req, target, own):
 
 
 def _achievement_tab(req, target, own):
-    rows = achievement_rows(target, progress=own)
+    groups = achievement_groups(target, get_language(req), progress=own)
+    rows = [row for group in groups for row in group['rows']]
     return {
-        'achievements': rows,
+        'achievement_groups': groups,
         'achievement_total': len(rows),
+        'achievement_earned': sum(row['earned'] for row in rows),
     }
 
 
 def _customize_tab(req, target, own):
-    language = get_language(req)
-    unlocked = unlocked_panels(target)
-    data = user_data(target)
-    sleeve = data.sleeve if data and sleeve_exists(data.sleeve) else DEFAULT_SLEEVE
     return {
-        'panels': [
-            {'panel': panel, 'unlocked': panel.key in unlocked, 'achievement': ACHIEVEMENTS.get(panel.achievement)}
-            for panel in PANELS.values()
-        ],
-        'sleeves': sleeve_choices(lambda character: translated_character_field(character, language, 'name')),
-        'selected_sleeve': sleeve,
+        **customization.options(target, get_language(req)),
+        'selected': customization.selection(target),
         'characters': Character.objects.order_by('id'),
     }
 
@@ -156,11 +146,8 @@ def profileV2(req, id=0):
         raise Http404()
     own = req.user == target
     if own:
-        language = get_language(req)
-        fresh = [ui_text(item.name, language) for item in evaluate(target)]
-        if fresh:
-            # 처음 열면 예전 기록까지 한꺼번에 세어 여러 개가 나올 수 있으므로 한 줄로 알린다.
-            messages.success(req, f'{ui_text("업적 달성", language)}: {", ".join(fresh)}')
+        # 이번에 이룬 것도 이 화면에 바로 반영한다. 알림은 모든 화면이 함께 쓰는 해금 알림(common.unlocks)이 띄운다.
+        evaluate(target)
 
     tabs = OWNER_TABS if own else PUBLIC_TABS
     tab = req.GET.get('tab', '')
@@ -174,7 +161,7 @@ def profileV2(req, id=0):
         'tabs': tabs,
         'tab': tab,
         'profile_url': reverse('common:userpage', args=[target.id]),
-        'earned_count': UserAchievement.objects.filter(user=target, key__in=ACHIEVEMENTS).count(),
+        'earned_count': UserAchievement.objects.filter(user=target).count(),
         **TAB_BUILDERS[tab](req, target, own),
     }
     return render(req, 'common/userpage_v2.html', context)
@@ -191,26 +178,47 @@ def nameToProfileV2(req, name):
 @require_POST
 def customize(req):
     """꾸미기 저장. 열지 못한 패널이나 없는 슬리브를 보내면 아무것도 바꾸지 않는다."""
-    panel = req.POST.get('panel', '')
-    sleeve = req.POST.get('sleeve', '')
-    character_id = req.POST.get('character', '')
     language = get_language(req)
-    back = f'{reverse("common:mypage")}?tab=customize'
+    try:
+        customization.save(
+            req.user, panel=req.POST.get('panel', ''), sleeve=req.POST.get('sleeve', ''),
+            character_id=req.POST.get('character', ''),
+        )
+    except customization.CustomizationError as exc:
+        messages.error(req, ui_text(str(exc), language))
+    else:
+        messages.success(req, ui_text('꾸미기를 저장했습니다. 다음 대전부터 적용됩니다.', language))
+    return redirect(f'{reverse("common:mypage")}?tab=customize')
 
-    character = None
-    if character_id:
-        character = Character.objects.filter(pk=int(character_id)).first() if character_id.isdigit() and len(character_id) < 10 else None
-        if character is None:
-            messages.error(req, ui_text('고를 수 없는 캐릭터입니다.', language))
-            return redirect(back)
-    if panel not in unlocked_panels(req.user):
-        messages.error(req, ui_text('아직 열리지 않은 패널입니다.', language))
-        return redirect(back)
-    if not sleeve_exists(sleeve):
-        messages.error(req, ui_text('고를 수 없는 슬리브입니다.', language))
-        return redirect(back)
-    UserData.objects.update_or_create(
-        user=req.user, defaults={'panel': panel, 'sleeve': sleeve, 'character': character},
-    )
-    messages.success(req, ui_text('꾸미기를 저장했습니다. 다음 대전부터 적용됩니다.', language))
-    return redirect(back)
+
+@require_POST
+def unlocks(req):
+    """해금 알림(``common.unlocks``). 본문 ``seen``이 있으면 그 업적을 본 것으로 적고, 없으면 알릴 것을 돌려준다.
+
+    앱의 대전 화면(WebView)은 로그인이 없으므로 ``game``·``seat``·``seat_token``으로 그 자리 계정을 찾는다.
+    """
+    try:
+        body = json.loads(req.body or b'{}')
+    except ValueError:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    user = req.user if req.user.is_authenticated else _seat_account(body)
+    if user is None:
+        return JsonResponse({'ok': True, 'unlocks': []})
+    if 'seen' in body:
+        return JsonResponse({'ok': True, 'marked': unlock_notices.mark_seen(user, body['seen'])})
+    language = get_language(req)
+    return JsonResponse({
+        'ok': True, 'unlocks': unlock_notices.pending(user, language), 'labels': unlock_notices.labels(language),
+    })
+
+
+def _seat_account(body):
+    from battlelog.simulator_services import role_for_token, seat_user, simulator_queryset
+
+    session = simulator_queryset().filter(view_token=str(body.get('game') or '')).first()
+    if session is None:
+        return None
+    side = role_for_token(session, str(body.get('seat') or ''), str(body.get('seat_token') or ''))
+    return seat_user(session, side) if side in ('p1', 'p2') else None

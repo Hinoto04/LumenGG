@@ -4,14 +4,13 @@
 {% block title %}{{ target.username }} - LumenDB V2{% endblock title %}
 {% block legacy_href %}{% url "common:legacyUserpage" target.id %}{% endblock legacy_href %}
 {% block content %}
-<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261223c">
+<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261226">
 <section class="v2-profile-head v2-panel {% if panel.background %}has-panel{% endif %}" id="v2ProfileHead"{% if panel.background %} style="--panel-accent: {{ panel.accent }}; --panel-background: {{ panel.background }}"{% endif %}>
     {% if target_data.character.sd_img %}
     <img class="v2-profile-bg" src="{{ target_data.character.sd_img }}" alt="">
     {% endif %}
-    {% firstof target_data.character.icon_img target_data.character.sd_img as profile_icon %}
     <span class="v2-profile-avatar">
-        {% if profile_icon %}<img src="{{ profile_icon }}" alt="">{% else %}{{ target.username|slice:":1"|upper }}{% endif %}
+        {% if target_data.character.icon_img %}<img class="is-tilted" src="{{ target_data.character.icon_img }}" alt="">{% elif target_data.character.sd_img %}<img src="{{ target_data.character.sd_img }}" alt="">{% else %}{{ target.username|slice:":1"|upper }}{% endif %}
     </span>
     <div class="v2-profile-title">
         <div class="v2-kicker">PROFILE</div>

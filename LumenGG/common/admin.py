@@ -36,7 +36,7 @@ admin.site.register(SiteSettings)
 
 
 class UserAchievementAdmin(admin.ModelAdmin):
-    list_display = ('user', 'key', 'earned_at')
+    list_display = ('user', 'key', 'earned_at', 'seen_at')
     list_filter = ('key',)
     search_fields = ('user__username',)
     autocomplete_fields = ('user',)

@@ -17,6 +17,7 @@ urlpatterns = [
     path('legacy/signup/', views.signupLegacy, name='legacySignup'),
     path('profile/', profile_views.profileV2, name='mypage'),
     path('customizeProfile/', profile_views.customize, name='customize'),
+    path('unlocks/', profile_views.unlocks, name='unlocks'),
     path('v2/profile/', profile_views.profileV2, name='mypageV2'),
     path('v2/profile/<int:id>', profile_views.profileV2, name='userpageV2'),
     path('v2/profile/<str:name>/', profile_views.nameToProfileV2, name='nameToProfileV2'),

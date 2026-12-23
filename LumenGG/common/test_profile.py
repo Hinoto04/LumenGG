@@ -1,16 +1,24 @@
 """마이페이지: 덱 목록, 대회 기록, 업적, 꾸미기."""
 
+import json
+import re
 from datetime import date
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.contrib.staticfiles import finders
 from django.test import TestCase
-from django.urls import reverse
+from django.urls import reverse, reverse_lazy
 
 from battlelog.models import SimulatorGameRecord
 from card.models import Character
-from common.achievements import ACHIEVEMENTS, evaluate, unlocked_panels
+from common import customization, unlocks
+from common.achievements import (
+    ACHIEVEMENTS, CHARACTER_MISSIONS, NEW_LCDCS_1_TOURNAMENT_ID, CharacterMission, PlayerStats, evaluate, unlocked_cosmetics,
+)
 from common.cosmetics import (
-    CHARACTER_COLORS, PANELS, player_card, player_card_view, readable_color, sleeve_choices, sleeve_for,
+    ART_SLEEVE_CHARACTERS, CHARACTER_COLORS, NEUTRAL_CHARACTER_ID, PANELS, player_card, player_card_view, readable_color,
+    sleeve_for,
 )
 from common.models import UserAchievement, UserData
 from deck.models import Deck, DeckLike
@@ -20,6 +28,14 @@ from tournament.models import Tournament, TournamentMatch, TournamentParticipant
 
 def make_character(name, color='#336699', **values):
     return Character.objects.create(name=name, description='', color=color, datas={}, **values)
+
+
+def record_game(self, winner='p1', player2=None, controller='ai', status='finished', character=None):
+    return SimulatorGameRecord.objects.create(
+        token=f'record-{SimulatorGameRecord.objects.count()}', player1_user=self.user, player2_user=player2,
+        player2_controller=controller, winner=winner, status=status,
+        player1_character={'id': character.id, 'name': character.name} if character else {},
+    )
 
 
 class ProfileTestCase(TestCase):
@@ -186,17 +202,12 @@ class ProfileTournamentTests(ProfileTestCase):
 
 
 class AchievementTests(ProfileTestCase):
-    def record(self, winner='p1', player2=None, controller='ai', status='finished'):
-        return SimulatorGameRecord.objects.create(
-            token=f'record-{SimulatorGameRecord.objects.count()}', player1_user=self.user, player2_user=player2,
-            player2_controller=controller, winner=winner, status=status,
-        )
+    record = record_game
 
     def test_opening_my_page_records_achievements_once(self):
         self.deck()
-        first = self.page(self.user)
-        self.assertContains(first, '업적 달성: 첫 설계')
-        self.assertNotContains(self.page(self.user), '업적 달성')
+        self.page(self.user)
+        self.page(self.user)
         self.assertEqual(UserAchievement.objects.filter(user=self.user).count(), 1)
 
     def test_visiting_someone_else_does_not_record(self):
@@ -210,13 +221,13 @@ class AchievementTests(ProfileTestCase):
         deck.deleted = True
         deck.save()
         self.assertEqual(evaluate(self.user), [])
-        self.assertIn('blueprint', unlocked_panels(self.user))
+        self.assertIn('blueprint', unlocked_cosmetics(self.user)[0])
 
     def test_battle_counts(self):
         for _ in range(10):
             self.record()
         self.record(status='playing')
-        self.assertEqual({item.key for item in evaluate(self.user)}, {'first_battle', 'ai_wins'})
+        self.assertEqual(set(evaluate(self.user)), {'first_battle', 'ai_wins'})
         # 한 계정이 양쪽에 앉은 대전과 로그인하지 않은 상대는 대인전 승리로 세지 않는다.
         for _ in range(10):
             self.record(player2=self.user, controller='human')
@@ -224,14 +235,14 @@ class AchievementTests(ProfileTestCase):
         self.assertEqual(evaluate(self.user), [])
         for _ in range(10):
             self.record(player2=self.other, controller='human')
-        self.assertEqual({item.key for item in evaluate(self.user)}, {'pvp_wins'})
+        self.assertEqual(set(evaluate(self.user)), {'pvp_wins'})
 
     def test_tournament_achievements(self):
         Tournament.objects.create(name='연 대회', organizer=self.user, status=Tournament.STATUS_FINISHED)
         small, _ = ProfileTournamentTests.swiss(self, players=3)
-        self.assertEqual({item.key for item in evaluate(self.user)}, {'tournament_host', 'tournament_join'})
+        self.assertEqual(set(evaluate(self.user)), {'tournament_host', 'tournament_join'})
         ProfileTournamentTests.swiss(self, players=4)
-        self.assertEqual({item.key for item in evaluate(self.user)}, {'tournament_win'})
+        self.assertEqual(set(evaluate(self.user)), {'tournament_win'})
 
     tournament = ProfileTournamentTests.tournament
 
@@ -239,11 +250,190 @@ class AchievementTests(ProfileTestCase):
         self.deck()
         mine = self.page(self.user, tab='achievements')
         self.assertContains(mine, '0 / 50')
-        rows = {row['item'].key: row for row in mine.context['achievements']}
+        rows = {row['key']: row for group in mine.context['achievement_groups'] for row in group['rows']}
         self.assertEqual((rows['first_deck']['earned'], rows['deck_characters']['value']), (True, 1))
         other = self.page(self.other, tab='achievements')
         self.assertNotContains(other, '0 / 50')
         self.assertContains(other, '첫 설계')
+
+
+class LimitedPanelTests(ProfileTestCase):
+    """NEW LCDCS 1회 기념 패널: 그 대회(번호)에서 경기를 치른 사람만 받는다."""
+
+    def setUp(self):
+        self.event = Tournament.objects.create(
+            id=NEW_LCDCS_1_TOURNAMENT_ID, name='NEW LCDCS 1회', organizer=self.other, status=Tournament.STATUS_FINISHED,
+        )
+
+    def enter(self, tournament=None, **values):
+        return TournamentParticipant.objects.create(tournament=tournament or self.event, user=self.user, **values)
+
+    def test_participants_get_it_and_others_do_not_see_it(self):
+        self.enter()
+        self.assertIn('new_lcdcs_1', evaluate(self.user))
+        self.assertContains(self.page(self.user, tab='customize'), 'value="new_lcdcs_1"')
+        self.assertContains(self.page(self.user, tab='achievements'), '대문을 연 사람')
+        outsider = self.page(self.other, target=self.other, tab='customize')
+        self.assertNotContains(outsider, 'new_lcdcs_1')
+        self.assertNotContains(self.page(self.other, target=self.other, tab='achievements'), '대문을 연 사람')
+
+    def test_total_counts_it_only_for_holders(self):
+        before = self.page(self.user, tab='achievements').context['achievement_total']
+        self.enter()
+        self.assertEqual(self.page(self.user, tab='achievements').context['achievement_total'], before + 1)
+
+    def test_same_name_tournament_does_not_give_it(self):
+        self.enter(Tournament.objects.create(name='NEW LCDCS 1회', organizer=self.user, status=Tournament.STATUS_FINISHED))
+        self.assertNotIn('new_lcdcs_1', evaluate(self.user))
+
+    def test_withdrawing_before_any_match_does_not_count(self):
+        entry = self.enter(dropped=True)
+        self.assertNotIn('new_lcdcs_1', evaluate(self.user))
+        round_obj = TournamentRound.objects.create(tournament=self.event, number=1)
+        TournamentMatch.objects.create(
+            round=round_obj, table_no=1, player1=TournamentParticipant.objects.create(tournament=self.event, user=self.other),
+            player2=entry,
+        )
+        self.assertIn('new_lcdcs_1', evaluate(self.user))
+
+    def test_locked_panel_cannot_be_saved(self):
+        with self.assertRaises(customization.CustomizationError):
+            customization.save(self.user, panel='new_lcdcs_1', sleeve='default', character_id=None)
+
+
+class CharacterSleeveTests(ProfileTestCase):
+    """캐릭터 슬리브: 5승이면 단색, 미션을 이루면 카드 일러스트."""
+
+    record = record_game
+
+    def rows(self, group, viewer=None):
+        groups = self.page(viewer or self.user, tab='achievements').context['achievement_groups']
+        return {row['key']: row for item in groups if item['key'] == group for row in item['rows']}
+
+    def test_five_wins_unlock_the_solid_sleeve(self):
+        key, sleeve = f'win-{self.second.id}', f'color-{self.second.id}'
+        for _ in range(4):
+            self.record(character=self.second)
+        # 진 판, 끝나지 않은 판, 다른 캐릭터로 이긴 판은 세지 않는다.
+        self.record(character=self.second, winner='p2')
+        self.record(character=self.second, status='playing')
+        self.record(character=self.first)
+        self.assertNotIn(key, evaluate(self.user))
+        self.assertNotIn(sleeve, unlocked_cosmetics(self.user)[1])
+        # 어느 자리에 앉았든 센다.
+        SimulatorGameRecord.objects.create(
+            token='as-p2', player1_user=self.other, player2_user=self.user, player2_character={'id': self.second.id},
+            winner='p2', status='finished',
+        )
+        self.assertIn(key, evaluate(self.user))
+        self.assertIn(sleeve, unlocked_cosmetics(self.user)[1])
+        self.assertNotIn(f'color-{self.first.id}', unlocked_cosmetics(self.user)[1])
+        # 일러스트 슬리브는 미션으로만 열린다.
+        self.assertNotIn(f'art-{self.second.id}', unlocked_cosmetics(self.user)[1])
+        self.assertEqual(PlayerStats(self.other).character_wins, {})
+
+    def test_neutral_character_has_no_sleeve(self):
+        neutral = Character.objects.filter(pk=NEUTRAL_CHARACTER_ID).first() or make_character('중립', id=NEUTRAL_CHARACTER_ID)
+        for _ in range(5):
+            self.record(character=neutral)
+        self.assertNotIn(f'win-{neutral.id}', evaluate(self.user))
+        self.assertNotIn(f'win-{neutral.id}', self.rows('win'))
+
+    def test_locked_cosmetics_appear_only_as_achievement_rewards(self):
+        self.record(character=self.second)
+        response = self.page(self.user, tab='customize')
+        self.assertEqual([row['key'] for row in response.context['panels']], ['default', 'arena'])
+        self.assertEqual([row['key'] for row in response.context['sleeves']], ['default', 'lumen'])
+        self.assertNotContains(response, '챔피언')
+        row = self.rows('win')[f'win-{self.second.id}']
+        self.assertEqual((row['earned'], row['value'], row['goal']), (False, 1, 5))
+        self.assertEqual((row['reward']['key'], row['reward']['name']), (f'color-{self.second.id}', '둘째 단색'))
+        self.assertContains(self.page(self.user, tab='achievements'), '챔피언')
+
+    def test_mission_unlocks_the_illustration_sleeve(self):
+        nia = Character.objects.filter(pk=2).first() or make_character('니아', id=2)
+        mission = CharacterMission('니아의 사냥', '니아로 2번 이기기', lambda stats, pk: stats.character_wins.get(pk, 0), 2)
+        self.assertEqual(self.rows('mission'), {})
+        with patch.dict(CHARACTER_MISSIONS, {nia.pk: mission}, clear=True):
+            self.record(character=nia)
+            row = self.rows('mission')['mission-2']
+            self.assertEqual((row['name'], row['earned'], row['value'], row['goal']), ('니아의 사냥', False, 1, 2))
+            self.assertIn('char-2.webp', row['reward']['background'])
+            with self.assertRaises(customization.CustomizationError):
+                customization.save(self.user, panel='default', sleeve='art-2', character_id=None)
+            self.record(character=nia)
+            self.assertIn('mission-2', evaluate(self.user))
+            self.assertIn('mission-2', [item['key'] for item in unlocks.pending(self.user, 'ko')])
+            customization.save(self.user, panel='default', sleeve='art-2', character_id=None)
+        # 미션을 고치거나 빼도 이미 연 슬리브는 그대로 쓴다.
+        self.user.refresh_from_db()
+        self.assertEqual(unlocks.pending(self.user, 'ko')[-1]['key'], 'first_battle')
+        self.assertIn('art-2', [row['key'] for row in customization.options(self.user, 'ko')['sleeves']])
+        self.assertIn('char-2.webp', player_card_view(player_card(self.user))['sleeve']['background'])
+
+    def test_every_mission_and_illustration_has_a_picture(self):
+        self.assertLessEqual(set(CHARACTER_MISSIONS), ART_SLEEVE_CHARACTERS)
+        for character_id in ART_SLEEVE_CHARACTERS:
+            self.assertTrue(finders.find(f'common/sleeves/char-{character_id}.webp'), character_id)
+
+
+class UnlockNoticeTests(ProfileTestCase):
+    record = record_game
+    url = reverse_lazy('common:unlocks')
+
+    def post(self, body=None, user=None):
+        self.client.logout()
+        if user:
+            self.client.force_login(user)
+        return self.client.post(self.url, json.dumps(body or {}), content_type='application/json').json()
+
+    def test_unlock_is_announced_until_seen(self):
+        for _ in range(5):
+            self.record(character=self.second)
+        data = self.post(user=self.user)
+        self.assertEqual([item['key'] for item in data['unlocks']], ['first_battle', f'win-{self.second.id}'])
+        panel, sleeve = (item['reward'] for item in data['unlocks'])
+        self.assertEqual((panel['kind'], panel['key'], panel['name']), ('panel', 'arena', '투기장'))
+        self.assertEqual((sleeve['kind'], sleeve['name']), ('sleeve', '둘째 단색'))
+        self.assertTrue(sleeve['background'])
+        # 보기 전까지는 다음 화면에서도 나온다.
+        self.assertEqual(len(self.post(user=self.user)['unlocks']), 2)
+        self.assertEqual(self.post({'seen': ['first_battle']}, self.user)['marked'], 1)
+        self.assertEqual([item['key'] for item in self.post(user=self.user)['unlocks']], [f'win-{self.second.id}'])
+
+    def test_unlock_made_while_away_is_announced_on_the_next_visit(self):
+        deck = self.deck()
+        self.post({'seen': [item['key'] for item in self.post(user=self.user)['unlocks']]}, self.user)
+        for number in range(10):
+            DeckLike.objects.create(deck=deck, author=User.objects.create_user(f'fan-{number}'), like=True)
+        self.assertEqual([item['key'] for item in self.post(user=self.user)['unlocks']], ['deck_likes'])
+
+    def test_opening_my_page_does_not_swallow_the_notice(self):
+        self.deck()
+        self.page(self.user)
+        self.assertEqual([item['key'] for item in self.post(user=self.user)['unlocks']], ['first_deck'])
+
+    def test_anonymous_and_broken_requests(self):
+        self.assertEqual(self.post(), {'ok': True, 'unlocks': []})
+        self.assertEqual(self.post({'game': 'nope', 'seat': 'p1', 'seat_token': 'x', 'seen': ['first_deck']})['unlocks'], [])
+        self.assertEqual(self.post({'seen': 'first_deck'}, self.user)['marked'], 0)
+        self.assertEqual(self.post({'seen': [{'a': 1}, None]}, self.user)['marked'], 0)
+        response = self.client.post(self.url, 'x', content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+
+    def test_one_account_cannot_mark_another(self):
+        self.deck()
+        unlocks.pending(self.user, 'ko')
+        self.assertEqual(self.post({'seen': ['first_deck']}, self.other)['marked'], 0)
+
+    def test_script_is_loaded_only_when_signed_in(self):
+        self.assertContains(self.page(self.user), 'common/unlocks.js')
+        self.assertNotContains(self.page(), 'common/unlocks.js')
+
+    def test_notice_is_translated(self):
+        self.deck()
+        item = unlocks.pending(self.user, 'en')[0]
+        self.assertEqual((item['name'], item['reward']['name']), ('First Blueprint', 'Blueprint'))
 
 
 class CustomizeTests(ProfileTestCase):
@@ -257,16 +447,21 @@ class CustomizeTests(ProfileTestCase):
         self.assertFalse(UserData.objects.filter(user=self.user).exists())
 
     def test_save_unlocked_panel_sleeve_and_character(self):
-        UserAchievement.objects.create(user=self.user, key='tournament_win')
         sleeve = f'color-{self.second.id}'
+        for key in ('tournament_win', f'win-{self.second.id}'):
+            UserAchievement.objects.create(user=self.user, key=key)
         response = self.save(panel='champion', sleeve=sleeve, character=self.second.id)
         data = UserData.objects.get(user=self.user)
         self.assertEqual((data.panel, data.sleeve, data.character), ('champion', sleeve, self.second))
-        self.assertEqual(response.context['selected_sleeve'], sleeve)
+        self.assertEqual(response.context['selected']['sleeve'], sleeve)
         self.assertContains(response, 'has-panel')
 
+    def test_locked_sleeve_is_refused(self):
+        self.assertContains(self.save(sleeve=f'color-{self.second.id}'), '아직 열리지 않은 슬리브입니다.')
+        self.assertFalse(UserData.objects.filter(user=self.user).exists())
+
     def test_unknown_values_are_refused(self):
-        for values in ({'sleeve': 'color-999999'}, {'sleeve': 'url(x)'}, {'panel': 'nope'}, {'character': '999999'}, {'character': 'x'}):
+        for values in ({'sleeve': 'color-999999'}, {'sleeve': 'art-2'}, {'sleeve': 'url(x)'}, {'panel': 'nope'}, {'character': '999999'}, {'character': 'x'}):
             self.save(**values)
         self.assertFalse(UserData.objects.filter(user=self.user).exists())
 
@@ -286,10 +481,16 @@ class CosmeticsTests(ProfileTestCase):
         opened = [panel.achievement for panel in PANELS.values() if panel.achievement]
         self.assertCountEqual(opened, ACHIEVEMENTS)
 
+    def test_panel_pictures_exist(self):
+        for panel in PANELS.values():
+            for path in re.findall(r'url\("/static/([^"]+)"\)', panel.background):
+                self.assertTrue(finders.find(path), path)
+            self.assertEqual(bool(panel.background), 'url(' in panel.background, panel.key)
+
     def test_new_character_gets_a_readable_color(self):
         character = make_character('새 캐릭터', '#000000', id=9001)
         self.assertNotIn(character.id, CHARACTER_COLORS)
-        sleeve = next(row for row in sleeve_choices() if row['key'] == f'color-{character.id}')
+        sleeve = sleeve_for(f'color-{character.id}', character.color)
         self.assertIn(readable_color('#000000'), sleeve['background'])
         self.assertNotIn('#000000 48%', sleeve['background'])
         self.assertTrue(readable_color('red; } body {').startswith('#'))
@@ -301,6 +502,9 @@ class CosmeticsTests(ProfileTestCase):
         character = make_character('새 캐릭터', '#a040a0', id=9001)
         UserData.objects.create(user=self.user, panel='arena', sleeve=f'color-{character.id}')
         self.user.refresh_from_db()
+        # 열지 못한 슬리브(모두 열려 있던 첫 버전에서 고른 것)는 대전에 쓰지 않는다.
+        self.assertEqual(player_card(self.user)['sleeve'], 'default')
+        UserAchievement.objects.create(user=self.user, key=f'win-{character.id}')
         view = player_card_view(player_card(self.user))
         self.assertEqual(view['panel']['key'], 'arena')
         self.assertIn('linear-gradient', view['sleeve']['background'])
@@ -308,4 +512,9 @@ class CosmeticsTests(ProfileTestCase):
     def test_removed_keys_fall_back_to_default(self):
         view = player_card_view({'name': 'x', 'panel': 'gone', 'sleeve': 'gone'})
         self.assertEqual((view['panel']['key'], view['sleeve']['key']), ('default', 'default'))
-        self.assertEqual(sleeve_for('color-999999')['key'], 'default')
+        for key in ('color-999999', 'art-999999', 'art-1'):
+            self.assertEqual(sleeve_for(key)['key'], 'default')
+
+    def test_solid_and_illustration_sleeves_look_different(self):
+        self.assertIn('repeating-linear-gradient', sleeve_for('color-2')['background'])
+        self.assertIn('char-2.webp', sleeve_for('art-2')['background'])

@@ -5,7 +5,9 @@
 스타일로 나가지 않는다.
 
 - 패널: ``achievement``가 있으면 그 업적(``common.achievements``)을 이룬 사람만 쓴다.
-- 슬리브: 누구나 쓴다. ``color-<캐릭터 id>``는 캐릭터 테마색 단색 뒷면이다.
+- 슬리브: 기본과 루멘콘덴서는 누구나 쓴다. ``color-<캐릭터 id>``(테마색 단색)는 그 캐릭터 숙련(5승), ``art-<캐릭터 id>``
+  (카드 일러스트)는 그 캐릭터 미션을 이루면 열린다.
+- 열지 못한 것은 꾸미기 화면에 나오지 않고, 업적 화면에서 달성 보상으로만 보인다.
 - 계정에는 key만 저장한다(``UserData.panel``·``UserData.sleeve``). 사라진 key는 기본값으로 본다.
 """
 
@@ -18,7 +20,9 @@ from django.templatetags.static import static
 DEFAULT_PANEL = 'default'
 DEFAULT_SLEEVE = 'default'
 LUMEN_SLEEVE = 'lumen'
+FREE_SLEEVES = (DEFAULT_SLEEVE, LUMEN_SLEEVE)
 COLOR_SLEEVE = re.compile(r'^color-(\d{1,9})$')
+ART_SLEEVE = re.compile(r'^art-(\d{1,9})$')
 
 
 @dataclass(frozen=True)
@@ -34,97 +38,40 @@ class Panel:
         return {'key': self.key, 'name': self.name, 'accent': self.accent, 'background': self.background}
 
 
+def _panel_bg(filename, base_color):
+    return f'url("{static(f"common/panels/{filename}")}") right center / cover no-repeat {base_color}'
+
+
+def _lcdcs_panel_bg(edition, base_color):
+    # 로고는 폭을 기준으로 줄인다. 높이로 맞추면 휴대폰의 좁은 프로필에서 닉네임과 겹친다.
+    return (
+        f'url("{static(f"common/panels/new_lcdcs_{edition}_mark.webp")}") right 4% center / min(40%, 214px) auto no-repeat, '
+        f'{_panel_bg(f"new_lcdcs_{edition}_bg.webp", base_color)}'
+    )
+
+
 PANELS = {panel.key: panel for panel in (
     Panel(DEFAULT_PANEL, '기본', '#e0b45b', ''),
-    Panel(
-        'blueprint', '설계도', '#7fb8ff',
-        'radial-gradient(90% 160% at 85% 10%, rgba(120, 184, 255, .38), transparent 60%), '
-        'repeating-linear-gradient(0deg, rgba(160, 205, 255, .16) 0 1px, transparent 1px 16px), '
-        'repeating-linear-gradient(90deg, rgba(160, 205, 255, .16) 0 1px, transparent 1px 16px), '
-        'linear-gradient(120deg, #0c2147, #17407c 60%, #1c4f92)',
-        achievement='first_deck',
-    ),
-    Panel(
-        'prism', '프리즘', '#f3b7ff',
-        'linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, .28) 44%, transparent 50%), '
-        'linear-gradient(115deg, transparent 58%, rgba(255, 255, 255, .16) 63%, transparent 68%), '
-        'linear-gradient(100deg, #4b1d6b, #a03a8c 28%, #d9724a 50%, #2f9e8f 74%, #2b5fb8)',
-        achievement='deck_characters',
-    ),
-    Panel(
-        'blossom', '벚꽃', '#ffc2d9',
-        'radial-gradient(circle at 12% 28%, rgba(255, 226, 238, .55) 0 5px, transparent 6px), '
-        'radial-gradient(circle at 34% 74%, rgba(255, 210, 228, .45) 0 4px, transparent 5px), '
-        'radial-gradient(circle at 58% 22%, rgba(255, 235, 243, .5) 0 6px, transparent 7px), '
-        'radial-gradient(circle at 74% 66%, rgba(255, 214, 230, .5) 0 5px, transparent 6px), '
-        'radial-gradient(circle at 90% 34%, rgba(255, 240, 246, .55) 0 7px, transparent 8px), '
-        'radial-gradient(80% 170% at 90% 100%, rgba(255, 176, 206, .5), transparent 65%), '
-        'linear-gradient(120deg, #4f1f3b, #96426b 60%, #c4688f)',
-        achievement='deck_likes',
-    ),
-    Panel(
-        'arena', '투기장', '#ff9a62',
-        'radial-gradient(70% 150% at 82% 115%, rgba(255, 150, 66, .7), transparent 65%), '
-        'radial-gradient(50% 120% at 45% 120%, rgba(214, 60, 30, .6), transparent 70%), '
-        'repeating-linear-gradient(90deg, rgba(0, 0, 0, .2) 0 2px, transparent 2px 38px), '
-        'linear-gradient(180deg, #221013, #571b17)',
-        achievement='first_battle',
-    ),
-    Panel(
-        'storm', '번개', '#a9c4ff',
-        'linear-gradient(104deg, transparent 60%, rgba(225, 235, 255, .85) 60.4%, transparent 61.4%), '
-        'linear-gradient(76deg, transparent 71%, rgba(190, 210, 255, .7) 71.3%, transparent 72.1%), '
-        'linear-gradient(112deg, transparent 84%, rgba(225, 235, 255, .6) 84.3%, transparent 85%), '
-        'radial-gradient(60% 160% at 72% 30%, rgba(120, 130, 255, .6), transparent 70%), '
-        'linear-gradient(120deg, #101229, #2b2a72 60%, #3f3795)',
-        achievement='battle_50',
-    ),
-    Panel(
-        'circuit', '회로', '#7df0d2',
-        'radial-gradient(circle at 50% 50%, rgba(125, 240, 210, .6) 0 1.5px, transparent 2px) 0 0 / 24px 24px, '
-        'linear-gradient(90deg, rgba(125, 240, 210, .2) 1px, transparent 1px) 12px 12px / 48px 48px, '
-        'linear-gradient(0deg, rgba(125, 240, 210, .2) 1px, transparent 1px) 12px 12px / 48px 24px, '
-        'radial-gradient(70% 160% at 88% 50%, rgba(60, 214, 178, .42), transparent 65%), '
-        'linear-gradient(120deg, #06221f, #0d4a43)',
-        achievement='ai_wins',
-    ),
-    Panel(
-        'duel', '결투', '#ffd2c2',
-        'linear-gradient(112deg, transparent 49.2%, rgba(255, 255, 255, .85) 49.6% 50.2%, transparent 50.6%), '
-        'repeating-linear-gradient(112deg, rgba(255, 255, 255, .06) 0 4px, transparent 4px 18px), '
-        'linear-gradient(112deg, #7d1b23 0, #b8332f 50%, #1f55a8 50%, #123062 100%)',
-        achievement='pvp_wins',
-    ),
-    Panel(
-        'stadium', '경기장', '#bff0ff',
-        'conic-gradient(from 160deg at 20% -10%, transparent 0 8deg, rgba(220, 248, 255, .42) 12deg 18deg, transparent 24deg), '
-        'conic-gradient(from 176deg at 62% -10%, transparent 0 8deg, rgba(220, 248, 255, .42) 12deg 18deg, transparent 24deg), '
-        'conic-gradient(from 188deg at 92% -10%, transparent 0 8deg, rgba(220, 248, 255, .34) 12deg 18deg, transparent 24deg), '
-        'radial-gradient(90% 60% at 60% 112%, rgba(98, 224, 170, .6), transparent 70%), '
-        'linear-gradient(180deg, #0b2b45, #11606c)',
-        achievement='tournament_join',
-    ),
-    Panel(
-        'stage', '무대', '#ffcfa0',
-        'radial-gradient(45% 150% at 68% 0%, rgba(255, 226, 170, .55), transparent 70%), '
-        'repeating-linear-gradient(90deg, rgba(0, 0, 0, .34) 0, rgba(255, 130, 130, .14) 13px, rgba(0, 0, 0, .34) 26px), '
-        'linear-gradient(180deg, #8f1830, #5a0f22)',
-        achievement='tournament_host',
-    ),
-    Panel(
-        'champion', '챔피언', '#fff0b8',
-        'repeating-conic-gradient(from -3deg at 82% 50%, rgba(255, 246, 205, .3) 0 6deg, transparent 6deg 18deg), '
-        'radial-gradient(50% 150% at 82% 50%, rgba(255, 240, 178, .75), transparent 70%), '
-        'linear-gradient(120deg, #4c3208, #9c6c15 50%, #d9a637)',
-        achievement='tournament_win',
-    ),
+    Panel('blueprint', '설계도', '#7fb8ff', _panel_bg('blueprint.webp', '#07132c'), achievement='first_deck'),
+    Panel('prism', '프리즘', '#f3b7ff', _panel_bg('prism.webp', '#11081c'), achievement='deck_characters'),
+    Panel('blossom', '벚꽃', '#ffc2d9', _panel_bg('blossom.webp', '#210c1b'), achievement='deck_likes'),
+    Panel('arena', '투기장', '#ff9a62', _panel_bg('arena.webp', '#120909'), achievement='first_battle'),
+    Panel('storm', '번개', '#a9c4ff', _panel_bg('storm.webp', '#080b19'), achievement='battle_50'),
+    Panel('circuit', '회로', '#7df0d2', _panel_bg('circuit.webp', '#041413'), achievement='ai_wins'),
+    Panel('duel', '결투', '#ffd2c2', _panel_bg('duel.webp', '#0c0c12'), achievement='pvp_wins'),
+    Panel('stadium', '경기장', '#bff0ff', _panel_bg('stadium.webp', '#061926'), achievement='tournament_join'),
+    Panel('stage', '무대', '#ffcfa0', _panel_bg('stage.webp', '#21070f'), achievement='tournament_host'),
+    Panel('champion', '챔피언', '#fff0b8', _panel_bg('champion.webp', '#120c04'), achievement='tournament_win'),
+    Panel('new_lcdcs_1', 'NEW LCDCS 1회', '#ffe3a3', _lcdcs_panel_bg(1, '#0b1012'), achievement='new_lcdcs_1'),
 )}
 
+
+# 대전에서 고를 수 없는 중립 카드용 캐릭터(세츠메이). 숙련 업적과 슬리브가 없다.
+NEUTRAL_CHARACTER_ID = 1
 
 # 캐릭터 일러스트에서 뽑은 대표색을 서로 구별되게 다듬은 값. 목록에 없는 새 캐릭터는 DB의 color를 다듬어 쓴다.
 # 요한·이오몽·미녕이·CMYK·부쿠키는 DB 색이 무채색이거나 서로 같아 옷·머리색에서 다시 골랐다.
 CHARACTER_COLORS = {
-    1: '#4f9a2c',   # 세츠메이
     2: '#55c98a',   # 니아
     3: '#d3332b',   # 루트
     4: '#1ea5b8',   # 델피
@@ -145,6 +92,9 @@ CHARACTER_COLORS = {
     20: '#5f83e6',  # 미녕이
     24: '#d3dff2',  # 부쿠키
 }
+
+# 카드 일러스트 슬리브 그림(static/common/sleeves/char-<id>.webp)이 있는 캐릭터. scripts/build_character_sleeves.py로 만든다.
+ART_SLEEVE_CHARACTERS = frozenset(CHARACTER_COLORS)
 
 
 def _rgb(color):
@@ -172,7 +122,7 @@ def character_color(character_id, database_color=''):
     return CHARACTER_COLORS.get(int(character_id)) or readable_color(database_color)
 
 
-def _color_sleeve(key, name, color):
+def _color_sleeve(key, color):
     """단색 뒷면: 천 짜임 무늬와 위쪽 빛으로 질감을 주고, 밝은 테두리로 어두운 배경과 떼어 놓는다.
 
     길이는 em이라 카드 크기(글자 크기가 카드 폭을 따른다)에 맞춰 무늬도 함께 커지고 작아진다.
@@ -180,7 +130,7 @@ def _color_sleeve(key, name, color):
     bright = sum(weight * value for weight, value in zip((.299, .587, .114), _rgb(color))) > 165
     return {
         'key': key,
-        'name': name,
+        'name': '',
         'background': (
             'radial-gradient(120% 80% at 28% 6%, rgba(255, 255, 255, .34), transparent 58%), '
             'repeating-linear-gradient(45deg, rgba(255, 255, 255, .1) 0 .16em, transparent .16em .52em), '
@@ -189,6 +139,19 @@ def _color_sleeve(key, name, color):
         ),
         'border': _mix(color, '#ffffff', .62),
         'ink': 'rgba(24, 26, 38, .55)' if bright else 'rgba(255, 255, 255, .72)',
+    }
+
+
+def _art_sleeve(key, character_id):
+    """그 캐릭터의 카드 일러스트로 만든 뒷면. 그림이 뜨기 전에는 어두운 테마색이 보인다."""
+    color = CHARACTER_COLORS[character_id]
+    image = static(f'common/sleeves/char-{character_id}.webp')
+    return {
+        'key': key,
+        'name': '',
+        'background': f'url("{image}") center / cover no-repeat {_mix(color, "#000000", .72)}',
+        'border': _mix(color, '#e8c680', .38),
+        'ink': '',
     }
 
 
@@ -211,34 +174,23 @@ def panel_for(key):
 
 def sleeve_for(key, color=''):
     """슬리브 key → 화면 값. ``color``는 목록에 없는 캐릭터의 색(대전 문서에 남겨 둔 값)."""
-    match = COLOR_SLEEVE.match(str(key or ''))
-    if match:
+    key = str(key or '')
+    if match := COLOR_SLEEVE.match(key):
         character_id = int(match.group(1))
         if character_id in CHARACTER_COLORS or color:
-            return _color_sleeve(key, '', character_color(character_id, color))
-        return _fixed_sleeve(DEFAULT_SLEEVE)
+            return _color_sleeve(key, character_color(character_id, color))
+    elif match := ART_SLEEVE.match(key):
+        if int(match.group(1)) in ART_SLEEVE_CHARACTERS:
+            return _art_sleeve(key, int(match.group(1)))
     return _fixed_sleeve(key)
 
 
-def sleeve_choices(name_of=lambda character: character.name):
-    """고를 수 있는 슬리브 전부. ``name_of``: 캐릭터 이름을 화면 언어로 옮기는 함수."""
-    from card.models import Character
-
-    rows = [_fixed_sleeve(DEFAULT_SLEEVE), _fixed_sleeve(LUMEN_SLEEVE)]
-    for character in Character.objects.prefetch_related('translations').order_by('id'):
-        rows.append(_color_sleeve(
-            f'color-{character.pk}', name_of(character), character_color(character.pk, character.color),
-        ))
-    return rows
+def color_sleeve_key(character_id):
+    return f'color-{character_id}'
 
 
-def sleeve_exists(key):
-    from card.models import Character
-
-    if key in (DEFAULT_SLEEVE, LUMEN_SLEEVE):
-        return True
-    match = COLOR_SLEEVE.match(str(key or ''))
-    return bool(match) and Character.objects.filter(pk=int(match.group(1))).exists()
+def art_sleeve_key(character_id):
+    return f'art-{character_id}'
 
 
 def user_data(user):
@@ -257,11 +209,17 @@ def player_card(user):
     """
     if user is None or not getattr(user, 'is_authenticated', False):
         return None
+    from .achievements import unlocked_cosmetics
+
     data = user_data(user)
+    sleeve = (data.sleeve if data else '') or DEFAULT_SLEEVE
+    # 슬리브가 모두 열려 있던 첫 버전에서 고른 것은, 지금 조건을 이룰 때까지 쓰지 않는다.
+    if sleeve not in FREE_SLEEVES and sleeve not in unlocked_cosmetics(user)[1]:
+        sleeve = DEFAULT_SLEEVE
     card = {
         'name': user.get_username(),
         'panel': panel_for(data.panel if data else '').key,
-        'sleeve': (data.sleeve if data else '') or DEFAULT_SLEEVE,
+        'sleeve': sleeve,
     }
     match = COLOR_SLEEVE.match(card['sleeve'])
     if match and int(match.group(1)) not in CHARACTER_COLORS:

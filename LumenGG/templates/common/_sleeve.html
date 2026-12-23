@@ -1,0 +1,1 @@
+<span class="v2-sleeve {% if sleeve.background %}is-custom{% endif %}" {% if sleeve.background %}style='background: {{ sleeve.background }}; border-color: {{ sleeve.border }}; --sleeve-ink: {{ sleeve.ink|default:"transparent" }}'{% endif %}>{% if sleeve.ink or not sleeve.background %}<i>L</i>{% endif %}</span>

@@ -1,16 +1,18 @@
 """대전 화면의 프로필 패널과 카드 슬리브(player_profiles)."""
 
 import json
+import uuid
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase
+from django.urls import reverse
 
 from common.models import UserData
 
 from . import test_automatic_engine as engine_tests
 from . import test_play_records as records
 from . import test_play_rooms as rooms
-from .models import LumenSimulatorSession
+from .models import LumenSimulatorSession, SimulatorGameRecord
 from .play_practice import KEPT_DOCUMENT_KEYS
 from .simulator_services import serialize_simulator_session
 
@@ -50,6 +52,25 @@ class PlayerProfileTests(TestCase):
         payload = json.dumps(serialize_simulator_session(session, 'p1', session.player1_token)['player_profiles'])
         self.assertNotIn(str(self.guest.email or 'no-email'), payload)
         self.assertNotIn('"id"', payload)
+
+    def test_unlocks_can_be_read_with_the_seat_token(self):
+        """앱의 대전 화면(WebView)은 로그인이 없다. 자리 토큰으로 그 자리 계정의 해금만 본다."""
+        session = self.start()
+        SimulatorGameRecord.objects.create(
+            token=str(uuid.uuid4()), player1_user=self.user, player2_controller='ai', winner='p1', status='finished',
+        )
+
+        def ask(seat, token, **extra):
+            body = {'game': session.view_token, 'seat': seat, 'seat_token': token, **extra}
+            return Client().post(reverse('common:unlocks'), json.dumps(body), content_type='application/json').json()
+
+        mine = [item['key'] for item in ask('p1', session.player1_token)['unlocks']]
+        self.assertIn('first_battle', mine)
+        self.assertNotIn('first_battle', [item['key'] for item in ask('p2', session.player2_token)['unlocks']])
+        self.assertEqual(ask('p1', session.player2_token)['unlocks'], [])
+        self.assertEqual(ask('p1', 'wrong')['unlocks'], [])
+        ask('p1', session.player1_token, seen=mine)
+        self.assertEqual(ask('p1', session.player1_token)['unlocks'], [])
 
     def test_old_sessions_and_guests_have_no_profile(self):
         session = self.start(seat_users={})

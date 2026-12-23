@@ -38,11 +38,13 @@ class UserData(models.Model):
 
 
 class UserAchievement(models.Model):
-    """이룬 업적. 정의는 common.achievements.ACHIEVEMENTS에 있다."""
+    """이룬 업적(캐릭터 숙련·미션 포함). 정의는 common.achievements에 있다."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='achievements')
     key = models.CharField(max_length=40)
     earned_at = models.DateTimeField(auto_now_add=True)
+    # 해금 알림(common.unlocks)을 본 시각. 비어 있으면 다음에 접속했을 때 화면에 알린다.
+    seen_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-earned_at']

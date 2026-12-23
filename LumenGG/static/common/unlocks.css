@@ -1,0 +1,112 @@
+/* 해금 알림(unlocks.js). 사이트와 대전 화면이 함께 쓰므로 다른 스타일시트의 변수에 기대지 않는다. */
+.lumen-unlocks {
+    position: fixed;
+    z-index: 2000;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    display: grid;
+    width: min(360px, calc(100vw - 32px));
+    max-height: min(560px, calc(100dvh - 32px));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid #e0b45b;
+    border-radius: 12px;
+    color: #f4f1ea;
+    background: #1b1b1b;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, .55);
+    font-size: 15px;
+    line-height: 1.4;
+    animation: lumen-unlocks-in .35s ease-out;
+}
+
+@keyframes lumen-unlocks-in {
+    from { opacity: 0; transform: translateY(24px); }
+}
+
+.lumen-unlocks-title {
+    color: #e0b45b;
+    font-size: 16px;
+    font-weight: 900;
+}
+
+.lumen-unlocks-list {
+    display: grid;
+    overflow-y: auto;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lumen-unlocks-list li {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+}
+
+.lumen-unlocks-list li > div {
+    display: grid;
+}
+
+.lumen-unlocks-list small,
+.lumen-unlocks-list li > div > span {
+    color: #b8b0a4;
+    font-size: 12px;
+}
+
+.lumen-unlock-panel {
+    display: block;
+    height: 48px;
+    border-radius: 8px;
+}
+
+.lumen-unlock-sleeve {
+    position: relative;
+    display: grid;
+    width: 48px;
+    aspect-ratio: 784 / 1064;
+    justify-self: center;
+    place-items: center;
+    border: 1px solid;
+    border-radius: 4px;
+    font-size: 5.8px;
+}
+
+.lumen-unlock-sleeve i {
+    font-size: 2.6em;
+    font-weight: 900;
+}
+
+.lumen-unlocks-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.lumen-unlocks-actions a,
+.lumen-unlocks-actions button {
+    min-height: 40px;
+    padding: 9px 16px;
+    border: 1px solid #4a4a4a;
+    border-radius: 8px;
+    color: #f4f1ea;
+    background: #2b2b2b;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 700;
+    line-height: 20px;
+    text-decoration: none;
+}
+
+.lumen-unlocks-actions a {
+    border-color: #e0b45b;
+    color: #1c1608;
+    background: #e0b45b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lumen-unlocks { animation: none; }
+}

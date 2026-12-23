@@ -1,0 +1,115 @@
+"""앱의 마이페이지: 업적, 꾸미기, 대회 기록, 해금 알림. 규칙은 웹 마이페이지와 같은 코드(common)를 쓴다.
+
+패널·슬리브의 모양은 CSS 배경 값이다. 앱은 작은 WebView로 그대로 칠한다(mobile/src/profile-swatches.ts).
+"""
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.decorators import api_view
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+
+from card.models import Character
+from common import customization, unlocks
+from common.achievements import achievement_groups, evaluate
+from common.cosmetics import NEUTRAL_CHARACTER_ID
+from common.language import normalize_language, translated_character_field, ui_text
+from tournament.history import attach_result, hosted_tournaments, joined_tournaments
+
+# 앱 화면에 보일 최근 대회 수. 전체는 웹 마이페이지에서 본다.
+TOURNAMENT_LIMIT = 30
+
+
+def _language(request):
+    return normalize_language(request.query_params.get('language') or 'ko')
+
+
+def _result_text(row, language):
+    if row['rank']:
+        return {'en': f'#{row["rank"]}', 'ja': f'{row["rank"]}位'}.get(language, f'{row["rank"]}위')
+    return ui_text(row['result'], language)
+
+
+def _joined(row, user, language):
+    attach_result(row, user)
+    entry = row['entry']
+    return {
+        # 통계 기록(statistic)은 앱에 상세 화면이 없어 주소로 연다.
+        'tournament_id': entry.tournament_id if row['kind'] == 'tournament' else None,
+        'url': '' if row['kind'] == 'tournament' else reverse('stat:detail', args=[entry.cs_id]),
+        'name': row['name'],
+        'date': row['date'].isoformat(),
+        'result': _result_text(row, language),
+        'record': row['record'],
+        'decks': [
+            {'name': deck.name, 'character': translated_character_field(deck.character, language, 'name')}
+            for deck in row['decks']
+        ],
+    }
+
+
+def _view(user, language):
+    evaluate(user)
+    selected = customization.selection(user)
+    character = selected['character']
+    joined = joined_tournaments(user, user)
+    hosted = hosted_tournaments(user, user)
+    return {
+        'username': user.get_username(),
+        'selected': {
+            'panel': selected['panel'], 'sleeve': selected['sleeve'], 'character_id': character.pk if character else None,
+        },
+        **customization.options(user, language),
+        'characters': [
+            {
+                'id': item.pk,
+                'name': translated_character_field(item, language, 'name'),
+                'icon': item.icon_img or item.sd_img or '',
+            }
+            for item in Character.objects.exclude(pk=NEUTRAL_CHARACTER_ID).prefetch_related('translations').order_by('id')
+        ],
+        'achievement_groups': [
+            {**group, 'rows': [
+                {**row, 'earned_at': timezone.localtime(row['earned_at']).date().isoformat() if row['earned_at'] else None}
+                for row in group['rows']
+            ]}
+            for group in achievement_groups(user, language, progress=True)
+        ],
+        'tournaments': {
+            'joined_count': len(joined),
+            'joined': [_joined(row, user, language) for row in joined[:TOURNAMENT_LIMIT]],
+            'hosted_count': hosted.count(),
+            'hosted': [
+                {
+                    'tournament_id': item.pk, 'name': item.name, 'date': item.event_date.date().isoformat(),
+                    'status': ui_text(item.get_status_display(), language), 'participants': item.entry_count,
+                }
+                for item in hosted[:TOURNAMENT_LIMIT]
+            ],
+        },
+    }
+
+
+@api_view(['GET', 'POST'])
+def profile(request):
+    """GET 마이페이지, POST ``{panel, sleeve, character_id}`` 저장. 둘 다 저장된 뒤의 전체 상태를 돌려준다."""
+    language = _language(request)
+    if request.method == 'POST':
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            customization.save(
+                request.user, panel=body.get('panel'), sleeve=body.get('sleeve'), character_id=body.get('character_id'),
+            )
+        except customization.CustomizationError as exc:
+            raise ValidationError([ui_text(str(exc), language)])
+        request.user.refresh_from_db()
+    return Response(_view(request.user, language))
+
+
+@api_view(['GET', 'POST'])
+def unlock_notices(request):
+    """GET 아직 알리지 않은 해금, POST ``{seen: [key]}`` 본 것으로 적기."""
+    if request.method == 'POST':
+        body = request.data if isinstance(request.data, dict) else {}
+        return Response({'marked': unlocks.mark_seen(request.user, body.get('seen'))})
+    language = _language(request)
+    return Response({'unlocks': unlocks.pending(request.user, language), 'labels': unlocks.labels(language)})

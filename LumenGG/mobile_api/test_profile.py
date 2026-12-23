@@ -1,0 +1,84 @@
+"""앱 마이페이지 API: 웹과 같은 규칙으로 꾸미기를 저장하고 해금을 알린다."""
+from django.contrib.auth.models import User
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from battlelog.models import SimulatorGameRecord
+from card.models import Character
+from common.models import UserAchievement, UserData
+from deck.models import Deck
+from tournament.models import Tournament, TournamentParticipant
+
+API = '/api/mobile/v1'
+
+
+class MobileProfileTests(TestCase):
+    def setUp(self):
+        self.user, self.other = [User.objects.create_user(name) for name in ('owner', 'other')]
+        self.character = Character.objects.create(id=9001, name='둘째', description='', color='#336699', datas={})
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def win(self, count):
+        for number in range(count):
+            SimulatorGameRecord.objects.create(
+                token=f'game-{number}', player1_user=self.user, player1_character={'id': self.character.id},
+                player2_controller='ai', winner='p1', status='finished',
+            )
+
+    def test_login_is_required(self):
+        for path in ('profile', 'unlocks'):
+            self.assertEqual(APIClient().get(f'{API}/{path}').status_code, 401)
+
+    def test_profile_shows_choices_progress_and_tournaments(self):
+        self.win(2)
+        Deck.objects.create(name='덱', author=self.user, character=self.character)
+        tournament = Tournament.objects.create(name='나간 대회', organizer=self.other)
+        TournamentParticipant.objects.create(tournament=tournament, user=self.user)
+        Tournament.objects.create(name='연 대회', organizer=self.user)
+        data = self.client.get(f'{API}/profile').json()
+        self.assertEqual(data['selected'], {'panel': 'default', 'sleeve': 'default', 'character_id': None})
+        # 열린 것만 고를 수 있고, 나머지는 업적의 보상으로만 보인다.
+        self.assertEqual([row['key'] for row in data['panels']], ['default', 'blueprint', 'arena'])
+        self.assertEqual([row['key'] for row in data['sleeves']], ['default', 'lumen'])
+        self.assertEqual([group['key'] for group in data['achievement_groups']], ['general', 'win'])
+        rows = {row['key']: row for group in data['achievement_groups'] for row in group['rows']}
+        self.assertEqual(rows['tournament_win']['reward']['key'], 'champion')
+        self.assertRegex(rows['first_deck']['earned_at'], r'^\d{4}-\d\d-\d\d$')
+        sleeve = rows[f'win-{self.character.id}']
+        self.assertEqual((sleeve['earned'], sleeve['value'], sleeve['goal']), (False, 2, 5))
+        self.assertEqual(sleeve['reward']['key'], f'color-{self.character.id}')
+        self.assertEqual(data['tournaments']['joined'][0]['tournament_id'], tournament.id)
+        self.assertEqual(data['tournaments']['joined'][0]['result'], '참가 접수')
+        self.assertEqual(data['tournaments']['hosted'][0]['name'], '연 대회')
+        self.assertIn(self.character.id, [row['id'] for row in data['characters']])
+
+    def test_save_and_locked_choices(self):
+        locked = self.client.post(
+            f'{API}/profile', {'panel': 'default', 'sleeve': f'color-{self.character.id}', 'character_id': None}, format='json',
+        )
+        self.assertEqual((locked.status_code, locked.json()), (400, ['아직 열리지 않은 슬리브입니다.']))
+        self.win(5)
+        self.client.get(f'{API}/profile')
+        saved = self.client.post(
+            f'{API}/profile',
+            {'panel': 'arena', 'sleeve': f'color-{self.character.id}', 'character_id': self.character.id}, format='json',
+        )
+        self.assertEqual(saved.status_code, 200, saved.content)
+        self.assertEqual(
+            saved.json()['selected'],
+            {'panel': 'arena', 'sleeve': f'color-{self.character.id}', 'character_id': self.character.id},
+        )
+        self.assertEqual(UserData.objects.get(user=self.user).panel, 'arena')
+
+    def test_bad_bodies(self):
+        for body in ({}, {'panel': ['x'], 'sleeve': {}}, {'panel': 'default', 'sleeve': 'default', 'character_id': 'x'}):
+            self.assertEqual(self.client.post(f'{API}/profile', body, format='json').status_code, 400, body)
+
+    def test_unlocks_are_shared_with_the_site(self):
+        self.win(5)
+        keys = [item['key'] for item in self.client.get(f'{API}/unlocks?language=en').json()['unlocks']]
+        self.assertEqual(keys, ['first_battle', f'win-{self.character.id}'])
+        self.assertEqual(self.client.post(f'{API}/unlocks', {'seen': keys}, format='json').json(), {'marked': 2})
+        self.assertEqual(self.client.get(f'{API}/unlocks').json()['unlocks'], [])
+        self.assertFalse(UserAchievement.objects.filter(seen_at__isnull=True).exists())

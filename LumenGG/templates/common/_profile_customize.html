@@ -15,13 +15,13 @@
 
     <section class="v2-section v2-panel v2-customize-box">
         <h2 class="v2-section-title">{% tr "프로필 패널" %}</h2>
-        <p class="v2-profile-note">{% tr "마이페이지와 시뮬레이터의 내 체력 패널에 보입니다. 잠긴 패널은 업적을 이루면 열립니다." %}</p>
+        <p class="v2-profile-note">{% tr "마이페이지와 시뮬레이터의 내 체력 패널에 보입니다." %} {% tr "업적을 이루면 더 열립니다." %} <a href="{{ profile_url }}?tab=achievements">{% tr "업적 보기" %}</a></p>
         <div class="v2-panel-options">
-            {% for row in panels %}
-            <label class="v2-panel-option {% if not row.unlocked %}is-locked{% endif %}">
-                <input type="radio" name="panel" value="{{ row.panel.key }}" data-background="{{ row.panel.background }}" data-accent="{{ row.panel.accent }}" {% if row.panel.key == panel.key %}checked{% endif %} {% if not row.unlocked %}disabled{% endif %}>
-                <span class="v2-panel-swatch" {% if row.panel.background %}style="background: {{ row.panel.background }}"{% endif %}><span>{{ row.panel.name|ui:current_language }}</span></span>
-                <small>{% if row.unlocked %}{% tr "사용 가능" %}{% else %}🔒 {{ row.achievement.description|ui:current_language }}{% endif %}</small>
+            {% for item in panels %}
+            <label class="v2-panel-option">
+                <input type="radio" name="panel" value="{{ item.key }}" data-background="{{ item.background }}" data-accent="{{ item.accent }}" {% if item.key == selected.panel %}checked{% endif %}>
+                <span class="v2-panel-swatch" {% if item.background %}style="background: {{ item.background }}"{% endif %}></span>
+                <small>{{ item.name }}</small>
             </label>
             {% endfor %}
         </div>
@@ -29,13 +29,13 @@
 
     <section class="v2-section v2-panel v2-customize-box">
         <h2 class="v2-section-title">{% tr "카드 슬리브" %}</h2>
-        <p class="v2-profile-note">{% tr "시뮬레이터에서 내 카드의 뒷면으로 보입니다. 상대에게도 보입니다." %}</p>
+        <p class="v2-profile-note">{% tr "시뮬레이터에서 내 카드의 뒷면으로 보입니다. 상대에게도 보입니다." %} {% tr "업적을 이루면 더 열립니다." %} <a href="{{ profile_url }}?tab=achievements">{% tr "업적 보기" %}</a></p>
         <div class="v2-sleeve-options">
             {% for sleeve in sleeves %}
             <label class="v2-sleeve-option">
-                <input type="radio" name="sleeve" value="{{ sleeve.key }}" {% if sleeve.key == selected_sleeve %}checked{% endif %}>
-                <span class="v2-sleeve {% if sleeve.background %}is-custom{% endif %}" {% if sleeve.background %}style='background: {{ sleeve.background }}; border-color: {{ sleeve.border }}; --sleeve-ink: {{ sleeve.ink|default:"transparent" }}'{% endif %}>{% if sleeve.ink or not sleeve.background %}<i>L</i>{% endif %}</span>
-                <small>{{ sleeve.name|ui:current_language }}</small>
+                <input type="radio" name="sleeve" value="{{ sleeve.key }}" {% if sleeve.key == selected.sleeve %}checked{% endif %}>
+                {% include "common/_sleeve.html" %}
+                <small>{{ sleeve.name }}</small>
             </label>
             {% endfor %}
         </div>

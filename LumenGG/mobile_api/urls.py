@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from . import views
-from . import decks, party, simulator, tournament_ops, tournaments
+from . import decks, party, profile, simulator, tournament_ops, tournaments
 from deck import api as deck_api
 
 app_name = 'mobile_api'
@@ -62,6 +62,8 @@ urlpatterns = [
     path('auth/signup', views.signup),
     path('auth/logout', views.logout),
     path('auth/account', views.account),
+    path('profile', profile.profile),
+    path('unlocks', profile.unlock_notices),
     path('catalog/manifest', views.manifest, name='manifest'),
     path('catalog/files/<str:version>', views.catalog_file),
     path('catalog/images/<str:filename>', views.catalog_image),

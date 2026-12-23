@@ -1,13 +1,13 @@
 # 마이페이지: 덱·대회·업적·꾸미기
 
-`/common/profile/`(본인), `/common/profile/<id>`(다른 사람). 화면은 `common/profile_views.py`, 템플릿은 `templates/common/userpage_v2.html`과 `_profile_*.html`이다.
+`/common/profile/`(본인), `/common/profile/<id>`(다른 사람). 화면은 `common/profile_views.py`, 꾸미기 선택지와 저장은 `common/customization.py`(앱과 함께 쓴다), 템플릿은 `templates/common/userpage_v2.html`과 `_profile_*.html`이다.
 
 | 탭 | 내용 | 다른 사람에게 |
 |---|---|---|
 | 덱 | 12개씩 페이지. 이름·태그 검색, 캐릭터·공개 범위 필터, 최신·오래된·이름·추천순 | 공개 덱만 |
 | 대회 | 참가 기록과 주최 기록(`tournament/history.py`) | 공개 대회만. 일부 공개 대회는 주최자·참가자·운영진에게만 |
-| 업적 | 달성 여부와 진행도 | 달성 여부만 |
-| 꾸미기 | 선호 캐릭터, 프로필 패널, 카드 슬리브 | 없음 |
+| 업적 | 달성 여부와 진행도, 달성 보상. 열지 못한 패널·슬리브는 여기서만 보인다 | 달성 여부만 |
+| 꾸미기 | 선호 캐릭터, 프로필 패널, 카드 슬리브. **열린 것만** 보인다 | 없음 |
 | 계정 | 계정 삭제 | 없음 |
 
 ## 대회 기록
@@ -22,30 +22,64 @@
 
 ## 업적
 
-정의는 `common/achievements.py`의 `ACHIEVEMENTS`, 달성 기록은 `UserAchievement(user, key)`이다.
+정의는 `common/achievements.py`, 달성 기록은 `UserAchievement(user, key, seen_at)`이다. 업적 하나가 꾸미기 하나를 연다.
 
-- 본인이 마이페이지를 열 때 아직 이루지 못한 것만 센다. 예전 덱·대전·대회도 포함된다. 한 번 이루면 거두지 않는다.
+| 종류 | key | 조건 | 열리는 것 |
+|---|---|---|---|
+| 일반(`ACHIEVEMENTS`) | `first_deck` 등 | 업적마다 다름 | 프로필 패널 |
+| 캐릭터 숙련 | `win-<캐릭터 id>` | 그 캐릭터로 `CHARACTER_WINS`(5)번 이기기. 상대는 AI든 사람이든 센다 | 단색 슬리브 `color-<캐릭터 id>`. 새 캐릭터는 저절로 생긴다 |
+| 캐릭터 미션(`CHARACTER_MISSIONS`) | `mission-<캐릭터 id>` | 캐릭터마다 다름 | 카드 일러스트 슬리브 `art-<캐릭터 id>` |
+
+- 아직 이루지 못한 것만 다시 센다(`evaluate`). 예전 덱·대전·대회도 포함된다. 한 번 이루면 거두지 않는다.
 - 대전은 전적(`SimulatorGameRecord`)이 "끝남"인 것만 센다. 한 계정이 양쪽에 앉은 대전은 빼고, 대인전 승리는 상대도 로그인한 대전만 센다.
+- `limited` 업적은 이미 끝난 행사처럼 새로 이룰 수 없는 것이다. 이룬 사람에게만 업적과 패널이 보인다.
+  `new_lcdcs_1`은 NEW LCDCS 1회(대회 번호 31)에서 경기를 치른 참가자에게 준다. 경기 없이 기권한 사람은 빠진다.
 - 우승은 사람이 4명 이상 참가한 대회만 센다(`CHAMPION_MINIMUM_PLAYERS`).
 
 **업적 추가**: `ACHIEVEMENTS`에 한 줄을 넣고, 새 통계가 필요하면 `PlayerStats`에 속성을 더한다. 열릴 패널은 `cosmetics.PANELS`에서 `achievement`로 잇는다
 (업적 하나에 패널 하나. 테스트가 확인한다). 이름·설명 번역은 `common/language.py`에 넣는다. key는 DB에 남으므로 바꾸지 않는다.
+
+**캐릭터 미션 추가**: `CHARACTER_MISSIONS`에 `캐릭터 id: CharacterMission(이름, 설명, count, goal)`을 넣는다. `count(stats, 캐릭터 id)`는 지금까지 센 수를 돌려준다
+(`stats`는 `PlayerStats`. 예: `lambda stats, pk: stats.character_wins.get(pk, 0)`). 미션을 넣으면 웹·앱의 업적 화면, 해금 알림, 꾸미기에 함께 나타나고 앱은 고치지 않아도 된다.
+미션이 없는 캐릭터의 일러스트 슬리브는 어디에도 나오지 않는다. 지금은 비어 있다. 전적에는 캐릭터·상대 종류·승패·이유·턴 수만 있으므로, 게임 안의 행동을 세는 미션은 기록부터 더해야 한다.
+
+## 해금 알림
+
+`common/unlocks.py`. 아직 알리지 않은 업적(`seen_at`이 빈 줄)을 화면에 한 번 띄운다. 물을 때마다 업적을 다시 세므로 접속하지 않은 사이에 열린 것도 다음 접속에서 나온다.
+
+| 화면 | 언제 묻는가 |
+|---|---|
+| 사이트(`base_v2.html`) | 화면을 열 때(15초에 한 번까지). `static/common/unlocks.js` |
+| 대전(`play.html`) | 내가 앉은 게임이 끝난 뒤. 클라이언트 `play/src/unlocks.ts`가 같은 스크립트를 부른다. 앱 WebView는 로그인이 없어 자리 토큰으로 계정을 찾는다 |
+| 앱 | 로그인·실행·복귀, 화면 이동(1분에 한 번까지), 대전에서 나올 때. `mobile/src/unlock-notice.tsx` |
+
+웹은 4초 보이거나 닫으면, 앱은 닫으면 "봤음"을 보낸다. 어느 기기에서든 한 번 보면 다시 나오지 않는다.
+주소는 `POST /common/unlocks/`(`{seen: [key]}`면 봤음), 앱은 `GET·POST /api/mobile/v1/unlocks`이다.
+
+## 앱
+
+`mobile/app/profile.tsx`(설정·유틸리티의 "마이페이지"): 꾸미기, 업적, 대회 기록. API는 `GET·POST /api/mobile/v1/profile`(`mobile_api/profile.py`).
+패널·슬리브의 모양은 CSS라 React Native로 그릴 수 없어 꾸미기와 업적을 작은 WebView(`mobile/src/profile-swatches.ts`)에 그린다. 업적 묶음의 제목과 설명도 서버가 보내므로 새 패널·업적·미션이 생겨도 앱을 고치지 않아도 된다.
 
 ## 패널과 슬리브
 
 모양은 `common/cosmetics.py`에 CSS 배경 값으로만 적는다. 마이페이지와 대전 클라이언트가 같은 값을 받아 칠하므로 **클라이언트를 다시 빌드하지 않고** 더할 수 있다.
 계정에는 key만 저장한다(`UserData.panel`, `UserData.sleeve`).
 
+- 프로필 패널 이미지는 `static/common/panels/*.webp`에 둔다(`scripts/build_profile_panels.py`로 생성·최적화).
+- 한정 대회 패널(`new_lcdcs_1`)은 대문 배경(`new_lcdcs_1_bg.webp`) 위에 대회 로고와 회차(`NO. 01 EDITION`) 배지를 합친 투명 마크(`new_lcdcs_1_mark.webp`)를 겹쳐 배너와 견본 어디서도 잘리지 않게 표시한다. 로고 원본 마스크는 `scripts/assets/lcdcs_logo_mask.png`에 있다.
+
 | 슬리브 | 설명 |
 |---|---|
-| `default` | 원래 뒷면(빗금과 L). 화면이 그린다 |
-| `lumen` | `static/common/sleeves/lumen.webp` |
-| `color-<캐릭터 id>` | 캐릭터 테마색 단색. 색은 `CHARACTER_COLORS`, 목록에 없는 새 캐릭터는 DB `color`를 다듬어 쓴다 |
+| `default` | 원래 뒷면(빗금과 L). 화면이 그린다. 누구나 쓴다 |
+| `lumen` | `static/common/sleeves/lumen.webp`. 누구나 쓴다 |
+| `color-<캐릭터 id>` | 캐릭터 색 단색 천 짜임. 캐릭터 숙련(5승)으로 열린다. 색은 `CHARACTER_COLORS`, 목록에 없는 새 캐릭터는 DB `color`를 다듬어 쓴다 |
+| `art-<캐릭터 id>` | 카드 일러스트(`static/common/sleeves/char-<id>.webp`, `scripts/build_character_sleeves.py`로 생성). 캐릭터 미션으로 열린다. 그림이 있는 캐릭터는 `ART_SLEEVE_CHARACTERS` |
 
 단색 뒷면은 어두운 배틀 필드와 섞이지 않게 천 짜임 무늬, 위쪽 빛, 밝은 테두리를 넣고 너무 어두운 색은 밝힌다(`readable_color`).
 
 ## 시뮬레이터
 
 대전을 만들 때 자리 계정의 key를 문서에 남긴다(`document.player_cards`). 그래서 **대전 도중에 바꿔도 다음 대전부터** 적용되고, 상태를 보낼 때마다 계정을 조회하지 않는다.
-화면에는 `player_profiles`로 보낸다(`docs/PLAY_PROTOCOL.md`). 패널은 초상·덱 준비 화면의 상대 칸·방 대기실에, 슬리브는 그 사람의 뒷면 카드에 쓴다.
+열려 있지 않은 슬리브가 저장돼 있으면 기본 슬리브로 둔다. 화면에는 `player_profiles`로 보낸다(`docs/PLAY_PROTOCOL.md`). 패널은 초상·덱 준비 화면의 상대 칸·방 대기실에, 슬리브는 그 사람의 뒷면 카드에 쓴다.
 비로그인 플레이어와 AI는 기본 모양이다.

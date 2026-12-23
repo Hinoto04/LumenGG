@@ -1,24 +1,27 @@
 {% load language_tags %}
+{% for group in achievement_groups %}
 <section class="v2-section">
     <div class="v2-section-title-row">
-        <h2 class="v2-section-title">{% tr "업적" %}</h2>
-        <span class="v2-chip">{{ earned_count }} / {{ achievement_total }}</span>
+        <h2 class="v2-section-title">{{ group.title }}</h2>
+        {% if forloop.first %}<span class="v2-chip">{{ achievement_earned }} / {{ achievement_total }}</span>{% endif %}
     </div>
-    {% if own %}<p class="v2-profile-note">{% tr "업적을 이루면 프로필 패널이 열립니다. 마이페이지를 열 때마다 확인합니다." %}</p>{% endif %}
-    <div class="v2-achievement-grid">
-        {% for row in achievements %}
+    <p class="v2-profile-note">{{ group.note }}</p>
+    <div class="v2-achievement-grid is-{{ group.key }}">
+        {% for row in group.rows %}
         <article class="v2-panel v2-achievement {% if row.earned %}is-earned{% endif %}">
-            {% if row.panel %}
-            <div class="v2-panel-swatch" style="background: {{ row.panel.background }}"><span>{{ row.panel.name|ui:current_language }}</span></div>
+            {% if row.reward.kind == "panel" %}
+            <div class="v2-panel-swatch" style="background: {{ row.reward.background }}"><span>{{ row.reward.name }}</span></div>
+            {% else %}
+            {% include "common/_sleeve.html" with sleeve=row.reward %}
             {% endif %}
             <div class="v2-achievement-body">
-                <h3>{{ row.item.name|ui:current_language }}</h3>
-                <p>{{ row.item.description|ui:current_language }}</p>
+                <h3>{{ row.name }}</h3>
+                <p>{{ row.description }}</p>
                 {% if row.earned %}
                 <span class="v2-achievement-state">{% tr "달성" %} · {{ row.earned_at|date:"Y-m-d" }}</span>
                 {% elif own %}
-                <div class="v2-achievement-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ row.item.goal }}" aria-valuenow="{{ row.value }}"><i style="width: {{ row.percent }}%"></i></div>
-                <span class="v2-achievement-state">{{ row.value }} / {{ row.item.goal }}</span>
+                <div class="v2-achievement-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ row.goal }}" aria-valuenow="{{ row.value }}"><i style="width: {{ row.percent }}%"></i></div>
+                <span class="v2-achievement-state">{{ row.value }} / {{ row.goal }}</span>
                 {% else %}
                 <span class="v2-achievement-state">{% tr "미달성" %}</span>
                 {% endif %}
@@ -27,3 +30,4 @@
         {% endfor %}
     </div>
 </section>
+{% endfor %}
