@@ -2,6 +2,7 @@ import { viewerName } from "../viewerName";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { PlayEnvelope, PrepActive, PrepCatalogCard, PreparationClock } from "../protocol";
+import { panelStyle, profileOf } from "../profile";
 import { perspective, usePlay } from "../store";
 import { playSound } from "../sound/sfx";
 import { plainMarkup } from "../markup";
@@ -224,6 +225,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
   const { me, opp } = perspective(envelope);
   const mine = envelope.role === "viewer" ? null : preparation.players[me];
   const rival = preparation.players[opp];
+  const rivalProfile = profileOf(envelope, opp);
   const flash = usePlay((s) => s.flash);
   const registered = mine?.registered;
   const [draft, setDraft] = useState<PrepActive | null>(mine?.active ?? null);
@@ -458,14 +460,21 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
           {envelope.match && <p className="prep-match">{matchScoreText(envelope.match, me)}</p>}
         </div>
         {rival.character?.name && (
-          <div className="prep-rival" style={{ "--char-color": rival.character.color } as CSSProperties}>
+          <div
+            className={`prep-rival ${rivalProfile?.panel.background ? "has-panel" : ""}`}
+            style={{ "--char-color": rival.character.color, ...panelStyle(rivalProfile?.panel) } as CSSProperties}
+          >
             {(rival.character.icon_img || rival.character.img) && (
               <img src={String(rival.character.icon_img || rival.character.img)} alt="" draggable={false} />
             )}
             <span>
-              <small className="muted">{envelope.controllers?.[opp] === "ai" ? t("상대 AI") : t("상대")}</small>
+              <small className="muted">
+                {envelope.controllers?.[opp] === "ai" ? t("상대 AI") : t("상대")}
+                {rivalProfile?.name && ` · ${rivalProfile.name}`}
+              </small>
               <b>{rival.character.name}</b>
             </span>
+            {rivalProfile?.icon && <img className="prep-rival-icon" src={rivalProfile.icon} alt="" draggable={false} />}
           </div>
         )}
         <div className="prep-status">

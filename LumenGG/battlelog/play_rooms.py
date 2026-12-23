@@ -104,6 +104,12 @@ def _deck_summary(deck, *, mine):
     return summary
 
 
+def _seat_profile(user):
+    from common.cosmetics import player_card, player_card_view
+
+    return player_card_view(player_card(user))
+
+
 def room_view(room, token):
     """요청한 플레이어 시점의 방 상태."""
     seat = _seat(room, token)
@@ -114,6 +120,7 @@ def room_view(room, token):
         return {
             'present': present,
             'name': getattr(room, f'{name}_name') if present else '',
+            'profile': _seat_profile(getattr(room, f'{name}_user')) if present else None,
             'deck': _deck_summary(getattr(room, f'{name}_deck'), mine=seat == name),
             'ready': bool(getattr(room, f'{name}_ready')) if present else False,
             'me': seat == name,
@@ -190,8 +197,10 @@ def _truthy(value):
 
 def get_room(code):
     room = (
-        SimulatorRoom.objects.select_related('host_deck__character', 'guest_deck__character', 'session')
-        .filter(code=str(code or '').upper()).first()
+        SimulatorRoom.objects.select_related(
+            'host_deck__character', 'guest_deck__character', 'session',
+            'host_user__data__character', 'guest_user__data__character',
+        ).filter(code=str(code or '').upper()).first()
     )
     if not room:
         raise RoomError('방을 찾을 수 없습니다. 코드를 확인해 주세요.')

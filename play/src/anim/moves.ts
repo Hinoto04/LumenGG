@@ -1,4 +1,6 @@
+import { sleeveClass } from "../profile";
 import type { Side, ZoneName } from "../protocol";
+import { usePlay } from "../store";
 
 /**
  * 카드 이동 연출. 이벤트 재생기(playback.ts)가 카드 이동 하나를 적용하기 직전에 queueMove로
@@ -85,9 +87,9 @@ function cloneCard(element: HTMLElement): HTMLElement {
   return copy;
 }
 
-function backCard(): HTMLElement {
+function backCard(owner: Side): HTMLElement {
   const back = document.createElement("div");
-  back.className = "card card-mini card-back";
+  back.className = `card card-mini card-back ${sleeveClass(usePlay.getState().envelope, owner)}`;
   const mark = document.createElement("span");
   mark.className = "card-back-mark";
   mark.textContent = "L";
@@ -147,7 +149,7 @@ function play(move: PlannedMove, speed: number) {
     (move.hidden && move.toZone !== "lumen" ? lastHiddenCard(area) : null);
   const zone = target ? null : area;
   if (!target && !zone) return;
-  const ghost = move.ghost ?? (target ? cloneCard(target) : move.hidden ? backCard() : null);
+  const ghost = move.ghost ?? (target ? cloneCard(target) : move.hidden ? backCard(move.toOwner) : null);
   if (!ghost || !ghost.animate) return;
 
   // 도착 사각형: 그려진 카드면 그 자리, 더미·뒷면 손패면 영역 가운데에 작은 카드 크기로.

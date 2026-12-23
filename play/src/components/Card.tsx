@@ -4,6 +4,7 @@ import type { BoardCard, CardRef, Side, VisibleCard, ZoneName } from "../protoco
 import { showCardInfo, usePlay } from "../store";
 import { cardImage, isImageLoaded, loadedFallbackImage, preloadImage, useCardView, type CardView, type ImageSize } from "../catalog";
 import { cardTypeClass } from "../labels";
+import { useSleeveClass } from "../profile";
 import { t } from "../i18n";
 import { StatChangeOverlay, type StatChanges } from "./StatChanges";
 
@@ -133,6 +134,7 @@ export function Card({
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
   const view = useCardView(card);
+  const sleeve = useSleeveClass(card.owner);
   const image = cardImage(view, IMAGE_SIZE[size]);
   const [failed, setFailed] = useState<string | null>(null);
   // 아직 받지 않은 이미지는 받는 동안 빈 칸으로 보이므로, 받을 때까지 받아 둔 다른 크기나 그린 면을 쓴다.
@@ -166,6 +168,7 @@ export function Card({
     "card",
     `card-${size}`,
     view ? cardTypeClass(view.type) : "card-back",
+    view ? "" : sleeve,
     showImage ? "has-image" : "",
     playable ? "is-playable" : "",
     selected ? "is-selected" : "",

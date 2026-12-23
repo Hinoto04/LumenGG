@@ -358,7 +358,7 @@ def _manual_state(state):
     return value
 
 
-KEPT_DOCUMENT_KEYS = ('practice', 'seat_users', 'preparation', 'match')
+KEPT_DOCUMENT_KEYS = ('practice', 'seat_users', 'player_cards', 'preparation', 'match')
 
 
 def start_practice_battle(session, seat, token, *, priority_player='p1'):

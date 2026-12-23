@@ -1,7 +1,8 @@
+import { panelStyle, profileOf } from "../profile";
 import { viewerName } from "../viewerName";
 import { AnimatePresence, animate as animateValue, motion, useAnimate } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
-import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type Side, type ZoneName } from "../protocol";
+import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type ProfilePanel, type Side, type ZoneName } from "../protocol";
 import { PHASE_LABELS, PHASE_ORDER, PILE_ZONES, SINGLE_ZONES, ZONE_LABELS } from "../labels";
 import { cardActions, indexActions, perspective, refKey, showCardInfo, usePlay, type ActionIndex } from "../store";
 import { useFx } from "../anim/fx";
@@ -219,16 +220,25 @@ function PassiveBadges({ player, manual }: { player: PlayerState; manual: boolea
   );
 }
 
+/** 초상에 적을 플레이어명. 훈련장은 한 사람이 양쪽을 움직이므로 적지 않는다. */
+function playerNameOf(envelope: PlayEnvelope, side: Side): string | undefined {
+  if (envelope.role === "viewer" && envelope.viewer_players) return viewerName(envelope, side);
+  return envelope.practice?.enabled ? undefined : profileOf(envelope, side)?.name || undefined;
+}
+
 function Portrait({
   player,
   side,
   active,
   playerName,
+  panel,
   onOpen,
 }: {
   player: PlayerState;
-  /** 관전 화면: 캐릭터 이름 앞에 플레이어명을 적는다 */
+  /** 캐릭터 이름 앞에 적는 플레이어명(로그인한 플레이어와 관전 화면) */
   playerName?: string;
+  /** 플레이어가 마이페이지에서 고른 프로필 패널. 초상 뒤에 깐다. */
+  panel?: ProfilePanel | null;
   side: Side;
   active: boolean;
   onOpen?: () => void;
@@ -251,9 +261,9 @@ function Portrait({
   return (
     <div
       ref={scope}
-      className={`portrait side-${side} ${active ? "is-active" : ""} ${onOpen ? "is-clickable" : ""}`}
+      className={`portrait side-${side} ${active ? "is-active" : ""} ${onOpen ? "is-clickable" : ""} ${panel?.background ? "has-panel" : ""}`}
       data-tutorial={`${side}.hp`}
-      style={{ "--char-color": color } as CSSProperties}
+      style={{ "--char-color": color, ...panelStyle(panel) } as CSSProperties}
       role={onOpen ? "button" : undefined}
       tabIndex={onOpen ? 0 : undefined}
       aria-label={onOpen ? t("HP·FP·패시브 조정") : undefined}
@@ -391,7 +401,8 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
           player={player}
           side={side}
           active={priority}
-          playerName={envelope.role === "viewer" && envelope.viewer_players ? viewerName(envelope, side) : undefined}
+          playerName={playerNameOf(envelope, side)}
+          panel={profileOf(envelope, side)?.panel}
           onOpen={isManual(envelope) ? () => usePlay.getState().setPlayerSheet(side) : undefined}
         />
         {!compact && <LumenStrip side={side} player={player} actions={actions} onAction={onAction} />}

@@ -23,6 +23,7 @@ const STUDIO = import.meta.env.DEV && new URLSearchParams(location.search).has("
 const FxStudio = import.meta.env.DEV ? lazy(() => import("./dev/studio/FxStudio").then((module) => ({ default: module.FxStudio }))) : () => null;
 import { connectLive, isPreparing, submitAction, useLive } from "./net/live";
 import { installDecisionSound } from "./sound/events";
+import { useSleeveVars } from "./profile";
 import { actionSeat, indexActions, perspective, usePlay } from "./store";
 import { t } from "./i18n";
 import { ensureFxPacks } from "./fx/loader";
@@ -47,6 +48,7 @@ export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" | 
 
   // 내가 골라야 할 선택이 오면 알림음을 낸다.
   useEffect(() => installDecisionSound(), []);
+  useSleeveVars(envelope);
   // 준비 화면에서 두 캐릭터가 정해지면 연출 묶음을 미리 받아 둔다(fx/loader.ts)
   useEffect(() => ensureFxPacks(envelope), [envelope]);
 

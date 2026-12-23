@@ -5,6 +5,8 @@ import { getJson, postJson, postLeaving } from "./net/http";
 import { startTicker } from "./net/ticker";
 import { LANGUAGE, plural, seconds as formatSeconds, t } from "./i18n";
 import { playSound } from "./sound/sfx";
+import { panelStyle } from "./profile";
+import type { PlayerProfile } from "./protocol";
 import { MATCH_FORMATS, matchFormatLabel, matchFormatsLabel, type MatchFormat } from "./matchFormat";
 
 /**
@@ -16,6 +18,8 @@ import { MATCH_FORMATS, matchFormatLabel, matchFormatsLabel, type MatchFormat } 
 interface SeatView {
   present: boolean;
   name: string;
+  /** 로그인한 플레이어가 꾸민 프로필(예전 서버는 보내지 않는다) */
+  profile?: PlayerProfile | null;
   deck: { character: string; id?: number; name?: string } | null;
   ready: boolean;
   me: boolean;
@@ -236,12 +240,19 @@ function useRoom(initial: StoredRoom | null) {
 }
 
 function SeatCard({ seat, label }: { seat: SeatView; label: string }) {
+  const panel = panelStyle(seat.profile?.panel);
   return (
-    <div className={`room-seat ${seat.me ? "is-me" : ""} ${seat.ready ? "is-ready" : ""}`}>
+    <div
+      className={`room-seat ${seat.me ? "is-me" : ""} ${seat.ready ? "is-ready" : ""} ${panel ? "has-panel" : ""}`}
+      style={panel}
+    >
       <span className="room-seat-label">{label}</span>
       {seat.present ? (
         <>
-          <b>{seat.name || t("플레이어")}</b>
+          <b className="room-seat-name">
+            {seat.profile?.icon && <img src={seat.profile.icon} alt="" draggable={false} />}
+            {seat.name || t("플레이어")}
+          </b>
           <span className="muted">
             {seat.deck ? (seat.me ? `${seat.deck.character} · ${seat.deck.name ?? ""}` : t("{character} 덱", { character: seat.deck.character })) : t("덱을 고르는 중")}
           </span>

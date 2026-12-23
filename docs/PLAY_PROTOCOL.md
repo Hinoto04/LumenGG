@@ -54,6 +54,7 @@ HTTP로는 `GET simulator/<view_token>/state/`, `POST simulator/<view_token>/com
 | `engine_status` | `{status, step, winner, reason}` |
 | `events` | HTTP 응답에만 포함. WebSocket은 `log_events`로 받는다 |
 | `viewer_players` | 관전자에게만: 자리별 `{name, controller, level}`. 화면은 사람을 플레이어명으로, AI를 "AI(난이도)"로 적는다. 자리에 앉은 플레이어에게는 `null` (`play_watch.viewer_players`) |
+| `player_profiles` | 자리별 꾸미기 `{name, icon, panel: {key, name, accent, background}, sleeve: {key, name, background, border, ink}}`. 모두에게 보낸다. 비로그인·AI 자리는 `null`, `background`가 비어 있으면 기본 모양이다. 대전을 만들 때의 값으로 고정된다. 방 대기실의 `seats.*.profile`도 같은 모양이다 (`docs/PROFILE.md`) |
 | `ai_client` | "어려움" AI의 레디를 이 화면이 계산할 때 받을 파일 `{version, runtime, engine, model, ruleset, setup}`. 맡기지 않는 대전과 관전자는 `null` (`docs/CLIENT_AI.md`) |
 
 ### 카드

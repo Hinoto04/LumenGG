@@ -316,6 +316,22 @@ button {
   min-width: 0;
 }
 
+/* 프로필 패널: 글자가 있는 왼쪽만 어둡게 눌러 이름·HP가 읽히게 한다 */
+.portrait.has-panel {
+  background:
+    linear-gradient(90deg, rgba(12, 12, 16, 0.74) 30%, rgba(12, 12, 16, 0.3)),
+    var(--panel-background);
+  border-color: color-mix(in srgb, var(--panel-accent) 60%, transparent);
+}
+
+.portrait.has-panel .portrait-name {
+  text-shadow: 0 0 0.35em rgba(0, 0, 0, 0.9);
+}
+
+.portrait.has-panel .portrait-name.is-player small {
+  color: rgba(255, 255, 255, 0.78);
+}
+
 /* 캐릭터 전신 일러스트를 오른쪽에 흐리게 깐다 */
 .portrait-body {
   position: absolute;
@@ -768,6 +784,31 @@ button {
     radial-gradient(circle at 50% 50%, rgba(91, 190, 176, 0.25), transparent 45%),
     repeating-linear-gradient(45deg, #2b2722 0 7%, #1f1c19 7% 14%);
   border-color: rgba(91, 190, 176, 0.35);
+}
+
+/* 플레이어가 고른 카드 슬리브(profile.ts). 이동 연출의 복제본도 클래스로 같은 색을 받는다. */
+.card-back.sleeve-p1 {
+  --sleeve-ink: var(--sleeve-p1-ink);
+  background: var(--sleeve-p1-back);
+  border-color: var(--sleeve-p1-border);
+}
+
+.card-back.sleeve-p2 {
+  --sleeve-ink: var(--sleeve-p2-ink);
+  background: var(--sleeve-p2-back);
+  border-color: var(--sleeve-p2-border);
+}
+
+.card-back.has-sleeve > .card-back-mark {
+  color: var(--sleeve-ink);
+}
+
+.card-back.has-sleeve > .card-back-mark::before {
+  content: "";
+  position: absolute;
+  inset: 7%;
+  border: 0.06em solid currentColor;
+  border-radius: 0.16em;
 }
 
 .card-back-mark {
@@ -2231,6 +2272,24 @@ button {
   background: color-mix(in srgb, var(--char-color) 16%, rgba(20, 20, 20, 0.9));
 }
 
+.prep-rival.has-panel {
+  background:
+    linear-gradient(90deg, rgba(12, 12, 16, 0.72), rgba(12, 12, 16, 0.42)),
+    var(--panel-background);
+  border-color: color-mix(in srgb, var(--panel-accent) 60%, transparent);
+}
+
+.prep-rival.has-panel .muted {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.prep-rival .prep-rival-icon {
+  width: 1.9em;
+  height: 1.9em;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: #1b1b1b;
+}
+
 .prep-rival img {
   width: 2.4em;
   height: 2.4em;
@@ -3136,6 +3195,13 @@ button.prep-tile-name {
     align-items: flex-start;
   }
 
+  /* 한 줄 초상은 오른쪽 끝에도 FP 글자가 있어 패널을 고르게 누른다 */
+  .portrait.has-panel {
+    background:
+      linear-gradient(90deg, rgba(12, 12, 16, 0.74), rgba(12, 12, 16, 0.58)),
+      var(--panel-background);
+  }
+
   .portrait-body {
     display: none;
   }
@@ -4031,6 +4097,29 @@ button.prep-tile-name {
   border-radius: var(--radius);
   background: var(--bg-1);
   border: 1px solid var(--line-solid);
+}
+
+.room-seat-name {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+}
+
+.room-seat-name img {
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.room-seat.has-panel {
+  background:
+    linear-gradient(90deg, rgba(12, 12, 16, 0.72), rgba(12, 12, 16, 0.4)),
+    var(--panel-background);
+}
+
+.room-seat.has-panel :is(.muted, .room-seat-label) {
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .room-seat.is-me {

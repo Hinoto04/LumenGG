@@ -354,6 +354,30 @@ def can_view_deck_for_simulator(user, deck):
     ).exists()
 
 
+def _player_cards(seat_users, names):
+    """자리별 프로필 패널·슬리브(``common.cosmetics.player_card``). 이름은 대전에 쓰는 이름(대회 표시명 등)이 먼저다."""
+    from django.contrib.auth import get_user_model
+
+    from common.cosmetics import player_card
+    from .play_watch import DEFAULT_NAMES
+
+    ids = {side: user_id for side, user_id in (seat_users or {}).items() if side in PLAYER_SIDES and user_id}
+    users = get_user_model().objects.select_related('data__character').in_bulk(set(ids.values()))
+    cards = {side: player_card(users.get(user_id)) for side, user_id in ids.items()}
+    for side, card in cards.items():
+        if card and names.get(side) and names[side] not in DEFAULT_NAMES:
+            card['name'] = names[side]
+    return cards
+
+
+def player_profiles(document):
+    """화면에 보낼 자리별 프로필. 계정이 없는 자리와 AI는 None이고, 화면은 기본 패널·슬리브를 쓴다."""
+    from common.cosmetics import player_card_view
+
+    cards = (document or {}).get('player_cards') or {}
+    return {side: player_card_view(cards.get(side)) for side in PLAYER_SIDES}
+
+
 def create_simulator_session(
     player1_name,
     player2_name,
@@ -379,6 +403,7 @@ def create_simulator_session(
 
     ``seat_users``: 자리별 플레이어 계정 id(``{'p1': id, 'p2': id}``). 앱 WebView처럼 로그인 없이
     좌석 토큰으로 들어온 플레이어가 다음 게임에서 자기 덱으로 바꿀 때 그 계정으로 덱 권한을 본다.
+    그 계정의 프로필 패널과 카드 슬리브도 이때 문서에 남긴다(``player_cards``).
     """
     controllers = {player1_controller, player2_controller}
     if not controllers <= {LumenSimulatorSession.CONTROLLER_HUMAN, LumenSimulatorSession.CONTROLLER_AI}:
@@ -476,6 +501,9 @@ def create_simulator_session(
         for player in document['state']['players'].values():
             player.update(hp=0, initial_hp=0, passive_state={}, zones={zone: [] for zone in ZONES})
         document['initial_state'] = copy.deepcopy(document['state'])
+    cards = _player_cards(seat_users, {'p1': player1_name, 'p2': player2_name})
+    if cards:
+        document['player_cards'] = cards
     session = LumenSimulatorSession.objects.create(
         view_token=view_token,
         player1_token=_unique_token('player1_token'),
@@ -2569,6 +2597,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
         ),
         'ruleset_version': None,
         'viewer_players': _viewer_players(session, document, role),
+        'player_profiles': player_profiles(document),
         'ai_client': _ai_client_view(session, role),
         'practice': _practice_view(session, document, role),
         'presence': simulator_presence_counts(session.view_token),

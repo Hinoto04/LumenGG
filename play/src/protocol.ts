@@ -473,6 +473,32 @@ export interface ViewerPlayer {
   level: "easy" | "normal" | "hard" | null;
 }
 
+/** 프로필 패널. 배경이 비어 있으면 기본 패널(원래 모양)이다. */
+export interface ProfilePanel {
+  key: string;
+  name: string;
+  accent: string;
+  background: string;
+}
+
+/** 카드 뒷면. 배경이 비어 있으면 기본 뒷면이다. ink가 비어 있으면 무늬 글자를 그리지 않는다. */
+export interface CardSleeve {
+  key: string;
+  name: string;
+  background: string;
+  border: string;
+  ink: string;
+}
+
+/** 플레이어가 마이페이지에서 꾸민 프로필(대전을 만들 때의 값으로 고정) */
+export interface PlayerProfile {
+  name: string;
+  /** 선호 캐릭터 얼굴. 정하지 않았으면 빈 문자열 */
+  icon: string;
+  panel: ProfilePanel;
+  sleeve: CardSleeve;
+}
+
 export interface PlayEnvelope {
   protocol_version: typeof PLAY_PROTOCOL_VERSION;
   id: number;
@@ -486,6 +512,8 @@ export interface PlayEnvelope {
   controllers: Record<Side, "human" | "ai">;
   /** 관전자에게만: 자리별 플레이어명과 AI 난이도. 예전 서버·리플레이에는 없다. */
   viewer_players?: Record<Side, ViewerPlayer> | null;
+  /** 자리별 프로필 패널·카드 슬리브. 비로그인·AI 자리는 null. 예전 서버·리플레이에는 없다. */
+  player_profiles?: Record<Side, PlayerProfile | null>;
   state: GameState;
   legal_actions: LegalAction[];
   pending_decision: PendingDecision | null;
