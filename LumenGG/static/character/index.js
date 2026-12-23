@@ -173,6 +173,10 @@ function previousPage() {
     $("#페이지명").text(pageName[nowPage]);
 }
 
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
 function commentLoad(commentList) {
     $("#댓글목록").empty();
     const isV2 = $("#댓글목록").hasClass("v2-character-comments");
@@ -181,7 +185,7 @@ function commentLoad(commentList) {
             $("#댓글목록").append(`
                 <div class="v2-character-comment v2-panel">
                     <div class="v2-character-comment-head">
-                        <a href="/common/v2/profile/${encodeURIComponent(item.author_name)}/">${item.author_name}</a>
+                        <a href="/common/profile/${Number(item.author_id)}">${escapeHtml(item.author_name)}</a>
                         <div class="v2-character-comment-scores">
                             <span>${t('power', '화력')} ${item.power?item.power:t('unrated', '미평가')}</span>
                             <span>${t('combo', '연계')} ${item.combo?item.combo:t('unrated', '미평가')}</span>
@@ -190,15 +194,15 @@ function commentLoad(commentList) {
                             <span>${t('tempo', '템포')} ${item.tempo?item.tempo:t('unrated', '미평가')}</span>
                         </div>
                     </div>
-                    <p>${item.comment.replace('\n', '<br>')}</p>
+                    <p>${escapeHtml(item.comment).replace(/\n/g, '<br>')}</p>
                 </div>
             `)
         } else {
             $("#댓글목록").append(`
                 <div class="댓글 배경색1 mb-2">
                     <div class="d-flex flex-wrap">
-                        <div class="me-2"><a href="/common/profile/${item.author_name}">
-                            ${item.author_name} | </a></div>
+                        <div class="me-2"><a href="/common/profile/${Number(item.author_id)}">
+                            ${escapeHtml(item.author_name)} | </a></div>
                         <div class="점수 flex-grow-1">
                             <div>${t('power', '화력')} : ${item.power?item.power:t('unrated', '미평가')}</div>
                             <div>${t('combo', '연계')} : ${item.combo?item.combo:t('unrated', '미평가')}</div>
@@ -207,7 +211,7 @@ function commentLoad(commentList) {
                             <div>${t('tempo', '템포')} : ${item.tempo?item.tempo:t('unrated', '미평가')}</div>
                         </div>
                     </div>
-                    <div class="ms-2">${item.comment.replace('\n', '<br>')}</div>
+                    <div class="ms-2">${escapeHtml(item.comment).replace(/\n/g, '<br>')}</div>
                 </div>
             `)
         }
