@@ -1,3 +1,4 @@
+import { setArtTimeScale } from "./art";
 import { setParticleTimeScale } from "./particles";
 
 /**
@@ -35,12 +36,14 @@ function applyAll(scale: number) {
     animation.playbackRate = (base.get(animation) ?? 1) * scale;
   }
   setParticleTimeScale(scale);
+  setArtTimeScale(scale);
 }
 
 function restore() {
   for (const [animation, original] of base) animation.playbackRate = original;
   base = new Map();
   setParticleTimeScale(1);
+  setArtTimeScale(1);
 }
 
 function loop(now: number) {

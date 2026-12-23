@@ -3,9 +3,10 @@
 모든 카드에 연출을 붙이면서도 대전 화면 번들이 계속 커지지 않게, 연출을 **엔진(코드)** 과 **캐릭터별 묶음(데이터)** 으로 나눈다.
 한 판은 그 판에 나온 두 캐릭터의 묶음만 받는다.
 
-지금 상태: 17명(리타, 루트, 레브, 미녕이, 이오몽, 핀프, 이제벨, 무영, 부쿠키, CMYK, 니아, 델피, 키스, 요한, 울프, 린, 비올라)의 묶음이 있고, 캐릭터마다 대표 카드 2~5장에 판정 연출이 붙어 있다.
-타오는 「손」 기술 연출(카드 본문으로 판단, `cardFx.ts`)과 겹치지 않는지 카드 본문을 확인한 뒤 묶음을 만든다. 키메라는 아직 카드 조사가 없다.
-여러 캐릭터가 함께 쓰는 공용 카드(커팅, 세츠메이 킥 등)는 코드로 찾으면 모든 캐릭터에 붙으므로 묶음에 넣지 않는다.
+지금 상태: 20명(공용 카드 세츠메이 포함) 모두 묶음이 있고, 공격·수비·특수 카드 454장 전부에 전용 연출이 있다. 전용이 없는 순간(막혔을 때 등)은 캐릭터 공통 연출(`base`)이 채운다.
+카드별 스크린샷은 `docs/fx-shots/<묶음>.jpg`에 있다(찍는 법은 아래 「스크린샷」).
+공용 카드(커팅, 세츠메이 킥 등)는 `setsumei` 묶음에 두고, 색을 적지 않아 카드를 쓴 캐릭터의 테마 색으로 나온다. 이 묶음은 늘 받는다.
+키메라는 남의 캐릭터 기술을 쓰므로, 보이는 카드의 원래 캐릭터 묶음도 받는다(카드 정보의 `character_id`).
 `anim/charFx.ts`·`components/StateAuras.tsx`는 이제 묶음을 읽어 그리기만 한다. 코드로 남은 것은 아래 「데이터로 못 하는 연출」에 적었다.
 
 묶음은 연출 편집기(`.\scripts\fx-studio.ps1`, [PLAY_FX_STUDIO.md](PLAY_FX_STUDIO.md))에서 타임라인으로 만들고 내보낼 수도 있다.
@@ -15,10 +16,14 @@
 ```
 play/src/
   anim/particles.ts     엔진: 파티클 모양·뿌리기(burst, missile, bolt, along, stream)·공통 프리셋
+  anim/art.ts           엔진: 흑백 빛 그림에 색을 입혀 그리는 WebGL 층(단계 `art`)
   fx/types.ts           묶음 형식(FxPack, CardFx, StateFx, FxStep)
   fx/recipe.ts          단계(steps)를 실제로 그린다: 자리 찾기, 맞는 순간 맞추기, 배속
   fx/loader.ts          묶음 받기·색인. 캐릭터 이름 → 묶음 파일(PACK_OF)
+  fx/kit.ts             묶음을 짧게 적는 도우미(slash, kick, punch, hit, act …). 부르면 단계 데이터가 나온다
+  fx/effectKit.ts       효과 발동 순간용 도우미(kit을 포함한다)
   fx/packs/<캐릭터>.ts  캐릭터별 묶음(데이터)
+scripts/draw_effects.py 빛 그림(play/public/effects/fx_*.webp)을 코드로 그린다
 ```
 
 - 엔진은 `GameScreen` 청크에 있다. 카드가 늘어도 거의 커지지 않는다.
@@ -42,7 +47,8 @@ play/src/
 ```ts
 export default definePack({
   character: "리타",            // 서버가 주는 캐릭터 이름. PACK_OF와 같아야 한다
-  theme: { hue: 46 },          // 캐릭터 테마(2단계 기본 연출에서 쓴다)
+  theme: { hue: 46, color: [255, 215, 90] }, // 캐릭터 테마. 색을 적지 않은 빛 그림은 color로 나온다
+  base: { attack: [...], guard: [...] },     // 전용 연출이 없는 순간의 공통 연출(아래)
   presets: { stardust: [...] }, // 이 캐릭터만 쓰는 파티클 프리셋
   cards: {
     "CB01-AT-028": {
@@ -75,6 +81,46 @@ export default definePack({
 | `moved` | 이 카드가 옮겨질 때. `from`·`to`·`notTo`·`crossSide`(다른 플레이어 쪽으로)로 거르고 `afterLanding`이면 도착한 뒤 | 너 내가 찍었어 |
 | `comboOpen` | 이 카드로 콤보를 열 때 | 펜리르 스틱스 X자 |
 | `combo` | 이 카드를 콤보로 쓸 때. 연출 시간만큼 다음 이벤트를 기다린다 | 제트 라이징 |
+| `ability` | 이 카드의 효과가 발동해 카드가 크게 떠 있을 때. self는 떠 있는 카드. `only: ["n1"]`이면 그 효과만 | 특수 카드 |
+| `effects` | 위와 같은 때이지만 **효과마다 다르게**. 키는 효과 id에서 카드 코드를 뺀 나머지(`n1`, `guard-catch`). `ability`보다 먼저 본다 | 라이드 온!, 셀레셜 워드, N.A.B.I |
+| `healed` / `fpGained` | 이 카드의 효과로 자신의 체력이 올랐을 때 / FP를 얻었을 때(판정으로 얻은 FP는 뺀다). target은 자신의 손패 쪽 | 셀레셜 워드 회복 |
+| `backlash` | 이 카드의 효과로 자신이 데미지를 받을 때. target은 자신의 손패 쪽 | N.A.B.I, 스탠딩 가드 |
+| `guessed` | 카드 맞히기 결과. `right`는 맞혔을 때, `wrong`은 틀렸을 때. target은 상대 손패 쪽 | N.A.B.I, 오더: 아이기스 |
+
+콤보·캐치로 쓴 카드는 `combo`가 없으면, 데미지를 넣으며 부딪히는 순간 `judged`를 히트로 보고 낸다.
+`judged`의 `any`에서 조건에 맞는 단계가 하나도 없으면(회피 때만 연출이 있는 공격이 맞혔을 때 등) 공통 연출이 채운다.
+
+### 효과가 발동하는 순간(`effects`)
+
+발동하는 효과가 있는 카드는 모두 효과마다 연출이 있다. 새 카드에도 적는다(적지 않으면 캐릭터 공통 `base.ability`가 나온다). 효과는 서버가 조건을 확인한 뒤에 처리하므로, 카드가 떠 있으면 그 효과는 실제로 적용된 것이다.
+
+- 시간: 카드가 다 뜬 때가 0이고 약 1100ms 뒤에 결과(체력, 카드 이동)가 온다. 0~300은 떠 있는 카드에서, 300~1000은 효과가 닿는 자리에서 일어나게 한다.
+- 무엇이 어디에 일어나는지 보이게 한다. 같은 뜻에는 같은 그림을 쓴다: 조준경은 캐치 기회, 쇠사슬은 할 수 없게 됨, 되감는 시계는 레디 다시, 위·아래 꺾쇠는 강화·약화, 금과 조각은 브레이크, 도는 두 화살표는 판정 변경, 이어지는 카드 셋은 콤보, 속도계는 정해진 속도, 겹화살은 빨라짐·느려짐, 모래시계는 나중에 얻음, 자물쇠는 고정·겟 스킵.
+- 데미지는 결과가 나오는 때(`backlash`)에 보여 준다. 발동하는 순간에 미리 때리지 않는다.
+- 카드마다 달라 보이게 하는 것은 첫 그림이다. `cast("arc", …)`는 카드의 그림(베기, 발톱, 거미줄 등)을 떠 있는 카드에 띄우고 이어서 효과가 하는 일을 보인다. 색은 `["flame", FIRE]`처럼 준다.
+- `fx/effectKit.ts`의 공격 카드용: `strike`(효과 데미지) `combo`(판정이 콤보로) `verdict`(판정 변경) `soften`(상대 히트 판정 낮춤) `link`(속도 무시하고 이음) `paced`(N속도로 씀) `faster` `slower` `fixSpeed` `steady`(보정 없음) `after`(N콤보 뒤) `finish`(콤보 타임 끝) `gains`(특수 판정 추가) `strip`(상대 특수 판정 제거) `unblockable` `undodgeable` `shatter`(카드가 부서짐) `discard` `discardRival` `banish`(상대 기술을 리스트로) `fetch`(가져옴) `leave`(이 기술이 옮겨 감) `surge`(크게 강해짐) `earn` `spend`(카운터·토큰) `become`(상태) `loseFp` `drainFp` `laterFp` `noGet`.
+- `fx/effectKit.ts`의 나머지: `me`(떠 있는 카드에) `spot`(어떤 자리에) `fly`(자리에서 자리로) `gainFp` `giveFp` `zeroFp` `catching` `noCatch` `threeOnly` `bind` `locked` `up` `down` `redo` `cardsTo` `bounce` `breaking` `mend` `jolt` `bleed` `peek`.
+
+```ts
+import * as E from "../effectKit";
+"ST1-011": E.on(<판정 연출>, { n1: [E.me("shield", { size: 1.9 })] }, { backlash: E.jolt("target") }),
+```
+
+「밤의 장막」과 「처형의 밤」은 코드로 만든 특별 장면이 먼저라서 `effects`를 적어도 나오지 않는다.
+
+### 캐릭터 공통 연출(`base`)
+
+전용 연출이 없는 순간만 채우므로 전용 연출과 겹치지 않는다.
+
+| 키 | 언제 |
+|---|---|
+| `attack` / `hand` / `foot` | 공격이 들어갔다. 신체 판정이 손·발이면 `hand`·`foot`이 있을 때 그쪽을 쓴다 |
+| `heavy` | 데미지 700 이상인 공격이면 위에 더한다 |
+| `deflected` | 내 공격이 막히거나 빗나가거나 상쇄됐다 |
+| `guard` / `dodge` | 막았다(수비 카드의 상쇄 포함) / 피했다 |
+| `extra` | 효과가 상대에게 데미지를 줬다 |
+| `ability` | 효과가 발동해 카드가 떠 있다 |
+| `place` | 특수 기술이 루멘 존에 놓였다(게임 시작 때 배치는 뺀다) |
 
 `hit`·`fpLoss`·`combo`·세트는 `hold`(ms, ×1) 만큼 다음 이벤트를 늦춘다. `projectile`은 날아가는 시간을 스스로 잡는다.
 
@@ -100,8 +146,11 @@ export default definePack({
 |---|---|
 | `self` | 이 카드(판정이면 낸 카드, 상태면 그쪽 배틀 카드). 못 찾으면 그쪽 배틀 존 |
 | `target` | 상대 카드. 못 찾으면 상대 배틀 존 |
+| `mid` | self와 target 사이 가운데(상쇄에서 두 카드가 부딪히는 자리) |
 | `field` / `rivalField` | 이쪽 / 상대 필드 전체 |
 | `screen` | 화면 전체 |
+| `battle` `hand` `lumen` `list` `break` `side` `portrait` | 이쪽 배틀 존 카드 / 손패 / 루멘 존 / 리스트 / 브레이크 존 / 사이드 덱 / FP 숫자. 카드 한 장 크기로 가운데에 |
+| `rivalBattle` `rivalHand` `rivalLumen` `rivalList` `rivalBreak` `rivalSide` `rivalPortrait` | 상대의 같은 자리 |
 | `fromZone` / `toZone` | (이동 연출) 떠난 존 / 도착한 존 |
 | `sky` | (`from`에만) 목표 위쪽 화면 밖. `skew`(화면 너비 배율)만큼 옆에서 |
 
@@ -109,6 +158,7 @@ export default definePack({
 
 | `do` | 하는 일 | 주요 값 |
 |---|---|---|
+| `art` | 빛 그림에 색을 입혀 그린다(아래 「빛 그림」) | `name`, `at`, `to`, `beam`, `size`, `angle`, `x`·`y`, `drift`, `grow`, `spin`, `ms`, `wipe`, `trail`, `color`/`hue`, `solid`, `n`·`gap`·`fan`·`scatter` |
 | `burst` | 한 자리에서 프리셋을 터뜨린다 | `at`, `preset`, `scale`, `amount`, `hue` |
 | `missile` | 꼬리를 끌며 날아가 터진다. 여러 발이면 마지막 한 발만 가운데에 크게 | `from`, `to`, `count`, `gap`, `scatter`, `skew`, `ms`, `arc`, `lift`, `scale`, `lastScale`, `head`, `trail`, `impact` |
 | `bolt` | 번개가 내리꽂힌다 | `from`, `to`, `rise`, `ms`, `scale`, `branches`, `hue` |
@@ -137,6 +187,25 @@ export default definePack({
 - 역경직·슬로 모션은 지금 움직이는 그림(Web Animations)과 파티클, 그 사이 새로 생기는 그림의 속도를 바꾼다. 예약된 다음 단계의 시작 시각과 카드 돌진(React 애니메이션)은 늦추지 않는다.
   둘은 따로 겹친다(슬로 모션 도중 역경직이 오면 멈췄다가 다시 느려진다).
 - 밝은 점멸(세기 0.3 초과)은 빛 과민 반응을 막으려고 한 주기를 340ms보다 짧게 할 수 없다(초당 3번 이하, WCAG 2.3.1).
+
+### 빛 그림(`art`)
+
+`effects/fx_<이름>.webp`는 검은 바탕 흑백 그림이다. 밝기만 담고, 색·나타나는 방향·쓸려 지나가는 꼬리·흩어지는 모습은 `anim/art.ts`가 입힌다.
+그래서 그림 하나(베기, 고리, 번개 등)를 모든 캐릭터가 자기 색으로 쓰고, 79장이 모두 합쳐 약 0.6MB다. 묶음이 쓰는 그림은 묶음을 받을 때 미리 받는다.
+
+- `size`·`x`·`y`·`drift`는 기준 자리 높이 배율이다. 떠 있는 효과 카드가 self일 때는 화면을 덮지 않게 0.66배로 줄인다.
+- `aim`(기본 켜짐)이면 그림의 위쪽이 상대를 향하고 `x`·`y`·`drift`도 그 방향을 따른다(`y`가 음수면 상대 쪽). 물건·글자처럼 바로 서 있어야 하는 그림은 `aim: false`.
+- `to`를 주면 `ms` 동안 날아가 맞는 순간에 닿는다. `beam: true`면 두 자리를 잇는 길이로 늘인다.
+- `trail`이면 나타난 쪽부터 지워져 베기처럼 지나간다. `solid`를 1에 가깝게 주면 빛이 아니라 물감처럼 덮는다(어두운 연기).
+- WebGL이 없으면 `img`로 단순하게 보인다.
+
+새 그림은 `scripts/draw_effects.py`에 함수를 더하고 `.venv\Scripts\python.exe scripts\draw_effects.py <이름>`으로 만든다. `--sheet 표.jpg`로 한눈에 본다.
+
+`fx/kit.ts`의 도우미로 짧게 적는다. `hit(이름, …)`은 들어갔을 때만, `act(이름, { hit, counter, dodge, guard, clash, missed, any, ab, place })`는 순간마다 다르게.
+
+```ts
+"ST5-009": act("체이싱 팽", { hit: [...bite({ size: 1.6, c: RED }), rake(15, { size: 2.6, c: RED, t: 30 })], dodge: sway(1) }),
+```
 
 ### 조건(`if`)
 
@@ -173,10 +242,23 @@ export default definePack({
 
 1. 카드 전용 연출(묶음의 `cards`, 이동이면 `moves`)
 2. 코드로 남은 특수 연출(`cardFx.ts`의 비올라·타오·컷인, 핀프 효과 데미지 미사일)
-3. **(2단계)** 캐릭터 테마 기본 연출: `theme.hue` 색으로 카드 종류(공격·방어·특수)와 데미지 크기에 맞춰 터진다
-4. 공통 연출(`clash.ts`의 부딪힘 등)
+3. 캐릭터 공통 연출(묶음의 `base`)
+4. 공통 연출(`clash.ts`의 부딪힘 등). 1~3과 함께 나온다
 
-3이 생기면 전용 연출이 없는 카드도 모두 그 캐릭터 색으로 나온다. 전용 연출은 대표 카드부터 덮어쓴다.
+## 스크린샷
+
+연출을 고친 뒤에는 그 캐릭터의 스크린샷을 다시 찍는다. 픽스처 판에 카드를 놓고 실제 재생기로 돌리며, 카드마다 세 장면(직후·한창·사라질 무렵)을 찍는다.
+
+```powershell
+.venv\Scripts\python.exe scripts\play_fx_shots.py --cards <카드 목록.json> 린            # docs/fx-shots/rin.jpg
+.venv\Scripts\python.exe scripts\play_fx_shots.py --cards <카드 목록.json> --as 린 세츠메이  # 공용 카드를 린이 쓸 때
+```
+
+`--only 코드…`로 몇 장만, `--moments hit ability`로 순간만, `--side opp`로 상대가 칠 때를, `--view 1280x720`으로 가로 화면을 본다.
+`--effects`는 효과 번호마다(회복·자신이 받는 데미지·맞히기 결과 포함) 찍어 `docs/fx-shots/<묶음>-effects.jpg`에 둔다.
+카드마다 연출이 언제 나오는지는 `docs/fx-shots/timing.html`에 모아 두었다.
+찍는 동안 `play/src`를 고치면 화면이 새로 고쳐져 그 캐릭터 장면이 빠진다.
+대전 클라이언트 개발 서버(vite, 기본 주소 `http://localhost:5178`)가 떠 있어야 한다. 카드 목록 형식은 스크립트 첫머리에 적었다.
 
 ## 새 캐릭터 묶음 추가
 
@@ -201,6 +283,5 @@ export default definePack({
 
 ## 다음 단계
 
-1. 캐릭터 테마 기본 연출(위 3번).
-2. 검사 자동화: 묶음의 카드 코드가 카드 DB에 있는지, 프리셋 이름이 맞는지를 테스트로 확인한다(지금은 개발 모드 콘솔 경고뿐).
-3. 필요해지면 묶음을 DB에 두고 관리자 화면에서 고치게 한다. 형식은 그대로 쓴다.
+1. 검사 자동화: 묶음의 카드 코드가 카드 DB에 있는지, 프리셋 이름이 맞는지를 테스트로 확인한다(지금은 개발 모드 콘솔 경고뿐).
+2. 필요해지면 묶음을 DB에 두고 관리자 화면에서 고치게 한다. 형식은 그대로 쓴다.

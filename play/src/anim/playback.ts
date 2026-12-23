@@ -24,7 +24,7 @@ import {
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
 import { ensureFxPacks } from "../fx/loader";
-import { charCardAttached, charCardMoved, charComboCard, charComboOpened, charFpChanged, charHpChanged, charJudged, judgedReplacesClashOf, type FxContext } from "./charFx";
+import { charAbility, charGuessed, charStrike, charCardAttached, charCardMoved, charComboCard, charComboOpened, charFpChanged, charHpChanged, charJudged, judgedReplacesClashOf, type FxContext } from "./charFx";
 import {
   BEAM_MS,
   DART_MS,
@@ -1018,6 +1018,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         strikeHooks.delete(sourceId);
         const cut = hook(strike ? strike.impact : 0);
         if (cut) hookMs = (strike ? strike.impact : 0) + cut * 0.6;
+      } else if (cardFx && strike && (source === "combo" || source === "catch")) {
+        // 콤보·캐치로 쓴 카드도 부딪히는 순간 판정 때와 같은 연출을 낸다
+        charStrike(fxContext, actor, payload, strike.impact);
       }
       // 히트·카운터로 얻은 FP도 이 타격이 부딪히는 순간 함께 오른다
       const statMs = sourceId && amount < 0 ? runStrikeStats(sourceId, strike ? dur(strike.impact) : 0) : 0;
@@ -1145,6 +1148,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       }
       if (card) {
         showActivation({ side, card, label, text, from: boardRect(card.instance_id) }, dur(1700));
+        if (cardFx && side !== "system") charAbility(fxContext, side, card, payload.ability_id);
         return { envelope, ms: 1250 };
       }
       if (!text) return { envelope, ms: 0 };
@@ -1263,6 +1267,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
       if (!card || card.hidden) return { envelope, ms: 0 };
       const guess = GUESS_LABELS[String(payload.guess ?? "")] ?? String(payload.guess ?? "");
       const correct = !!(payload.correct ?? payload.guess_correct);
+      if (cardFx && (actor === "p1" || actor === "p2")) charGuessed(fxContext, actor, payload, correct);
       const mine = actor === me;
       showBanner(
         {

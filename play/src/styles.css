@@ -1724,7 +1724,8 @@ button {
 .stat-layer {
   position: fixed;
   inset: 0;
-  z-index: 21;
+  /* 타격 연출(그림 42, 파티클 43)이 숫자를 가리지 않게 그 위 */
+  z-index: 44;
   pointer-events: none;
 }
 
@@ -7433,6 +7434,16 @@ a.record-row:focus-visible {
   z-index: 42;
   pointer-events: none;
   overflow: hidden;
+}
+
+/* 빛 그림 캔버스(anim/art.ts): 그림 연출과 같은 높이, 파티클 아래 */
+.fx-art {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 42;
+  pointer-events: none;
 }
 
 /* 파티클 캔버스(anim/particles.ts): 그림 연출 바로 위 */

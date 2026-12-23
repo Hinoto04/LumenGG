@@ -8,6 +8,7 @@
  */
 
 import { playFxSound } from "../sound/sfx";
+import { clearArt } from "./art";
 import { along, burst, stream, clearParticles, missile } from "./particles";
 import { clearTimeWarp } from "./timeWarp";
 
@@ -607,6 +608,7 @@ export function clearBoardFx() {
   cleanups = [];
   clearTimeWarp();
   clearParticles();
+  clearArt();
 }
 
 // ---------------------------------------------------------------------------- 울프
@@ -702,8 +704,15 @@ export function cardRectAnywhere(instanceId: string | undefined): DOMRect | null
   return anyCardRect(instanceId);
 }
 
+/** 효과 발동으로 크게 떠 있는 카드를 가리키는 이름(카드 id 대신 넘긴다) */
+export const POPUP_ID = "@popup";
+
 function anyCardRect(instanceId: string | undefined): DOMRect | null {
   if (!instanceId) return null;
+  if (instanceId === POPUP_ID) {
+    const popup = document.querySelector<HTMLElement>(".fx-activation-card")?.getBoundingClientRect();
+    return popup && popup.width > 0 ? popup : null;
+  }
   const bodyOf = bodySide(instanceId);
   if (bodyOf) return bodyRect(bodyOf);
   for (const element of document.querySelectorAll<HTMLElement>(`.field [data-instance-id="${CSS.escape(instanceId)}"]`)) {
@@ -1251,6 +1260,8 @@ function stageNodes(): HTMLElement[] {
   for (const layer of Object.values(layers)) if (layer?.isConnected) list.push(layer);
   const particles = document.querySelector<HTMLElement>(".fx-particles");
   if (particles) list.push(particles);
+  const art = document.querySelector<HTMLElement>(".fx-art");
+  if (art) list.push(art);
   return list;
 }
 

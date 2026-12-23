@@ -11,6 +11,7 @@ export async function boot() {
   const root = createRoot(document.getElementById("root")!);
   // 기기 미리보기는 개발 서버에서만 쓴다(배포 번들에 픽스처·재생기 코드가 따라오지 않게 동적으로 부른다).
   if (import.meta.env.DEV) {
+    if (new URLSearchParams(location.search).has("capture")) await import("./dev/capture");
     const { DevicePreview, previewDevice } = await import("./dev/DevicePreview");
     const device = previewDevice();
     if (device) {

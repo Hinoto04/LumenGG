@@ -1,3 +1,4 @@
+import { useCatalog } from "../catalog";
 import type { BoardCard, PlayEnvelope, PlayerState, Side, VisibleCard } from "../protocol";
 import type { Between, FxCond } from "./types";
 
@@ -46,7 +47,8 @@ const has = (list: string[] | undefined) => !!list && list.length > 0;
 const inside = (range: Between | undefined, value: number | undefined) =>
   !range || (value != null && (range[0] == null || value >= range[0]) && (range[1] == null || value <= range[1]));
 const posHas = (card: VisibleCard | undefined, list: string[]) => {
-  const pos = String(card?.pos ?? "");
+  // 공개 직후의 카드 사본에는 위치가 없을 수 있어 카드 정보(카탈로그)로 채운다
+  const pos = String(card?.pos || (card?.card_id != null ? useCatalog.getState().cards[String(card.card_id)]?.pos : "") || "");
   return list.some((item) => item && pos.includes(item));
 };
 

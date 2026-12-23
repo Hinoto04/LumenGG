@@ -1,11 +1,12 @@
 import { later, showCutIn } from "../anim/fx";
 import { timeWarp } from "../anim/timeWarp";
 import { LANGUAGE } from "../i18n";
-import { cardRectAnywhere, playBurst, playCardMotion, playClip, effectUrl, playText, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, sideZoneRect } from "../anim/boardFx";
+import { bodyRect, cardRectAnywhere, playBurst, playCardMotion, playClip, effectUrl, playText, playClaw, playCrawl, playProjectile, playScreen, playScreenStroke, playStamp, POPUP_ID, sideZoneRect } from "../anim/boardFx";
+import { artColor, playArt, type Rgb } from "../anim/art";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
 import type { Side } from "../protocol";
 import { condMet, type FxCondContext } from "./conditions";
-import type { FxAnchor, FxStep, FxText, Range } from "./types";
+import type { ArtStep, FxAnchor, FxStep, FxText, Range } from "./types";
 
 /**
  * 연출 묶음의 단계(steps)를 실제로 그린다. 자리는 그리는 순간에 찾는다(카드가 움직였어도 맞게).
@@ -32,6 +33,8 @@ export interface FxPlace {
   /** 세트 색 순환: 숫자면 이 색, null이면 색 없이 monoParticles */
   hue?: number | null;
   monoParticles?: string;
+  /** 색을 적지 않은 빛 그림이 쓸 색(카드를 쓴 캐릭터의 테마) */
+  theme?: Rgb;
   /** 단계 조건(step.if)을 볼 판 정보. 없으면 조건을 보지 않는다(확률만) */
   cond?: FxCondContext;
   /** 컷인이 쓸 판 정보(캐릭터 그림·카드). 없으면 cond를 쓴다 */
@@ -59,6 +62,23 @@ function visible(selector: string): DOMRect | null {
 export const battleOf = (field: "me" | "opp") => visible(`.field-${field} .battle-zone .card`) ?? visible(`.field-${field} .battle-zone`);
 export const fieldRect = (field: "me" | "opp") => visible(`.field-${field}`);
 
+/** 그쪽 플레이어(p1·p2) */
+const ownerOf = (field: "me" | "opp") => document.querySelector<HTMLElement>(`.field-${field} [data-drop-owner]`)?.dataset.dropOwner;
+
+/** 영역 가운데에 카드 한 장 크기로 놓은 자리(효과가 건드리는 곳). 없으면 그쪽 배틀 존 */
+function spotOf(kind: "hand" | "lumen" | "list" | "break" | "side" | "portrait", field: "me" | "opp"): DOMRect | null {
+  const owner = ownerOf(field);
+  const battle = battleOf(field);
+  if (!owner) return battle;
+  if (kind === "hand") return bodyRect(owner) ?? battle;
+  const rect = kind === "portrait" ? (visible(`.portrait.side-${owner} .fp`) ?? visible(`.portrait.side-${owner}`)) : visible(`.field-${field} [data-drop-owner="${owner}"][data-drop-zone="${kind}"]`);
+  if (!rect) return battle;
+  const c = centerOf(rect);
+  const h = battle?.height ?? vmin() * 12;
+  const w = battle?.width ?? h * 0.72;
+  return new DOMRect(c.x - w / 2, c.y - h / 2, w, h);
+}
+
 const zoneOf = (zone: FxZone | undefined) => (zone ? sideZoneRect(zone.owner, zone.zone, zone.field) : null);
 
 function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
@@ -67,6 +87,14 @@ function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
       return cardRectAnywhere(place.source) ?? zoneOf(place.toZone) ?? zoneOf(place.fromZone) ?? battleOf(place.field);
     case "target":
       return cardRectAnywhere(place.target) ?? battleOf(rival(place.field));
+    case "mid": {
+      const a = rectOf("self", place);
+      const b = rectOf("target", place);
+      if (!a || !b) return a ?? b;
+      const ca = centerOf(a);
+      const cb = centerOf(b);
+      return new DOMRect((ca.x + cb.x - a.width) / 2, (ca.y + cb.y - a.height) / 2, a.width, a.height);
+    }
     case "field":
       return fieldRect(place.field);
     case "rivalField":
@@ -77,6 +105,29 @@ function rectOf(anchor: FxAnchor, place: FxPlace): DOMRect | null {
       return zoneOf(place.fromZone);
     case "toZone":
       return zoneOf(place.toZone);
+    case "battle":
+      return battleOf(place.field);
+    case "rivalBattle":
+      return battleOf(rival(place.field));
+    case "hand":
+    case "lumen":
+    case "list":
+    case "break":
+    case "side":
+    case "portrait":
+      return spotOf(anchor, place.field);
+    case "rivalHand":
+      return spotOf("hand", rival(place.field));
+    case "rivalLumen":
+      return spotOf("lumen", rival(place.field));
+    case "rivalList":
+      return spotOf("list", rival(place.field));
+    case "rivalBreak":
+      return spotOf("break", rival(place.field));
+    case "rivalSide":
+      return spotOf("side", rival(place.field));
+    case "rivalPortrait":
+      return spotOf("portrait", rival(place.field));
   }
 }
 
@@ -89,14 +140,126 @@ export function textOf(text: FxText | undefined): string {
 
 /** 이 단계가 맞는 순간보다 얼마나 먼저 시작해야 하는지(ms, ×1) */
 export function leadOf(step: FxStep): number {
+  if (step.do === "art") return step.to && !step.beam ? (step.ms ?? 260) + ((Math.max(1, step.n ?? 1) - 1) * (step.gap ?? 60)) / 2 : 0;
   if (step.do === "missile") return (step.ms ?? 420) + Math.max(0, (step.count ?? 1) - 1) * (step.gap ?? 85);
   return 0;
+}
+
+const DEFAULT_ART: Rgb = [150, 205, 255];
+
+/** self 쪽에서 상대를 보는 방향(도). 그림의 위쪽이 상대를 향하게 돌릴 각도 */
+function aimOf(place: FxPlace): number {
+  const from = visible(`.field-${place.field} .battle-zone`);
+  const to = rectOf("target", place);
+  const fallback = place.field === "me" ? 0 : 180;
+  if (!from || !to) return fallback;
+  const a = centerOf(from);
+  const b = centerOf(to);
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 8) return fallback;
+  return (Math.atan2(b.x - a.x, a.y - b.y) * 180) / Math.PI;
+}
+
+function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
+  const popup = step.at === "self" && place.source === POPUP_ID;
+  // 쏘는 것은 돌진해 나간 카드가 아니라 이쪽 배틀 존에서 나간다
+  const rect = (step.to && step.at === "self" && !popup ? visible(`.field-${place.field} .battle-zone`) : null) ?? rectOf(step.at, place);
+  if (!rect) return false;
+  const c = centerOf(rect);
+  // 효과 발동으로 떠 있는 카드는 판 위 카드보다 훨씬 커서, 배율을 그대로 쓰면 화면을 덮는다
+  const unit = rect.height * (popup ? 0.66 : 1);
+  const hue = place.hue ?? step.hue;
+  const color = step.color ?? (hue != null ? artColor(hue) : (place.theme ?? DEFAULT_ART));
+  const common = {
+    name: step.name,
+    url: effectUrl(`fx_${step.name}`),
+    wipe: step.wipe,
+    reveal: step.reveal,
+    fade: step.fade,
+    trail: step.trail,
+    color,
+    core: step.core,
+    solid: step.solid,
+    // 떠 있는 카드의 그림을 가리지 않게 옅게
+    alpha: (step.alpha ?? 1) * (popup ? 0.62 : 1),
+    flip: step.flip,
+    grow: step.grow,
+    spin: step.spin,
+    ease: step.ease,
+    speed,
+  };
+  if (step.to) {
+    const end = rectOf(step.to, place);
+    if (!end) return false;
+    const e = centerOf(end);
+    const dx = e.x - c.x;
+    const dy = e.y - c.y;
+    // aim: false면 날아가면서도 그림을 똑바로 세운다(고양이·음표처럼 위아래가 있는 그림)
+    const angle = (step.aim === false && !step.beam ? 0 : (Math.atan2(dx, -dy) * 180) / Math.PI) + (step.angle ?? 0);
+    if (step.beam) {
+      const length = Math.hypot(dx, dy) + end.height * 0.4;
+      // 그림 비(1:2)를 두께에 맞춘다. size가 두께(카드 높이 배율)
+      playArt({ ...common, x: c.x + dx / 2, y: c.y + dy / 2, height: length, stretch: ((step.size ?? 1) * unit * 2) / Math.max(1, length), angle, ms: step.ms ?? 420, wipe: step.wipe ?? "up" });
+      return true;
+    }
+    const n = Math.max(1, step.n ?? 1);
+    for (let i = 0; i < n; i++) {
+      const [sx, sy] = step.scatter ?? [0, 0];
+      const ox = n > 1 ? (Math.random() - 0.5) * sx * unit : 0;
+      const oy = n > 1 ? (Math.random() - 0.5) * sy * unit : 0;
+      playArt({
+        ...common,
+        x: c.x,
+        y: c.y,
+        dx: dx + ox,
+        dy: dy + oy,
+        ease: step.ease ?? "in",
+        height: unit * (step.size ?? 1),
+        stretch: step.stretch,
+        angle,
+        // 닿은 뒤 잠깐 남았다 흩어지지 않고 바로 터지는 연출에 넘긴다
+        fade: step.fade ?? 0.92,
+        ms: step.ms ?? 260,
+        delay: i * (step.gap ?? 60),
+      });
+    }
+    return true;
+  }
+  const aim = step.aim === false ? 0 : aimOf(place);
+  const rad = (aim * Math.PI) / 180;
+  const turn = (x: number, y: number): [number, number] => [(x * Math.cos(rad) - y * Math.sin(rad)) * unit, (x * Math.sin(rad) + y * Math.cos(rad)) * unit];
+  const n = Math.max(1, step.n ?? 1);
+  for (let i = 0; i < n; i++) {
+    const [sx, sy] = step.scatter ?? [0, 0];
+    const spread = n > 1 && step.fan ? step.fan * (i / (n - 1) - 0.5) : 0;
+    const [ox, oy] = turn((step.x ?? 0) + (n > 1 ? (Math.random() - 0.5) * sx : 0), (step.y ?? 0) + (n > 1 ? (Math.random() - 0.5) * sy : 0));
+    const [dx, dy] = step.drift ? turn(step.drift[0], step.drift[1]) : [0, 0];
+    const height = unit * (step.size ?? 1.8);
+    // 화면 위 끝에 붙은 자리(상대 손패)로 떨어지는 그림은 화면 밖에서 끝나지 않게 내려 앉힌다
+    const sink = step.aim === false && step.drift ? Math.max(0, height * 0.38 - (c.y + oy + dy)) : 0;
+    playArt({
+      ...common,
+      x: c.x + ox,
+      y: c.y + oy + sink,
+      dx,
+      dy,
+      height,
+      stretch: step.stretch,
+      angle: aim + (step.angle ?? 0) + spread,
+      // 번갈아 뒤집어 좌우로 오가는 베기처럼 보이게
+      flip: n > 1 && step.trail ? !!step.flip !== (i % 2 === 1) : step.flip,
+      ms: step.ms ?? 460,
+      delay: i * (step.gap ?? 70),
+    });
+  }
+  return true;
 }
 
 /** 단계 하나를 지금 그린다. 기다려야 할 시간(ms, ×1)을 돌려준다 */
 function runStep(step: FxStep, place: FxPlace, speed: number): number {
   const hold = step.hold ?? 0;
   switch (step.do) {
+    case "art":
+      return runArt(step, place, speed) ? hold : 0;
     case "burst": {
       const rect = rectOf(step.at, place);
       if (!rect) return 0;

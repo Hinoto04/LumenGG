@@ -24,11 +24,26 @@ export type Field =
 export const ANCHORS: { value: FxAnchor | "sky"; label: string }[] = [
   { value: "self", label: "이 카드(self)" },
   { value: "target", label: "상대 카드(target)" },
+  { value: "mid", label: "두 카드 사이(mid)" },
   { value: "field", label: "내 필드" },
   { value: "rivalField", label: "상대 필드" },
   { value: "screen", label: "화면 전체" },
   { value: "fromZone", label: "떠난 영역(이동)" },
   { value: "toZone", label: "들어간 영역(이동)" },
+  { value: "battle", label: "내 배틀 존" },
+  { value: "hand", label: "내 손패" },
+  { value: "lumen", label: "내 루멘 존" },
+  { value: "list", label: "내 리스트" },
+  { value: "break", label: "내 브레이크 존" },
+  { value: "side", label: "내 사이드 덱" },
+  { value: "portrait", label: "내 초상" },
+  { value: "rivalBattle", label: "상대 배틀 존" },
+  { value: "rivalHand", label: "상대 손패" },
+  { value: "rivalLumen", label: "상대 루멘 존" },
+  { value: "rivalList", label: "상대 리스트" },
+  { value: "rivalBreak", label: "상대 브레이크 존" },
+  { value: "rivalSide", label: "상대 사이드 덱" },
+  { value: "rivalPortrait", label: "상대 초상" },
   { value: "sky", label: "하늘(화면 위)" },
 ];
 
@@ -72,7 +87,48 @@ const TEXT_STYLE_OPTIONS = [
   { value: "type", label: "한 글자씩" },
 ];
 
+const WIPE_OPTIONS = [
+  { value: "none", label: "한 번에" },
+  { value: "right", label: "왼쪽→오른쪽" },
+  { value: "left", label: "오른쪽→왼쪽" },
+  { value: "up", label: "아래→위(상대 쪽)" },
+  { value: "down", label: "위→아래" },
+  { value: "out", label: "가운데→바깥" },
+  { value: "turn", label: "한 바퀴" },
+];
+
 export const KINDS: { kind: StepKind; label: string; fields: Field[]; make: () => FxStep }[] = [
+  {
+    kind: "art",
+    label: "빛 그림",
+    make: () => ({ do: "art", name: "arc", at: "target", wipe: "right", trail: true }),
+    fields: [
+      { key: "name", label: "그림(fx_ 뺀 이름)", type: "text", hint: "scripts/draw_effects.py가 그린 effects/fx_*.webp" },
+      { key: "at", label: "자리", type: "anchor" },
+      { key: "to", label: "날아갈 자리", type: "anchor", optional: true },
+      { key: "beam", label: "두 자리를 잇기(빔)", type: "bool" },
+      { key: "size", label: "크기(자리 높이 배율)", type: "number", min: 0.1, max: 8, step: 0.05 },
+      { key: "stretch", label: "가로 늘이기", type: "number", min: 0.1, max: 5, step: 0.05 },
+      { key: "angle", label: "각도(도)", type: "number", min: -180, max: 180, step: 1 },
+      { key: "spin", label: "도는 각도", type: "number", min: -720, max: 720, step: 5 },
+      { key: "x", label: "옆으로(높이 배율)", type: "number", min: -3, max: 3, step: 0.05 },
+      { key: "y", label: "앞뒤로(음수가 상대 쪽)", type: "number", min: -3, max: 3, step: 0.05 },
+      { key: "drift", label: "옮겨 가기(옆·앞뒤)", type: "pair", min: -4, max: 4, step: 0.05 },
+      { key: "grow", label: "크기 변화(처음·끝)", type: "pair", min: 0, max: 5, step: 0.05 },
+      { key: "ms", label: "시간(ms)", type: "number", min: 60, max: 4000, step: 10 },
+      { key: "wipe", label: "나타나는 방향", type: "select", options: WIPE_OPTIONS },
+      { key: "reveal", label: "나타나는 비율", type: "number", min: 0.02, max: 1, step: 0.02 },
+      { key: "fade", label: "흩어지기 시작", type: "number", min: 0, max: 1, step: 0.02 },
+      { key: "trail", label: "지나간 자리 지우기", type: "bool" },
+      { key: "hue", label: "색상", type: "hue", hint: "비우면 캐릭터 테마 색" },
+      { key: "solid", label: "덮는 정도(어두운 색)", type: "number", min: 0, max: 1, step: 0.05 },
+      { key: "alpha", label: "세기", type: "number", min: 0, max: 1.5, step: 0.05 },
+      { key: "flip", label: "좌우 뒤집기", type: "bool" },
+      { key: "n", label: "장수", type: "number", min: 1, max: 20, step: 1 },
+      { key: "gap", label: "간격(ms)", type: "number", min: 0, max: 600, step: 5 },
+      { key: "fan", label: "부채꼴(도)", type: "number", min: 0, max: 360, step: 1 },
+    ],
+  },
   {
     kind: "hitstop",
     label: "역경직(멈춤)",
@@ -341,6 +397,8 @@ export const leadMs = leadOf;
 export function tailMs(step: FxStep): number {
   const s = step as unknown as Record<string, unknown>;
   switch (step.do) {
+    case "art":
+      return (step.to && !step.beam ? 0 : (step.ms ?? 460)) + Math.max(0, (step.n ?? 1) - 1) * (step.gap ?? 70);
     case "burst":
       return 700;
     case "missile":

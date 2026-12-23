@@ -14,10 +14,16 @@ export type Range = number | [number, number];
  * 연출의 기준 자리. 무엇이 self·target인지는 이벤트마다 다르다(아래 CardFx 참고).
  * self       이 카드. 못 찾으면 그쪽 배틀 존
  * target     상대 카드. 못 찾으면 상대 배틀 존
+ * mid        self와 target 사이 가운데(카드끼리 부딪히는 자리)
  * field      이쪽 필드 전체 / rivalField 상대 필드 전체 / screen 화면 전체
  * fromZone   (이동) 카드가 떠난 영역 / toZone 카드가 들어간 영역
+ * battle·hand·lumen·list·break·side·portrait  이쪽 배틀 존 카드·손패·루멘 존·리스트·브레이크 존·사이드 덱·초상의 FP 숫자(rival이 붙으면 상대 것). 카드 한 장 크기로 가운데에.
+ *            효과가 무엇을 건드리는지 보여 줄 때 쓴다(상대 패를 고른다, 루멘 존에 놓는다 등)
  */
-export type FxAnchor = "self" | "target" | "field" | "rivalField" | "screen" | "fromZone" | "toZone";
+export type FxAnchor =
+  | "self" | "target" | "mid" | "field" | "rivalField" | "screen" | "fromZone" | "toZone"
+  | "battle" | "hand" | "lumen" | "list" | "break" | "side" | "portrait"
+  | "rivalBattle" | "rivalHand" | "rivalLumen" | "rivalList" | "rivalBreak" | "rivalSide" | "rivalPortrait";
 
 interface StepBase {
   /** 맞는 순간(판정) 또는 켜지는 순간(상태)에서 얼마나 뒤에(ms, ×1). 음수면 먼저. 날아가는 연출은 엔진이 날아가는 시간만큼 알아서 먼저 쏜다 */
@@ -320,7 +326,55 @@ export interface ClipStep extends StepBase {
   bursts?: { at: number; preset: string; scale?: number; hue?: number }[];
 }
 
+/**
+ * 빛 그림: 흑백 그림(effects/fx_<name>.webp, scripts/draw_effects.py)에 색을 입혀 그린다(anim/art.ts).
+ * 크기·거리는 모두 기준 자리의 높이 배율이다. aim이면(기본) 그림의 위쪽이 상대를 향하게 돌리고, x·y·drift도 그 방향을 따른다
+ * (y가 음수면 상대 쪽). 색을 적지 않으면 그 카드를 쓴 캐릭터의 테마 색이다.
+ */
+export interface ArtStep extends StepBase {
+  do: "art";
+  name: string;
+  at: FxAnchor;
+  /** 주면 at에서 여기까지 ms 동안 날아간다(맞는 순간에 닿게 먼저 쏜다). aim: false면 그림을 돌리지 않는다. beam이면 두 자리를 잇는 길이로 늘인다 */
+  to?: FxAnchor;
+  beam?: boolean;
+  /** 높이(기준 자리 높이 배율, 기본 1.8) */
+  size?: number;
+  /** 가로만 더 늘이는 배율 */
+  stretch?: number;
+  angle?: number;
+  aim?: boolean;
+  x?: number;
+  y?: number;
+  drift?: [number, number];
+  ease?: "out" | "in" | "linear";
+  /** 크기 배율 [처음, 끝] */
+  grow?: [number, number];
+  /** 사는 동안 도는 각도 */
+  spin?: number;
+  ms?: number;
+  wipe?: "none" | "right" | "left" | "up" | "down" | "out" | "turn";
+  /** 나타나는 데 쓰는 비율 / 흩어지기 시작하는 비율(0~1) */
+  reveal?: number;
+  fade?: number;
+  /** 지나간 자리부터 지워진다(베기) */
+  trail?: boolean;
+  /** hue 대신 색을 그대로. core는 밝은 속 색(기본 흰색) */
+  color?: [number, number, number];
+  core?: [number, number, number];
+  /** 0 빛(기본) ~ 1 물감(어두운 색을 쓸 때) */
+  solid?: number;
+  alpha?: number;
+  flip?: boolean;
+  /** 여러 장: 개수, 간격(ms), 부채꼴 각도(전체), 자리 흩어짐 */
+  n?: number;
+  gap?: number;
+  fan?: number;
+  scatter?: [number, number];
+}
+
 export type FxStep =
+  | ArtStep
   | ClipStep
   | ScreenStep
   | CardStep
@@ -369,6 +423,49 @@ export interface CardFx {
   moved?: MoveMatch & { steps: FxStep[] };
   combo?: { steps: FxStep[] };
   comboOpen?: { steps: FxStep[] };
+  /** 이 카드의 효과가 발동해 카드가 크게 떠 있을 때. self = 떠 있는 카드. only: 효과 id 끝(n1, n2…)이 이것일 때만 */
+  ability?: { only?: string[]; steps: FxStep[] };
+  /**
+   * 효과마다 다른 연출. 키는 효과 id에서 카드 코드를 뺀 나머지("n1", "guard-catch"). ability보다 먼저 본다.
+   * self = 떠 있는 카드, target = 상대 배틀 카드. 카드가 다 뜬 때가 0이고, 다음 이벤트는 약 1100ms 뒤에 온다
+   */
+  effects?: Record<string, FxStep[]>;
+  /** 이 카드의 효과로 자신의 체력이 올랐을 때 / FP를 얻었을 때 / 자신이 데미지를 받았을 때. self = 이 카드, target = 자신의 몸(손패 쪽) */
+  healed?: { steps: FxStep[] };
+  fpGained?: { steps: FxStep[] };
+  backlash?: { steps: FxStep[] };
+  /** 카드 맞히기(요한)의 결과가 나왔을 때. self = 이 카드, target = 상대 손패 쪽 */
+  guessed?: { right?: FxStep[]; wrong?: FxStep[] };
+}
+
+/** 카드의 모든 단계(검사·미리 받기용) */
+export function cardSteps(fx: CardFx): FxStep[] {
+  const hooks = [fx.judged, fx.hit, fx.fpLoss, fx.moved, fx.combo, fx.comboOpen, fx.ability, fx.healed, fx.fpGained, fx.backlash];
+  return [...hooks.flatMap((hook) => hook?.steps ?? []), ...Object.values(fx.effects ?? {}).flat(), ...(fx.guessed?.right ?? []), ...(fx.guessed?.wrong ?? [])];
+}
+
+/**
+ * 캐릭터 공통 연출: 전용 연출(cards)이 없는 카드에 쓴다. 전용이 없는 순간만 채우므로 겹치지 않는다.
+ * 어느 것을 쓸지는 카드 분류·신체 판정(손·발)·판정 결과로 정한다(anim/charFx.ts).
+ */
+export interface BaseFx {
+  /** 공격이 들어갔다(판정·콤보·캐치). hand·foot은 손·발 기술일 때 attack 대신 */
+  attack?: FxStep[];
+  hand?: FxStep[];
+  foot?: FxStep[];
+  /** 데미지 700 이상인 공격이면 위에 더한다 */
+  heavy?: FxStep[];
+  /** 내 공격이 막히거나 빗나가거나 상쇄됐다(target = 상대 카드) */
+  deflected?: FxStep[];
+  /** 막아 냈다 / 피했다(self = 이 카드) */
+  guard?: FxStep[];
+  dodge?: FxStep[];
+  /** 효과가 상대에게 데미지를 줬다 */
+  extra?: FxStep[];
+  /** 효과가 발동해 카드가 크게 떠 있다(self = 떠 있는 카드) */
+  ability?: FxStep[];
+  /** 특수 기술이 루멘 존에 놓였다(self = 그 카드) */
+  place?: FxStep[];
 }
 
 /** 카드 이동 조건 */
@@ -434,8 +531,10 @@ export interface AttachFx {
 export interface FxPack {
   /** 서버가 주는 캐릭터 이름(fx/loader.ts의 PACK_OF와 같아야 한다) */
   character: string;
-  /** 캐릭터 테마. 2단계에서 전용 연출이 없는 카드의 기본 연출 색으로 쓴다 */
-  theme?: { hue: number };
+  /** 캐릭터 테마 색. 빛 그림(art)에 색을 적지 않으면 이 색이다. 공용 카드도 쓰는 캐릭터의 색을 입는다 */
+  theme?: { hue: number; color?: [number, number, number] };
+  /** 전용 연출이 없는 카드의 공통 연출 */
+  base?: BaseFx;
   /** 이 묶음에서만 쓰는 파티클 프리셋. 공통 프리셋과 이름이 겹치면 무시된다 */
   presets?: Record<string, Spec[]>;
   /** 카드 코드(대문자) → 연출 */

@@ -1,6 +1,9 @@
 import type { PlayEnvelope } from "../protocol";
+import { artColor, preloadArt, type Rgb } from "../anim/art";
+import { effectUrl } from "../anim/boardFx";
 import { hasPreset, registerPresets, setStudioPresets } from "../anim/particles";
-import type { AttachFx, CardFx, FxPack, FxStep, MoveRule, StateFx } from "./types";
+import { useCatalog } from "../catalog";
+import { cardSteps, type AttachFx, type BaseFx, type CardFx, type FxPack, type FxStep, type MoveRule, type StateFx } from "./types";
 
 /**
  * 캐릭터 연출 묶음 불러오기. 묶음마다 따로 나뉜 파일(chunks/<이름>-<해시>.js)이라
@@ -26,7 +29,20 @@ const PACK_OF: Record<string, string> = {
   "울프": "wolf",
   "린": "rin",
   "비올라": "viola",
+  "타오": "tao",
+  "키메라": "chimera",
+  "세츠메이": "setsumei",
 };
+
+/** 모든 캐릭터가 쓰는 공용 카드의 묶음(늘 받는다) */
+const COMMON_SLUG = "setsumei";
+
+/** 카드의 캐릭터 번호(card-metadata의 character_id) → 묶음. 키메라처럼 남의 기술을 쓰는 캐릭터의 카드도 찾는다 */
+const PACK_OF_ID: Record<number, string> = {
+  1: "setsumei", 2: "nia", 3: "root", 4: "delphi", 5: "kiss", 6: "wolf", 7: "viola", 8: "tao", 9: "rita", 10: "rev", 11: "rin",
+  12: "yohan", 13: "jezebel", 14: "iomong", 15: "chimera", 16: "muyoung", 17: "finf", 19: "cmyk", 20: "minyeong", 24: "bukuki",
+};
+const BORROWER = "키메라";
 
 const LOADERS = import.meta.glob<{ default: FxPack }>("./packs/*.ts");
 
@@ -49,11 +65,28 @@ function install(slug: string, pack: FxPack) {
   }
   for (const [key, fx] of Object.entries(pack.states ?? {})) stateIndex.set(key, fx);
   moveRules.push(...(pack.moves ?? []));
+  // 이 묶음이 쓰는 빛 그림을 미리 받아 둔다(처음 쓸 때 늦지 않게)
+  for (const name of artsOf(pack)) preloadArt(effectUrl(`fx_${name}`));
   version += 1;
   for (const listener of listeners) listener();
   if (import.meta.env.DEV) {
     for (const problem of validatePack(slug, pack, skipped)) console.warn(`[fx] ${problem}`);
   }
+}
+
+/** 묶음의 모든 단계 */
+function* stepsOf(pack: FxPack): Generator<FxStep> {
+  for (const fx of Object.values(pack.cards ?? {})) yield* cardSteps(fx);
+  for (const steps of Object.values(pack.base ?? {})) yield* (steps as FxStep[] | undefined) ?? [];
+  for (const rule of pack.moves ?? []) yield* rule.steps;
+  yield* pack.attached?.steps ?? [];
+  for (const fx of Object.values(pack.states ?? {})) yield* fx.onset ?? [];
+}
+
+function artsOf(pack: FxPack): Set<string> {
+  const names = new Set<string>();
+  for (const step of stepsOf(pack)) if (step.do === "art") names.add(step.name);
+  return names;
 }
 
 /** 단계가 이름으로 부르는 파티클 프리셋 */
@@ -86,8 +119,9 @@ export function validatePack(slug: string, pack: FxPack, skipped: string[] = [])
   for (const [code, fx] of Object.entries(pack.cards ?? {})) {
     if (code !== code.toUpperCase()) problems.push(`${slug}: 카드 코드 "${code}"는 대문자로 적습니다`);
     const where = `${code}(${fx.name})`;
-    for (const hook of [fx.judged, fx.hit, fx.fpLoss, fx.moved, fx.combo, fx.comboOpen]) checkSteps(where, hook?.steps);
+    checkSteps(where, cardSteps(fx));
   }
+  for (const [key, steps] of Object.entries(pack.base ?? {})) checkSteps(`공통(${key})`, steps as FxStep[] | undefined);
   for (const rule of pack.moves ?? []) checkSteps(`이동(${rule.name})`, rule.steps);
   if (pack.attached) {
     checkSteps(`세트(${pack.attached.name})`, pack.attached.steps);
@@ -120,6 +154,8 @@ function load(slug: string): Promise<FxPack | null> {
 /** 판에 나온 캐릭터들의 묶음을 받기 시작한다(이미 받았으면 아무것도 안 한다). 이벤트마다 불러도 된다 */
 export function ensureFxPacks(envelope: PlayEnvelope | null | undefined) {
   if (!envelope) return;
+  void load(COMMON_SLUG);
+  borrowPacks(envelope);
   const names = Object.values(envelope.state.players ?? {})
     .map((player) => String(player?.character?.name ?? "").trim())
     .join("|");
@@ -129,6 +165,36 @@ export function ensureFxPacks(envelope: PlayEnvelope | null | undefined) {
     const slug = PACK_OF[name];
     if (slug) void load(slug);
   }
+}
+
+/** 남의 기술을 쓰는 캐릭터(키메라)가 있으면 보이는 카드의 원래 캐릭터 묶음도 받는다 */
+function borrowPacks(envelope: PlayEnvelope) {
+  for (const player of Object.values(envelope.state.players ?? {})) {
+    if (String(player?.character?.name ?? "").trim() !== BORROWER) continue;
+    for (const cards of Object.values(player?.zones ?? {})) {
+      for (const card of cards) {
+        if (card.hidden || card.card_id == null) continue;
+        const slug = PACK_OF_ID[Number(useCatalog.getState().cards[String(card.card_id)]?.character_id)];
+        if (slug && !requested.has(slug)) void load(slug);
+      }
+    }
+  }
+}
+
+/** 그 플레이어 캐릭터의 묶음(공통 연출·테마 색을 찾는다) */
+function packOfPlayer(character: { name?: unknown; id?: unknown } | null | undefined): FxPack | undefined {
+  const slug = PACK_OF[String(character?.name ?? "").trim()] ?? PACK_OF_ID[Number(character?.id)];
+  return slug ? packs.get(slug) : undefined;
+}
+
+export function packBaseFx(character: { name?: unknown; id?: unknown } | null | undefined): BaseFx | undefined {
+  return packOfPlayer(character)?.base;
+}
+
+/** 캐릭터 테마 색 */
+export function packTheme(character: { name?: unknown; id?: unknown } | null | undefined): Rgb | undefined {
+  const theme = packOfPlayer(character)?.theme;
+  return theme ? (theme.color ?? artColor(theme.hue)) : undefined;
 }
 
 /** 개발 미리보기용: 모든 묶음을 받는다 */
