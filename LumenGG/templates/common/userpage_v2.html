@@ -1,32 +1,30 @@
 {% extends "base_v2.html" %}
 {% load static %}
-{% load deck_tags %}
 {% load language_tags %}
-{% block title %}{{ target.username }}님의 프로필 - LumenDB V2{% endblock title %}
+{% block title %}{{ target.username }} - LumenDB V2{% endblock title %}
 {% block legacy_href %}{% url "common:legacyUserpage" target.id %}{% endblock legacy_href %}
 {% block content %}
-<section class="v2-profile-head v2-panel">
+<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261223c">
+<section class="v2-profile-head v2-panel {% if panel.background %}has-panel{% endif %}" id="v2ProfileHead"{% if panel.background %} style="--panel-accent: {{ panel.accent }}; --panel-background: {{ panel.background }}"{% endif %}>
     {% if target_data.character.sd_img %}
     <img class="v2-profile-bg" src="{{ target_data.character.sd_img }}" alt="">
     {% endif %}
+    {% firstof target_data.character.icon_img target_data.character.sd_img as profile_icon %}
+    <span class="v2-profile-avatar">
+        {% if profile_icon %}<img src="{{ profile_icon }}" alt="">{% else %}{{ target.username|slice:":1"|upper }}{% endif %}
+    </span>
     <div class="v2-profile-title">
         <div class="v2-kicker">PROFILE</div>
         <h1 class="v2-title">{{ target.username }}</h1>
         <div class="v2-chip-row">
-            <span class="v2-chip">덱 {{ decks|length }}개</span>
-            <span class="v2-chip">대회 {{ csds|length }}건</span>
+            <span class="v2-chip">{% tr "업적" %} {{ earned_count }}</span>
             {% if target_data.character %}
-            <a class="v2-chip" href="{% url "card:character" %}?id={{ target_data.character.id }}">{{ target_data.character.name }}</a>
+            <a class="v2-chip" href="{% url "card:character" %}?id={{ target_data.character.id }}">{{ target_data.character|character_name:current_language }}</a>
             {% endif %}
         </div>
     </div>
-    {% if user == target %}
-    <form action="{% url "common:editProfile" %}" method="post" id="프로필수정" class="v2-profile-edit">
-        {% csrf_token %}
-        <input type="hidden" name="next" value="{{ request.path }}">
-        <label for="{{ form.character.id_for_label }}">선호 캐릭터</label>
-        {{ form.character }}
-    </form>
+    {% if own and tab != "customize" %}
+    <a class="v2-button v2-profile-customize-link" href="{{ profile_url }}?tab=customize">{% tr "꾸미기" %}</a>
     {% endif %}
 </section>
 
@@ -38,91 +36,28 @@
 </div>
 {% endif %}
 
-{% if user == target %}
+<nav class="v2-profile-tabs" aria-label="{% tr "프로필 메뉴" %}">
+    {% for key, label in tabs %}
+    <a href="{{ profile_url }}?tab={{ key }}" {% if key == tab %}class="is-active" aria-current="page"{% endif %}>{{ label|ui:current_language }}</a>
+    {% endfor %}
+</nav>
+
+{% if tab == "decks" %}{% include "common/_profile_decks.html" %}
+{% elif tab == "tournaments" %}{% include "common/_profile_tournaments.html" %}
+{% elif tab == "achievements" %}{% include "common/_profile_achievements.html" %}
+{% elif tab == "customize" %}{% include "common/_profile_customize.html" %}
+{% elif tab == "account" %}
 <section class="v2-section">
     <div class="v2-panel v2-profile-danger-zone">
         <div>
-            <h2 class="v2-section-title">계정 관리</h2>
-            <p>계정을 삭제하면 로그인 정보와 이 계정에 연결된 데이터가 삭제됩니다.</p>
+            <h2 class="v2-section-title">{% tr "계정 삭제" %}</h2>
+            <p>{% tr "계정을 삭제하면 로그인 정보와 이 계정에 연결된 데이터가 삭제됩니다." %}</p>
         </div>
-        <form action="{% url "common:deleteAccount" %}" method="post" onsubmit="return confirm('계정을 삭제할까요? 삭제 후에는 되돌릴 수 없습니다.');">
+        <form action="{% url "common:deleteAccount" %}" method="post" data-confirm="{% tr "계정을 삭제할까요? 삭제 후에는 되돌릴 수 없습니다." %}" onsubmit="return confirm(this.dataset.confirm);">
             {% csrf_token %}
-            <button class="v2-button v2-danger-button" type="submit">계정 삭제</button>
+            <button class="v2-button v2-danger-button" type="submit">{% tr "계정 삭제" %}</button>
         </form>
     </div>
 </section>
 {% endif %}
-
-<section class="v2-section">
-    <div class="v2-section-head-line">
-        <h2 class="v2-section-title">작성한 덱</h2>
-    </div>
-    <div class="v2-deck-grid">
-        {% for deck in decks %}
-        <article class="v2-deck-card v2-clickable-card" data-href="{% url "deck:detail" deck.id %}" role="link" tabindex="0" aria-label="{{ deck.name }} 상세 보기">
-            {% firstof deck.character.body_img deck.character.sd_img deck.character.img as deck_character_image %}
-            {% if deck_character_image %}
-            <img class="v2-deck-bg" src="{{ deck_character_image }}" alt="">
-            {% endif %}
-            <div class="v2-deck-author">
-                <a href="{% url "common:userpage" deck.author.id %}">{{ deck.author.username }}</a>
-            </div>
-            <div class="v2-deck-main">
-                <div class="v2-deck-kicker-line">
-                    <a href="{% url "card:character" %}?id={{ deck.character.id }}">{{ deck.character|character_name:current_language }}</a>
-                    <span class="v2-deck-dot">/</span>
-                    <span>{% if deck.trait_card %}{{ deck.trait_card|card_name:current_language }}{% else %}{% tr "미지정" %}{% endif %}</span>
-                    <span class="v2-deck-dot">/</span>
-                    {% if deck.ultimate_cards %}
-                    {% for cid in deck.ultimate_cards %}
-                    <span>{{ cid.card|card_name:current_language }}</span>{% if not forloop.last %}<span class="v2-deck-dot">,</span>{% endif %}
-                    {% endfor %}
-                    {% else %}
-                    <span>{% tr "미지정" %}</span>
-                    {% endif %}
-                </div>
-                <div class="v2-deck-title-row">
-                    <a class="v2-deck-title" href="{% url "deck:detail" deck.id %}">{{ deck.name }}</a>
-                    <span class="v2-deck-version">{{ deck.version }}</span>
-                    {% if deck.visibility != "public" %}
-                    <span class="v2-deck-version">{{ deck.get_visibility_display }}</span>
-                    {% endif %}
-                </div>
-                <div class="v2-deck-tags">
-                    {% firstof deck.keyword deck.tags as deck_tag_text %}
-                    {{ deck_tag_text|deckkeywords }}
-                </div>
-            </div>
-            <div class="v2-deck-bottom">
-                <div class="v2-deck-metrics">
-                    <span class="v2-deck-metric">추천 <strong>{{ deck.likecount|default_if_none:0 }}</strong></span>
-                </div>
-                <time class="v2-deck-date" datetime="{{ deck.created|date:"Y-m-d" }}">{{ deck.created|date:"Y-m-d" }}</time>
-            </div>
-        </article>
-        {% empty %}
-        <div class="v2-text-panel">작성한 덱이 없습니다.</div>
-        {% endfor %}
-    </div>
-</section>
-
-<section class="v2-section">
-    <h2 class="v2-section-title">참가한 대회</h2>
-    <div class="v2-profile-list">
-        {% for csd in csds %}
-        <a class="v2-profile-row" href="{% url "stat:detail" csd.cs.id %}">
-            <div>
-                <strong>{{ csd.cs.name }}</strong>
-                <span>{{ csd.deck.character.name }} · {{ csd.deck.name }}</span>
-            </div>
-            <span>{{ csd.place_num }}위</span>
-        </a>
-        {% empty %}
-        <div class="v2-text-panel">참가한 대회 기록이 없습니다.</div>
-        {% endfor %}
-    </div>
-</section>
-
-<script src="{% static "common/profile.js" %}"></script>
-<script src="{% static "v2/card-list.js" %}"></script>
 {% endblock content %}

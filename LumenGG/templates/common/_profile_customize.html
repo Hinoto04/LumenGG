@@ -1,0 +1,48 @@
+{% load static %}
+{% load language_tags %}
+<form action="{% url "common:customize" %}" method="post" class="v2-customize" id="v2Customize">
+    {% csrf_token %}
+    <section class="v2-section v2-panel v2-customize-box">
+        <h2 class="v2-section-title">{% tr "선호 캐릭터" %}</h2>
+        <p class="v2-profile-note">{% tr "프로필과 대전 준비 화면에 이 캐릭터의 얼굴이 보입니다." %}</p>
+        <select name="character" aria-label="{% tr "선호 캐릭터" %}">
+            <option value="">{% tr "선택 안 함" %}</option>
+            {% for character in characters %}
+            <option value="{{ character.id }}" {% if character.id == target_data.character_id %}selected{% endif %}>{{ character|character_name:current_language }}</option>
+            {% endfor %}
+        </select>
+    </section>
+
+    <section class="v2-section v2-panel v2-customize-box">
+        <h2 class="v2-section-title">{% tr "프로필 패널" %}</h2>
+        <p class="v2-profile-note">{% tr "마이페이지와 시뮬레이터의 내 체력 패널에 보입니다. 잠긴 패널은 업적을 이루면 열립니다." %}</p>
+        <div class="v2-panel-options">
+            {% for row in panels %}
+            <label class="v2-panel-option {% if not row.unlocked %}is-locked{% endif %}">
+                <input type="radio" name="panel" value="{{ row.panel.key }}" data-background="{{ row.panel.background }}" data-accent="{{ row.panel.accent }}" {% if row.panel.key == panel.key %}checked{% endif %} {% if not row.unlocked %}disabled{% endif %}>
+                <span class="v2-panel-swatch" {% if row.panel.background %}style="background: {{ row.panel.background }}"{% endif %}><span>{{ row.panel.name|ui:current_language }}</span></span>
+                <small>{% if row.unlocked %}{% tr "사용 가능" %}{% else %}🔒 {{ row.achievement.description|ui:current_language }}{% endif %}</small>
+            </label>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="v2-section v2-panel v2-customize-box">
+        <h2 class="v2-section-title">{% tr "카드 슬리브" %}</h2>
+        <p class="v2-profile-note">{% tr "시뮬레이터에서 내 카드의 뒷면으로 보입니다. 상대에게도 보입니다." %}</p>
+        <div class="v2-sleeve-options">
+            {% for sleeve in sleeves %}
+            <label class="v2-sleeve-option">
+                <input type="radio" name="sleeve" value="{{ sleeve.key }}" {% if sleeve.key == selected_sleeve %}checked{% endif %}>
+                <span class="v2-sleeve {% if sleeve.background %}is-custom{% endif %}" {% if sleeve.background %}style='background: {{ sleeve.background }}; border-color: {{ sleeve.border }}; --sleeve-ink: {{ sleeve.ink|default:"transparent" }}'{% endif %}>{% if sleeve.ink or not sleeve.background %}<i>L</i>{% endif %}</span>
+                <small>{{ sleeve.name|ui:current_language }}</small>
+            </label>
+            {% endfor %}
+        </div>
+    </section>
+
+    <div class="v2-customize-save">
+        <button class="v2-button v2-button-primary" type="submit">{% tr "저장" %}</button>
+    </div>
+</form>
+<script src="{% static "common/customize.js" %}?v=20261223"></script>

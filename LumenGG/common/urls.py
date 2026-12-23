@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import profile_views, views
 from django.contrib.auth import views as auth_views
 
 app_name = 'common'
@@ -15,14 +15,15 @@ urlpatterns = [
     path('signup/', views.signupV2, name='signup'),
     path('v2/signup/', views.signupV2, name='signupV2'),
     path('legacy/signup/', views.signupLegacy, name='legacySignup'),
-    path('profile/', views.profileV2, name='mypage'),
-    path('v2/profile/', views.profileV2, name='mypageV2'),
-    path('v2/profile/<int:id>', views.profileV2, name='userpageV2'),
-    path('v2/profile/<str:name>/', views.nameToProfileV2, name='nameToProfileV2'),
+    path('profile/', profile_views.profileV2, name='mypage'),
+    path('customizeProfile/', profile_views.customize, name='customize'),
+    path('v2/profile/', profile_views.profileV2, name='mypageV2'),
+    path('v2/profile/<int:id>', profile_views.profileV2, name='userpageV2'),
+    path('v2/profile/<str:name>/', profile_views.nameToProfileV2, name='nameToProfileV2'),
     path('legacy/profile/', views.profile, name='legacyMypage'),
     path('legacy/profile/<int:id>', views.profile, name='legacyUserpage'),
     path('legacy/profile/<str:name>/', views.nameToProfile, name='legacyNameToProfile'),
-    path('profile/<int:id>', views.profileV2, name='userpage'),
-    path('profile/<str:name>/', views.nameToProfileV2, name='nameToProfile'),
+    path('profile/<int:id>', profile_views.profileV2, name='userpage'),
+    path('profile/<str:name>/', profile_views.nameToProfileV2, name='nameToProfile'),
     path('editProfile/', views.editProfile, name='editProfile')
 ]

@@ -1,0 +1,55 @@
+{% load language_tags %}
+<section class="v2-section">
+    <div class="v2-section-title-row">
+        <h2 class="v2-section-title">{% tr "참가한 대회" %}</h2>
+        <span class="v2-chip">{{ joined.paginator.count }}</span>
+    </div>
+    <div class="v2-profile-list">
+        {% for row in joined %}
+        <a class="v2-profile-row" href="{% if row.kind == "tournament" %}{% url "tournament:detail" row.entry.tournament_id %}{% else %}{% url "stat:detail" row.entry.cs_id %}{% endif %}">
+            <div>
+                <strong>{{ row.name }}</strong>
+                <span>
+                    {{ row.date|date:"Y-m-d" }}
+                    {% for deck in row.decks %} · {{ deck.character|character_name:current_language }} · {{ deck.name }}{% endfor %}
+                </span>
+            </div>
+            <div class="v2-profile-row-result">
+                <b>{% if row.rank %}{% if current_language == "en" %}#{{ row.rank }}{% elif current_language == "ja" %}{{ row.rank }}位{% else %}{{ row.rank }}위{% endif %}{% else %}{{ row.result|ui:current_language }}{% endif %}</b>
+                {% if row.record %}<span>{{ row.record.wins }}-{{ row.record.draws }}-{{ row.record.losses }}</span>{% endif %}
+            </div>
+        </a>
+        {% empty %}
+        <div class="v2-panel v2-text-panel">{% tr "참가한 대회 기록이 없습니다." %}</div>
+        {% endfor %}
+    </div>
+    {% if joined.paginator.count %}<p class="v2-profile-note">{% tr "전적은 승-무-패 순서이며, 부전승은 승으로 셉니다." %}</p>{% endif %}
+    {% include "common/_profile_pagination.html" with page_obj=joined numbers=joined_numbers param="joined" base_url=profile_url %}
+</section>
+
+<section class="v2-section">
+    <div class="v2-section-title-row">
+        <h2 class="v2-section-title">{% tr "주최한 대회" %}</h2>
+        <span class="v2-chip">{{ hosted.paginator.count }}</span>
+    </div>
+    <div class="v2-profile-list">
+        {% for tournament in hosted %}
+        <a class="v2-profile-row" href="{% url "tournament:detail" tournament.id %}">
+            <div>
+                <strong>{{ tournament.name }}</strong>
+                <span>
+                    {{ tournament.event_date|date:"Y-m-d" }} · {{ tournament.get_format_display|ui:current_language }}
+                    {% if tournament.visibility == "unlisted" %} · {{ tournament.get_visibility_display|ui:current_language }}{% endif %}
+                </span>
+            </div>
+            <div class="v2-profile-row-result">
+                <b>{{ tournament.get_status_display|ui:current_language }}</b>
+                <span>{% tr "참가" %} {{ tournament.entry_count }}{% tr "명" %}</span>
+            </div>
+        </a>
+        {% empty %}
+        <div class="v2-panel v2-text-panel">{% tr "주최한 대회가 없습니다." %}</div>
+        {% endfor %}
+    </div>
+    {% include "common/_profile_pagination.html" with page_obj=hosted numbers=hosted_numbers param="hosted" base_url=profile_url %}
+</section>

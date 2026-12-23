@@ -15,6 +15,7 @@ from .models import (
     TermTranslation,
     TranslationSource,
     TranslationValue,
+    UserAchievement,
     UserData,
 )
 
@@ -23,7 +24,7 @@ class UserDataInline(admin.StackedInline):
     model = UserData
     can_delete = False
     verbose_name_plural = 'data'
-    fields = ('language', 'character', 'card1', 'card2', 'card3')
+    fields = ('language', 'character', 'panel', 'sleeve', 'card1', 'card2', 'card3')
     
     autocomplete_fields = ('user', 'character', 'card1', 'card2', 'card3')
 class UserAdmin(BaseUserAdmin):
@@ -32,6 +33,16 @@ class UserAdmin(BaseUserAdmin):
 admin.site.unregister(User)
 admin.site.register(User, UserAdmin)
 admin.site.register(SiteSettings)
+
+
+class UserAchievementAdmin(admin.ModelAdmin):
+    list_display = ('user', 'key', 'earned_at')
+    list_filter = ('key',)
+    search_fields = ('user__username',)
+    autocomplete_fields = ('user',)
+
+
+admin.site.register(UserAchievement, UserAchievementAdmin)
 
 class TermTranslationAdmin(admin.ModelAdmin):
     list_display = ('source', 'language', 'text', 'category')

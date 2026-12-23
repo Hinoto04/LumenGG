@@ -5,7 +5,7 @@ from django.contrib.auth import logout, authenticate, login
 from django.contrib.auth.models import User
 from django.http import HttpResponseRedirect, Http404
 from django.db import transaction, IntegrityError
-from django.db.models import Q, Count, Max, Prefetch
+from django.db.models import Q, Count, Max
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.urls import reverse
 from django.views.decorators.http import require_POST, require_http_methods
@@ -26,7 +26,7 @@ from .language import LANGUAGE_COOKIE_MAX_AGE, LANGUAGE_COOKIE_NAME, get_languag
 from .rulebooks import get_rulebook, ordered_rule_tree, public_rulebook_summaries
 from card.models import CharacterComment
 from statistic.models import Championship, CSDeck
-from deck.models import Deck, CardInDeck
+from deck.models import Deck
 from .models import Rule, Rulebook, RuleTranslation, RuleVisualGuide, UserData
 
 def login_view(req, template_name='common/login.html', default_redirect='card:index'):
@@ -121,7 +121,8 @@ def signupV2(req):
 def signupLegacy(req):
     return signup(req, 'common/signup.html', 'card:legacyIndex')
 
-def profile(req, id=0, template_name='common/userpage.html'):
+def profile(req, id=0):
+    """예전 화면(legacy). 지금 화면은 common.profile_views.profileV2이다."""
     if id==0 and req.user.is_authenticated:
         id = req.user.id
     
@@ -134,14 +135,6 @@ def profile(req, id=0, template_name='common/userpage.html'):
     else:
         decks = Deck.objects.filter(author=target, visibility=Deck.VISIBILITY_PUBLIC, deleted=False)
     decks = decks.select_related('author', 'character', 'trait_card').annotate(likecount = Count('deck_like', filter=Q(deck_like__like=True))).order_by('-created')
-    if template_name == 'common/userpage_v2.html':
-        ultimate_cards = CardInDeck.objects.select_related('card').filter(
-            card__ultimate=True
-        ).order_by('card__name')
-        decks = decks.prefetch_related(
-            Prefetch('cids', queryset=ultimate_cards, to_attr='ultimate_cards')
-        )
-    
     csds = CSDeck.objects.filter(user_model=target)
     
     try:
@@ -158,10 +151,7 @@ def profile(req, id=0, template_name='common/userpage.html'):
         'form': form,
         'target_data': target_data,
     }
-    return render(req, template_name, context=context)
-
-def profileV2(req, id=0):
-    return profile(req, id, 'common/userpage_v2.html')
+    return render(req, 'common/userpage.html', context=context)
 
 def nameToProfile(req, name):
     try:
@@ -170,14 +160,6 @@ def nameToProfile(req, name):
         raise Http404()
     
     return profile(req, target.id)
-
-def nameToProfileV2(req, name):
-    try:
-        target = User.objects.get(username=name)
-    except User.DoesNotExist:
-        raise Http404()
-    
-    return profileV2(req, target.id)
 
 def editProfile(req):
     if req.method == 'POST':

@@ -1,0 +1,62 @@
+{% load static %}
+{% load language_tags %}
+<section class="v2-section">
+    <form action="{{ profile_url }}" method="get" class="v2-panel v2-profile-filter" id="v2ProfileDeckFilter">
+        <input type="hidden" name="tab" value="decks">
+        <label class="is-wide">
+            <span>{% tr "검색" %}</span>
+            <input type="search" name="q" value="{{ filters.q }}" maxlength="100" placeholder="{% tr "덱 이름·태그" %}">
+        </label>
+        <label>
+            <span>{% tr "캐릭터" %}</span>
+            <select name="character">
+                <option value="">{% tr "전체" %} ({{ deck_total }})</option>
+                {% for character in deck_characters %}
+                <option value="{{ character.id }}" {% if filters.character == character.id|stringformat:"d" %}selected{% endif %}>{{ character|character_name:current_language }} ({{ character.deck_count }})</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% if visibility_choices %}
+        <label>
+            <span>{% tr "공개 범위" %}</span>
+            <select name="visibility">
+                <option value="">{% tr "전체" %}</option>
+                {% for value, label in visibility_choices %}
+                <option value="{{ value }}" {% if filters.visibility == value %}selected{% endif %}>{{ label|ui:current_language }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% endif %}
+        <label>
+            <span>{% tr "정렬" %}</span>
+            <select name="sort">
+                {% for value, label in sort_choices %}
+                <option value="{{ value }}" {% if filters.sort == value %}selected{% endif %}>{{ label|ui:current_language }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="v2-button v2-button-primary" type="submit">{% tr "보기" %}</button>
+    </form>
+
+    <div class="v2-section-title-row">
+        <h2 class="v2-section-title">{% tr "작성한 덱" %}</h2>
+        <div class="v2-chip-row">
+            <span class="v2-chip">{{ decks.paginator.count }}{% if filtered %} / {{ deck_total }}{% endif %}</span>
+            {% if filtered %}<a class="v2-chip" href="{{ profile_url }}?tab=decks">{% tr "필터 초기화" %}</a>{% endif %}
+        </div>
+    </div>
+    <div class="v2-deck-grid v2-profile-decks">
+        {% for deck in decks %}
+        {% include "deck/_deck_card_v2.html" %}
+        {% empty %}
+        <div class="v2-panel v2-text-panel">{% if filtered %}{% tr "검색 결과가 없습니다." %}{% else %}{% tr "작성한 덱이 없습니다." %}{% endif %}</div>
+        {% endfor %}
+    </div>
+    {% include "common/_profile_pagination.html" with page_obj=decks numbers=page_numbers param="page" base_url=profile_url %}
+</section>
+<script src="{% static "v2/card-list.js" %}"></script>
+<script>
+document.querySelectorAll('#v2ProfileDeckFilter select').forEach((select) => {
+    select.addEventListener('change', () => select.form.requestSubmit());
+});
+</script>

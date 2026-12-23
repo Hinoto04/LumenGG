@@ -1,0 +1,16 @@
+{% load language_tags %}
+{% if page_obj.paginator.num_pages > 1 %}
+<ul class="v2-pagination" aria-label="{% tr "페이지" %}">
+    {% for number in numbers %}
+    {% if number == page_obj.paginator.ELLIPSIS %}
+    <li class="v2-pagination-gap" aria-hidden="true">{{ number }}</li>
+    {% elif param == "joined" %}
+    <li class="{% if number == page_obj.number %}active{% endif %}"><a href="{{ base_url }}{% querystring joined=number %}" {% if number == page_obj.number %}aria-current="page"{% endif %}>{{ number }}</a></li>
+    {% elif param == "hosted" %}
+    <li class="{% if number == page_obj.number %}active{% endif %}"><a href="{{ base_url }}{% querystring hosted=number %}" {% if number == page_obj.number %}aria-current="page"{% endif %}>{{ number }}</a></li>
+    {% else %}
+    <li class="{% if number == page_obj.number %}active{% endif %}"><a href="{{ base_url }}{% querystring page=number %}" {% if number == page_obj.number %}aria-current="page"{% endif %}>{{ number }}</a></li>
+    {% endif %}
+    {% endfor %}
+</ul>
+{% endif %}

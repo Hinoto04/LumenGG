@@ -1,0 +1,420 @@
+/* 마이페이지: 프로필 패널, 탭, 덱 필터, 업적, 꾸미기 */
+
+.v2-profile-head {
+    align-items: center;
+    justify-content: flex-start;
+    min-height: 150px;
+}
+
+.v2-profile-head.has-panel {
+    border-color: color-mix(in srgb, var(--panel-accent) 55%, transparent);
+    background: var(--panel-background);
+}
+
+/* 패널 위 글자는 테마와 관계없이 밝게, 왼쪽은 어둡게 눌러 읽히게 한다. */
+.v2-profile-head.has-panel::before {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(10, 10, 14, .66), rgba(10, 10, 14, .28) 45%, transparent 75%);
+    content: "";
+}
+
+.v2-profile-head.has-panel .v2-title,
+.v2-profile-head.has-panel .v2-chip {
+    color: #fff;
+}
+
+.v2-profile-head.has-panel .v2-kicker {
+    color: var(--panel-accent);
+}
+
+.v2-profile-head.has-panel .v2-chip {
+    border-color: rgba(255, 255, 255, .3);
+    background: rgba(10, 10, 14, .5);
+}
+
+.v2-profile-head.has-panel .v2-profile-customize-link {
+    border-color: rgba(255, 255, 255, .35);
+    color: #fff;
+    background: rgba(10, 10, 14, .72);
+}
+
+.v2-profile-head.has-panel .v2-profile-bg {
+    opacity: .5;
+}
+
+.v2-profile-avatar {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    flex: none;
+    overflow: hidden;
+    width: 88px;
+    height: 88px;
+    place-items: center;
+    border: 2px solid var(--panel-accent, var(--v2-accent));
+    border-radius: 50%;
+    color: var(--v2-text);
+    background: var(--v2-surface-2);
+    font-size: 2rem;
+    font-weight: 900;
+}
+
+.v2-profile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.v2-profile-title .v2-chip-row {
+    margin-top: 10px;
+}
+
+.v2-profile-head + .v2-message-list {
+    margin-top: 12px;
+}
+
+.v2-profile-customize-link {
+    position: absolute;
+    z-index: 1;
+    top: 14px;
+    right: 14px;
+}
+
+.v2-profile-tabs {
+    display: flex;
+    overflow-x: auto;
+    gap: 4px;
+    margin-top: 14px;
+    border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-profile-tabs a {
+    flex: none;
+    padding: 11px 16px;
+    border-bottom: 3px solid transparent;
+    color: var(--v2-muted);
+    font-weight: 800;
+}
+
+.v2-profile-tabs a:hover {
+    color: var(--v2-text);
+}
+
+.v2-profile-tabs a.is-active {
+    border-bottom-color: var(--v2-accent);
+    color: var(--v2-text);
+}
+
+.v2-profile-note {
+    margin-bottom: 12px;
+    color: var(--v2-muted);
+    font-size: .88rem;
+}
+
+.v2-profile-list + .v2-profile-note {
+    margin-top: 10px;
+}
+
+/* 덱 필터 */
+.v2-profile-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 14px;
+}
+
+.v2-profile-filter label {
+    display: grid;
+    flex: 1 1 140px;
+    gap: 4px;
+}
+
+.v2-profile-filter label.is-wide {
+    flex: 3 1 240px;
+}
+
+.v2-profile-filter label > span {
+    color: var(--v2-muted);
+    font-size: .76rem;
+    font-weight: 800;
+}
+
+.v2-profile-filter input,
+.v2-profile-filter select,
+.v2-customize-box > select {
+    width: 100%;
+    min-height: 40px;
+    padding: 0 10px;
+    border: 1px solid var(--v2-line);
+    border-radius: 8px;
+    color: var(--v2-text);
+    background: var(--v2-surface-2);
+    color-scheme: var(--v2-control-scheme);
+}
+
+.v2-customize-box > select {
+    max-width: 280px;
+}
+
+.v2-profile-decks {
+    grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+}
+
+.v2-pagination-gap {
+    display: grid;
+    min-width: 24px;
+    place-items: center;
+    color: var(--v2-muted);
+}
+
+.v2-profile-row-result {
+    text-align: right;
+}
+
+.v2-profile-row-result b {
+    color: var(--v2-accent);
+    font-weight: 900;
+}
+
+/* 업적 */
+.v2-achievement-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+    gap: 12px;
+}
+
+.v2-achievement {
+    overflow: hidden;
+}
+
+.v2-achievement:not(.is-earned) .v2-panel-swatch {
+    filter: grayscale(.85) brightness(.6);
+}
+
+.v2-achievement.is-earned {
+    border-color: color-mix(in srgb, var(--v2-accent) 60%, transparent);
+}
+
+.v2-achievement-body {
+    display: grid;
+    gap: 6px;
+    padding: 12px 14px 14px;
+}
+
+.v2-achievement-body h3 {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 900;
+}
+
+.v2-achievement-body p {
+    color: var(--v2-muted);
+    font-size: .88rem;
+}
+
+.v2-achievement-state {
+    color: var(--v2-muted);
+    font-size: .82rem;
+    font-weight: 800;
+}
+
+.is-earned .v2-achievement-state {
+    color: var(--v2-accent);
+}
+
+.v2-achievement-progress {
+    overflow: hidden;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--v2-surface-3);
+}
+
+.v2-achievement-progress i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--v2-accent);
+}
+
+/* 패널 견본 */
+.v2-panel-swatch {
+    display: flex;
+    width: 100%;
+    min-height: 74px;
+    align-items: flex-end;
+    padding: 8px 10px;
+    background: linear-gradient(90deg, #1b1b1b, #303030);
+}
+
+.v2-panel-swatch > span {
+    padding: 2px 8px;
+    border-radius: 6px;
+    color: #fff;
+    background: rgba(10, 10, 14, .62);
+    font-size: .82rem;
+    font-weight: 800;
+}
+
+/* 꾸미기 */
+.v2-customize-box {
+    padding: 16px;
+}
+
+.v2-panel-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
+    gap: 12px;
+}
+
+@media (min-width: 761px) {
+    .v2-panel-options {
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    }
+}
+
+.v2-panel-option,
+.v2-sleeve-option {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.v2-panel-option input,
+.v2-sleeve-option input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.v2-panel-option .v2-panel-swatch {
+    border-radius: 8px;
+}
+
+.v2-panel-option small,
+.v2-sleeve-option small {
+    color: var(--v2-muted);
+    font-size: .8rem;
+}
+
+.v2-panel-option.is-locked {
+    cursor: not-allowed;
+}
+
+.v2-panel-option.is-locked .v2-panel-swatch {
+    filter: grayscale(.7) brightness(.55);
+}
+
+.v2-panel-option input:checked + .v2-panel-swatch,
+.v2-sleeve-option input:checked + .v2-sleeve {
+    outline: 3px solid var(--v2-accent);
+    outline-offset: 2px;
+}
+
+.v2-panel-option input:focus-visible + .v2-panel-swatch,
+.v2-sleeve-option input:focus-visible + .v2-sleeve {
+    outline: 3px solid var(--v2-teal);
+    outline-offset: 2px;
+}
+
+.v2-panel-option input:checked ~ small,
+.v2-sleeve-option input:checked ~ small {
+    color: var(--v2-text);
+    font-weight: 800;
+}
+
+.v2-sleeve-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 16px 12px;
+    padding: 14px;
+    border-radius: 8px;
+    /* 대전 화면처럼 어두운 바탕에서 고른다 */
+    background: #131313;
+}
+
+.v2-sleeve-option {
+    justify-items: center;
+    text-align: center;
+}
+
+.v2-sleeve-option small {
+    color: #b8b0a4;
+}
+
+.v2-sleeve-option input:checked ~ small {
+    color: #fff;
+}
+
+/* 대전 화면의 카드 뒷면(play/src/styles.css .card-back)과 같은 모양. 글자 크기가 카드 폭을 따른다. */
+.v2-sleeve {
+    position: relative;
+    display: block;
+    width: 78px;
+    aspect-ratio: 784 / 1064;
+    border: 2px solid rgba(91, 190, 176, .35);
+    border-radius: 6px;
+    background:
+        radial-gradient(circle at 50% 50%, rgba(91, 190, 176, .25), transparent 45%),
+        repeating-linear-gradient(45deg, #2b2722 0 7%, #1f1c19 7% 14%);
+    font-size: 9.4px;
+}
+
+.v2-sleeve i {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: rgba(91, 190, 176, .55);
+    font-size: 2.6em;
+    font-weight: 900;
+}
+
+.v2-sleeve.is-custom i {
+    color: var(--sleeve-ink);
+}
+
+.v2-sleeve.is-custom i::before {
+    position: absolute;
+    inset: 7%;
+    border: .06em solid currentColor;
+    border-radius: .16em;
+    content: "";
+}
+
+.v2-customize-save {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 14px;
+    padding: 12px 0;
+}
+
+@media (max-width: 760px) {
+    .v2-profile-head {
+        align-items: center;
+        flex-direction: row;
+        padding: 18px 16px;
+    }
+
+    .v2-profile-avatar {
+        width: 64px;
+        height: 64px;
+        font-size: 1.5rem;
+    }
+
+    .v2-profile-tabs a {
+        padding: 10px 12px;
+    }
+
+    .v2-profile-row-result {
+        display: flex;
+        gap: 10px;
+        text-align: left;
+    }
+}

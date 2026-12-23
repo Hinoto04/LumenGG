@@ -29,9 +29,29 @@ class UserData(models.Model):
     card2 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, related_name="most2ed")
     card3 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, related_name="most3ed")
     language = models.CharField(max_length=5, choices=LANGUAGE_CHOICES, default=LANGUAGE_KOREAN)
+    # 프로필 패널·카드 슬리브의 key(common.cosmetics). 목록은 코드에 있고, 빈 값과 사라진 key는 기본으로 본다.
+    panel = models.CharField(max_length=32, blank=True, default='')
+    sleeve = models.CharField(max_length=32, blank=True, default='')
     
     def __str__(self):
         return self.user.username
+
+
+class UserAchievement(models.Model):
+    """이룬 업적. 정의는 common.achievements.ACHIEVEMENTS에 있다."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='achievements')
+    key = models.CharField(max_length=40)
+    earned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-earned_at']
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'key'], name='unique_user_achievement'),
+        ]
+
+    def __str__(self):
+        return f'{self.user.username} / {self.key}'
 
 class SiteSettings(models.Model):
     name = models.CharField(max_length=30)
