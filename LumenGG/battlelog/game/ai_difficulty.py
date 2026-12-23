@@ -103,8 +103,8 @@ def decision_knobs(difficulty):
 HARD_NEURAL = {'enabled': True, 'model': 'look1', 'search': False, 'look': 60}
 
 # 단계별 추가 판단(``ai_player``). 난이도가 없는 대전(예전 세션, AI 도구)은 보통과 같다.
-# 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 ``[neural] enabled = false``를 적으면 그 덱은 어려움에서도
-# 규칙 AI가 둔다. ``combo_potential``은 효과를 재지 못해 어디서도 켜지 않는다.
+# 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 적은 신경망은 난이도에 신경망이 없을 때만 쓴다(``neural_choice``).
+# ``[neural] enabled = false``를 적으면 그 덱은 어려움에서도 규칙 AI가 둔다. ``combo_potential``은 효과를 재지 못해 어디서도 켜지 않는다.
 POWER = {
     EASY: {'combo_plan': False, 'combo_potential': False, 'neural': None, 'neural_combo': None},
     NORMAL: {'combo_plan': True, 'combo_potential': False, 'neural': None, 'neural_combo': None},
@@ -116,6 +116,20 @@ def power_options(difficulty, observation=None, role=None):
     """콤보 계획·콤보 기대 데미지·신경망을 쓸지. ``difficulty['options']``로 덮어쓸 수 있다(대전 비교용)."""
     difficulty = difficulty if isinstance(difficulty, dict) else {}
     return {**POWER.get(difficulty.get('level'), POWER[NORMAL]), **(difficulty.get('options') or {})}
+
+
+def neural_choice(power, profile):
+    """이번 대전에서 쓸 신경망 설정(없으면 ``None``). 난이도가 정한 것이 먼저고, 난이도에 없으면 덱 설정의 ``[neural]``을 쓴다.
+
+    덱이 끈 것(``enabled = false``)은 언제나 따른다. 예전에는 덱 설정이 늘 먼저라, 옛 신경망(gen21)을 적어 둔 덱 7개가
+    "어려움"에서도 수읽기 없이 그 신경망으로 두었다(2026-12-23 라이브에서 발견).
+    """
+    from .neural_ai import neural_setting
+
+    own = (profile or {}).get('neural')
+    if own and not own.get('enabled'):
+        return None
+    return neural_setting({'neural': power.get('neural') or own})
 
 
 def apply_profile(profile, ready_overrides):

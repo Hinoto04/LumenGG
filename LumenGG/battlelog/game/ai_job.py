@@ -46,12 +46,11 @@ def decide_job(job, ruleset):
 
 
 def neural_options(difficulty, profile=None):
-    """이 대전의 AI가 쓰는 신경망 설정(``model``은 늘 채운다). 쓰지 않으면 ``None``. 덱 설정이 난이도보다 우선한다(``ai_player``와 같다)."""
-    from .ai_difficulty import power_options
-    from .neural_ai import DEFAULT_MODEL, neural_setting
+    """이 대전의 AI가 쓰는 신경망 설정(``model``은 늘 채운다). 쓰지 않으면 ``None``."""
+    from .ai_difficulty import neural_choice, power_options
+    from .neural_ai import DEFAULT_MODEL
 
-    own = (profile or {}).get('neural')
-    neural = neural_setting(profile if own else {'neural': power_options(difficulty).get('neural')})
+    neural = neural_choice(power_options(difficulty), profile)
     return {**neural, 'model': neural.get('model') or DEFAULT_MODEL} if neural else None
 
 

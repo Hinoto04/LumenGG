@@ -19,16 +19,14 @@ def decide_action(
     from .ai import choose_action
     from .ai_combo import choose_combo_action
     from .ai_combo_estimate import policy_bonus
-    from .ai_difficulty import apply_profile, decision_knobs, power_options
+    from .ai_difficulty import apply_profile, decision_knobs, neural_choice, power_options
     from .ai_outcomes import build_ready_evaluator
-    from .neural_ai import choose_neural_action, neural_setting
+    from .neural_ai import choose_neural_action
 
     power = power_options(difficulty, observation, role)
 
     def usual():
-        # 덱 설정에 [neural]이 있으면(끈 것 포함) 난이도보다 우선한다.
-        own = (profile or {}).get('neural')
-        neural = neural_setting(profile if own else {'neural': power['neural']})
+        neural = neural_choice(power, profile)
         if neural:
             decision = choose_neural_action(engine, observation, role, neural, seed=seed, profile=profile,
                                             bonus=policy_bonus(engine, role, power['neural_combo']), weights=weights, busy=busy)

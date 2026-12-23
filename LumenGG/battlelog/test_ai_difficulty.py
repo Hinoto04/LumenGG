@@ -37,6 +37,30 @@ class KnobTests(SimpleTestCase):
         self.assertEqual(d.decision_knobs({'level': 'normal', 'strength': 'x'}), ({}, {}))
 
 
+class NeuralChoiceTests(SimpleTestCase):
+    OLD = {'neural': {'enabled': True, 'model': 'gen21', 'search': False}}
+
+    def choice(self, level, profile):
+        return d.neural_choice(d.power_options({'level': level}), profile)
+
+    def test_hard_uses_its_own_network_even_if_the_deck_names_an_older_one(self):
+        self.assertEqual(self.choice('hard', self.OLD), d.HARD_NEURAL)
+        self.assertEqual(self.choice('hard', None), d.HARD_NEURAL)
+
+    def test_other_levels_keep_the_deck_setting(self):
+        self.assertEqual(self.choice('normal', self.OLD), self.OLD['neural'])
+        self.assertIsNone(self.choice('normal', {}))
+
+    def test_a_deck_can_still_turn_the_network_off(self):
+        self.assertIsNone(self.choice('hard', {'neural': {'enabled': False}}))
+
+    def test_the_browser_is_asked_for_the_same_network(self):
+        from .game.ai_job import neural_options
+
+        self.assertEqual(neural_options({'level': 'hard'}, self.OLD), d.HARD_NEURAL)
+        self.assertEqual(neural_options({'level': 'normal'}, self.OLD)['model'], 'gen21')
+
+
 class AutoTests(SimpleTestCase):
     def test_no_record_is_normal(self):
         self.assertEqual(d.resolve_difficulty(d.AUTO, None)['level'], d.NORMAL)
