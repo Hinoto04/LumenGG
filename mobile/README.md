@@ -133,8 +133,9 @@ information remain separate from producing an uploadable binary.
 
 ## My page
 
-`app/profile.tsx` (from Settings and Utilities) shows customization, achievements and
-tournament records from `/api/mobile/v1/profile`; it needs a login and a connection.
+`app/profile.tsx` (from Settings and Utilities) shows customization, achievements,
+tournament records and the account's nickname from `/api/mobile/v1/profile`; it needs a
+login and a connection. Show people with `displayName()` (`src/types.ts`), never the login ID.
 Panels and card sleeves are CSS backgrounds defined by the server, which React Native
 cannot draw, so `src/profile-swatches.ts` builds a small local WebView document for
 them. It contains no account token and only reports the picked key back to the app.

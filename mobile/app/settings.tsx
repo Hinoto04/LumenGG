@@ -28,13 +28,14 @@ import {
   space,
   styles,
 } from "../src/ui";
-import type { Language } from "../src/types";
+import { displayName, type Language } from "../src/types";
 export default function Settings() {
   const app = useApp(),
     { user, language, t } = app;
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [email, setEmail] = useState(""),
+    [nickname, setNickname] = useState(""),
     [signup, setSignup] = useState(false),
     [message, setMessage] = useState(""),
     [checked, setChecked] = useState(0),
@@ -61,7 +62,14 @@ export default function Settings() {
   async function authenticate() {
     setBusy(true);
     try {
-      const response = await logIn(username, password, signup, email);
+      const response = await logIn(
+        username,
+        password,
+        signup,
+        email,
+        nickname,
+        language,
+      );
       await app.setUser(response.user);
       setPassword("");
       setMessage(t("로그인"));
@@ -146,8 +154,8 @@ export default function Settings() {
           <ListSection title="계정" footer={app.status || undefined}>
             <ListRow
               icon="person-circle-outline"
-              title={user.username}
-              subtitle={app.online ? "인터넷 연결됨" : "오프라인"}
+              title={displayName(user)}
+              subtitle={`${t("아이디")} ${user.username} · ${t(app.online ? "인터넷 연결됨" : "오프라인")}`}
             />
             <ListRow
               icon="color-palette-outline"
@@ -246,6 +254,16 @@ export default function Settings() {
               autoComplete={signup ? "new-password" : "current-password"}
               placeholder={t("비밀번호")}
             />
+            {signup && (
+              <Input
+                value={nickname}
+                onChangeText={setNickname}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="off"
+                placeholder={t("닉네임 (비워 두면 아이디로 표시)")}
+              />
+            )}
             {signup && (
               <Input
                 value={email}

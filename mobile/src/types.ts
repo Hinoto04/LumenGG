@@ -185,8 +185,16 @@ export interface QueueItem {
 }
 export interface User {
   id: number;
+  /** 본인 계정이면 아이디, 다른 사람(덱 작성자 등)이면 화면에 보이는 이름이다. */
   username: string;
+  /** 본인 계정의 화면에 보이는 이름. 닉네임을 정하지 않았으면 아이디와 같다. 예전 서버는 보내지 않는다. */
+  nickname?: string;
 }
+
+/** 화면에 보일 이름 */
+export const displayName = (
+  user: Pick<User, "username" | "nickname"> | null | undefined,
+) => user?.nickname || user?.username || "";
 export interface SyncResponse {
   user: User;
   results: { operation_id: string; ok: boolean; error?: unknown }[];

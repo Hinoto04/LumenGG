@@ -9,7 +9,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { useLocalSearchParams, router, Stack } from "expo-router";
-import type { Deck } from "../../src/types";
+import { displayName, type Deck } from "../../src/types";
 import { useApp } from "../../src/provider";
 import { deckIssues } from "../../src/deck-rules";
 import { localized } from "../../src/core";
@@ -270,7 +270,7 @@ ${t("이 덱을 삭제합니다.")}`, [
           <Text style={styles.muted} numberOfLines={1}>
             {(character ? localized(character, language) : "") +
               " · " +
-              (deck.author?.username || user?.username || "")}
+              (deck.author?.username || displayName(user))}
           </Text>
           <View style={detailStyles.badges}>
             <Badge label={total + " " + t("장")} />

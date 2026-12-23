@@ -113,10 +113,19 @@ export async function logIn(
   password: string,
   signup = false,
   email = "",
+  nickname = "",
+  language = "ko",
 ) {
   const result = await request(
-    signup ? "/auth/signup" : "/auth/login",
-    { method: "POST", body: JSON.stringify({ username, password, email }) },
+    signup ? `/auth/signup?language=${language}` : "/auth/login",
+    {
+      method: "POST",
+      body: JSON.stringify(
+        signup
+          ? { username, password, email, nickname }
+          : { username, password },
+      ),
+    },
     false,
   );
   await saveTokens(result);

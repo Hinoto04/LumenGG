@@ -29,7 +29,7 @@ import {
 import { request } from "../src/api";
 import { preference, setPreference } from "../src/storage";
 import { userMessage } from "../src/errors";
-import type { Deck } from "../src/types";
+import { displayName, type Deck } from "../src/types";
 import {
   DeckFilterScreen,
   defaultDeckFilters,
@@ -383,7 +383,7 @@ export default function Decks() {
                 <Text numberOfLines={1} style={styles.muted}>
                   {(c ? localized(c, language) : "") +
                     " · " +
-                    (d.author?.username || user?.username || "")}
+                    (d.author?.username || displayName(user))}
                 </Text>
                 <View style={deckListStyles.badges}>
                   <Badge label={total + " " + t("장")} />

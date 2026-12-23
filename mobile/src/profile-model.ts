@@ -73,6 +73,7 @@ export interface ProfileSelection {
 
 export interface ProfileData {
   username: string;
+  nickname?: string;
   selected: ProfileSelection;
   panels: CosmeticChoice[];
   sleeves: CosmeticChoice[];

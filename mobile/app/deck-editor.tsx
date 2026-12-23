@@ -42,7 +42,13 @@ import { CharacterGrid } from "../src/character-picker";
 import { request } from "../src/api";
 import { preference, setPreference } from "../src/storage";
 import { userMessage } from "../src/errors";
-import type { Card, Catalog, Deck, RegulationVersion } from "../src/types";
+import {
+  displayName,
+  type Card,
+  type Catalog,
+  type Deck,
+  type RegulationVersion,
+} from "../src/types";
 import {
   Badge,
   Button,
@@ -158,7 +164,9 @@ export default function DeckEditor() {
         delete initial.id;
         initial.uuid = Crypto.randomUUID();
         initial.locked = false;
-        initial.author = user || undefined;
+        initial.author = user
+          ? { id: user.id, username: displayName(user) }
+          : undefined;
         initial.name += " 복사본";
       }
       if (initial.locked)

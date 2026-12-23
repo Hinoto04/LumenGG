@@ -1,6 +1,11 @@
 import type { Language } from "./types";
 const words: Record<string, [string, string]> = {
   "마이페이지": ["My page", "マイページ"],
+  "닉네임": ["Nickname", "ニックネーム"],
+  "닉네임 (비워 두면 아이디로 표시)": ["Nickname (leave empty to show your ID)", "ニックネーム（空欄ならIDを表示）"],
+  "닉네임을 바꿨습니다.": ["Your nickname has been changed.", "ニックネームを変更しました。"],
+  "다른 사람에게 보이는 이름입니다. 20자까지이고 다른 사람과 겹칠 수 없습니다. 비워 두면 아이디로 표시됩니다.": ["The name other people see. Up to 20 characters, and no two people can share one. Leave it empty to show your ID.", "他の人に表示される名前です。20文字までで、他の人と重複できません。空欄にするとIDが表示されます。"],
+  "로그인할 때 씁니다.": ["Used to log in.", "ログインに使います。"],
   "업적, 프로필 패널, 카드 슬리브, 대회 기록": ["Achievements, profile panels, card sleeves, tournaments", "実績、プロフィールパネル、カードスリーブ、大会記録"],
   "마이페이지를 보려면 로그인해주세요.": ["Log in to open your page.", "マイページを見るにはログインしてください。"],
   "인터넷에 연결되면 마이페이지를 볼 수 있습니다.": ["Connect to the internet to open your page.", "インターネットに接続するとマイページを表示できます。"],

@@ -34,10 +34,12 @@ import {
 } from "../src/profile-swatches";
 import { useApp } from "../src/provider";
 import { SwatchView } from "../src/swatch-view";
+import { displayName } from "../src/types";
 import {
   Button,
   EmptyState,
   Icon,
+  Input,
   ListRow,
   ListSection,
   Notice,
@@ -47,9 +49,9 @@ import {
   styles,
 } from "../src/ui";
 
-type Tab = "customize" | "achievements" | "tournaments";
+type Tab = "customize" | "achievements" | "tournaments" | "account";
 
-/** 마이페이지: 꾸미기(선호 캐릭터·프로필 패널·카드 슬리브), 업적, 대회 기록. 서버 데이터라 로그인과 연결이 필요하다. */
+/** 마이페이지: 꾸미기(선호 캐릭터·프로필 패널·카드 슬리브), 업적, 대회 기록, 계정(닉네임). 서버 데이터라 로그인과 연결이 필요하다. */
 export default function Profile() {
   const { user, language, online } = useApp();
   const [data, setData] = useState<ProfileData | null>(null);
@@ -113,15 +115,21 @@ export default function Profile() {
             { key: "customize", label: "꾸미기" },
             { key: "achievements", label: "업적" },
             { key: "tournaments", label: "대회" },
+            { key: "account", label: "계정" },
           ]}
         />
       </View>
-      {/* 업적을 보고 돌아와도 저장하지 않은 선택이 남도록 탭을 옮겨도 떼지 않는다. 언어가 바뀌면 새로 그린다. */}
+      {/* 업적을 보고 돌아와도 저장하지 않은 선택이 남도록 탭을 옮겨도 떼지 않는다. 언어나 닉네임이 바뀌면 새로 그린다. */}
       <View style={{ flex: 1, display: tab === "customize" ? "flex" : "none" }}>
-        <Customize key={language} data={data} onSaved={setData} />
+        <Customize
+          key={`${language}:${displayName(data)}`}
+          data={data}
+          onSaved={setData}
+        />
       </View>
       {tab === "achievements" && <Achievements groups={data.achievement_groups} />}
       {tab === "tournaments" && <Tournaments data={data.tournaments} />}
+      {tab === "account" && <Account onRenamed={load} />}
     </View>
   );
 }
@@ -156,7 +164,7 @@ function Customize({
     setPicking(false);
     setMessage("");
     setSelection((current) => ({ ...current, character_id: id }));
-    web.current?.injectJavaScript(faceScript(icon, data.username));
+    web.current?.injectJavaScript(faceScript(icon, displayName(data)));
   };
   const save = async () => {
     if (!user) return;
@@ -250,6 +258,77 @@ function Achievements({ groups }: { groups: AchievementGroup[] }) {
   const { t } = useApp();
   const html = useMemo(() => achievementsHtml(groups, t), [groups, t]);
   return <SwatchView html={html} />;
+}
+
+/** 닉네임 변경. 로그아웃·계정 삭제는 설정 화면에 있다. */
+function Account({ onRenamed }: { onRenamed: () => Promise<void> }) {
+  const { user, language, online, t, updateUser, sync } = useApp();
+  const current =
+    user?.nickname && user.nickname !== user.username ? user.nickname : "";
+  const [nickname, setNickname] = useState(current);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  if (!user) return null;
+  const save = async () => {
+    setSaving(true);
+    try {
+      const response = await request(
+        `/auth/nickname?language=${language}`,
+        { method: "POST", body: JSON.stringify({ nickname }) },
+        true,
+        false,
+        user.id,
+      );
+      await updateUser(response.user);
+      setMessage(t("닉네임을 바꿨습니다."));
+      await onRenamed();
+      // 저장해 둔 내 덱의 작성자 이름도 새로 받는다.
+      void sync();
+    } catch (err) {
+      setMessage(userMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={screenStyles.list}
+    >
+      <ListSection title="닉네임">
+        <View style={{ padding: space.md, gap: space.sm }}>
+          <Input
+            value={nickname}
+            onChangeText={(value) => {
+              setNickname(value);
+              setMessage("");
+            }}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder={user.username}
+            accessibilityLabel={t("닉네임")}
+          />
+          <Text style={styles.muted}>
+            {t(
+              "다른 사람에게 보이는 이름입니다. 20자까지이고 다른 사람과 겹칠 수 없습니다. 비워 두면 아이디로 표시됩니다.",
+            )}
+          </Text>
+          {!!message && <Notice text={message} />}
+          <Button
+            label="저장"
+            variant="primary"
+            block
+            loading={saving}
+            disabled={!online || nickname.trim() === current}
+            onPress={save}
+          />
+        </View>
+      </ListSection>
+      <ListSection title="아이디" footer="로그인할 때 씁니다.">
+        <ListRow icon="person-outline" title={user.username} />
+      </ListSection>
+    </ScrollView>
+  );
 }
 
 function Tournaments({ data }: { data: ProfileData["tournaments"] }) {

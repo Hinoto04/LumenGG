@@ -11,6 +11,7 @@ import type {
   ProfileData,
   UnlockNotices,
 } from "./profile-model";
+import { displayName } from "./types";
 
 export function escapeHtml(value: unknown): string {
   return String(value ?? "").replace(
@@ -90,15 +91,15 @@ function sleeveSwatch(look: {
 }
 
 /** 얼굴 칸의 내용. 캐릭터 아이콘 파일은 마름모 칸에 맞춰 반시계로 45도 기울어져 있어 돌려 세운다. */
-export function faceHtml(icon: string, username: string): string {
-  if (!icon) return escapeHtml(username.slice(0, 1).toUpperCase());
+export function faceHtml(icon: string, name: string): string {
+  if (!icon) return escapeHtml(name.slice(0, 1).toUpperCase());
   const tilted = /(^|\/)(CharacterIcon\/|icon_)/i.test(icon);
   return `<img src="${escapeHtml(icon)}" alt=""${tilted ? ' class="tilted"' : ""}>`;
 }
 
 /** 이미 뜬 문서의 얼굴만 바꾸는 스크립트 */
-export function faceScript(icon: string, username: string): string {
-  return `window.setFace&&window.setFace(${JSON.stringify(faceHtml(icon, username)).replace(/</g, "\\u003c")});true;`;
+export function faceScript(icon: string, name: string): string {
+  return `window.setFace&&window.setFace(${JSON.stringify(faceHtml(icon, name)).replace(/</g, "\\u003c")});true;`;
 }
 
 function choice(
@@ -113,9 +114,10 @@ function choice(
 }
 
 export function pickerHtml(
-  data: Pick<ProfileData, "username" | "selected" | "panels" | "sleeves" | "characters">,
+  data: Pick<ProfileData, "username" | "nickname" | "selected" | "panels" | "sleeves" | "characters">,
   t: (key: string) => string,
 ): string {
+  const name = displayName(data);
   const icon =
     data.characters.find((item) => item.id === data.selected.character_id)
       ?.icon ?? "";
@@ -131,7 +133,7 @@ export function pickerHtml(
     `</div>`;
   return page(
     PICKER_CSS,
-    `<main><div class="preview"><span class="face">${faceHtml(icon, data.username)}</span><b>${escapeHtml(data.username)}</b><span class="sleeve"><i>L</i></span></div>` +
+    `<main><div class="preview"><span class="face">${faceHtml(icon, name)}</span><b>${escapeHtml(name)}</b><span class="sleeve"><i>L</i></span></div>` +
       group(
         "panel",
         "프로필 패널",

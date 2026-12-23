@@ -52,6 +52,8 @@ interface AppContextValue {
   refresh: () => Promise<void>;
   sync: () => Promise<void>;
   setUser: (u: User | null) => Promise<void>;
+  /** 같은 계정의 정보(닉네임)만 바꾼다. */
+  updateUser: (u: User) => Promise<void>;
   reload: () => Promise<void>;
   saveDeck: (deck: Deck) => Promise<void>;
   /** 내 덱을 soft delete하고 동기화 대기열에 넣는다. */
@@ -128,6 +130,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ),
     );
   }, []);
+  /** 같은 계정의 정보(닉네임)만 바꾼다. 로그인·로그아웃은 setUser가 맡는다. */
+  const updateUser = useCallback(async (u: User) => {
+    if (userRef.current?.id !== u.id) return;
+    await setPreference("user", u);
+    userRef.current = u;
+    setAccount(u);
+  }, []);
   const sync = useCallback(async () => {
     if (syncFlight.current) return syncFlight.current;
     const owner = userRef.current,
@@ -156,6 +165,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           );
           if (response.user.id !== owner.id)
             throw new Error("Account mismatch.");
+          // 웹이나 다른 기기에서 바꾼 닉네임을 반영한다.
+          if (
+            current === scopeRef.current &&
+            response.user.nickname !== userRef.current?.nickname
+          )
+            await updateUser(response.user);
           await mergeSnapshot(current, response, sent);
           if (Array.isArray(response.deck_bookmarks))
             await setPreference(
@@ -184,7 +199,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       syncFlight.current = null;
     });
     return syncFlight.current;
-  }, [reload]);
+  }, [reload, updateUser]);
   const refresh = useCallback(async () => {
     try {
       const next = await updateCatalog(true);
@@ -385,6 +400,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         refresh,
         sync,
         setUser,
+        updateUser,
         reload,
         saveDeck: async (deck) => {
           editEpoch.current++;

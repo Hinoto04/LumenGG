@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { joinedSummary, sameSelection } from "../src/profile-model";
+import { displayName } from "../src/types";
 import {
   achievementsHtml,
   escapeHtml,
@@ -40,6 +41,16 @@ test("user text cannot become markup", () => {
   assert.ok(!html.includes("<img src=x"));
   assert.ok(!faceScript("", "<").includes("<"));
   assert.equal(faceHtml("", "hinoto"), "H");
+});
+
+test("the nickname is shown instead of the login id", () => {
+  assert.equal(displayName({ username: "id", nickname: "이름" }), "이름");
+  // 예전 서버나 저장해 둔 계정 정보에는 닉네임이 없다.
+  assert.equal(displayName({ username: "id" }), "id");
+  assert.equal(displayName(null), "");
+  const page = pickerHtml({ ...data, username: "login-id", nickname: "보이는 이름" }, (key) => key);
+  assert.match(page, /<b>보이는 이름<\/b>/);
+  assert.ok(!page.includes("login-id"));
 });
 
 test("the current choice is checked", () => {
