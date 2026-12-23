@@ -57,7 +57,7 @@ def _new_token():
 
 def _display_name(user, fallback):
     if user is not None and getattr(user, 'is_authenticated', False):
-        return (getattr(user, 'nickname', '') or user.get_username() or fallback)[:40]
+        return (user.nickname or fallback)[:40]
     return fallback
 
 

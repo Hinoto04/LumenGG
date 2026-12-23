@@ -40,7 +40,7 @@ def _append_tag_text(value, tag):
 
 def copy_deck_for_tournament_submission(deck, user, tournament):
     copied_deck = Deck.objects.create(
-        name=f'[{tournament.name}] 참가용 from {deck.author.username}',
+        name=f'[{tournament.name}] 참가용 from {deck.author.nickname}',
         author=user,
         character=deck.character,
         version=deck.version,
@@ -136,7 +136,7 @@ def get_reported_matches(tournament):
 def build_standings(tournament):
     participants = list(
         TournamentParticipant.objects.filter(tournament=tournament, dropped=False)
-        .select_related('user', 'deck', 'deck__character')
+        .select_related('user__data', 'deck', 'deck__character')
     )
     rows = {
         participant.id: {
@@ -269,7 +269,7 @@ def _initial_elimination_players(tournament):
                 seen_ids.add(participant_id)
 
     if matched_player_ids:
-        participants_by_id = TournamentParticipant.objects.select_related('user', 'deck', 'deck__character').in_bulk(matched_player_ids)
+        participants_by_id = TournamentParticipant.objects.select_related('user__data', 'deck', 'deck__character').in_bulk(matched_player_ids)
         return [
             participants_by_id[participant_id]
             for participant_id in matched_player_ids

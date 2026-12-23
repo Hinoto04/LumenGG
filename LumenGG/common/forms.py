@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
+from django.db import transaction
 from django_summernote.widgets import SummernoteWidget
 
 from .models import (
@@ -11,6 +12,7 @@ from .models import (
     RuleVisualGuideTranslation,
     UserData,
 )
+from .nicknames import NicknameError, check_username, clean_nickname, set_nickname
 
 class LoginForm(forms.Form):
     username = forms.CharField(label="아이디", max_length=150)
@@ -34,10 +36,36 @@ class LoginForm(forms.Form):
 
 class UserForm(UserCreationForm):
     email = forms.EmailField(label="이메일")
+    # 비워 두면 아이디로 표시한다. 길이도 clean_nickname이 확인한다(아이디와 같은 긴 이름은 괜찮다).
+    nickname = forms.CharField(label="닉네임", required=False)
     
     class Meta:
         model = User
         fields = ("username", "password1", "password2", "email")
+
+    def clean_username(self):
+        username = super().clean_username()
+        try:
+            if username:
+                check_username(username)
+        except NicknameError as exc:
+            raise forms.ValidationError(str(exc)) from None
+        return username
+
+    def clean(self):
+        cleaned_data = super().clean()
+        try:
+            clean_nickname(cleaned_data.get('nickname'), username=cleaned_data.get('username') or '')
+        except NicknameError as exc:
+            self.add_error('nickname', str(exc))
+        return cleaned_data
+
+    @transaction.atomic
+    def save(self, commit=True):
+        user = super().save(commit)
+        if commit and self.cleaned_data.get('nickname'):
+            set_nickname(user, self.cleaned_data['nickname'])
+        return user
 
 class UserDataForm(forms.ModelForm):
     class Meta:

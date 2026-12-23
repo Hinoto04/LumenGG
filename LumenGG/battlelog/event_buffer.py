@@ -20,7 +20,7 @@ _redis_client_url = None
 
 def _actor_payload(user):
     if user and user.is_authenticated:
-        return user.id, user.username
+        return user.id, user.nickname
     return None, '익명 조작자'
 
 

@@ -55,6 +55,7 @@ def _view(user, language):
     hosted = hosted_tournaments(user, user)
     return {
         'username': user.get_username(),
+        'nickname': user.nickname,
         'selected': {
             'panel': selected['panel'], 'sleeve': selected['sleeve'], 'character_id': character.pk if character else None,
         },

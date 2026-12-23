@@ -1335,7 +1335,7 @@ def comment(req, id=0):
     except Card.DoesNotExist:
         raise Http404("카드가 존재하지 않습니다.")
     
-    comments = CardComment.objects.filter(card=card).order_by('-created_at')
+    comments = CardComment.objects.filter(card=card).select_related('author__data').order_by('-created_at')
     
     if req.method == 'POST':
         if not req.user.is_authenticated:
@@ -1374,7 +1374,7 @@ def comment(req, id=0):
 def commentList(req):
     page = req.GET.get('page', '1')
     
-    comments = CardComment.objects.order_by('-created_at')
+    comments = CardComment.objects.select_related('author__data').order_by('-created_at')
     paginator = Paginator(comments, 30)
     page_data = paginator.get_page(page)
     

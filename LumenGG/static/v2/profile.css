@@ -131,6 +131,25 @@
     margin-top: 10px;
 }
 
+/* 계정: 닉네임 */
+.v2-nickname-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.v2-nickname-form input[type="text"] {
+    flex: 1 1 220px;
+    max-width: 360px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--v2-line);
+    border-radius: 8px;
+    color: var(--v2-text);
+    background: var(--v2-surface-2);
+}
+
 /* 덱 필터 */
 .v2-profile-filter {
     display: flex;

@@ -6,7 +6,7 @@
 {% block legacy_href %}{% url "deck:legacyDetail" deck.id %}{% endblock legacy_href %}
 {% block meta %}
 <meta content="{{ deck.name }}" property="og:title" />
-<meta content="{% tr "캐릭터" %} : {{ deck.character|character_name:current_language }}&#10;{% tr "작성자" %} : {{ deck.author.username }}" property="og:description" />
+<meta content="{% tr "캐릭터" %} : {{ deck.character|character_name:current_language }}&#10;{% tr "작성자" %} : {{ deck.author.nickname }}" property="og:description" />
 <meta content="https://images.hinoto.kr/lumendb/루멘DB로고.webp" property="og:image" />
 {% endblock meta %}
 {% block content %}
@@ -39,7 +39,7 @@
                 <span class="v2-chip">ver. {{ deck.version }}</span>
                 <span class="v2-chip">{% tr "금제" %} · {% if deck.regulation_version %}{{ deck.regulation_version.regulation.name }}{% else %}{% tr "무금제" %}{% endif %}</span>
                 <span class="v2-chip">{{ deck.get_visibility_display|ui:current_language }}</span>
-                <a class="v2-chip" href="{% url "common:userpage" deck.author.id %}">{{ deck.author.username }}</a>
+                <a class="v2-chip" href="{% url "common:userpage" deck.author.id %}">{{ deck.author.nickname }}</a>
                 <span class="v2-chip">{{ deck.created|date:"Y-m-d" }}</span>
             </div>
             <div class="v2-deck-detail-actions">

@@ -21,6 +21,7 @@ from battlelog.services import (
 )
 from battlelog.tournament_online import entry_url as online_entry_url, online_summary, simulator_battle_summary
 from common.language import get_language, translated_character_field, ui_text
+from common.nicknames import name_q
 from deck.models import Deck
 
 from .forms import RoundStartForm, TournamentForm, TournamentJoinForm
@@ -229,7 +230,7 @@ def _round_match_result_touched(post_data, match):
 def indexV2(req):
     page = req.GET.get('page', '1')
     status = req.GET.get('status', '')
-    tournaments = Tournament.objects.select_related('organizer').annotate(
+    tournaments = Tournament.objects.select_related('organizer__data').annotate(
         participant_count=Count('participants', distinct=True),
         round_count=Count('rounds', distinct=True),
     )
@@ -263,7 +264,7 @@ def createV2(req):
 
 @login_required(login_url='common:login', redirect_field_name='next')
 def editV2(req, id):
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     if not _is_operator(req.user, tournament):
         raise PermissionDenied()
 
@@ -309,7 +310,7 @@ def joinCodeV2(req, code=''):
 
 @login_required(login_url='common:login', redirect_field_name='next')
 def joinQrV2(req, id):
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     if not _is_operator(req.user, tournament):
         raise PermissionDenied()
     if tournament.visibility != Tournament.VISIBILITY_UNLISTED or not tournament.join_code:
@@ -339,7 +340,7 @@ def joinQrV2(req, id):
 
 
 def detailV2(req, id):
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     is_operator = _is_operator(req.user, tournament)
     participant = None
     if req.user.is_authenticated:
@@ -451,7 +452,7 @@ def detailV2(req, id):
         from battlelog.play_start import active_ai_decks
 
         context['ai_decks'] = list(active_ai_decks())
-        context['ai_participants'] = list(tournament.participants.filter(ai_deck__isnull=False).select_related('ai_deck', 'user'))
+        context['ai_participants'] = list(tournament.participants.filter(ai_deck__isnull=False).select_related('ai_deck', 'user__data'))
     return render(req, 'tournament/detail_v2.html', context)
 
 
@@ -474,7 +475,7 @@ def _attach_match_battle(tournament, match, user):
 
 
 def tableBoardV2(req, id):
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     rounds = (
         tournament.rounds.prefetch_related(
             'matches',
@@ -510,18 +511,18 @@ def tableBoardV2(req, id):
 
 
 def battleEntryV2(req, id, match_id):
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     match = get_object_or_404(
         TournamentMatch.objects.select_related(
             'round',
             'round__tournament',
             'round__tournament__organizer',
             'player1',
-            'player1__user',
+            'player1__user__data',
             'player1__deck',
             'player1__deck__character',
             'player2',
-            'player2__user',
+            'player2__user__data',
             'player2__deck',
             'player2__deck__character',
         ).prefetch_related('player1__deck_submissions__deck__character', 'player2__deck_submissions__deck__character'),
@@ -546,7 +547,7 @@ def battleEntryV2(req, id, match_id):
 
 
 def battleStateV2(req, id):
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     return JsonResponse(serialize_tournament_battle_state(tournament))
 
 
@@ -561,7 +562,7 @@ def deckSearchV2(req):
     if query_is_id:
         visible_q.add(Q(id=int(query), visibility=Deck.VISIBILITY_UNLISTED), Q.OR)
 
-    search_q = Q(name__icontains=query) | Q(author__username__icontains=query)
+    search_q = Q(name__icontains=query) | name_q('author', 'icontains', query)
     if query_is_id:
         search_q.add(Q(id=int(query)), Q.OR)
 
@@ -569,7 +570,7 @@ def deckSearchV2(req):
         Deck.objects.filter(deleted=False)
         .filter(visible_q)
         .filter(search_q)
-        .select_related('author', 'character')
+        .select_related('author__data', 'character')
         .order_by('-created')[:20]
     )
     language = get_language(req)
@@ -577,7 +578,7 @@ def deckSearchV2(req):
         {
             'id': deck.id,
             'name': deck.name,
-            'author': deck.author.username,
+            'author': deck.author.nickname,
             'character': translated_character_field(deck.character, language, 'name'),
             'version': deck.version,
             'visibility': ui_text(deck.get_visibility_display(), language),
@@ -595,7 +596,7 @@ def tagStatsV2(req):
         return redirect('tournament:index')
 
     visible_tournaments = _apply_visible_tournament_filter(
-        Tournament.objects.select_related('organizer').order_by('-event_date', '-created_at'),
+        Tournament.objects.select_related('organizer__data').order_by('-event_date', '-created_at'),
         req.user,
     )
     tagged_tournaments = [
@@ -677,7 +678,7 @@ def tagStatsV2(req):
 
 def statsV2(req):
     visible_tournaments = _apply_visible_tournament_filter(
-        Tournament.objects.select_related('organizer').order_by('-event_date', '-created_at'),
+        Tournament.objects.select_related('organizer__data').order_by('-event_date', '-created_at'),
         req.user,
     )
     visible_tournament_ids = list(visible_tournaments.values_list('id', flat=True))
@@ -780,13 +781,13 @@ def dropV2(req, id):
 @login_required(login_url='common:login', redirect_field_name='next')
 def kickParticipantV2(req, id, participant_id):
     """운영자: 대회 시작 전에 참가자(노쇼 등)를 내보낸다."""
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     if not _is_operator(req.user, tournament):
         raise PermissionDenied()
     if req.method != 'POST':
         return redirect('tournament:detail', id=tournament.id)
     participant = get_object_or_404(
-        TournamentParticipant.objects.select_related('user'), id=participant_id, tournament=tournament,
+        TournamentParticipant.objects.select_related('user__data'), id=participant_id, tournament=tournament,
     )
     name = participant.name
     try:
@@ -862,7 +863,7 @@ def startRoundSuddenDeathV2(req, id, round_id):
 def reportMatchV2(req, id, match_id):
     tournament = get_object_or_404(Tournament, id=id)
     match = get_object_or_404(
-        TournamentMatch.objects.select_related('round', 'player1', 'player1__user', 'player2', 'player2__user'),
+        TournamentMatch.objects.select_related('round', 'player1', 'player1__user__data', 'player2', 'player2__user__data'),
         id=match_id,
         round__tournament=tournament,
     )
@@ -910,7 +911,7 @@ def reportRoundV2(req, id, round_id):
         if match_id.isdigit()
     }
     matches = list(
-        TournamentMatch.objects.select_related('round', 'player1', 'player1__user', 'player2', 'player2__user')
+        TournamentMatch.objects.select_related('round', 'player1', 'player1__user__data', 'player2', 'player2__user__data')
         .filter(round=round_obj, id__in=posted_match_ids)
         .order_by('table_no')
     )
@@ -983,7 +984,7 @@ def finishV2(req, id):
 
 @login_required(login_url='common:login', redirect_field_name='next')
 def deleteV2(req, id):
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     if not _is_operator(req.user, tournament):
         raise PermissionDenied()
     if req.method != 'POST':
@@ -1010,7 +1011,7 @@ def addAIParticipantsV2(req, id):
 
     from .ai_entries import AIEntryError, add_ai_participants
 
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer', 'regulation_version'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data', 'regulation_version'), id=id)
     if not _is_operator(req.user, tournament):
         raise PermissionDenied()
     if req.method != 'POST':
@@ -1033,12 +1034,12 @@ def addAIParticipantsV2(req, id):
 def removeAIParticipantV2(req, id, participant_id):
     from .ai_entries import AIEntryError, remove_ai_participant
 
-    tournament = get_object_or_404(Tournament.objects.select_related('organizer'), id=id)
+    tournament = get_object_or_404(Tournament.objects.select_related('organizer__data'), id=id)
     if not _is_operator(req.user, tournament):
         raise PermissionDenied()
     if req.method != 'POST':
         return redirect('tournament:detail', id=tournament.id)
-    participant = get_object_or_404(TournamentParticipant.objects.select_related('user'), id=participant_id, tournament=tournament)
+    participant = get_object_or_404(TournamentParticipant.objects.select_related('user__data'), id=participant_id, tournament=tournament)
     try:
         remove_ai_participant(tournament, participant)
     except AIEntryError as exc:

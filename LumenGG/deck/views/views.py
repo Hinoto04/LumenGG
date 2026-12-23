@@ -20,6 +20,7 @@ from ..utils import get_deck_version_from_entries
 from collection.models import Pack
 from statistic.models import CSDeck
 from common.models import SiteSettings
+from common.nicknames import name_q
 
 import json
 import math
@@ -75,7 +76,7 @@ def index(req, template_name='deck/list.html'):
     if keyword: 
         qq = Q()
         qq.add(Q(keyword__contains=keyword), qq.OR)
-        qq.add(Q(author__username=keyword), qq.OR)
+        qq.add(name_q('author', 'exact', keyword), qq.OR)
         q.add(qq, q.AND)
     
     bookmark_filter = req.user.is_authenticated and req.GET.get('bookmarked') in ('1', 'on', 'true')
@@ -100,7 +101,7 @@ def index(req, template_name='deck/list.html'):
         cnt=Count('id')
     ).values('cnt')
     
-    data = Deck.objects.filter(q).select_related('author', 'character', 'trait_card').annotate(
+    data = Deck.objects.filter(q).select_related('author__data', 'character', 'trait_card').annotate(
         cardcount=Count('cids', distinct=True),
         likecount=Subquery(like_subquery, output_field=models.IntegerField()),
         )
@@ -237,7 +238,7 @@ def detailV2(req, id=0):
 
 def capture(req, id=0):
     try:
-        deck = Deck.objects.select_related('author', 'character').get(id=id)
+        deck = Deck.objects.select_related('author__data', 'character').get(id=id)
     except Deck.DoesNotExist:
         raise Http404()
     
@@ -284,7 +285,7 @@ def _copy(req, id=0, update_route='deck:update'):
         raise Http404()
     
     try:
-        deck = Deck.objects.select_related('author', 'character').get(id=id)
+        deck = Deck.objects.select_related('author__data', 'character').get(id=id)
     except Deck.DoesNotExist:
         raise Http404()
     

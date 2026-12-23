@@ -212,7 +212,7 @@ class TournamentParticipant(models.Model):
 
     @property
     def name(self):
-        return self.display_name or self.user.username
+        return self.display_name or self.user.nickname
 
     @property
     def is_ai(self):

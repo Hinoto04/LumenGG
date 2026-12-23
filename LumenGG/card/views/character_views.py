@@ -1,6 +1,6 @@
 from django.shortcuts import render, redirect
 from django.http import HttpResponse, Http404, JsonResponse
-from django.db.models import Q, F
+from django.db.models import Q
 from ..models import Card, Character, CharacterComment
 from collection.models import CollectionCard
 from django.forms.models import model_to_dict
@@ -13,6 +13,7 @@ from common.language import (
     translated_character_datas,
     translated_character_field,
 )
+from common.nicknames import name_expression
 
 import json, math
 
@@ -103,7 +104,7 @@ def detail(req, id):
             pass
     
     comments = list(CharacterComment.objects.annotate(
-                        author_name=F('author__username')
+                        author_name=name_expression('author')
                     ).filter(character=id).order_by('-created').values())
             
     char_data = model_to_dict(char)

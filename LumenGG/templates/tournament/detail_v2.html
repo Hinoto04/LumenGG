@@ -13,7 +13,7 @@
     <div class="v2-tournament-hero-meta">
         <span class="v2-chip">{{ tournament.event_date|date:"Y-m-d H:i" }}</span>
         {% if tournament.venue %}<span class="v2-chip">{{ tournament.venue }}</span>{% endif %}
-        <span class="v2-chip">{% tr "운영자" %} {{ tournament.organizer.username }}</span>
+        <span class="v2-chip">{% tr "운영자" %} {{ tournament.organizer.nickname }}</span>
         <span class="v2-chip">{{ tournament.get_visibility_display|ui:current_language }}</span>
         {% if tournament.is_online %}<span class="v2-chip">{% tr "온라인(시뮬레이터)" %}</span>{% endif %}
         {% for tag in tournament.tag_list %}
@@ -93,7 +93,7 @@
                 <div class="v2-tournament-selected-deck" data-deck-selected>
                     {% if deck_slot.deck %}
                     <strong>#{{ deck_slot.deck.id }} {{ deck_slot.deck.name }}</strong>
-                    <span>{{ deck_slot.deck.author.username }} / {{ deck_slot.deck.character|character_name:current_language }} / {{ deck_slot.deck.get_visibility_display|ui:current_language }}</span>
+                    <span>{{ deck_slot.deck.author.nickname }} / {{ deck_slot.deck.character|character_name:current_language }} / {{ deck_slot.deck.get_visibility_display|ui:current_language }}</span>
                     {% else %}
                     <span>{% tr "선택된 덱이 없습니다." %}</span>
                     {% endif %}

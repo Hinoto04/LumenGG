@@ -185,7 +185,7 @@ def hand_limit_for_hp(character, hp):
 
 def _actor_label(user):
     if user and user.is_authenticated:
-        return user.username
+        return user.nickname
     return '익명 조작자'
 
 

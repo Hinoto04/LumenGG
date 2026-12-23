@@ -6,7 +6,7 @@
     <img class="v2-deck-bg" src="{{ deck_character_image }}" alt="">
     {% endif %}
     <div class="v2-deck-author">
-        <a href="{% url "common:userpage" deck.author.id %}">{{ deck.author.username }}</a>
+        <a href="{% url "common:userpage" deck.author.id %}">{{ deck.author.nickname }}</a>
     </div>
     <div class="v2-deck-main">
         <div class="v2-deck-kicker-line">

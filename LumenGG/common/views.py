@@ -28,6 +28,7 @@ from card.models import CharacterComment
 from statistic.models import Championship, CSDeck
 from deck.models import Deck
 from .models import Rule, Rulebook, RuleTranslation, RuleVisualGuide, UserData
+from .nicknames import NicknameError, name_q
 
 def login_view(req, template_name='common/login.html', default_redirect='card:index'):
     redirect_to = req.GET.get('next', default_redirect)
@@ -103,7 +104,12 @@ def signup(req, template_name='common/signup.html', success_route='card:index'):
     if req.method == "POST":
         form = UserForm(req.POST)
         if form.is_valid():
-            form.save()
+            try:
+                form.save()
+            except NicknameError as exc:
+                # 확인한 뒤 저장하는 사이에 다른 사람이 먼저 썼다.
+                form.add_error('nickname', str(exc))
+                return render(req, template_name, {'form': form})
             username = form.cleaned_data.get('username')
             raw_password = form.cleaned_data.get('password1')
             user = authenticate(username=username, password=raw_password)
@@ -134,7 +140,7 @@ def profile(req, id=0):
         decks = Deck.objects.filter(author=target, deleted=False)
     else:
         decks = Deck.objects.filter(author=target, visibility=Deck.VISIBILITY_PUBLIC, deleted=False)
-    decks = decks.select_related('author', 'character', 'trait_card').annotate(likecount = Count('deck_like', filter=Q(deck_like__like=True))).order_by('-created')
+    decks = decks.select_related('author__data', 'character', 'trait_card').annotate(likecount = Count('deck_like', filter=Q(deck_like__like=True))).order_by('-created')
     csds = CSDeck.objects.filter(user_model=target)
     
     try:
@@ -155,7 +161,7 @@ def profile(req, id=0):
 
 def nameToProfile(req, name):
     try:
-        target = User.objects.get(username=name)
+        target = User.objects.get(name_q(None, 'exact', name))
     except User.DoesNotExist:
         raise Http404()
     

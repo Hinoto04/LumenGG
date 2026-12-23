@@ -105,7 +105,7 @@
                 </li>
                 {% if user.is_authenticated %}
                 <li class="nav-item">
-                    <a href="{% url "common:legacyMypage" %}" class="nav-link">{{ user.username }}</a>
+                    <a href="{% url "common:legacyMypage" %}" class="nav-link">{{ user.nickname }}</a>
                 </li>
                 <li class="nav-item">
                     <a href="{% url "common:logout" %}?next={% url "card:legacyIndex" %}" class="nav-link">{% tr "로그아웃" %}</a>

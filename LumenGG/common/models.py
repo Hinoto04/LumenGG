@@ -13,6 +13,18 @@ def getUsername(self):
 
 User.add_to_class("__str__", getUsername)
 
+
+def display_name(self):
+    """화면에 보이는 이름. 닉네임을 정하지 않았으면 아이디이다(common.nicknames)."""
+    try:
+        return self.data.nickname or self.username
+    except UserData.DoesNotExist:
+        return self.username
+
+
+User.add_to_class('nickname', property(display_name))
+
+
 class UserData(models.Model):
     LANGUAGE_KOREAN = 'ko'
     LANGUAGE_ENGLISH = 'en'
@@ -29,12 +41,23 @@ class UserData(models.Model):
     card2 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, related_name="most2ed")
     card3 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, related_name="most3ed")
     language = models.CharField(max_length=5, choices=LANGUAGE_CHOICES, default=LANGUAGE_KOREAN)
+    # 화면에 보이는 이름(common.nicknames). 정하지 않았으면 NULL이고 아이디를 보여 준다. 읽을 때는 user.nickname을 쓴다.
+    nickname = models.CharField('닉네임', max_length=20, null=True, blank=True, unique=True)
     # 프로필 패널·카드 슬리브의 key(common.cosmetics). 목록은 코드에 있고, 빈 값과 사라진 key는 기본으로 본다.
     panel = models.CharField(max_length=32, blank=True, default='')
     sleeve = models.CharField(max_length=32, blank=True, default='')
     
     def __str__(self):
         return self.user.username
+
+    def clean(self):
+        """관리자 화면에서 고칠 때도 같은 규칙으로 확인한다."""
+        from .nicknames import NicknameError, clean_nickname
+
+        try:
+            self.nickname = clean_nickname(self.nickname, user=getattr(self, 'user', None))
+        except NicknameError as exc:
+            raise ValidationError({'nickname': str(exc)}) from None
 
 
 class UserAchievement(models.Model):

@@ -51,7 +51,7 @@
                     </td>
                     <td><a href="{% url "card:legacyCharacter" %}?id={{deck.character.id}}">{{ deck.character.name }}</a></td>
                     <td>{{ deck.likecount|default_if_none:0 }}</td>
-                    <td class="모바일비표시"><a href="{% url "common:legacyUserpage" deck.author.id %}">{{ deck.author.username }}</a></td>
+                    <td class="모바일비표시"><a href="{% url "common:legacyUserpage" deck.author.id %}">{{ deck.author.nickname }}</a></td>
                     <td class="모바일비표시">{{ deck.version }}</td>
                 </tr>
                 {% endfor %}

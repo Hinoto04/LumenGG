@@ -51,7 +51,7 @@ def summary_payload(tournament, user):
         'id': tournament.id, 'name': tournament.name, 'status': tournament.status,
         'format': tournament.format, 'play_mode': tournament.play_mode,
         'event_date': tournament.event_date.isoformat(), 'venue': tournament.venue,
-        'organizer': tournament.organizer.username, 'visibility': tournament.visibility,
+        'organizer': tournament.organizer.nickname, 'visibility': tournament.visibility,
         'tags': tournament.tag_list,
         'participant_count': getattr(tournament, 'participant_count', None),
         'max_players': tournament.max_players,
@@ -65,7 +65,7 @@ def summary_payload(tournament, user):
 def browse(request):
     """웹 대회 목록과 같은 범위(공개 대회 + 내가 운영·참가한 대회). scope=operating이면 내가 운영하는 대회만."""
     user = request.user
-    queryset = Tournament.objects.select_related('organizer').annotate(
+    queryset = Tournament.objects.select_related('organizer__data').annotate(
         participant_count=Count('participants', distinct=True),
     )
     scope = request.query_params.get('scope', '')
@@ -186,7 +186,7 @@ def _kickable_participants(tournament):
     """대회 시작 전(첫 라운드 전)에만 내보낼 수 있다."""
     if tournament.status != Tournament.STATUS_REGISTRATION or tournament.rounds.exists():
         return []
-    return [_player(p) for p in tournament.participants.filter(dropped=False).select_related('user').order_by('id')]
+    return [_player(p) for p in tournament.participants.filter(dropped=False).select_related('user__data').order_by('id')]
 
 
 def overview_payload(tournament, request):
@@ -281,7 +281,7 @@ def overview_payload(tournament, request):
 
 
 def _tournament(tournament_id):
-    return get_object_or_404(Tournament.objects.select_related('organizer', 'regulation_version__regulation'), id=tournament_id)
+    return get_object_or_404(Tournament.objects.select_related('organizer__data', 'regulation_version__regulation'), id=tournament_id)
 
 
 @api_view(['GET'])
@@ -386,7 +386,7 @@ def match_result(request, tournament_id, match_id):
     """결과 입력·수정(웹 reportMatchV2와 같은 권한: 운영자는 언제든, 오프라인 대회 참가자는 미제출 경기만)."""
     tournament = _tournament(tournament_id)
     match = get_object_or_404(
-        TournamentMatch.objects.select_related('round', 'player1__user', 'player2__user'),
+        TournamentMatch.objects.select_related('round', 'player1__user__data', 'player2__user__data'),
         id=match_id, round__tournament=tournament,
     )
     body = request.data if isinstance(request.data, dict) else {}
@@ -444,7 +444,7 @@ def kick(request, tournament_id, participant_id):
     if denied:
         return denied
     participant = get_object_or_404(
-        TournamentParticipant.objects.select_related('user'), id=participant_id, tournament=tournament,
+        TournamentParticipant.objects.select_related('user__data'), id=participant_id, tournament=tournament,
     )
     name = participant.name
     try:

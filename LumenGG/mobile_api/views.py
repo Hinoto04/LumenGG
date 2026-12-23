@@ -14,12 +14,14 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 from rest_framework_simplejwt.tokens import RefreshToken, TokenError
 from card.models import Character, CharacterComment
+from common.language import ui_text
 from common.models import UserData
+from common.nicknames import NicknameError, check_username, clean_nickname, set_nickname
 from battlelog.services import create_standalone_session, battle_session_queryset, playable_characters
 from battlelog.models import BattleSession
 from .catalog import client_version
 from .models import CatalogRelease
-from .sync import apply_sync
+from .sync import apply_sync, user_payload
 from .calculators import mobile_state, perform_mobile_action, StaleCalculator
 
 
@@ -38,15 +40,21 @@ def signup(request):
     username, password, email = (request.data.get(k, '') for k in ('username', 'password', 'email'))
     if not isinstance(username, str) or not re.fullmatch(r'[\w.@+-]{1,150}', username) or not isinstance(password, str):
         raise ValidationError('Invalid username or password.')
+    nickname = request.data.get('nickname', '')
     User = get_user_model()
     candidate = User(username=username, email=email)
     try:
+        check_username(username)
+        clean_nickname(nickname, username=username)
         validate_password(password, candidate)
         candidate.full_clean(exclude=['password'])
         with transaction.atomic():
             candidate.set_password(password)
             candidate.save()
             UserData.objects.get_or_create(user=candidate)
+            set_nickname(candidate, nickname)
+    except NicknameError as exc:
+        raise ValidationError([ui_text(str(exc), language(request))])
     except (DjangoValidationError, IntegrityError) as exc:
         raise ValidationError(getattr(exc, 'messages', ['Username is already in use.']))
     refresh = RefreshToken.for_user(candidate)
@@ -63,6 +71,16 @@ def logout(request):
     except TokenError:
         pass
     return Response({'ok': True})
+
+
+@api_view(['POST'])
+def nickname(request):
+    """``{nickname}``으로 바꾼다. 비우면 아이디로 돌아간다. 바뀐 계정 정보를 돌려준다."""
+    try:
+        set_nickname(request.user, request.data.get('nickname', ''))
+    except NicknameError as exc:
+        raise ValidationError([ui_text(str(exc), language(request))])
+    return Response({'user': user_payload(request.user)})
 
 
 @api_view(['DELETE'])

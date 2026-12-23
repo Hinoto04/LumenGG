@@ -10,6 +10,7 @@ from django.views.decorators.http import require_GET, require_POST
 from card.models import Card, Character
 from card.search import card_matches_search
 from common.language import get_language, javascript_i18n, translated_character_field, ui_text
+from common.nicknames import name_q
 from deck.models import CardInDeck, Deck, DeckLike
 
 from .event_buffer import recent_battle_event_payloads
@@ -188,22 +189,21 @@ def deck_search_rows(req, query):
     elif len(query) < 2:
         # 한 글자는 결과가 너무 넓어지지 않도록 작성자명·캐릭터명 일치와 덱 이름 시작만 찾는다.
         search_q = (
-            Q(author__username__iexact=query)
-            | Q(author__username__istartswith=query)
+            name_q('author', 'istartswith', query)
             | Q(character__name__iexact=query)
             | Q(name__istartswith=query)
         )
     else:
         search_q = (
             Q(name__icontains=query)
-            | Q(author__username__icontains=query)
+            | name_q('author', 'icontains', query)
             | Q(character__name__icontains=query)
         )
 
     decks = (
         Deck.objects.filter(deleted=False)
         .filter(search_q)
-        .select_related('author', 'character')
+        .select_related('author__data', 'character')
         .order_by('-created', '-id')[:40]
     )
     if not req.user.is_authenticated or not req.user.is_staff:
@@ -247,7 +247,7 @@ def public_deck_rows(req, character=None, sort='recent'):
             ))
         else:
             sort = 'recent'
-    decks = decks.select_related('author', 'character').order_by(*PUBLIC_DECK_ORDER[sort])[:PUBLIC_DECK_LIMIT]
+    decks = decks.select_related('author__data', 'character').order_by(*PUBLIC_DECK_ORDER[sort])[:PUBLIC_DECK_LIMIT]
     language = get_language(req)
     return {
         'decks': deck_rows(req, decks),
@@ -270,7 +270,7 @@ def deck_rows(req, decks):
         {
             'id': deck.id,
             'name': deck.name,
-            'author': deck.author.username,
+            'author': deck.author.nickname,
             'character': translated_character_field(deck.character, language, 'name'),
             'character_id': deck.character_id,
             'version': deck.version,

@@ -57,7 +57,7 @@ def online_deck_issues(tournament):
     if not release:
         return ['검증된 카드 규칙 릴리스가 없어 온라인 대전을 시작할 수 없습니다.']
     issues = []
-    for participant in tournament.participants.filter(dropped=False).select_related('user', 'deck'):
+    for participant in tournament.participants.filter(dropped=False).select_related('user__data', 'deck'):
         try:
             deck = participant_deck(participant)
         except OnlineMatchError as exc:

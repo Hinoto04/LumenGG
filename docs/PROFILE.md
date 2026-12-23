@@ -8,7 +8,19 @@
 | 대회 | 참가 기록과 주최 기록(`tournament/history.py`) | 공개 대회만. 일부 공개 대회는 주최자·참가자·운영진에게만 |
 | 업적 | 달성 여부와 진행도, 달성 보상. 열지 못한 패널·슬리브는 여기서만 보인다 | 달성 여부만 |
 | 꾸미기 | 선호 캐릭터, 프로필 패널, 카드 슬리브. **열린 것만** 보인다 | 없음 |
-| 계정 | 계정 삭제 | 없음 |
+| 계정 | 닉네임 변경, 계정 삭제 | 없음 |
+
+## 닉네임
+
+로그인에 쓰는 아이디(`User.username`)와 화면에 보이는 닉네임을 따로 둔다. 규칙과 저장은 `common/nicknames.py`, 값은 `UserData.nickname`이다.
+
+- 정하지 않으면 NULL이고 아이디를 보여 준다. 화면·API에 이름을 낼 때는 언제나 `user.nickname`을 쓴다(`username`을 쓰면 아이디가 드러난다).
+  목록에서는 `select_related('author__data')`처럼 함께 읽어 사람마다 조회하지 않게 한다. 이름으로 찾을 때는 `name_q('author', 'icontains', 값)`이다.
+- 다른 사람의 닉네임, 그리고 아이디와 겹칠 수 없다(대소문자 무시). 새 아이디도 다른 사람의 닉네임과 같을 수 없다.
+- 20자까지, 아이디에 쓸 수 있는 글자(`한글·영문·숫자 _ . - @ +`)와 가운데 공백만 쓴다.
+- 가입할 때(웹·앱) 정할 수 있고 마이페이지의 계정 탭에서 바꾼다. 앱은 `POST /api/mobile/v1/auth/nickname`.
+- 앱 API에서 다른 사람의 이름은 `author.username` 자리에 닉네임을 넣는다(배포된 앱이 그 자리를 읽는다). 본인 정보(`/sync`의 `user`)에는 `username`(아이디)과 `nickname`이 함께 있다.
+- 전적·리플레이와 만들어 둔 대전에는 그때의 이름이 남는다. 대회 표시 이름(`display_name`)과 운영진이 적은 오프라인 기록(`CSDeck.user`)도 그대로다.
 
 ## 대회 기록
 
@@ -54,7 +66,7 @@
 
 ## 앱
 
-`mobile/app/profile.tsx`(설정·유틸리티의 "마이페이지"): 꾸미기, 업적, 대회 기록. API는 `GET·POST /api/mobile/v1/profile`(`mobile_api/profile.py`).
+`mobile/app/profile.tsx`(설정·유틸리티의 "마이페이지"): 꾸미기, 업적, 대회 기록, 계정(닉네임). API는 `GET·POST /api/mobile/v1/profile`(`mobile_api/profile.py`).
 패널·슬리브의 모양은 CSS라 React Native로 그릴 수 없어 꾸미기와 업적을 작은 WebView(`mobile/src/profile-swatches.ts`)에 그린다. 업적 묶음의 제목과 설명도 서버가 보내므로 새 패널·업적이 생겨도 앱을 고치지 않아도 된다.
 
 ## 패널과 슬리브

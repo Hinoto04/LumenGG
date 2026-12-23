@@ -34,15 +34,21 @@ def deck_payload(deck):
         'regulation_rules': deck.regulation_version.rules if deck.regulation_version_id else None,
         'regulation': version_payload(deck.regulation_version) if deck.regulation_version_id else None,
         'reserve_cards': [{'card_id': c.card_id, 'count': c.count} for c in deck.reserve_entries.all()],
-        'author': {'id': deck.author_id, 'username': deck.author.username},
+        # 화면에 보이는 이름(닉네임). 배포된 앱이 username을 읽으므로 자리는 그대로 두고, 아이디는 보내지 않는다.
+        'author': {'id': deck.author_id, 'username': deck.author.nickname},
         'cards': [{'card_id': c.card_id, 'count': c.count, 'hand': c.hand, 'side': c.side} for c in deck.cids.all()],
     }
 
 
+def user_payload(user):
+    """로그인한 본인에게만 보내는 계정 정보."""
+    return {'id': user.pk, 'username': user.username, 'nickname': user.nickname}
+
+
 def account_snapshot(user):
     return {
-        'user': {'id': user.pk, 'username': user.username},
-        'decks': [deck_payload(d) for d in Deck.objects.filter(author=user).select_related('author').prefetch_related('cids').order_by('id')],
+        'user': user_payload(user),
+        'decks': [deck_payload(d) for d in Deck.objects.filter(author=user).select_related('author__data').prefetch_related('cids').order_by('id')],
         'collection': list(Collected.objects.filter(user=user).order_by('card_id').values('card_id', 'amount', 'category')),
         # 앱이 덱 목록에 북마크 표시를 하고 내 덱을 북마크로 거를 수 있도록 덱 ID만 보낸다.
         'deck_bookmarks': list(DeckLike.objects.filter(author=user, bookmark=True, deck__deleted=False)

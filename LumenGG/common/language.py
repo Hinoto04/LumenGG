@@ -1764,6 +1764,15 @@ UI_TRANSLATIONS[LANGUAGE_JAPANESE].update({
 
 # 마이페이지: 탭, 덱 필터, 대회 기록, 업적, 꾸미기
 UI_TRANSLATIONS[LANGUAGE_ENGLISH].update({
+    '닉네임': 'Nickname',
+    '아이디': 'ID',
+    '다른 사람에게 보이는 이름입니다. 로그인할 때는 아이디를 씁니다. 비워 두면 아이디로 표시됩니다.': 'The name other people see. You still log in with your ID. Leave it empty to show your ID.',
+    '닉네임은 20자까지이고 다른 사람과 겹칠 수 없습니다. 이미 끝난 대전의 전적에는 그때의 이름이 남습니다.': 'Up to 20 characters, and no two people can share one. Finished matches keep the name you had then.',
+    '닉네임을 바꿨습니다.': 'Your nickname has been changed.',
+    '닉네임은 20자까지 쓸 수 있습니다.': 'A nickname can be up to 20 characters.',
+    '닉네임에는 한글·영문·숫자와 공백, _ . - @ + 만 쓸 수 있습니다.': 'A nickname can only contain letters, numbers, spaces and _ . - @ +',
+    '이미 쓰고 있는 닉네임입니다.': 'That nickname is already taken.',
+    '이미 쓰고 있는 이름입니다. 다른 아이디를 입력해주세요.': 'That name is already taken. Please choose another ID.',
     '대문을 연 사람': 'Gate Opener',
     'NEW LCDCS 1회에 참가하기': 'Take part in the 1st NEW LCDCS',
     'NEW LCDCS 1회': 'NEW LCDCS #1',
@@ -1850,6 +1859,15 @@ UI_TRANSLATIONS[LANGUAGE_ENGLISH].update({
     '무대': 'Stage',
 })
 UI_TRANSLATIONS[LANGUAGE_JAPANESE].update({
+    '닉네임': 'ニックネーム',
+    '아이디': 'ID',
+    '다른 사람에게 보이는 이름입니다. 로그인할 때는 아이디를 씁니다. 비워 두면 아이디로 표시됩니다.': '他の人に表示される名前です。ログインにはIDを使います。空欄にするとIDが表示されます。',
+    '닉네임은 20자까지이고 다른 사람과 겹칠 수 없습니다. 이미 끝난 대전의 전적에는 그때의 이름이 남습니다.': 'ニックネームは20文字までで、他の人と重複できません。終了した対戦の戦績には当時の名前が残ります。',
+    '닉네임을 바꿨습니다.': 'ニックネームを変更しました。',
+    '닉네임은 20자까지 쓸 수 있습니다.': 'ニックネームは20文字まで使えます。',
+    '닉네임에는 한글·영문·숫자와 공백, _ . - @ + 만 쓸 수 있습니다.': 'ニックネームに使えるのは文字、数字、スペースと _ . - @ + だけです。',
+    '이미 쓰고 있는 닉네임입니다.': 'すでに使われているニックネームです。',
+    '이미 쓰고 있는 이름입니다. 다른 아이디를 입력해주세요.': 'すでに使われている名前です。別のIDを入力してください。',
     '대문을 연 사람': '門を開いた者',
     'NEW LCDCS 1회에 참가하기': '第1回 NEW LCDCSに参加する',
     'NEW LCDCS 1회': 'NEW LCDCS 第1回',

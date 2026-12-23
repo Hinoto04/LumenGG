@@ -40,7 +40,7 @@ def _site_entries(target, viewer):
     visible = _apply_visible_tournament_filter(Tournament.objects.filter(participants__user=target), viewer)
     return (
         TournamentParticipant.objects.filter(user=target, ai_deck__isnull=True, tournament__in=visible.values('pk'))
-        .select_related('tournament', 'user')
+        .select_related('tournament', 'user__data')
         .prefetch_related(Prefetch(
             'deck_submissions',
             queryset=TournamentDeckSubmission.objects.select_related('deck__character', 'deck__author'),
@@ -143,7 +143,7 @@ def won_tournament_count(user, minimum_players):
     entries = (
         TournamentParticipant.objects.filter(
             user=user, dropped=False, ai_deck__isnull=True, tournament__status=Tournament.STATUS_FINISHED,
-        ).select_related('tournament', 'user')
+        ).select_related('tournament', 'user__data')
     )
     for entry in entries:
         humans = entry.tournament.participants.filter(dropped=False, ai_deck__isnull=True).count()

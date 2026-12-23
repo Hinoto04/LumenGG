@@ -93,7 +93,7 @@ def _cards(routes):
 
 def _summary(route, damages):
     damage, estimated = damages[route.id]
-    parts = [route.character_name, f"데미지 {'약 ' if estimated else ''}{damage}", f'연구 {route.author.username}']
+    parts = [route.character_name, f"데미지 {'약 ' if estimated else ''}{damage}", f'연구 {route.author.nickname}']
     return ' · '.join(_line(part) for part in parts if part)
 
 

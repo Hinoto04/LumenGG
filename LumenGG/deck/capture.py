@@ -181,7 +181,7 @@ def get_capture_signature(deck, cards, likecount):
         str(deck.visibility or ''),
         str(deck.keyword or ''),
         str(deck.tags or ''),
-        str(deck.author.username or ''),
+        str(deck.author.nickname or ''),
         str(deck.character.name or ''),
         str(deck.character.body_img or deck.character.sd_img or deck.character.img or ''),
         str(deck.created),
@@ -268,7 +268,7 @@ def draw_header(canvas, draw, deck, likecount, ultimate_entries, image_cache, fo
         f'추천 {likecount}',
         f'ver. {deck.version}',
         deck.get_visibility_display(),
-        deck.author.username,
+        deck.author.nickname,
         deck.created.strftime('%Y-%m-%d'),
     ]
     chip_x = content_x

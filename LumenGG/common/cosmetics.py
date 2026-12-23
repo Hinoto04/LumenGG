@@ -217,7 +217,7 @@ def player_card(user):
     if sleeve not in FREE_SLEEVES and sleeve not in unlocked_cosmetics(user)[1]:
         sleeve = DEFAULT_SLEEVE
     card = {
-        'name': user.get_username(),
+        'name': user.nickname,
         'panel': panel_for(data.panel if data else '').key,
         'sleeve': sleeve,
     }

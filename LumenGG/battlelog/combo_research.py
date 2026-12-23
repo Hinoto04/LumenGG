@@ -653,7 +653,7 @@ def route_row(route, user=None, damages=None):
         'damage': damage,
         'damage_estimated': estimated,
         'visibility': 'public' if route.is_public else 'private',
-        'author': getattr(route.author, 'username', '') if route.author_id else '',
+        'author': getattr(route.author, 'nickname', '') if route.author_id else '',
         'release_version': route.release_version,
         'created_at': route.created_at.isoformat() if route.created_at else None,
         'updated_at': route.updated_at.isoformat() if route.updated_at else None,

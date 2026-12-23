@@ -109,7 +109,7 @@ def play_decks(req):
             return JsonResponse({'decks': [], 'login_required': True})
         decks = (
             Deck.objects.filter(author=req.user, deleted=False)
-            .select_related('author', 'character')
+            .select_related('author__data', 'character')
             .order_by('-created', '-id')[:60]
         )
         return JsonResponse({'decks': deck_rows(req, decks)})
@@ -351,7 +351,7 @@ def play_preparation_decks(req, view_token):
         return JsonResponse({'decks': [], 'login_required': True})
     decks = (
         Deck.objects.filter(author=user, deleted=False)
-        .select_related('author', 'character')
+        .select_related('author__data', 'character')
         .order_by('-created', '-id')[:60]
     )
     return JsonResponse({'decks': deck_rows(req, decks)})
@@ -664,7 +664,7 @@ def _combo_route_queryset(user):
     visible = Q(is_public=True)
     if user.is_authenticated:
         visible |= Q(author=user)
-    return ComboResearchRoute.objects.filter(visible).select_related('author')
+    return ComboResearchRoute.objects.filter(visible).select_related('author__data')
 
 
 def play_combo_routes(req):

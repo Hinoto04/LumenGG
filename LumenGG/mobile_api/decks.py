@@ -7,12 +7,9 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.exceptions import NotAuthenticated, ValidationError
 
+from common.nicknames import name_q
 from deck.models import Deck, DeckLike
 from .sync import deck_payload
-
-
-def browse_payload(deck):
-    return {**deck_payload(deck), 'author': {'id': deck.author_id, 'username': deck.author.username}}
 
 
 def _bookmark_annotation(request):
@@ -66,7 +63,7 @@ def deck_list(request):
     scope = request.query_params.get('scope', 'public')
     if scope not in ('mine', 'public'):
         raise ValidationError('Invalid deck scope.')
-    decks = Deck.objects.filter(deleted=False).select_related('author', 'regulation_version').prefetch_related('cids', 'reserve_entries')
+    decks = Deck.objects.filter(deleted=False).select_related('author__data', 'regulation_version').prefetch_related('cids', 'reserve_entries')
     if scope == 'mine':
         if not request.user.is_authenticated:
             raise NotAuthenticated()
@@ -81,7 +78,7 @@ def deck_list(request):
             raise NotAuthenticated()
         # 북마크 목록은 링크 공개 덱과 내 비공개 덱까지 함께 보여준다.
         base = _visible_decks(request) if scope == 'public' else Deck.objects.filter(deleted=False, author=request.user)
-        decks = base.select_related('author', 'regulation_version').prefetch_related('cids', 'reserve_entries').filter(
+        decks = base.select_related('author__data', 'regulation_version').prefetch_related('cids', 'reserve_entries').filter(
             pk__in=DeckLike.objects.filter(author=request.user, bookmark=True).values('deck_id'))
     for field in ('trait_card_id', 'regulation_version_id'):
         value = request.query_params.get(field)
@@ -92,7 +89,7 @@ def deck_list(request):
     query = request.query_params.get('q', '').strip()[:255]
     if query:
         decks = decks.filter(Q(name__icontains=query) | Q(keyword__icontains=query)
-                             | Q(tags__icontains=query) | Q(author__username__icontains=query))
+                             | Q(tags__icontains=query) | name_q('author', 'icontains', query))
     try:
         page = int(request.query_params.get('page', '1'))
         if not 1 <= page <= 1000000:
@@ -117,7 +114,7 @@ def deck_list(request):
     page_size = 30
     count = decks.count()
     rows = decks.order_by(*order)[(page - 1) * page_size:page * page_size]
-    return Response({'decks': [{**browse_payload(d), 'like_count': d.like_count or 0,
+    return Response({'decks': [{**deck_payload(d), 'like_count': d.like_count or 0,
                                 'bookmarked': bool(getattr(d, 'is_bookmarked', False))} for d in rows], 'count': count,
                      'next_page': page + 1 if page * page_size < count else None})
 
@@ -125,12 +122,12 @@ def deck_list(request):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def deck_detail(request, deck_id):
-    decks = _visible_decks(request).select_related('author', 'regulation_version').prefetch_related('cids', 'reserve_entries')
+    decks = _visible_decks(request).select_related('author__data', 'regulation_version').prefetch_related('cids', 'reserve_entries')
     bookmark = _bookmark_annotation(request)
     if bookmark is not None:
         decks = decks.annotate(is_bookmarked=bookmark)
     deck = get_object_or_404(decks, pk=deck_id)
-    return Response({**browse_payload(deck), 'bookmarked': bool(getattr(deck, 'is_bookmarked', False)),
+    return Response({**deck_payload(deck), 'bookmarked': bool(getattr(deck, 'is_bookmarked', False)),
                      'bookmark_count': DeckLike.objects.filter(deck=deck, bookmark=True).count()})
 
 

@@ -25,6 +25,7 @@ from .achievements import achievement_groups, evaluate
 from .cosmetics import panel_for, user_data
 from .language import get_language, ui_text
 from .models import UserAchievement
+from .nicknames import NicknameError, name_q, set_nickname
 
 DECKS_PER_PAGE = 12
 TOURNAMENTS_PER_PAGE = 10
@@ -68,7 +69,7 @@ def _deck_tab(req, target, own):
     likes = DeckLike.objects.filter(deck=OuterRef('pk'), like=True).order_by().values('deck').annotate(n=Count('id')).values('n')
     ultimate_cards = CardInDeck.objects.select_related('card').filter(card__ultimate=True).order_by('card__name')
     decks = (
-        decks.select_related('author', 'character', 'trait_card')
+        decks.select_related('author__data', 'character', 'trait_card')
         .annotate(likecount=Coalesce(Subquery(likes, output_field=IntegerField()), 0))
         .prefetch_related(Prefetch('cids', queryset=ultimate_cards, to_attr='ultimate_cards'))
         .order_by(*DECK_SORTS[sort][1])
@@ -168,10 +169,24 @@ def profileV2(req, id=0):
 
 
 def nameToProfileV2(req, name):
-    target = User.objects.filter(username=name).first()
+    target = User.objects.filter(name_q(None, 'exact', name)).first()
     if target is None:
         raise Http404()
     return profileV2(req, target.id)
+
+
+@login_required(login_url='common:login')
+@require_POST
+def nickname(req):
+    """계정 탭의 닉네임 변경. 비우면 아이디로 돌아간다."""
+    language = get_language(req)
+    try:
+        set_nickname(req.user, req.POST.get('nickname', ''))
+    except NicknameError as exc:
+        messages.error(req, ui_text(str(exc), language))
+    else:
+        messages.success(req, ui_text('닉네임을 바꿨습니다.', language))
+    return redirect(reverse('common:mypage') + '?tab=account')
 
 
 @login_required(login_url='common:login')

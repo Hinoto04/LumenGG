@@ -126,7 +126,7 @@ def perform_judge_action(session, user, action, data):
         except EngineError as exc:
             raise JudgeError(str(exc)) from None
         document.setdefault('judge_log', []).append({
-            'at': timezone.now().isoformat(), 'user_id': user.id, 'user': user.username,
+            'at': timezone.now().isoformat(), 'user_id': user.id, 'user': user.nickname,
             'action': action, 'summary': summary, 'mode': mode,
         })
         document['judge_log'] = document['judge_log'][-JUDGE_LOG_LIMIT:]

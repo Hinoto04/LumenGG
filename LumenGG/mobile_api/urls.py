@@ -62,6 +62,7 @@ urlpatterns = [
     path('auth/signup', views.signup),
     path('auth/logout', views.logout),
     path('auth/account', views.account),
+    path('auth/nickname', views.nickname),
     path('profile', profile.profile),
     path('unlocks', profile.unlock_notices),
     path('catalog/manifest', views.manifest, name='manifest'),

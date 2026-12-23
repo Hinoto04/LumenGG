@@ -1,20 +1,20 @@
 {% extends "base_v2.html" %}
 {% load static %}
 {% load language_tags %}
-{% block title %}{{ target.username }} - LumenDB V2{% endblock title %}
+{% block title %}{{ target.nickname }} - LumenDB V2{% endblock title %}
 {% block legacy_href %}{% url "common:legacyUserpage" target.id %}{% endblock legacy_href %}
 {% block content %}
-<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261226">
+<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261227">
 <section class="v2-profile-head v2-panel {% if panel.background %}has-panel{% endif %}" id="v2ProfileHead"{% if panel.background %} style="--panel-accent: {{ panel.accent }}; --panel-background: {{ panel.background }}"{% endif %}>
     {% if target_data.character.sd_img %}
     <img class="v2-profile-bg" src="{{ target_data.character.sd_img }}" alt="">
     {% endif %}
     <span class="v2-profile-avatar">
-        {% if target_data.character.icon_img %}<img class="is-tilted" src="{{ target_data.character.icon_img }}" alt="">{% elif target_data.character.sd_img %}<img src="{{ target_data.character.sd_img }}" alt="">{% else %}{{ target.username|slice:":1"|upper }}{% endif %}
+        {% if target_data.character.icon_img %}<img class="is-tilted" src="{{ target_data.character.icon_img }}" alt="">{% elif target_data.character.sd_img %}<img src="{{ target_data.character.sd_img }}" alt="">{% else %}{{ target.nickname|slice:":1"|upper }}{% endif %}
     </span>
     <div class="v2-profile-title">
         <div class="v2-kicker">PROFILE</div>
-        <h1 class="v2-title">{{ target.username }}</h1>
+        <h1 class="v2-title">{{ target.nickname }}</h1>
         <div class="v2-chip-row">
             <span class="v2-chip">{% tr "업적" %} {{ earned_count }}</span>
             {% if target_data.character %}
@@ -46,6 +46,16 @@
 {% elif tab == "achievements" %}{% include "common/_profile_achievements.html" %}
 {% elif tab == "customize" %}{% include "common/_profile_customize.html" %}
 {% elif tab == "account" %}
+<section class="v2-section v2-panel v2-customize-box">
+    <h2 class="v2-section-title">{% tr "닉네임" %}</h2>
+    <p class="v2-profile-note">{% tr "다른 사람에게 보이는 이름입니다. 로그인할 때는 아이디를 씁니다. 비워 두면 아이디로 표시됩니다." %}</p>
+    <form action="{% url "common:nickname" %}" method="post" class="v2-nickname-form">
+        {% csrf_token %}
+        <input type="text" name="nickname" value="{{ target_data.nickname|default_if_none:"" }}" placeholder="{{ target.username }}" autocomplete="nickname" aria-label="{% tr "닉네임" %}" aria-describedby="nickname-rule">
+        <button class="v2-button v2-button-primary" type="submit">{% tr "저장" %}</button>
+    </form>
+    <p class="v2-profile-note" id="nickname-rule">{% tr "아이디" %}: <b>{{ target.username }}</b> · {% tr "닉네임은 20자까지이고 다른 사람과 겹칠 수 없습니다. 이미 끝난 대전의 전적에는 그때의 이름이 남습니다." %}</p>
+</section>
 <section class="v2-section">
     <div class="v2-panel v2-profile-danger-zone">
         <div>

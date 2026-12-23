@@ -9,7 +9,7 @@
 {% block meta %}
 <meta content="{{ deck.name }}" property="og:title" />
 <meta content="캐릭터 : {{ deck.character.name }}
-작성자 : {{deck.author.username}}" property="og:description" />
+작성자 : {{deck.author.nickname}}" property="og:description" />
 <meta content="https://images.hinoto.kr/lumendb/루멘DB로고.webp" property="og:image" />
 {% endblock meta %}
 {% block content %}
@@ -22,7 +22,7 @@
         </div>
         <div id="아래쪽정보">
             <p>캐릭터 : <a href="{% url "card:legacyCharacter" %}?id={{deck.character.id}}">{{deck.character.name}}</a></p>
-            <p><a href="{% url "common:legacyUserpage" deck.author.id %}">{{deck.author.username}}</a></p>
+            <p><a href="{% url "common:legacyUserpage" deck.author.id %}">{{deck.author.nickname}}</a></p>
         </div>
         <div id="기능버튼" class="d-flex flex-row justify-content-between flex-wrap">
             <div class="d-flex flex-row">

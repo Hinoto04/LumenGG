@@ -118,7 +118,7 @@
             <p>{% if tournament.description %}{{ tournament.description|striptags|truncatechars:96 }}{% else %}{% tr "대회 설명이 없습니다." %}{% endif %}</p>
             <div class="v2-tournament-meta">
                 <span>{{ tournament.event_date|date:"Y-m-d H:i" }}</span>
-                <span>{{ tournament.organizer.username }}</span>
+                <span>{{ tournament.organizer.nickname }}</span>
             </div>
         </article>
         {% empty %}

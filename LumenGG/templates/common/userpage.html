@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ target.username }}님의 프로필{% endblock title %}
+{% block title %}{{ target.nickname }}님의 프로필{% endblock title %}
 {% block v2_href %}{% url "common:userpage" target.id %}{% endblock v2_href %}
 {% block style %}
 <link rel="stylesheet" href="{% static "common/profile.css" %}">
@@ -8,7 +8,7 @@
 {% block content %}
 <img id="배경이미지" src="{{ target.data.character.sd_img }}" alt="">
 <div id="최상단" class="d-flex flex-row justify-content-between mb-3">
-    <div style="text-align: start; font-size: 2em; font-weight: 900;" class="ms-1">{{ target.username }}</div>
+    <div style="text-align: start; font-size: 2em; font-weight: 900;" class="ms-1">{{ target.nickname }}</div>
     {% if user == target %}
     <form action="{% url "common:editProfile" %}" method="post" id="프로필수정" 
     class="d-flex flex-column justify-content-center">

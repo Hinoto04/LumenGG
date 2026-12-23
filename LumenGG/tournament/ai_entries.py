@@ -66,7 +66,7 @@ def add_ai_participants(tournament, ai_deck, count=1, display_name=''):
     base = (display_name or '').strip() or f'{ai_deck.name} (AI)'
     created = []
     with transaction.atomic():
-        taken = {participant.name for participant in tournament.participants.select_related('user')}
+        taken = {participant.name for participant in tournament.participants.select_related('user__data')}
         for _ in range(count):
             name = _unique_name(base, taken)
             taken.add(name)

@@ -24,11 +24,14 @@ class UserDataInline(admin.StackedInline):
     model = UserData
     can_delete = False
     verbose_name_plural = 'data'
-    fields = ('language', 'character', 'panel', 'sleeve', 'card1', 'card2', 'card3')
+    fields = ('nickname', 'language', 'character', 'panel', 'sleeve', 'card1', 'card2', 'card3')
     
     autocomplete_fields = ('user', 'character', 'card1', 'card2', 'card3')
 class UserAdmin(BaseUserAdmin):
     inlines = [UserDataInline]
+    list_display = ('username', 'nickname', 'email', 'is_staff')
+    list_select_related = ('data',)
+    search_fields = (*BaseUserAdmin.search_fields, 'data__nickname')
 
 admin.site.unregister(User)
 admin.site.register(User, UserAdmin)
@@ -38,7 +41,7 @@ admin.site.register(SiteSettings)
 class UserAchievementAdmin(admin.ModelAdmin):
     list_display = ('user', 'key', 'earned_at', 'seen_at')
     list_filter = ('key',)
-    search_fields = ('user__username',)
+    search_fields = ('user__username', 'user__data__nickname')
     autocomplete_fields = ('user',)
 
 
