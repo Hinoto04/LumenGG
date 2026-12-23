@@ -316,12 +316,17 @@ button {
   min-width: 0;
 }
 
-/* 프로필 패널: 글자가 있는 왼쪽만 어둡게 눌러 이름·HP가 읽히게 한다 */
+/* 프로필 패널: 그림의 주인공이 오른쪽에 있고 왼쪽은 이미 어둡다. 글자 뒤만 조금 더 눌러 이름·HP가 읽히게 한다. */
 .portrait.has-panel {
   background:
-    linear-gradient(90deg, rgba(12, 12, 16, 0.74) 30%, rgba(12, 12, 16, 0.3)),
+    linear-gradient(90deg, rgba(12, 12, 16, 0.6) 25%, rgba(12, 12, 16, 0.08) 80%),
     var(--panel-background);
   border-color: color-mix(in srgb, var(--panel-accent) 60%, transparent);
+}
+
+/* 전신 일러스트가 패널 그림을 가리지 않게 뺀다. 캐릭터는 얼굴로 보인다. */
+.portrait.has-panel .portrait-body {
+  display: none;
 }
 
 .portrait.has-panel .portrait-name {
@@ -2274,7 +2279,7 @@ button {
 
 .prep-rival.has-panel {
   background:
-    linear-gradient(90deg, rgba(12, 12, 16, 0.72), rgba(12, 12, 16, 0.42)),
+    linear-gradient(90deg, rgba(12, 12, 16, 0.62) 40%, rgba(12, 12, 16, 0.12)),
     var(--panel-background);
   border-color: color-mix(in srgb, var(--panel-accent) 60%, transparent);
 }
@@ -3198,7 +3203,7 @@ button.prep-tile-name {
   /* 한 줄 초상은 오른쪽 끝에도 FP 글자가 있어 패널을 고르게 누른다 */
   .portrait.has-panel {
     background:
-      linear-gradient(90deg, rgba(12, 12, 16, 0.74), rgba(12, 12, 16, 0.58)),
+      linear-gradient(90deg, rgba(12, 12, 16, 0.62), rgba(12, 12, 16, 0.4)),
       var(--panel-background);
   }
 
@@ -4114,7 +4119,7 @@ button.prep-tile-name {
 
 .room-seat.has-panel {
   background:
-    linear-gradient(90deg, rgba(12, 12, 16, 0.72), rgba(12, 12, 16, 0.4)),
+    linear-gradient(90deg, rgba(12, 12, 16, 0.62) 25%, rgba(12, 12, 16, 0.12) 80%),
     var(--panel-background);
 }
 
