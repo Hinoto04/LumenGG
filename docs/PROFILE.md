@@ -28,7 +28,7 @@
 |---|---|---|---|
 | 일반(`ACHIEVEMENTS`) | `first_deck` 등 | 업적마다 다름 | 프로필 패널 |
 | 캐릭터 숙련 | `win-<캐릭터 id>` | 그 캐릭터로 5번 이기기(`CHARACTER_WINS`). 상대는 AI든 사람이든 센다 | 단색 슬리브 `color-<캐릭터 id>`. 새 캐릭터는 저절로 생긴다 |
-| 캐릭터 달인 | `mission-<캐릭터 id>` | 그 캐릭터로 50번 이기기. 숙련의 5승도 포함해 센다 | 카드 일러스트 슬리브 `art-<캐릭터 id>`. 그림이 있는 캐릭터(`ART_SLEEVE_CHARACTERS`)만 |
+| 캐릭터 달인 | `mission-<캐릭터 id>` | 그 캐릭터로 **로그인한 다른 플레이어**를 50번 이기기. AI와 비로그인 상대는 세지 않는다 | 카드 일러스트 슬리브 `art-<캐릭터 id>`. 그림이 있는 캐릭터(`ART_SLEEVE_CHARACTERS`)만 |
 
 - 아직 이루지 못한 것만 다시 센다(`evaluate`). 예전 덱·대전·대회도 포함된다. 한 번 이루면 거두지 않는다.
 - 대전은 전적(`SimulatorGameRecord`)이 "끝남"인 것만 센다. 한 계정이 양쪽에 앉은 대전은 빼고, 대인전 승리는 상대도 로그인한 대전만 센다.
@@ -70,7 +70,7 @@
 | `default` | 원래 뒷면(빗금과 L). 화면이 그린다. 누구나 쓴다 |
 | `lumen` | `static/common/sleeves/lumen.webp`. 누구나 쓴다 |
 | `color-<캐릭터 id>` | 캐릭터 색 단색 천 짜임. 캐릭터 숙련(5승)으로 열린다. 색은 `CHARACTER_COLORS`, 목록에 없는 새 캐릭터는 DB `color`를 다듬어 쓴다 |
-| `art-<캐릭터 id>` | 카드 일러스트(`static/common/sleeves/char-<id>.webp`, `scripts/build_character_sleeves.py`로 생성). 캐릭터 달인(50승)으로 열린다. 새 캐릭터는 그림을 만든 뒤 `ART_SLEEVE_CHARACTERS`에 더한다 |
+| `art-<캐릭터 id>` | 카드 일러스트(`static/common/sleeves/char-<id>.webp`, `scripts/build_character_sleeves.py`로 생성). 캐릭터 달인(플레이어 상대 50승)으로 열린다. 새 캐릭터는 그림을 만든 뒤 `ART_SLEEVE_CHARACTERS`에 더한다 |
 
 단색 뒷면은 어두운 배틀 필드와 섞이지 않게 천 짜임 무늬, 위쪽 빛, 밝은 테두리를 넣고 너무 어두운 색은 밝힌다(`readable_color`).
 

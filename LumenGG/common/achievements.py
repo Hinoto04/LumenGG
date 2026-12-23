@@ -2,7 +2,7 @@
 
 - 일반 업적(``ACHIEVEMENTS``) → 프로필 패널
 - 캐릭터 숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승) → 그 캐릭터 색의 단색 슬리브
-- 캐릭터 달인 ``mission-<캐릭터 id>``(그 캐릭터로 50승) → 그 캐릭터의 카드 일러스트 슬리브
+- 캐릭터 달인 ``mission-<캐릭터 id>``(그 캐릭터로 플레이어 상대 50승) → 그 캐릭터의 카드 일러스트 슬리브
 
 정의는 코드에, 달성 기록은 ``UserAchievement``에 둔다. 한 번 이룬 업적은 나중에 덱을 지우거나 해도 거두지 않는다.
 ``evaluate``가 아직 이루지 못한 것만 다시 센다. 예전에 만든 덱·대전 기록·대회도 모두 센다.
@@ -10,6 +10,7 @@
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -60,6 +61,10 @@ MISSION = 'mission'  # 달인
 # 그 캐릭터로 이겨야 하는 대전 수
 CHARACTER_WINS = {WIN: 5, MISSION: 50}
 CHARACTER_TITLES = {WIN: '{name} 숙련', MISSION: '{name} 달인'}
+CHARACTER_DESCRIPTIONS = {
+    WIN: '{name} 캐릭터로 시뮬레이터 대전에서 {count}번 이기기',
+    MISSION: '{name} 캐릭터로 로그인한 다른 플레이어를 {count}번 이기기',
+}
 CHARACTER_KEY = re.compile(rf'^({WIN}|{MISSION})-(\d{{1,9}})$')
 SLEEVE_KEYS = {WIN: color_sleeve_key, MISSION: art_sleeve_key}
 SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
@@ -68,7 +73,7 @@ SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
 GROUPS = (
     ('general', '업적', '이루면 프로필 패널이 열립니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
-    (MISSION, '캐릭터 달인', '캐릭터마다 시뮬레이터 대전에서 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다.'),
+    (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
 )
 
 
@@ -153,14 +158,17 @@ class PlayerStats:
 
     @cached_property
     def character_wins(self):
-        """캐릭터 id → 그 캐릭터로 이긴 판 수. 상대가 AI든 사람이든 센다."""
-        wins = {}
+        """캐릭터 업적의 종류 → {캐릭터 id: 이긴 판 수}.
+
+        숙련은 상대를 가리지 않는다. 달인은 ``pvp_wins``처럼 로그인한 다른 플레이어를 이긴 판만 센다.
+        """
+        wins = {WIN: Counter(), MISSION: Counter()}
         for group in self._battle_groups:
             # DB에 따라 JSON 값이 숫자나 문자열로 온다.
-            if group['won'] and str(group['character'] or '').isdigit():
-                character_id = int(group['character'])
-                wins[character_id] = wins.get(character_id, 0) + group['games']
-        wins.pop(NEUTRAL_CHARACTER_ID, None)
+            if group['won'] and str(group['character'] or '').isdigit() and int(group['character']) != NEUTRAL_CHARACTER_ID:
+                wins[WIN][int(group['character'])] += group['games']
+                if group['opponent'] == 'human':
+                    wins[MISSION][int(group['character'])] += group['known']
         return wins
 
     @cached_property
@@ -214,7 +222,7 @@ def evaluate(user):
     stats = PlayerStats(user)
     fresh = [item.key for item in ACHIEVEMENTS.values() if item.key not in held and getattr(stats, item.stat) >= item.goal]
     fresh += [
-        character_key(kind, pk) for kind, goal in CHARACTER_WINS.items() for pk, wins in sorted(stats.character_wins.items())
+        character_key(kind, pk) for kind, goal in CHARACTER_WINS.items() for pk, wins in sorted(stats.character_wins[kind].items())
         if wins >= goal and has_sleeve(kind, pk) and character_key(kind, pk) not in held
     ]
     if fresh:
@@ -269,7 +277,7 @@ def _character_row(kind, character, language):
     return {
         'key': character_key(kind, character.pk),
         'name': ui_text(CHARACTER_TITLES[kind], language).format(**values),
-        'description': ui_text('{name} 캐릭터로 시뮬레이터 대전에서 {count}번 이기기', language).format(**values),
+        'description': ui_text(CHARACTER_DESCRIPTIONS[kind], language).format(**values),
         'goal': CHARACTER_WINS[kind],
         'reward': _reward('sleeve', character_sleeve(kind, character, language), language),
     }
@@ -315,7 +323,7 @@ def achievement_groups(user, language, *, progress):
     }
     for kind in CHARACTER_WINS:
         rows[kind] = [
-            finish(_character_row(kind, item, language), lambda: stats.character_wins.get(item.pk, 0))
+            finish(_character_row(kind, item, language), lambda: stats.character_wins[kind][item.pk])
             for item in characters if has_sleeve(kind, item.pk)
         ]
     return [

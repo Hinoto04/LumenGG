@@ -301,7 +301,7 @@ class LimitedPanelTests(ProfileTestCase):
 
 
 class CharacterSleeveTests(ProfileTestCase):
-    """캐릭터 슬리브: 5승이면 단색, 50승이면 카드 일러스트."""
+    """캐릭터 슬리브: 5승이면 단색, 플레이어 상대로 50승이면 카드 일러스트."""
 
     record = record_game
 
@@ -327,9 +327,9 @@ class CharacterSleeveTests(ProfileTestCase):
         self.assertIn(key, evaluate(self.user))
         self.assertIn(sleeve, unlocked_cosmetics(self.user)[1])
         self.assertNotIn(f'color-{self.first.id}', unlocked_cosmetics(self.user)[1])
-        # 일러스트 슬리브는 50승이라 아직이다.
+        # 일러스트 슬리브는 플레이어 상대로 50승이라 아직이다.
         self.assertNotIn(f'art-{self.second.id}', unlocked_cosmetics(self.user)[1])
-        self.assertEqual(PlayerStats(self.other).character_wins, {})
+        self.assertFalse(any(PlayerStats(self.other).character_wins.values()))
 
     def test_neutral_character_has_no_sleeve(self):
         neutral = Character.objects.filter(pk=NEUTRAL_CHARACTER_ID).first() or make_character('중립', id=NEUTRAL_CHARACTER_ID)
@@ -349,10 +349,16 @@ class CharacterSleeveTests(ProfileTestCase):
         self.assertEqual((row['reward']['key'], row['reward']['name']), (f'color-{self.second.id}', '둘째 단색'))
         self.assertContains(self.page(self.user, tab='achievements'), '챔피언')
 
-    def test_fifty_wins_unlock_the_illustration_sleeve(self):
+    def test_fifty_wins_against_players_unlock_the_illustration_sleeve(self):
         nia = Character.objects.filter(pk=2).first() or make_character('니아', id=2)
-        for _ in range(49):
+        # AI와 로그인하지 않은 상대, 두 자리에 모두 앉은 대전, 진 판은 세지 않는다.
+        for _ in range(50):
             self.record(character=nia)
+        self.record(character=nia, controller='human')
+        self.record(character=nia, player2=self.user, controller='human')
+        self.record(character=nia, player2=self.other, controller='human', winner='p2')
+        for _ in range(49):
+            self.record(character=nia, player2=self.other, controller='human')
         self.assertNotIn('mission-2', evaluate(self.user))
         row = self.rows('mission')['mission-2']
         self.assertEqual((row['name'], row['earned'], row['value'], row['goal']), (f'{nia.name} 달인', False, 49, 50))
@@ -360,7 +366,7 @@ class CharacterSleeveTests(ProfileTestCase):
         self.assertIn('char-2.webp', row['reward']['background'])
         with self.assertRaises(customization.CustomizationError):
             customization.save(self.user, panel='default', sleeve='art-2', character_id=None)
-        self.record(character=nia)
+        self.record(character=nia, player2=self.other, controller='human')
         self.assertIn('mission-2', evaluate(self.user))
         self.assertIn('mission-2', [item['key'] for item in unlocks.pending(self.user, 'ko')])
         customization.save(self.user, panel='default', sleeve='art-2', character_id=None)
@@ -371,7 +377,7 @@ class CharacterSleeveTests(ProfileTestCase):
     def test_character_without_a_picture_has_only_the_solid_sleeve(self):
         newcomer = make_character('새 캐릭터', id=9001)
         for _ in range(50):
-            self.record(character=newcomer)
+            self.record(character=newcomer, player2=self.other, controller='human')
         fresh = evaluate(self.user)
         self.assertIn('win-9001', fresh)
         self.assertNotIn('mission-9001', fresh)
