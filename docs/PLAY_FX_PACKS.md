@@ -9,6 +9,7 @@
 키메라는 남의 캐릭터 기술을 쓰므로, 보이는 카드의 원래 캐릭터 묶음도 받는다(카드 정보의 `character_id`).
 `anim/charFx.ts`·`components/StateAuras.tsx`는 이제 묶음을 읽어 그리기만 한다. 코드로 남은 것은 아래 「데이터로 못 하는 연출」에 적었다.
 
+이펙트의 그림과 파티클을 이어받아 만드는 사람은 [FX_HANDOFF.md](FX_HANDOFF.md)를 먼저 본다.
 묶음은 연출 편집기(`.\scripts\fx-studio.ps1`, [PLAY_FX_STUDIO.md](PLAY_FX_STUDIO.md))에서 타임라인으로 만들고 내보낼 수도 있다.
 
 ## 구조
@@ -16,14 +17,16 @@
 ```
 play/src/
   anim/particles.ts     엔진: 파티클 모양·뿌리기(burst, missile, bolt, along, stream)·공통 프리셋
-  anim/art.ts           엔진: 흑백 빛 그림에 색을 입혀 그리는 WebGL 층(단계 `art`)
+  anim/art.ts           엔진: 흑백 빛 그림에 색을 입혀 그리는 WebGL 층과 빛 알갱이(단계 `art`)
+  anim/looks.ts         그림 이름마다 어떻게 보일지: 또렷함, 알갱이, 떨어지는 파티클, 날아갈 때의 꼬리와 착탄
   fx/types.ts           묶음 형식(FxPack, CardFx, StateFx, FxStep)
   fx/recipe.ts          단계(steps)를 실제로 그린다: 자리 찾기, 맞는 순간 맞추기, 배속
   fx/loader.ts          묶음 받기·색인. 캐릭터 이름 → 묶음 파일(PACK_OF)
   fx/kit.ts             묶음을 짧게 적는 도우미(slash, kick, punch, hit, act …). 부르면 단계 데이터가 나온다
   fx/effectKit.ts       효과 발동 순간용 도우미(kit을 포함한다)
   fx/packs/<캐릭터>.ts  캐릭터별 묶음(데이터)
-scripts/draw_effects.py 빛 그림(play/public/effects/fx_*.webp)을 코드로 그린다
+scripts/draw_effects.py 빛 그림(play/public/effects/fx_*.webp)을 코드로 그린다(생성 이미지로 바꾸는 중)
+scripts/import_fx_images.py 생성한 그림을 잘라 빛 그림으로 넣는다
 ```
 
 - 엔진은 `GameScreen` 청크에 있다. 카드가 늘어도 거의 커지지 않는다.
@@ -80,7 +83,7 @@ export default definePack({
 | `fpLoss` | 이 카드가 원인인 FP 감소 | 냉기 방출 |
 | `moved` | 이 카드가 옮겨질 때. `from`·`to`·`notTo`·`crossSide`(다른 플레이어 쪽으로)로 거르고 `afterLanding`이면 도착한 뒤 | 너 내가 찍었어 |
 | `comboOpen` | 이 카드로 콤보를 열 때 | 펜리르 스틱스 X자 |
-| `combo` | 이 카드를 콤보로 쓸 때. 연출 시간만큼 다음 이벤트를 기다린다 | 제트 라이징 |
+| `combo` | 이 카드가 콤보로 데미지를 넣는 순간. 없으면 `judged` | 제트 라이징 |
 | `ability` | 이 카드의 효과가 발동해 카드가 크게 떠 있을 때. self는 떠 있는 카드. `only: ["n1"]`이면 그 효과만 | 특수 카드 |
 | `effects` | 위와 같은 때이지만 **효과마다 다르게**. 키는 효과 id에서 카드 코드를 뺀 나머지(`n1`, `guard-catch`). `ability`보다 먼저 본다 | 라이드 온!, 셀레셜 워드, N.A.B.I |
 | `healed` / `fpGained` | 이 카드의 효과로 자신의 체력이 올랐을 때 / FP를 얻었을 때(판정으로 얻은 FP는 뺀다). target은 자신의 손패 쪽 | 셀레셜 워드 회복 |
@@ -94,17 +97,45 @@ export default definePack({
 
 발동하는 효과가 있는 카드는 모두 효과마다 연출이 있다. 새 카드에도 적는다(적지 않으면 캐릭터 공통 `base.ability`가 나온다). 효과는 서버가 조건을 확인한 뒤에 처리하므로, 카드가 떠 있으면 그 효과는 실제로 적용된 것이다.
 
-- 시간: 카드가 다 뜬 때가 0이고 약 1100ms 뒤에 결과(체력, 카드 이동)가 온다. 0~300은 떠 있는 카드에서, 300~1000은 효과가 닿는 자리에서 일어나게 한다.
+- 시간: 카드가 다 뜬 때가 0이고 약 1100ms 뒤에 결과(체력, 카드 이동)가 온다. 0~300은 떠 있는 카드에서, 300~1000은 효과가 닿는 자리에서 일어나게 한다. 카드를 옮기는 효과는 아래를 따른다.
 - 무엇이 어디에 일어나는지 보이게 한다. 같은 뜻에는 같은 그림을 쓴다: 조준경은 캐치 기회, 쇠사슬은 할 수 없게 됨, 되감는 시계는 레디 다시, 위·아래 꺾쇠는 강화·약화, 금과 조각은 브레이크, 도는 두 화살표는 판정 변경, 이어지는 카드 셋은 콤보, 속도계는 정해진 속도, 겹화살은 빨라짐·느려짐, 모래시계는 나중에 얻음, 자물쇠는 고정·겟 스킵.
-- 데미지는 결과가 나오는 때(`backlash`)에 보여 준다. 발동하는 순간에 미리 때리지 않는다.
+- 데미지는 실제로 들어가는 때에 보여 준다(아래 "데미지를 주는 효과"). 발동하는 순간에 미리 때리지 않는다.
 - 카드마다 달라 보이게 하는 것은 첫 그림이다. `cast("arc", …)`는 카드의 그림(베기, 발톱, 거미줄 등)을 떠 있는 카드에 띄우고 이어서 효과가 하는 일을 보인다. 색은 `["flame", FIRE]`처럼 준다.
-- `fx/effectKit.ts`의 공격 카드용: `strike`(효과 데미지) `combo`(판정이 콤보로) `verdict`(판정 변경) `soften`(상대 히트 판정 낮춤) `link`(속도 무시하고 이음) `paced`(N속도로 씀) `faster` `slower` `fixSpeed` `steady`(보정 없음) `after`(N콤보 뒤) `finish`(콤보 타임 끝) `gains`(특수 판정 추가) `strip`(상대 특수 판정 제거) `unblockable` `undodgeable` `shatter`(카드가 부서짐) `discard` `discardRival` `banish`(상대 기술을 리스트로) `fetch`(가져옴) `leave`(이 기술이 옮겨 감) `surge`(크게 강해짐) `earn` `spend`(카운터·토큰) `become`(상태) `loseFp` `drainFp` `laterFp` `noGet`.
+- `fx/effectKit.ts`의 공격 카드용: `strike`(효과 데미지) `combo`(판정이 콤보로) `verdict`(판정 변경) `soften`(상대 히트 판정 낮춤) `link`(속도 무시하고 이음) `paced`(N속도로 씀) `faster` `slower` `fixSpeed` `steady`(보정 없음) `after`(N콤보 뒤) `finish`(콤보 타임 끝) `gains`(특수 판정 추가) `strip`(상대 특수 판정 제거) `unblockable` `undodgeable` `shatter`(카드가 부서짐) `discard` `discardRival` `banish`(상대 기술을 리스트로) `fetch`(가져옴) `leave`(이 기술이 옮겨 감) `surge`(크게 강해짐) `earn`(카운터·토큰을 얻음) `drain`(없앤 카운터를 끌어다 씀) `become`(상태) `loseFp` `drainFp` `laterFp` `noGet`.
 - `fx/effectKit.ts`의 나머지: `me`(떠 있는 카드에) `spot`(어떤 자리에) `fly`(자리에서 자리로) `gainFp` `giveFp` `zeroFp` `catching` `noCatch` `threeOnly` `bind` `locked` `up` `down` `redo` `cardsTo` `bounce` `breaking` `mend` `jolt` `bleed` `peek`.
 
 ```ts
 import * as E from "../effectKit";
 "ST1-011": E.on(<판정 연출>, { n1: [E.me("shield", { size: 1.9 })] }, { backlash: E.jolt("target") }),
 ```
+
+#### 카드를 옮기는 효과
+
+카드를 고르거나 비용을 낸 뒤에야 카드가 움직이므로, 발동할 때는 떠 있는 카드에 그 효과의 그림만 띄우고 옮겨지는 모습은 **카드가 실제로 옮겨질 때** 낸다. 단계에 `move: { from, to }`를 적으면 발동할 때는 나오지 않고, 그 효과로 카드가 이 길로 옮겨질 때마다(두 장이면 두 번) 나온다.
+
+- 앵커는 카드를 쓴 쪽 기준이다. `self`는 효과를 낸 카드 자신, `rivalHand` 등은 상대 영역이고, `from`을 비우면 어디서 오든 맞는다. 상대 카드가 부서지면 `to`는 `rivalBreak`다.
+- 시간은 0이 카드가 떠나는 때, `LANDING`(460)이 도착하는 때다. 자리는 `fromZone`·`toZone`으로 적는다. 날아가는 카드와 깨지는 조각은 재생기가 진짜 카드로 그리므로 카드 그림을 따로 날리지 않는다.
+- `cardsTo` `fetch` `leave` `banish` `bounce` `discard` `discardRival` `shatter` `breaking`은 모두 이동할 때 나온다. 그림이 카드를 따라가게 하려면 `travel(from, to, 그림)`, 직접 적으려면 `onMove(from, to, …단계)`를 쓴다.
+- 적은 길과 다른 이동이면 캐릭터 색의 기본 자취가 나온다. 손패 제한으로 버리는 것처럼 효과와 상관없는 이동에는 나오지 않는다.
+- `card_moved`에는 어느 효과가 옮겼는지가 없어서, `anim/charFx.ts`가 앞서 발동한 효과와 이동 길을 맞춰 찾는다.
+
+#### 카운터를 없애는 효과
+
+불씨·하울링·은연·거미는 배경에 하나씩, 음·양·단검·예지는 체력 아래에 개수로 보인다. 그래서 없애는 그림은 발동할 때 내지 않고, **개수가 실제로 줄 때 화면에서 사라지는 바로 그 자리에** 낸다(`anim/counterSpots.ts`가 자리를 찾는다). 음·양은 배경 태극의 그 색 반쪽도 함께다. 배경 연출을 껐거나 자리가 가려졌으면 개수 표시로 간다.
+
+- 사라지는 모습은 카운터마다 하나씩 묶음의 `counters`에 적는다: `counters: { ember: E.vanish("blaze", { c: FIRE }) }`. 키는 `passive_state` 키, 자리는 `fromZone`이다. 적지 않으면 캐릭터 색의 별과 고리가 나온다. 효과에는 따로 적지 않아도 되고, 카드가 아닌 특성이 없앨 때도 나온다.
+- 없앤 카운터를 끌어다 쓰는 효과는 `E.drain("ember", "blaze", "battle")`을 더한다. 사라지는 자리마다 그림이 하나씩 배틀 존으로 날아간다.
+- 배경에 새 카운터를 그리면 `counterSpots.ts`의 `SLOTS`에 그 자리를 적는다.
+
+#### 데미지를 주는 효과
+
+데미지는 카드를 고르거나 비용을 낸 뒤에 들어간다. 그래서 때리는 그림은 단계에 `dealt: "rival"`(상대가 받을 때)이나 `dealt: "self"`(자신이 받거나 체력을 지불할 때)를 붙여, 그 효과의 데미지가 **실제로 들어갈 때마다** 낸다. 시간은 0이 데미지 숫자가 나오는 순간이다. 날아가는 그림은 0에 닿도록 먼저 쏘고, 숫자·소리·흔들림도 그때까지 기다린다. 숫자는 맞은 쪽 몸(명치)에서 나온다.
+
+- `E.strike("claws")`는 카드에서 날아가 때린다. 직접 적으려면 `E.onHit(…단계)`, 자신이 받는 것은 `E.onHurt(…단계)`이고, 단계의 `t`는 0으로 적는다. 체력 지불은 `E.bleed(n)`이다.
+- 한 효과가 여러 번 때리면(100×12) 한 대에 그림 하나씩 쏜다.
+- 때리는 그림만 적으면 맞은 자리에 캐릭터 공통 `base.extra`가 함께 터진다. 맞은 자리에 터지는 그림을 직접 적었으면 겹치지 않는다.
+- 적지 않으면 상대에게는 캐릭터 색의 빛이 날아가고(핀프는 미사일), 자신이 받을 때는 카드의 `backlash`나 공통 충격이 나온다. 데미지마다 내는 `hit`이 있는 카드는 그것을 쓴다.
+- 카드 대신 맞히는 판정 연출(`replaceClash`, 빔·다트·가시)도 데미지가 이어지면 그 순간에 쏜다.
 
 「밤의 장막」과 「처형의 밤」은 코드로 만든 특별 장면이 먼저라서 `effects`를 적어도 나오지 않는다.
 
@@ -195,11 +226,14 @@ import * as E from "../effectKit";
 
 - `size`·`x`·`y`·`drift`는 기준 자리 높이 배율이다. 떠 있는 효과 카드가 self일 때는 화면을 덮지 않게 0.66배로 줄인다.
 - `aim`(기본 켜짐)이면 그림의 위쪽이 상대를 향하고 `x`·`y`·`drift`도 그 방향을 따른다(`y`가 음수면 상대 쪽). 물건·글자처럼 바로 서 있어야 하는 그림은 `aim: false`.
-- `to`를 주면 `ms` 동안 날아가 맞는 순간에 닿는다. `beam: true`면 두 자리를 잇는 길이로 늘인다.
+- 제자리 그림은 그림, 그 모양을 이루는 빛 알갱이, 떨어져 나가는 파티클의 세 겹으로 그린다. 이름마다 어떻게 보일지는 `anim/looks.ts`에 적는다.
+- `to`를 주면 그림을 옮기지 않고 미사일처럼 쏜다(`looks.ts`의 `COMETS`: 꼬리, 착탄, 머리에 얹는 그림). `ms` 동안 날아가 맞는 순간에 닿는다. `beam: true`면 두 자리를 잇는 길이로 늘인다.
 - `trail`이면 나타난 쪽부터 지워져 베기처럼 지나간다. `solid`를 1에 가깝게 주면 빛이 아니라 물감처럼 덮는다(어두운 연기).
 - WebGL이 없으면 `img`로 단순하게 보인다.
 
-새 그림은 `scripts/draw_effects.py`에 함수를 더하고 `.venv\Scripts\python.exe scripts\draw_effects.py <이름>`으로 만든다. `--sheet 표.jpg`로 한눈에 본다.
+그림은 생성 이미지로 바꾸는 중이다. 만드는 법과 넣는 법은 [FX_HANDOFF.md](FX_HANDOFF.md)에 있다.
+
+코드로 그린 새 그림은 `scripts/draw_effects.py`에 함수를 더하고 `.venv\Scripts\python.exe scripts\draw_effects.py <이름>`으로 만든다. `--sheet 표.jpg`로 한눈에 본다.
 
 `fx/kit.ts`의 도우미로 짧게 적는다. `hit(이름, …)`은 들어갔을 때만, `act(이름, { hit, counter, dodge, guard, clash, missed, any, ab, place })`는 순간마다 다르게.
 
@@ -245,20 +279,35 @@ import * as E from "../effectKit";
 3. 캐릭터 공통 연출(묶음의 `base`)
 4. 공통 연출(`clash.ts`의 부딪힘 등). 1~3과 함께 나온다
 
-## 스크린샷
+## 연출 확인
+
+### 픽스처에서 골라 보기
+
+개발 서버의 `/?fixtures`에서 연출 창의 **카드·효과** 탭을 연다. 캐릭터와 카드를 고르면(이름·코드로 찾을 수도 있다) 판정과 효과 번호마다 재생 버튼이 나온다.
+내가 쓸 때와 상대가 쓸 때, 그 캐릭터의 상태를 켠 채로도 볼 수 있고, "이 카드 모두"와 "여기부터 끝까지"는 차례로 이어서 튼다. 어느 픽스처 단계에서든 된다.
+"이동까지"라고 적힌 효과는 발동에 이어 카드를 실제로 옮기는 데까지 튼다. 출발할 영역이 비어 있으면 그 카드의 사본을 놓고 옮긴다. "제거까지"라고 적힌 효과는 카운터나 토큰을 미리 놓아 두고 없앤다. "데미지까지"라고 적힌 효과는 데미지가 들어가는 데까지 튼다(판에 따라 바뀌는 값은 300이나 3번으로 어림한다).
+
+카드 목록은 `play/fixtures/fx-cards.json`이다. 카드나 효과가 바뀌면 다시 뽑는다(DB를 읽기만 한다).
+
+```powershell
+.\scripts\export-play-fixtures.ps1 -FxCards
+```
+
+### 스크린샷
 
 연출을 고친 뒤에는 그 캐릭터의 스크린샷을 다시 찍는다. 픽스처 판에 카드를 놓고 실제 재생기로 돌리며, 카드마다 세 장면(직후·한창·사라질 무렵)을 찍는다.
 
 ```powershell
-.venv\Scripts\python.exe scripts\play_fx_shots.py --cards <카드 목록.json> 린            # docs/fx-shots/rin.jpg
-.venv\Scripts\python.exe scripts\play_fx_shots.py --cards <카드 목록.json> --as 린 세츠메이  # 공용 카드를 린이 쓸 때
+.venv\Scripts\python.exe scripts\play_fx_shots.py 린            # docs/fx-shots/rin.jpg
+.venv\Scripts\python.exe scripts\play_fx_shots.py --as 린 세츠메이  # 공용 카드를 린이 쓸 때
 ```
 
 `--only 코드…`로 몇 장만, `--moments hit ability`로 순간만, `--side opp`로 상대가 칠 때를, `--view 1280x720`으로 가로 화면을 본다.
-`--effects`는 효과 번호마다(회복·자신이 받는 데미지·맞히기 결과 포함) 찍어 `docs/fx-shots/<묶음>-effects.jpg`에 둔다.
+`--effects`는 효과 번호마다(회복·자신이 받는 데미지·맞히기 결과 포함) 찍어 `docs/fx-shots/<묶음>-effects.jpg`에 둔다. 카드를 옮기는 효과는 발동할 때, 카드가 떠날 때, 도착할 때를, 카운터를 없애는 효과는 발동할 때와 없어지는 때를, 데미지를 주는 효과는 발동할 때와 숫자가 나온 순간을 찍는다.
+`--hits`는 데미지를 주는 효과만 모아 찍는다. `--at 450 hit+0 hit+200`처럼 찍는 때를 바꿀 수 있고, `hit+0`은 데미지 숫자가 나온 순간이다. 그때 그림이 닿아 있어야 한다.
 카드마다 연출이 언제 나오는지는 `docs/fx-shots/timing.html`에 모아 두었다.
 찍는 동안 `play/src`를 고치면 화면이 새로 고쳐져 그 캐릭터 장면이 빠진다.
-대전 클라이언트 개발 서버(vite, 기본 주소 `http://localhost:5178`)가 떠 있어야 한다. 카드 목록 형식은 스크립트 첫머리에 적었다.
+대전 클라이언트 개발 서버(vite, 기본 주소 `http://localhost:5178`)가 떠 있어야 한다. 카드 목록은 위의 `fx-cards.json`을 쓴다(`--cards`로 다른 파일을 줄 수 있다).
 
 ## 새 캐릭터 묶음 추가
 
