@@ -30,11 +30,66 @@ export interface Look {
 const ENERGY: Look = { ink: 1, blur: 0, warp: 0.05, dust: 0.55, gather: 0, scatter: 0.5, rise: 0.12 };
 /** 사물·기호: 빛 알갱이가 모여 모양을 이뤘다가 흩어진다 */
 const FORM: Look = { ink: 0.42, blur: 0.85, warp: 0.012, dust: 1, gather: 0.5, scatter: 0.42, rise: 0.18 };
-/** 생성한 그림: 또렷이 보이고 알갱이는 거든다 */
-const PAINTED: Look = { ink: 1, blur: 0, warp: 0.014, dust: 0.6, gather: 0.25, scatter: 0.4, rise: 0.15 };
+/** 생성한 그림: 또렷이 보이고 알갱이는 은은하게 거든다 */
+const PAINTED: Look = { ink: 1, blur: 0, warp: 0.007, dust: 0.35, gather: 0.1, scatter: 0.32, rise: 0.08 };
 
 /** 생성한 그림으로 바꾼 이름(scripts/import_fx_images.py가 넣는다) */
-export const PAINTED_ART = new Set<string>([]);
+export const PAINTED_ART = new Set<string>(["arc", "arrow", "barrier", "beam", "bird", "blaze", "bloom_seal", "burst", "butterfly", "card", "cat", "chain", "chevron", "claws", "combo", "crack", "crescent_moon", "cut", "dagger", "dark_seal", "dial", "dragon", "droplet", "drum", "eye", "fangs", "fast", "feather", "fist", "flame", "foot", "gear", "guillotine", "hourglass", "ice", "lantern", "lightning", "lines", "lock", "mech", "moon", "note", "pan", "petals", "plus", "rabbit", "reticle", "rewind", "ring", "rocket", "rose", "scissors", "scythe", "seal", "shards", "shield", "skull", "smoke", "snake", "snowflake", "soundwave", "spear", "spider", "splash", "splinter", "staff", "star", "star5", "swap", "sweep", "swirl", "sword", "taiji", "thorns", "thrust", "trident", "volt", "web", "wing"]);
+
+/** 생성한 그림별 세부 조정(또렷함·일렁임·알갱이·파티클) */
+const PAINTED_TUNING: Record<string, Partial<Look>> = {
+  // 불·폭발·기운
+  burst: { ink: 1, warp: 0.032, dust: 0.7, gather: 0, scatter: 0.85, rise: 0.15, pop: ["flare", 1], shed: ["mote", 8] },
+  ring: { ink: 0.9, warp: 0.022, dust: 0.65, gather: 0, scatter: 0.55, rise: 0.1, shed: ["mote", 5] },
+  smoke: { ink: 0.88, warp: 0.065, dust: 0.18, gather: 0, scatter: 0.45, rise: 0.35, shed: ["mist", 7] },
+  swirl: { ink: 1, warp: 0.028, dust: 0.65, gather: 0.1, scatter: 0.45, rise: 0.15, shed: ["mote", 10] },
+  flame: { ink: 1, warp: 0.055, dust: 0.5, gather: 0, scatter: 0.55, rise: 0.55, shed: ["flameLick", 14] },
+  blaze: { ink: 1, warp: 0.065, dust: 0.5, gather: 0, scatter: 0.6, rise: 0.85, shed: ["flameLick", 16] },
+  lines: { ink: 0.85, warp: 0.008, dust: 0.35, gather: 0, scatter: 0.5, rise: 0, shed: ["mote", 4] },
+  star: { ink: 1, warp: 0, dust: 0.55, gather: 0, scatter: 0.9, rise: 0, shed: ["mote", 5] },
+  // 전기·광선
+  volt: { ink: 1, warp: 0.026, dust: 0.5, gather: 0, scatter: 0.35, rise: 0.05, shed: ["voltSpark", 14] },
+  lightning: { ink: 1, warp: 0.02, dust: 0.45, gather: 0, scatter: 0.3, rise: 0.02, shed: ["voltSpark", 14] },
+  beam: { ink: 1, warp: 0.02, dust: 0.45, gather: 0, scatter: 0.28, rise: 0, shed: ["mote", 12] },
+  // 베기·참격
+  sweep: { ink: 1, warp: 0.018, dust: 0.5, gather: 0, scatter: 0.35, rise: 0.08, shed: ["slashSpark", 16] },
+  arc: { ink: 1, warp: 0.012, dust: 0.45, gather: 0, scatter: 0.3, rise: 0.06, shed: ["slashSpark", 14] },
+  cut: { ink: 1, warp: 0.008, dust: 0.4, gather: 0, scatter: 0.25, rise: 0.04, shed: ["slashSpark", 12] },
+  claws: { ink: 1, warp: 0.014, dust: 0.45, gather: 0, scatter: 0.32, rise: 0.04, shed: ["slashSpark", 18] },
+  thrust: { ink: 1, warp: 0.012, dust: 0.45, gather: 0, scatter: 0.35, rise: 0.08, shed: ["slashSpark", 10] },
+  fangs: { ink: 1, warp: 0.012, dust: 0.3, gather: 0.05, scatter: 0.28, rise: -0.05, shed: ["slashSpark", 10] },
+  // 얼음·파편·균열·액체
+  shards: { ink: 1, warp: 0.006, dust: 0.5, gather: 0, scatter: 0.7, rise: -0.25, shed: ["debris", 8] },
+  crack: { ink: 1, warp: 0.008, dust: 0.55, gather: 0, scatter: 0.35, rise: -0.1, shed: ["debris", 9] },
+  ice: { ink: 1, warp: 0.006, dust: 0.42, gather: 0, scatter: 0.45, rise: -0.12, shed: ["frostBit", 10] },
+  splinter: { ink: 1, warp: 0.006, dust: 0.38, gather: 0, scatter: 0.35, rise: -0.08, shed: ["frostBit", 8] },
+  snowflake: { ink: 1, warp: 0.005, dust: 0.42, gather: 0.08, scatter: 0.35, rise: -0.12, shed: ["frostBit", 6] },
+  splash: { ink: 1, warp: 0.024, dust: 0.35, gather: 0, scatter: 0.75, rise: -0.15, shed: ["mist", 6] },
+  droplet: { ink: 1, warp: 0.014, dust: 0.25, gather: 0, scatter: 0.3, rise: -0.2, shed: ["mist", 4] },
+  // 타격·무기·방어·문양
+  fist: { ink: 1, warp: 0.016, dust: 0.4, gather: 0.05, scatter: 0.38, rise: 0.08, pop: ["flare", 0.65], shed: ["debris", 7] },
+  foot: { ink: 1, warp: 0.014, dust: 0.4, gather: 0.05, scatter: 0.38, rise: -0.06, pop: ["flare", 0.6], shed: ["debris", 7] },
+  rocket: { ink: 1, warp: 0.01, dust: 0.35, gather: 0, scatter: 0.35, rise: 0.2, shed: ["flameLick", 8] },
+  shield: { ink: 0.96, warp: 0.01, dust: 0.42, gather: 0.15, scatter: 0.3, rise: 0.05, shed: ["mote", 6] },
+  barrier: { ink: 0.95, warp: 0.012, dust: 0.48, gather: 0.12, scatter: 0.32, rise: 0.06, shed: ["mote", 6] },
+  seal: { ink: 1, warp: 0.008, dust: 0.42, gather: 0.18, scatter: 0.28, rise: 0.06, shed: ["mote", 8] },
+  dark_seal: { ink: 1, warp: 0.018, dust: 0.45, gather: 0.18, scatter: 0.32, rise: 0.12, shed: ["mist", 6] },
+  bloom_seal: { ink: 1, warp: 0.008, dust: 0.4, gather: 0.18, scatter: 0.3, rise: 0.1, shed: ["petal", 6] },
+  taiji: { ink: 1, warp: 0.016, dust: 0.38, gather: 0.15, scatter: 0.3, rise: 0.08, shed: ["mote", 6] },
+  lantern: { ink: 1, warp: 0.012, dust: 0.35, gather: 0.05, scatter: 0.32, rise: 0.3, shed: ["mote", 7] },
+  // 꽃·생물·소품 (선명한 형체 유지)
+  petals: { ink: 1, warp: 0.014, dust: 0.35, gather: 0, scatter: 0.55, rise: 0.12, shed: ["petal", 8] },
+  rose: { ink: 1, warp: 0.01, dust: 0.32, gather: 0.08, scatter: 0.32, rise: 0.1, shed: ["petal", 6] },
+  butterfly: { ink: 1, warp: 0.012, dust: 0.38, gather: 0.08, scatter: 0.38, rise: 0.16, shed: ["mote", 6] },
+  feather: { ink: 1, warp: 0.01, dust: 0.32, gather: 0, scatter: 0.4, rise: 0.1, shed: ["mote", 5] },
+  wing: { ink: 1, warp: 0.012, dust: 0.38, gather: 0.08, scatter: 0.36, rise: 0.12, shed: ["mote", 7] },
+  dragon: { ink: 1, warp: 0.016, dust: 0.42, gather: 0.1, scatter: 0.35, rise: 0.14, shed: ["flameLick", 7] },
+  skull: { ink: 1, warp: 0.014, dust: 0.38, gather: 0.12, scatter: 0.34, rise: 0.18, shed: ["mist", 6] },
+  thorns: { ink: 1, warp: 0.01, dust: 0.3, gather: 0.05, scatter: 0.28, rise: 0.06, shed: ["mote", 6] },
+  web: { ink: 1, warp: 0.008, dust: 0.35, gather: 0.1, scatter: 0.24, rise: 0, shed: ["mote", 6] },
+  mech: { ink: 1, warp: 0.004, dust: 0.22, gather: 0.1, scatter: 0.22, rise: 0.05, shed: ["mote", 6] },
+  soundwave: { ink: 1, warp: 0.01, dust: 0.4, gather: 0, scatter: 0.5, rise: 0, shed: ["mote", 6] },
+};
 
 const ENERGIES: Record<string, Partial<Look>> = {
   arc: { shed: ["slashSpark", 16], scatter: 0.35 },
@@ -67,7 +122,15 @@ const ENERGIES: Record<string, Partial<Look>> = {
 
 export function lookOf(name: string): Look {
   const energy = ENERGIES[name];
-  if (PAINTED_ART.has(name)) return { ...PAINTED, ...(energy?.shed ? { shed: energy.shed } : { shed: ["mote", 6] }) };
+  if (PAINTED_ART.has(name)) {
+    const tuned = PAINTED_TUNING[name];
+    return {
+      ...PAINTED,
+      ...(energy?.pop ? { pop: energy.pop } : {}),
+      shed: energy?.shed ?? ["mote", 6],
+      ...tuned,
+    };
+  }
   return energy ? { ...ENERGY, ...energy } : { ...FORM, shed: ["mote", 6] };
 }
 

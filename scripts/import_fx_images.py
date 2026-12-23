@@ -162,8 +162,20 @@ def main():
             x, y = index % 3 * w, index // 3 * h
             cell = picture.crop((round(x), round(y), round(x + w), round(y + h)))
             if index == 8:
-                # 오른쪽 아래 구석의 생성 표시를 지운다
-                ImageDraw.Draw(cell).rectangle((cell.width * 0.86, cell.height * 0.86, cell.width, cell.height), fill=0)
+                # 오른쪽 아래 구석의 생성 표시(반투명 별)를 지운다
+                mask_file = ART / 'watermark-mask.png'
+                if picture.size == (2048, 2048) and mask_file.exists():
+                    ox, oy = 1886 - round(x), 1886 - round(y)
+                    arr = np.asarray(cell.convert('L'), dtype=np.float32)
+                    wm = np.asarray(Image.open(mask_file).convert('L'), dtype=np.float32)
+                    mh, mw = wm.shape
+                    sub = arr[oy:oy + mh, ox:ox + mw]
+                    alpha = wm / 255.0
+                    clean = np.clip((sub - wm) / np.maximum(0.05, 1.0 - alpha), 0, 255)
+                    arr[oy:oy + mh, ox:ox + mw] = np.where(wm > 0, clean, sub)
+                    cell = Image.fromarray(arr.astype(np.uint8))
+                else:
+                    ImageDraw.Draw(cell).rectangle((cell.width * 0.86, cell.height * 0.86, cell.width, cell.height), fill=0)
             save(name, cell)
             done.append(name)
         mark(done)
