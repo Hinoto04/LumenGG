@@ -5,11 +5,13 @@ import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppProvider, useApp } from "../src/provider";
 import { Icon, colors } from "../src/ui";
+import { UnlockNotice } from "../src/unlock-notice";
 export default function RootLayout() {
   return (
     <AppProvider>
       <StatusBar style="light" />
       <Navigation />
+      <UnlockNotice />
     </AppProvider>
   );
 }
@@ -82,6 +84,7 @@ function Navigation() {
       <Stack.Screen name="collection" options={{ title: t("컬렉션") }} />
       <Stack.Screen name="qna" options={{ title: "QNA" }} />
       <Stack.Screen name="utilities" options={{ title: t("유틸리티") }} />
+      <Stack.Screen name="profile" options={{ title: t("마이페이지") }} />
       <Stack.Screen
         name="character-random"
         options={{ title: t("캐릭터 추천") }}

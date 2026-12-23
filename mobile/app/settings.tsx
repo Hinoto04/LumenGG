@@ -1,5 +1,6 @@
 import { userMessage } from "../src/errors";
 import Constants from "expo-constants";
+import { router, type Href } from "expo-router";
 import React, { useState, useEffect } from "react";
 import {
   ActivityIndicator,
@@ -147,6 +148,12 @@ export default function Settings() {
               icon="person-circle-outline"
               title={user.username}
               subtitle={app.online ? "인터넷 연결됨" : "오프라인"}
+            />
+            <ListRow
+              icon="color-palette-outline"
+              title="마이페이지"
+              subtitle="업적, 프로필 패널, 카드 슬리브, 대회 기록"
+              onPress={() => router.push("/profile" as Href)}
             />
             <ListRow icon="sync-outline" title="동기화" onPress={app.sync} />
             {guest.length > 0 && (

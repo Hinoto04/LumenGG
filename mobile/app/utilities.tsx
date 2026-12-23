@@ -23,6 +23,13 @@ type Tool = {
 
 const allTools: Tool[] = [
   {
+    label: "마이페이지",
+    description: "업적, 프로필 패널, 카드 슬리브, 대회 기록",
+    icon: "person-circle-outline",
+    href: "/profile",
+    visible: true,
+  },
+  {
     label: "캐릭터 추천",
     description: "고른 캐릭터 중 하나를 무작위로 뽑기",
     icon: "shuffle",

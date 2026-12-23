@@ -7,7 +7,7 @@ storage, and local/shared calculators. The included seed contains 455 cards,
 
 The start screen uses a two-column/four-row menu: Calculator/Simulator,
 Cards/Decks, Collection/QNA and Tournaments/Utilities. Utilities collects
-miscellaneous tools; Lumen Party lives there but stays hidden until
+miscellaneous tools and My page; Lumen Party lives there but stays hidden until
 `PARTY_PUBLIC` in `app/utilities.tsx` is enabled. Feature screens return to this
 menu through stack navigation; there is no bottom tab bar.
 Card search has icon-only sort and display controls at the right end of the
@@ -130,6 +130,16 @@ certificate is `C:\Hinoto\lumen-upload-certificate.pem`.
 See [Android's signing guide](https://developer.android.com/studio/publish/app-signing).
 Production backend deployment and the Play Console listing/privacy/data-safety
 information remain separate from producing an uploadable binary.
+
+## My page
+
+`app/profile.tsx` (from Settings and Utilities) shows customization, achievements and
+tournament records from `/api/mobile/v1/profile`; it needs a login and a connection.
+Panels and card sleeves are CSS backgrounds defined by the server, which React Native
+cannot draw, so `src/profile-swatches.ts` builds a small local WebView document for
+them. It contains no account token and only reports the picked key back to the app.
+`src/unlock-notice.tsx` announces newly unlocked items on launch, resume and after a
+match. Servers without these endpoints are ignored silently. See `docs/PROFILE.md`.
 
 ## Offline data and synchronization
 
