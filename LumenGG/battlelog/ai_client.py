@@ -1,0 +1,173 @@
+"""AI의 레디 판단을 사람 플레이어의 브라우저에 맡긴다.
+
+"어려움" AI는 카드를 낼 때마다 엔진으로 여러 배틀을 미리 둬 봐서 판단 하나에 CPU를 1~5초 쓴다. 서버는 이런 계산을
+한 번에 몇 개밖에 못 하므로, 사람이 접속한 브라우저가 같은 파이썬 코드(``game.ai_job``)로 대신 계산한다.
+
+- 브라우저는 고르기만 한다. 합법인지 확인하고 판정하는 것은 지금처럼 서버다.
+- 브라우저가 준비되지 않았거나, 늦거나, 낼 수 없는 답을 보내면 서버가 계산한다(``ai_compute``).
+- 맡기는 것은 레디 판단뿐이다. 나머지 판단은 짧아서 주고받는 시간이 더 든다.
+- AI의 패와 덱 순서까지 브라우저로 간다. 그래서 대회 매치에는 쓰지 않는다.
+
+기다리는 스레드(``ai_runner``)와 답을 받는 웹소켓은 같은 프로세스에 있으므로 프로세스 메모리로 주고받는다.
+설명은 ``docs/CLIENT_AI.md``.
+"""
+
+import json
+import logging
+import secrets
+import threading
+from dataclasses import dataclass, field
+
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+from django.conf import settings
+from django.urls import reverse
+
+from . import ai_client_files
+from .game.ai import AIDecision
+from .game.ai_job import neural_options, pack
+
+RUNTIME_URL = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/'
+# 브라우저의 답을 기다리는 시간(초). 레디 제한 시간이 흐르고 있으면 남은 시간의 절반까지만 기다린다(ai_ready_wait).
+WAIT_SECONDS = 9.0
+# 이만큼 연달아 답을 못 주면 다시 접속할 때까지 그 브라우저에 맡기지 않는다.
+MAX_STRIKES = 2
+
+logger = logging.getLogger(__name__)
+
+_guard = threading.Lock()
+_hosts = {}
+_asks = {}
+
+
+@dataclass
+class _Host:
+    channel: str
+    strikes: int = 0
+
+
+@dataclass
+class _Ask:
+    channel: str
+    answered: threading.Event = field(default_factory=threading.Event)
+    answer: dict = field(default_factory=dict)
+
+
+def offer(session):
+    """이 대전의 AI를 계산하려면 브라우저가 받아야 할 파일 주소. 브라우저에 맡기지 않는 대전이면 ``None``."""
+    try:
+        return _offer(session)
+    except Exception:  # noqa: BLE001 - 파일을 묶지 못해도 화면에 보낼 상태까지 막으면 안 된다
+        logger.exception('브라우저에 줄 AI 파일을 준비하지 못했습니다(session=%s)', session.id)
+        return None
+
+
+def _offer(session):
+    from .models import LumenSimulatorSession
+    from .tutorial import is_tutorial
+
+    document = session.document or {}
+    controllers = {session.player1_controller, session.player2_controller}
+    if (
+        not getattr(settings, 'LUMEN_AI_CLIENT', True)
+        or session.mode != LumenSimulatorSession.MODE_AUTOMATIC
+        or controllers != {LumenSimulatorSession.CONTROLLER_AI, LumenSimulatorSession.CONTROLLER_HUMAN}
+        or document.get('tournament') or is_tutorial(session)
+    ):
+        return None
+    options = neural_options(document.get('ai_difficulty'), document.get('ai_deck'))
+    if not options:
+        return None
+    model = options['model']
+    engine, _data = ai_client_files.engine_file()
+    weights, _data = ai_client_files.model_file(model)
+    ruleset, _data = ai_client_files.ruleset_file(session.ruleset_release_id)
+
+    def url(kind, name, digest):
+        return reverse('battlelog:playAIFile', kwargs={'kind': kind, 'name': name, 'digest': digest})
+
+    return {
+        'version': f'{engine}-{weights}-{ruleset}',
+        'runtime': RUNTIME_URL,
+        'engine': url('engine', 'engine', engine),
+        'model': url('model', model, weights),
+        'ruleset': url('ruleset', str(session.ruleset_release_id), ruleset),
+        'setup': json.dumps(options),
+    }
+
+
+def register(session, channel, version):
+    """브라우저가 계산할 준비를 마쳤다. 서버와 다른 판(배포 직후의 예전 화면)이면 받지 않는다."""
+    current = offer(session)
+    if not current or version != current['version']:
+        return False
+    with _guard:
+        _hosts[session.id] = _Host(channel)
+    return True
+
+
+def unregister(channel):
+    """접속이 끊겼다. 기다리던 계산은 바로 서버로 넘긴다."""
+    with _guard:
+        for session_id in [key for key, host in _hosts.items() if host.channel == channel]:
+            del _hosts[session_id]
+        waiting = [ask for ask in _asks.values() if ask.channel == channel]
+    for ask in waiting:
+        ask.answered.set()
+
+
+def answer(channel, content):
+    """브라우저가 보낸 답을 기다리는 스레드에 넘긴다. 맡긴 적 없거나 늦은 답은 버린다."""
+    with _guard:
+        ask = _asks.get(str(content.get('id') or ''))
+    if ask is None or ask.channel != channel:
+        return
+    decision, spent = content.get('decision'), content.get('ms')
+    ask.answer = {
+        'action_id': str((decision if isinstance(decision, dict) else {}).get('action_id') or '')[:64],
+        'ms': max(0, min(99999, int(spent))) if isinstance(spent, (int, float)) and spent == spent else 0,
+    }
+    ask.answered.set()
+
+
+def reject(session_id):
+    """브라우저의 답을 엔진이 받아 주지 않았다. 이 접속에는 더 맡기지 않는다."""
+    with _guard:
+        _hosts.pop(session_id, None)
+
+
+def ask_ready(session, job, seconds):
+    """레디 판단 하나를 브라우저에 맡기고 기다린다. 맡길 곳이 없거나 답을 못 받으면 ``None``(서버가 계산한다)."""
+    try:
+        return _ask(session, job, seconds)
+    except Exception:  # noqa: BLE001 - 맡기기에 실패해도 대전은 서버 계산으로 이어 간다
+        logger.exception('AI 판단을 브라우저에 맡기지 못했습니다(session=%s)', session.id)
+        reject(session.id)
+        return None
+
+
+def _ask(session, job, seconds):
+    with _guard:
+        host = _hosts.get(session.id)
+        if host is None or seconds <= 0:
+            return None
+        key = secrets.token_urlsafe(12)
+        ask = _asks[key] = _Ask(host.channel)
+    try:
+        async_to_sync(get_channel_layer().send)(host.channel, {'type': 'ai.job', 'id': key, 'data': pack(job)})
+        ask.answered.wait(seconds)
+    finally:
+        with _guard:
+            _asks.pop(key, None)
+    action_id = ask.answer.get('action_id')
+    with _guard:
+        if action_id:
+            host.strikes = 0
+            return AIDecision(
+                action={'action_id': action_id, 'type': 'ready_card'}, selections={}, score=0.0,
+                details={'client_ms': ask.answer['ms']},
+            )
+        host.strikes += 1
+        if host.strikes >= MAX_STRIKES and _hosts.get(session.id) is host:
+            del _hosts[session.id]
+    return None

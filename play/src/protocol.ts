@@ -503,6 +503,8 @@ export interface PlayEnvelope {
   tutorial?: TutorialView | null;
   /** 훈련장(한 사람이 양쪽을 조작). 훈련장 자리에만 있다. */
   practice?: PracticeView | null;
+  /** AI 상대의 레디를 이 화면이 계산할 때 받을 파일. 맡기지 않는 대전이면 null. docs/CLIENT_AI.md */
+  ai_client?: AiOffer | null;
   [extra: string]: unknown;
 }
 
@@ -568,6 +570,18 @@ export interface PlayCommand {
   act_as?: Side;
 }
 
+/** 브라우저가 AI를 계산하는 데 필요한 파일 주소. version이 같으면 다시 받지 않는다. */
+export interface AiOffer {
+  version: string;
+  /** Pyodide 런타임 폴더(CDN) */
+  runtime: string;
+  engine: string;
+  model: string;
+  ruleset: string;
+  /** 미리 읽어 둘 신경망 설정(JSON 글자, 그대로 넘긴다) */
+  setup: string;
+}
+
 // ---------------------------------------------------------------------------
 // WebSocket  ws/battlelog/simulator/<view_token>/?seat=&seat_token=&language=
 
@@ -577,6 +591,10 @@ export type ClientMessage =
   | { type: "log_subscribe"; since_seq: number }
   | { type: "log_unsubscribe" }
   | { type: "clock_seen"; clock_id: string }
+  /** 이 화면이 AI의 레디를 계산할 준비를 마쳤다(ai_client.version). */
+  | { type: "ai_host"; version: string }
+  /** ai_job의 답. decision이 null이면 서버가 계산한다. */
+  | { type: "ai_answer"; id: string; decision: { action_id: string } | null; ms?: number }
   | { type: "command"; request_id?: string; payload: PlayCommand }
   /** 수동 모드 행동. payload.action은 move_card, hp, set_phase 등 */
   | { type: "action"; request_id?: string; payload: { action: string; payload: Record<string, unknown> } }
@@ -596,6 +614,8 @@ export type ServerMessage =
   | { type: "state"; request_id?: string | null; state: PlayEnvelope }
   /** 세션이 바뀌었다는 알림. version이 내 것보다 크면 state를 다시 요청한다. */
   | { type: "state_dirty"; version: number; event_count: number }
+  /** AI의 레디 판단 하나를 계산해 달라. 답은 ai_answer로 보낸다. */
+  | { type: "ai_job"; id: string; data: string }
   /** log_subscribe 이후 since_seq보다 뒤의 이벤트. reset이면 처음부터 다시 받는다. */
   | { type: "log_events"; events: GameEvent[]; event_count: number; reset?: boolean; [extra: string]: unknown }
   | { type: "command_ack"; request_id?: string; ok: true }

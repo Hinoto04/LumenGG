@@ -32,6 +32,9 @@ ws/battlelog/simulator/<view_token>/?seat=p1&seat_token=...&language=ko
    - `illegal_action`: 이미 무효가 된 행동이다. 상태를 다시 받는다.
    - `automatic_fallback`: 엔진 오류로 세션이 수동 모드로 바뀌었다. 게임 클라이언트는 종료 화면을 보여 준다.
 
+5. `ai_client`가 온 대전에서 계산할 준비를 마치면 `{type: "ai_host", version}`을 보낸다. 서버가 `{type: "ai_job", id, data}`를 보내면
+   `{type: "ai_answer", id, decision, ms}`로 답한다. 보내지 않아도 된다(서버가 계산한다).
+
 HTTP로는 `GET simulator/<view_token>/state/`, `POST simulator/<view_token>/command/`가 같은 본문을 쓴다.
 
 ## Envelope
@@ -50,6 +53,7 @@ HTTP로는 `GET simulator/<view_token>/state/`, `POST simulator/<view_token>/com
 | `clocks` | 진행 중인 타이머 `{id, kind, owner, deadline, remaining_ms, seen, paused}` (kind: ready·decision·action·rewind) |
 | `engine_status` | `{status, step, winner, reason}` |
 | `events` | HTTP 응답에만 포함. WebSocket은 `log_events`로 받는다 |
+| `ai_client` | "어려움" AI의 레디를 이 화면이 계산할 때 받을 파일 `{version, runtime, engine, model, ruleset, setup}`. 맡기지 않는 대전과 관전자는 `null` (`docs/CLIENT_AI.md`) |
 
 ### 카드
 

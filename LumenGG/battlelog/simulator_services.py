@@ -2492,6 +2492,13 @@ def _practice_view(session, document, role):
     return practice_view(session, document, role)
 
 
+def _ai_client_view(session, role):
+    """AI 상대의 레디를 이 화면이 계산하려면 받아야 할 파일(``ai_client.offer``). 사람 좌석에만 준다."""
+    from . import ai_client
+
+    return ai_client.offer(session) if role in PLAYER_SIDES else None
+
+
 def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LANGUAGE, include_events=True, event_limit=SIMULATOR_DEFAULT_EVENT_LIMIT):
     language = normalize_language(language)
     role = role_for_token(session, seat, token)
@@ -2552,6 +2559,7 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
             if (document.get('scenario') or {}).get('enabled') else None
         ),
         'ruleset_version': None,
+        'ai_client': _ai_client_view(session, role),
         'practice': _practice_view(session, document, role),
         'presence': simulator_presence_counts(session.view_token),
         'role': role,

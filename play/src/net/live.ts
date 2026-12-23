@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { announceAi, runAiJob, stopAi, syncAi } from "../ai/host";
 import { pushEnvelope, pushEvents, resetPlayback } from "../anim/playback";
 import { syncCatalog } from "../catalog";
 import { installErrorReporter } from "./report";
@@ -224,6 +225,7 @@ export function connectLive(target: LiveTarget): () => void {
       pushEnvelope(envelope);
     }
     syncCatalog(target.view, envelope);
+    syncAi(envelope.ai_client, send);
     if (awaitingAbove !== null && envelope.version > awaitingAbove) clearBusy();
     scheduleClock(envelope);
     if (target.seat) rememberGame(["running", "preparing"].includes(envelope.engine_status.status) ? target : null);
@@ -260,6 +262,9 @@ export function connectLive(target: LiveTarget): () => void {
         return;
       case "state_dirty":
         if (message.version > latestVersion) requestState(message.version);
+        return;
+      case "ai_job":
+        runAiJob(message.id, message.data);
         return;
       case "log_events": {
         const events = message.reset ? message.events : [...useLive.getState().events, ...message.events];
@@ -318,6 +323,7 @@ export function connectLive(target: LiveTarget): () => void {
       requestedVersion = 0;
       useLive.setState({ status: "open" });
       send({ type: "log_subscribe", since_seq: lastSeq });
+      announceAi();
       heartbeat = setInterval(() => send({ type: "presence" }), 20000);
     };
     socket.onmessage = (event) => {
@@ -348,6 +354,7 @@ export function connectLive(target: LiveTarget): () => void {
     if (stopped) return;
     if (socket?.readyState === WebSocket.OPEN) {
       send({ type: "state" });
+      announceAi();
       return;
     }
     if (socket?.readyState === WebSocket.CONNECTING) return;
@@ -449,6 +456,7 @@ export function connectLive(target: LiveTarget): () => void {
     },
     close() {
       stopped = true;
+      stopAi();
       clearTimeout(retryTimer);
       clearInterval(heartbeat);
       clearTimeout(commandTimer);

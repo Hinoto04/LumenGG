@@ -1236,6 +1236,19 @@ def _ready_think_seconds(session, state, role):
     return rng.uniform(max(0.0, low), max(low, high))
 
 
+def _awaiting_ready(state, role):
+    """이 좌석이 지금 레디할 카드를 골라야 하는지(``engine.legal_actions``가 레디를 내주는 조건)."""
+    engine = state.get('engine') or {}
+    readied = engine.get('ready_cards') or {}
+    first = engine.get('forced_ready_first')
+    return (
+        state.get('phase') == 'ready' and engine.get('step') == 'ready_actions' and role not in readied
+        and not engine.get('pending_decision') and not engine.get('rewind_request')
+        and not (engine.get('clock') or {}).get('paused')
+        and not (first in ('p1', 'p2') and first != role and first not in readied)
+    )
+
+
 def advance_ai_session(session, *, max_commands=100, on_command=None, think=False):
     """Advance every AI seat until the engine needs human input or finishes.
 
@@ -1245,10 +1258,13 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
     stale; it then re-reads the session and chooses again.
 
     ``think=True`` (the background runner) holds an AI Ready until it has
-    "thought" for ``LUMEN_AI_READY_DELAY`` since it first saw that Ready.
+    "thought" for ``LUMEN_AI_READY_DELAY`` since it first saw that Ready, and
+    may let the human player's browser compute it (``ai_client``).
     """
     stale_retries = 0
     ready_seen = {}
+    # 이번 레디에 고른 카드. 생각하는 동안 사람이 먼저 레디해도 같은 카드를 낸다(동시에 고르는 레디라 달라질 까닭이 없다).
+    ready_picks = {}
     if session.mode != LumenSimulatorSession.MODE_AUTOMATIC or not _ai_roles(session) or (session.document or {}).get('preparation', {}).get('status') == 'editing':
         return session
     try:
@@ -1276,12 +1292,25 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                 profile = (session.document or {}).get('ai_deck') or None
                 # 대회처럼 좌석마다 다른 AI 덱이면 `ai_decks`에 좌석별 설정이 있다.
                 seat_profiles = (session.document or {}).get('ai_decks') or {}
+                from . import ai_client
                 from .ai_compute import choose_ai_decision
 
                 for role in _ai_roles(session):
-                    # 무거운 계산(엔진 평가)은 작업 프로세스에서 한다(ai_compute).
-                    decision = choose_ai_decision(_ai_decision_job(session, role, weights, seat_profiles.get(role) or profile))
+                    job = _ai_decision_job(session, role, weights, seat_profiles.get(role) or profile)
+                    decision, ready_key = None, (state.get('turn'), role)
+                    if _awaiting_ready(state, role):
+                        ready_seen.setdefault(ready_key, time.monotonic())      # 계산하는 시간도 생각하는 시간에 든다.
+                        decision = ready_picks.get(ready_key)
+                        if decision is None and think:
+                            decision = ai_client.ask_ready(
+                                session, job, ai_ready_wait(state, role, ai_client.WAIT_SECONDS),
+                            )
+                    if decision is None:
+                        # 무거운 계산(엔진 평가)은 작업 프로세스에서 한다(ai_compute).
+                        decision = choose_ai_decision(job)
                     if decision:
+                        if decision.action.get('type') == 'ready_card':
+                            ready_picks[ready_key] = decision
                         decisions.append((role, decision))
             if not decisions:
                 return session
@@ -1299,11 +1328,13 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                     time.sleep(wait)
                     continue  # 기다리는 동안 상태가 바뀌었을 수 있으니 다시 읽고 고른다.
             token = session.player1_token if role == 'p1' else session.player2_token
+            # 브라우저가 계산한 수는 걸린 시간(ms)을 명령 id에 남긴다. 리플레이에서 어디서 얼마나 걸렸는지 볼 수 있다.
+            client_ms = (getattr(decision, 'details', None) or {}).get('client_ms')
             try:
                 session = perform_automatic_command(
                     session,
                     {
-                        'command_id': f'ai:{session.id}:{session.version}:{role}',
+                        'command_id': f'ai:{session.id}:{session.version}:{role}' + ('' if client_ms is None else f':client{client_ms}'),
                         'expected_version': session.version,
                         'action_id': decision.action['action_id'],
                         'selections': decision.selections,
@@ -1312,12 +1343,17 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                     },
                     allow_ai=True,
                 )
-            except (StaleState, IllegalAction):
+            except (StaleState, IllegalAction) as exc:
                 # 생각하는 동안 사람 명령으로 상태가 바뀌었다: 다시 읽고 다시 고른다.
+                if isinstance(exc, IllegalAction):
+                    ready_picks.clear()
+                    if client_ms is not None:
+                        ai_client.reject(session.id)
                 stale_retries += 1
                 if stale_retries > 5:
                     return LumenSimulatorSession.objects.select_related('ai_policy').get(pk=session.pk)
                 continue
+            ready_picks.clear()
             if on_command is not None:
                 on_command(session)
     except AutomaticRuntimeFailure:

@@ -12,6 +12,7 @@ from django.utils import timezone
 from common.language import normalize_language, ui_text
 from tournament.models import Tournament
 
+from . import ai_client
 from .ai_runner import kick_ai
 from .automatic_services import (
     AutomaticRuntimeFailure,
@@ -284,6 +285,7 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
 
     def disconnect(self, close_code):
         if hasattr(self, 'group_name'):
+            ai_client.unregister(self.channel_name)
             unregister_presence(self.channel_name)
             async_to_sync(self.channel_layer.group_discard)(self.group_name, self.channel_name)
             self.broadcast_presence()
@@ -320,6 +322,16 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
                     return
                 if session is not None:
                     broadcast_simulator_session(session)
+            return
+
+        if message_type == 'ai_host':
+            # 이 브라우저가 AI의 레디를 계산할 준비를 마쳤다(battlelog.ai_client).
+            session = simulator_queryset().filter(view_token=self.view_token).first()
+            if session is not None and self.presence_role in ('p1', 'p2'):
+                ai_client.register(session, self.channel_name, content.get('version'))
+            return
+        if message_type == 'ai_answer':
+            ai_client.answer(self.channel_name, content)
             return
 
         if message_type in {'practice_start', 'practice_arrange', 'practice_take', 'practice_put_back'}:
@@ -432,6 +444,10 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
             return
         self.send_json({'type': f'{message_type}_ack', 'request_id': request_id, 'ok': True})
         broadcast_simulator_session(session)
+
+    def ai_job(self, event):
+        """AI의 레디 판단 하나를 이 브라우저에 맡긴다(battlelog.ai_client)."""
+        self.send_json({'type': 'ai_job', 'id': event['id'], 'data': event['data']})
 
     def simulator_changed(self, event):
         signal = event.get('signal')

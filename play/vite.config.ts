@@ -59,6 +59,8 @@ const backend = process.env.LUMEN_PLAY_SERVER ?? "http://127.0.0.1:8874";
  */
 const djangoBuild = {
   base: "/static/play/",
+  // AI 계산 워커(src/ai/worker.ts)도 이름에 내용 해시를 붙인다.
+  worker: { format: "es" as const, rollupOptions: { output: { entryFileNames: "chunks/[name]-[hash].js" } } },
   build: {
     outDir: path.resolve(__dirname, "../LumenGG/static/play"),
     emptyOutDir: true,

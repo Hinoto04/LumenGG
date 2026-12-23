@@ -7,7 +7,7 @@ The client itself is a static bundle built from play/ into static/play/
 import json
 
 from django.core.exceptions import PermissionDenied
-from django.http import JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.gzip import gzip_page
@@ -69,6 +69,30 @@ def play(req):
         # 대전과 리플레이는 대전판이 화면 전체를 써야 하므로 머리글 없는 페이지로 연다.
         return render(req, 'battlelog/play_lobby.html', context)
     return render(req, 'battlelog/play.html', context)
+
+
+@require_GET
+def play_ai_file(req, kind, name, digest):
+    """AI를 계산할 브라우저가 받는 파일(``ai_client_files``). 주소에 내용 해시가 있어 오래 캐시한다."""
+    from . import ai_client_files
+    from .models import RulesetRelease
+
+    try:
+        if kind == 'engine':
+            current, data = ai_client_files.engine_file()
+        elif kind == 'model':
+            current, data = ai_client_files.model_file(name)
+        elif kind == 'ruleset':
+            current, data = ai_client_files.ruleset_file(int(name))
+        else:
+            raise KeyError(kind)
+    except (KeyError, ValueError, RulesetRelease.DoesNotExist):
+        raise Http404
+    if digest != current:
+        raise Http404          # 배포 전에 연 화면이다. 새 상태를 받으면 새 주소를 쓴다.
+    response = HttpResponse(data, content_type='application/octet-stream')
+    response['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return response
 
 
 @require_GET
