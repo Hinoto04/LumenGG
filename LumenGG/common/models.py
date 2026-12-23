@@ -38,7 +38,7 @@ class UserData(models.Model):
 
 
 class UserAchievement(models.Model):
-    """이룬 업적(캐릭터 숙련·미션 포함). 정의는 common.achievements에 있다."""
+    """이룬 업적(캐릭터 숙련·달인 포함). 정의는 common.achievements에 있다."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='achievements')
     key = models.CharField(max_length=40)

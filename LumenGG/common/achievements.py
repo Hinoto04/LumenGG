@@ -2,7 +2,7 @@
 
 - 일반 업적(``ACHIEVEMENTS``) → 프로필 패널
 - 캐릭터 숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승) → 그 캐릭터 색의 단색 슬리브
-- 캐릭터 미션 ``mission-<캐릭터 id>``(``CHARACTER_MISSIONS``) → 그 캐릭터의 카드 일러스트 슬리브
+- 캐릭터 달인 ``mission-<캐릭터 id>``(그 캐릭터로 50승) → 그 캐릭터의 카드 일러스트 슬리브
 
 정의는 코드에, 달성 기록은 ``UserAchievement``에 둔다. 한 번 이룬 업적은 나중에 덱을 지우거나 해도 거두지 않는다.
 ``evaluate``가 아직 이루지 못한 것만 다시 센다. 예전에 만든 덱·대전 기록·대회도 모두 센다.
@@ -10,21 +10,19 @@
 """
 
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 
 from django.db.models import Count, Q
 
 from .cosmetics import (
-    FREE_SLEEVES, NEUTRAL_CHARACTER_ID, PANELS, art_sleeve_key, character_color, color_sleeve_key, sleeve_for,
+    ART_SLEEVE_CHARACTERS, FREE_SLEEVES, NEUTRAL_CHARACTER_ID, PANELS, art_sleeve_key, character_color, color_sleeve_key,
+    sleeve_for,
 )
 from .language import translated_character_field, ui_text
 
 # 혼자 만든 대회로 우승 업적을 얻지 못하게 하는 최소 참가 인원(사람만)
 CHAMPION_MINIMUM_PLAYERS = 4
-# 단색 슬리브를 여는 데 필요한, 그 캐릭터로 이긴 대전 수
-CHARACTER_WINS = 5
 # 기념 패널을 주는 대회. 누구나 같은 이름의 대회를 만들 수 있으므로 번호로 지정한다.
 NEW_LCDCS_1_TOURNAMENT_ID = 31
 
@@ -56,26 +54,12 @@ ACHIEVEMENTS = {item.key: item for item in (
 PANEL_REWARDS = {panel.achievement: panel for panel in PANELS.values() if panel.achievement}
 
 
-@dataclass(frozen=True)
-class CharacterMission:
-    """캐릭터 미션 하나. ``count(stats, 캐릭터 id)``가 ``goal`` 이상이면 이룬 것이다.
-
-    ``stats``는 ``PlayerStats``다. 새로 셀 것이 있으면 거기에 속성을 더해 쓴다.
-    """
-
-    name: str
-    description: str
-    count: Callable[['PlayerStats', int], int]
-    goal: int = 1
-
-
-# 캐릭터 id → 미션. 미션이 없는 캐릭터의 일러스트 슬리브는 업적 화면에도 나오지 않는다. 예:
-#   2: CharacterMission('니아의 사냥', '니아로 AI를 10번 이기기', lambda stats, pk: ..., 10),
-# 이름·설명의 번역은 common/language.py에 넣는다. 그림이 있는 캐릭터(cosmetics.ART_SLEEVE_CHARACTERS)만 넣을 수 있다.
-CHARACTER_MISSIONS: dict[int, CharacterMission] = {}
-
-WIN = 'win'
-MISSION = 'mission'
+# 캐릭터 업적의 종류. 달성 기록의 key와 화면의 스타일(앱 1.8.0부터)이 이 이름을 쓰므로 바꾸지 않는다.
+WIN = 'win'  # 숙련
+MISSION = 'mission'  # 달인
+# 그 캐릭터로 이겨야 하는 대전 수
+CHARACTER_WINS = {WIN: 5, MISSION: 50}
+CHARACTER_TITLES = {WIN: '{name} 숙련', MISSION: '{name} 달인'}
 CHARACTER_KEY = re.compile(rf'^({WIN}|{MISSION})-(\d{{1,9}})$')
 SLEEVE_KEYS = {WIN: color_sleeve_key, MISSION: art_sleeve_key}
 SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
@@ -84,7 +68,7 @@ SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
 GROUPS = (
     ('general', '업적', '이루면 프로필 패널이 열립니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
-    (MISSION, '캐릭터 미션', '캐릭터마다 정해진 미션을 이루면 그 캐릭터의 카드 일러스트 슬리브가 열립니다.'),
+    (MISSION, '캐릭터 달인', '캐릭터마다 시뮬레이터 대전에서 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다.'),
 )
 
 
@@ -96,6 +80,11 @@ def split_character_key(key):
     """캐릭터 업적 key → ``(종류, 캐릭터 id)``. 캐릭터 업적이 아니면 None."""
     match = CHARACTER_KEY.match(key)
     return (match.group(1), int(match.group(2))) if match else None
+
+
+def has_sleeve(kind, character_id):
+    """그 종류의 슬리브가 있는 캐릭터인지. 일러스트는 그림이 준비된 캐릭터에게만 있다."""
+    return kind == WIN or character_id in ART_SLEEVE_CHARACTERS
 
 
 class PlayerStats:
@@ -225,12 +214,8 @@ def evaluate(user):
     stats = PlayerStats(user)
     fresh = [item.key for item in ACHIEVEMENTS.values() if item.key not in held and getattr(stats, item.stat) >= item.goal]
     fresh += [
-        character_key(WIN, pk) for pk, wins in sorted(stats.character_wins.items())
-        if wins >= CHARACTER_WINS and character_key(WIN, pk) not in held
-    ]
-    fresh += [
-        character_key(MISSION, pk) for pk, mission in CHARACTER_MISSIONS.items()
-        if character_key(MISSION, pk) not in held and mission.count(stats, pk) >= mission.goal
+        character_key(kind, pk) for kind, goal in CHARACTER_WINS.items() for pk, wins in sorted(stats.character_wins.items())
+        if wins >= goal and has_sleeve(kind, pk) and character_key(kind, pk) not in held
     ]
     if fresh:
         # 두 창에서 동시에 열어도 한 번만 남는다(user·key 유일 제약).
@@ -249,7 +234,7 @@ def characters_with_cosmetics(ids=None):
 
 
 def character_sleeve(kind, character, language):
-    """캐릭터 슬리브의 모양과 이름. ``kind``: 숙련이면 단색, 미션이면 카드 일러스트."""
+    """캐릭터 슬리브의 모양과 이름. ``kind``: 숙련이면 단색, 달인이면 카드 일러스트."""
     look = sleeve_for(SLEEVE_KEYS[kind](character.pk), character_color(character.pk, character.color))
     name = translated_character_field(character, language, 'name')
     return {**look, 'name': ui_text(SLEEVE_NAMES[kind], language).format(name=name)}
@@ -280,19 +265,12 @@ def _general_row(item, language):
 
 
 def _character_row(kind, character, language):
-    if kind == MISSION:
-        mission = CHARACTER_MISSIONS[character.pk]
-        name, description, goal = ui_text(mission.name, language), ui_text(mission.description, language), mission.goal
-    else:
-        values = {'name': translated_character_field(character, language, 'name'), 'count': CHARACTER_WINS}
-        name = ui_text('{name} 숙련', language).format(**values)
-        description = ui_text('{name} 캐릭터로 시뮬레이터 대전에서 {count}번 이기기', language).format(**values)
-        goal = CHARACTER_WINS
+    values = {'name': translated_character_field(character, language, 'name'), 'count': CHARACTER_WINS[kind]}
     return {
         'key': character_key(kind, character.pk),
-        'name': name,
-        'description': description,
-        'goal': goal,
+        'name': ui_text(CHARACTER_TITLES[kind], language).format(**values),
+        'description': ui_text('{name} 캐릭터로 시뮬레이터 대전에서 {count}번 이기기', language).format(**values),
+        'goal': CHARACTER_WINS[kind],
         'reward': _reward('sleeve', character_sleeve(kind, character, language), language),
     }
 
@@ -305,7 +283,7 @@ def describe(keys, language):
     for key, part in parts.items():
         if key in ACHIEVEMENTS:
             rows.append(_general_row(ACHIEVEMENTS[key], language))
-        elif part and part[1] in characters and (part[0] == WIN or part[1] in CHARACTER_MISSIONS):
+        elif part and part[1] in characters and has_sleeve(*part):
             rows.append(_character_row(part[0], characters[part[1]], language))
     return rows
 
@@ -334,14 +312,12 @@ def achievement_groups(user, language, *, progress):
             finish(_general_row(item, language), lambda: getattr(stats, item.stat)) for item in ACHIEVEMENTS.values()
             if not item.limited or item.key in earned
         ],
-        WIN: [
-            finish(_character_row(WIN, item, language), lambda: stats.character_wins.get(item.pk, 0)) for item in characters
-        ],
-        MISSION: [
-            finish(_character_row(MISSION, item, language), lambda: CHARACTER_MISSIONS[item.pk].count(stats, item.pk))
-            for item in characters if item.pk in CHARACTER_MISSIONS
-        ],
     }
+    for kind in CHARACTER_WINS:
+        rows[kind] = [
+            finish(_character_row(kind, item, language), lambda: stats.character_wins.get(item.pk, 0))
+            for item in characters if has_sleeve(kind, item.pk)
+        ]
     return [
         {'key': key, 'title': ui_text(title, language), 'note': ui_text(note, language), 'rows': rows[key]}
         for key, title, note in GROUPS if rows[key]

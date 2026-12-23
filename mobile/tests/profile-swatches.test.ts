@@ -71,7 +71,7 @@ test("achievements show locked rewards with progress", () => {
   const page = achievementsHtml(
     [
       { key: "general", title: "업적", note: "패널", rows: [row, { ...row, name: "첫 대전", value: 1, percent: 100, earned: true, earned_at: "2026-12-23" }] },
-      { key: "mission", title: "캐릭터 미션", note: "슬리브", rows: [{ ...row, goal: 10, value: 4, percent: 40, reward: { ...reward, kind: "sleeve" } }] },
+      { key: "mission", title: "캐릭터 달인", note: "슬리브", rows: [{ ...row, goal: 10, value: 4, percent: 40, reward: { ...reward, kind: "sleeve" } }] },
     ],
     (key) => key,
   );

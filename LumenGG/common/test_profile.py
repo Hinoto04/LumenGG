@@ -3,7 +3,6 @@
 import json
 import re
 from datetime import date
-from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.contrib.staticfiles import finders
@@ -14,7 +13,7 @@ from battlelog.models import SimulatorGameRecord
 from card.models import Character
 from common import customization, unlocks
 from common.achievements import (
-    ACHIEVEMENTS, CHARACTER_MISSIONS, NEW_LCDCS_1_TOURNAMENT_ID, CharacterMission, PlayerStats, evaluate, unlocked_cosmetics,
+    ACHIEVEMENTS, NEW_LCDCS_1_TOURNAMENT_ID, PlayerStats, evaluate, unlocked_cosmetics,
 )
 from common.cosmetics import (
     ART_SLEEVE_CHARACTERS, CHARACTER_COLORS, NEUTRAL_CHARACTER_ID, PANELS, player_card, player_card_view, readable_color,
@@ -302,7 +301,7 @@ class LimitedPanelTests(ProfileTestCase):
 
 
 class CharacterSleeveTests(ProfileTestCase):
-    """캐릭터 슬리브: 5승이면 단색, 미션을 이루면 카드 일러스트."""
+    """캐릭터 슬리브: 5승이면 단색, 50승이면 카드 일러스트."""
 
     record = record_game
 
@@ -328,7 +327,7 @@ class CharacterSleeveTests(ProfileTestCase):
         self.assertIn(key, evaluate(self.user))
         self.assertIn(sleeve, unlocked_cosmetics(self.user)[1])
         self.assertNotIn(f'color-{self.first.id}', unlocked_cosmetics(self.user)[1])
-        # 일러스트 슬리브는 미션으로만 열린다.
+        # 일러스트 슬리브는 50승이라 아직이다.
         self.assertNotIn(f'art-{self.second.id}', unlocked_cosmetics(self.user)[1])
         self.assertEqual(PlayerStats(self.other).character_wins, {})
 
@@ -350,29 +349,35 @@ class CharacterSleeveTests(ProfileTestCase):
         self.assertEqual((row['reward']['key'], row['reward']['name']), (f'color-{self.second.id}', '둘째 단색'))
         self.assertContains(self.page(self.user, tab='achievements'), '챔피언')
 
-    def test_mission_unlocks_the_illustration_sleeve(self):
+    def test_fifty_wins_unlock_the_illustration_sleeve(self):
         nia = Character.objects.filter(pk=2).first() or make_character('니아', id=2)
-        mission = CharacterMission('니아의 사냥', '니아로 2번 이기기', lambda stats, pk: stats.character_wins.get(pk, 0), 2)
-        self.assertEqual(self.rows('mission'), {})
-        with patch.dict(CHARACTER_MISSIONS, {nia.pk: mission}, clear=True):
+        for _ in range(49):
             self.record(character=nia)
-            row = self.rows('mission')['mission-2']
-            self.assertEqual((row['name'], row['earned'], row['value'], row['goal']), ('니아의 사냥', False, 1, 2))
-            self.assertIn('char-2.webp', row['reward']['background'])
-            with self.assertRaises(customization.CustomizationError):
-                customization.save(self.user, panel='default', sleeve='art-2', character_id=None)
-            self.record(character=nia)
-            self.assertIn('mission-2', evaluate(self.user))
-            self.assertIn('mission-2', [item['key'] for item in unlocks.pending(self.user, 'ko')])
+        self.assertNotIn('mission-2', evaluate(self.user))
+        row = self.rows('mission')['mission-2']
+        self.assertEqual((row['name'], row['earned'], row['value'], row['goal']), (f'{nia.name} 달인', False, 49, 50))
+        self.assertEqual(row['reward']['name'], f'{nia.name} 일러스트')
+        self.assertIn('char-2.webp', row['reward']['background'])
+        with self.assertRaises(customization.CustomizationError):
             customization.save(self.user, panel='default', sleeve='art-2', character_id=None)
-        # 미션을 고치거나 빼도 이미 연 슬리브는 그대로 쓴다.
+        self.record(character=nia)
+        self.assertIn('mission-2', evaluate(self.user))
+        self.assertIn('mission-2', [item['key'] for item in unlocks.pending(self.user, 'ko')])
+        customization.save(self.user, panel='default', sleeve='art-2', character_id=None)
         self.user.refresh_from_db()
-        self.assertEqual(unlocks.pending(self.user, 'ko')[-1]['key'], 'first_battle')
         self.assertIn('art-2', [row['key'] for row in customization.options(self.user, 'ko')['sleeves']])
         self.assertIn('char-2.webp', player_card_view(player_card(self.user))['sleeve']['background'])
 
-    def test_every_mission_and_illustration_has_a_picture(self):
-        self.assertLessEqual(set(CHARACTER_MISSIONS), ART_SLEEVE_CHARACTERS)
+    def test_character_without_a_picture_has_only_the_solid_sleeve(self):
+        newcomer = make_character('새 캐릭터', id=9001)
+        for _ in range(50):
+            self.record(character=newcomer)
+        fresh = evaluate(self.user)
+        self.assertIn('win-9001', fresh)
+        self.assertNotIn('mission-9001', fresh)
+        self.assertNotIn('mission-9001', self.rows('mission'))
+
+    def test_every_illustration_has_a_picture(self):
         for character_id in ART_SLEEVE_CHARACTERS:
             self.assertTrue(finders.find(f'common/sleeves/char-{character_id}.webp'), character_id)
 

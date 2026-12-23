@@ -27,8 +27,8 @@
 | 종류 | key | 조건 | 열리는 것 |
 |---|---|---|---|
 | 일반(`ACHIEVEMENTS`) | `first_deck` 등 | 업적마다 다름 | 프로필 패널 |
-| 캐릭터 숙련 | `win-<캐릭터 id>` | 그 캐릭터로 `CHARACTER_WINS`(5)번 이기기. 상대는 AI든 사람이든 센다 | 단색 슬리브 `color-<캐릭터 id>`. 새 캐릭터는 저절로 생긴다 |
-| 캐릭터 미션(`CHARACTER_MISSIONS`) | `mission-<캐릭터 id>` | 캐릭터마다 다름 | 카드 일러스트 슬리브 `art-<캐릭터 id>` |
+| 캐릭터 숙련 | `win-<캐릭터 id>` | 그 캐릭터로 5번 이기기(`CHARACTER_WINS`). 상대는 AI든 사람이든 센다 | 단색 슬리브 `color-<캐릭터 id>`. 새 캐릭터는 저절로 생긴다 |
+| 캐릭터 달인 | `mission-<캐릭터 id>` | 그 캐릭터로 50번 이기기. 숙련의 5승도 포함해 센다 | 카드 일러스트 슬리브 `art-<캐릭터 id>`. 그림이 있는 캐릭터(`ART_SLEEVE_CHARACTERS`)만 |
 
 - 아직 이루지 못한 것만 다시 센다(`evaluate`). 예전 덱·대전·대회도 포함된다. 한 번 이루면 거두지 않는다.
 - 대전은 전적(`SimulatorGameRecord`)이 "끝남"인 것만 센다. 한 계정이 양쪽에 앉은 대전은 빼고, 대인전 승리는 상대도 로그인한 대전만 센다.
@@ -38,10 +38,6 @@
 
 **업적 추가**: `ACHIEVEMENTS`에 한 줄을 넣고, 새 통계가 필요하면 `PlayerStats`에 속성을 더한다. 열릴 패널은 `cosmetics.PANELS`에서 `achievement`로 잇는다
 (업적 하나에 패널 하나. 테스트가 확인한다). 이름·설명 번역은 `common/language.py`에 넣는다. key는 DB에 남으므로 바꾸지 않는다.
-
-**캐릭터 미션 추가**: `CHARACTER_MISSIONS`에 `캐릭터 id: CharacterMission(이름, 설명, count, goal)`을 넣는다. `count(stats, 캐릭터 id)`는 지금까지 센 수를 돌려준다
-(`stats`는 `PlayerStats`. 예: `lambda stats, pk: stats.character_wins.get(pk, 0)`). 미션을 넣으면 웹·앱의 업적 화면, 해금 알림, 꾸미기에 함께 나타나고 앱은 고치지 않아도 된다.
-미션이 없는 캐릭터의 일러스트 슬리브는 어디에도 나오지 않는다. 지금은 비어 있다. 전적에는 캐릭터·상대 종류·승패·이유·턴 수만 있으므로, 게임 안의 행동을 세는 미션은 기록부터 더해야 한다.
 
 ## 해금 알림
 
@@ -59,7 +55,7 @@
 ## 앱
 
 `mobile/app/profile.tsx`(설정·유틸리티의 "마이페이지"): 꾸미기, 업적, 대회 기록. API는 `GET·POST /api/mobile/v1/profile`(`mobile_api/profile.py`).
-패널·슬리브의 모양은 CSS라 React Native로 그릴 수 없어 꾸미기와 업적을 작은 WebView(`mobile/src/profile-swatches.ts`)에 그린다. 업적 묶음의 제목과 설명도 서버가 보내므로 새 패널·업적·미션이 생겨도 앱을 고치지 않아도 된다.
+패널·슬리브의 모양은 CSS라 React Native로 그릴 수 없어 꾸미기와 업적을 작은 WebView(`mobile/src/profile-swatches.ts`)에 그린다. 업적 묶음의 제목과 설명도 서버가 보내므로 새 패널·업적이 생겨도 앱을 고치지 않아도 된다.
 
 ## 패널과 슬리브
 
@@ -74,7 +70,7 @@
 | `default` | 원래 뒷면(빗금과 L). 화면이 그린다. 누구나 쓴다 |
 | `lumen` | `static/common/sleeves/lumen.webp`. 누구나 쓴다 |
 | `color-<캐릭터 id>` | 캐릭터 색 단색 천 짜임. 캐릭터 숙련(5승)으로 열린다. 색은 `CHARACTER_COLORS`, 목록에 없는 새 캐릭터는 DB `color`를 다듬어 쓴다 |
-| `art-<캐릭터 id>` | 카드 일러스트(`static/common/sleeves/char-<id>.webp`, `scripts/build_character_sleeves.py`로 생성). 캐릭터 미션으로 열린다. 그림이 있는 캐릭터는 `ART_SLEEVE_CHARACTERS` |
+| `art-<캐릭터 id>` | 카드 일러스트(`static/common/sleeves/char-<id>.webp`, `scripts/build_character_sleeves.py`로 생성). 캐릭터 달인(50승)으로 열린다. 새 캐릭터는 그림을 만든 뒤 `ART_SLEEVE_CHARACTERS`에 더한다 |
 
 단색 뒷면은 어두운 배틀 필드와 섞이지 않게 천 짜임 무늬, 위쪽 빛, 밝은 테두리를 넣고 너무 어두운 색은 밝힌다(`readable_color`).
 

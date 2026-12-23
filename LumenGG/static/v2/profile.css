@@ -255,7 +255,7 @@
     background: var(--v2-accent);
 }
 
-/* 캐릭터 숙련(is-win)과 캐릭터 미션(is-mission): 카드 슬리브가 왼쪽에 온다. */
+/* 캐릭터 숙련(is-win)과 캐릭터 달인(is-mission): 카드 슬리브가 왼쪽에 온다. */
 .v2-achievement-grid:is(.is-win, .is-mission) {
     grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
 }
