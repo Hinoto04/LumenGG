@@ -16,11 +16,17 @@ setup 모양::
 그 카드만 고를 수 있다. 세 번째 값 ``'optional'``은 카드 효과에 따라 생길 수도 있는 행동이다(없어도 단계가 끝난다). ``expect``는 그 단계를 끝낸 명령에서 나와야 할
 판정이다(p1 기준 ``battle_judged`` 결과, 승자). 다르면 튜토리얼을 실패로 끝낸다.
 ``allow``가 빈 단계는 상대 행동(상대 캐치 등)만 기다린다.
+세 번째 값은 dict로도 준다: ``{'optional': True, 'speed': 8, 'ability': '<효과 id>', 'option': 'break'}``.
+``speed``는 여러 속도로 쓸 수 있는 콤보 카드의 속도, ``ability``는 먼저 해결할 효과를 고르는
+창의 답, ``option``은 카드가 아닌 선택지(예: 브레이크한다)의 id다.
+단계의 ``scene``은 그 단계 앞에서 보드를 새로 차린다(``board``, ``hp``, ``fp``, ``priority``, ``counters``, ``phase``).
 
 단원 설정
 
 - ``board``: 시작 손패·리스트(역할 이름). ``hp``: 시작 체력(``{'p1': 4200}``),
   ``priority``: 시작 우선권(기본 p1), ``p2_hp_from_damage``: 상대 체력을 이 카드들의 데미지 합으로.
+- ``counters``: 시작 카운터(``{'p1': {'hidden_bond': 2}}``), ``phase``: 시작 페이즈(기본 lumen, 'get' 등).
+  캐릭터 특성은 ``board``의 ``passive``에 특성 카드를 두어야 적용된다.
 - ``finish``: ``'win'``(기본, 마지막 단계에서 p1이 이겨야 완료) 또는 ``'concede'``
   (마지막 단계를 마치면 완료하고 각본 상대가 기권해 게임을 끝낸다. 짧은 단원용).
 
@@ -30,11 +36,11 @@ setup 모양::
   ``{A.fp_hit}``·``{A.fp_guard}``·``{A.fp_counter}`` 판정 결과 FP(+1처럼 부호를 붙인다),
   ``{B.special}`` 특수 판정, ``{D.guard}`` 수비 카드가 방어하는 위치, ``{D.defense}`` 위치별 수비 판정 전체.
 - 계산: ``{B.frame-p1.fp}``(두 값의 차. 앞은 카드, 뒤는 카드나 현재 상태).
-- 현재 상태: ``{p1.hp}``, ``{p1.fp}``, ``{p1.hand}`` 손패 장수, ``{p1.limit}`` 손패 상한(p2도 같다).
+- 현재 상태: ``{p1.hp}``, ``{p1.fp}``, ``{p1.hand}`` 손패 장수, ``{p1.limit}`` 손패 상한, ``{p1.bond}`` 은연 카운터(p2도 같다).
 
 ``focus``: ``{'kind': 'action'}`` 허용 행동, ``{'kind': 'card', 'card': 'A'}``,
 ``{'kind': 'zone', 'zone': 'p1.hand'}``, ``{'kind': 'hud', 'hud': 'p2.hp'}``
-(``p1.fp``, ``priority``, ``p1.hand-count``, ``phase`` 포함),
+(``p1.fp``, ``priority``, ``p1.hand-count``, ``phase``, 상태창의 카운터·상태 ``p1.passive.<키>`` 포함),
 ``{'kind': 'anatomy', 'card': 'A', 'part': 'speed'}`` 카드를 크게 띄우고 한 부분을 비춘다
 (``ANATOMY_PARTS``). 화면에는 카드 디자인(``card_design``)을 함께 보내 디자인별 자리를 비춘다.
 """
@@ -2225,11 +2231,674 @@ MID_HP = {
 }
 
 
+# --------------------------------------------------------------------------
+# 고급: 캐릭터별 단원. 내용은 docs/TUTORIAL_CHARACTER_FORM_*.md 양식에서 옮겼다.
+
+BOND = {'kind': 'hud', 'hud': 'p1.passive.hidden_bond'}
+
+VIOLA_BOND = {
+    'id': 'viola-bond',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('비올라: 은연 획득과 카드 전환', 'VIOLA: Hidden Bond and card cycling', 'ヴィオラ：隠縁の獲得とカードの入れ替え'),
+    'summary': _text(
+        '첫 콤보로 은연 카운터를 쌓으면서 리스트와 손패를 은연용 카드로 바꿉니다.',
+        'Build Hidden Bond Counters with your first combo while turning your list and hand into Hidden Bond cards.',
+        '最初のコンボで隠縁カウンターを貯めながら、リストと手札を隠縁用のカードに入れ替えます。',
+    ),
+    # 비올라 대 루트. X는 FP 3으로도 SG에 막히고 가드 FP가 -8이라 SK(속도 8)로 캐치된다.
+    'setup': {
+        'characters': {'p1': 7, 'p2': 3},
+        'cards': {
+            'MT': 'ST6-PS1',
+            'SG': 'ST1-011', 'DG': 'ST1-012', 'QA': 'UNC-AT-038', 'PL': 'ST6-003', 'SK': 'ST1-018', 'SC': 'AWL-AT-051',
+            'PP': 'ST6-009', 'FE': 'ST6-006', 'NS': 'AWL-AT-042', 'AR': 'ST6-007', 'GP': 'CB01-AT-021',
+            'DU': 'CB04-AT-041', 'AS': 'UNC-AT-052', 'FO': 'AWL-AT-043',
+            'NJ': 'UNC-AT-037', 'BC': 'ST6-005', 'DV': 'CRS-AT-037',
+            'X': 'ST2-005', 'Y': 'ST2-001', 'P2H': 'ST2-006', 'P2_EXTRA_1': 'ST2-008',
+        },
+    },
+    'roles': (
+        'MT', 'SG', 'DG', 'QA', 'PL', 'SK', 'SC', 'PP', 'FE', 'NS', 'AR', 'GP', 'DU', 'AS', 'FO',
+        'NJ', 'BC', 'DV', 'X', 'Y', 'P2H', 'P2_EXTRA_1',
+    ),
+    'board': {
+        'p1': {
+            'passive': ['MT'],
+            'hand': ['SG', 'DG', 'QA', 'PL', 'SK', 'SC'],
+            'list': ['PP', 'FE', 'NS', 'AR', 'GP', 'DU', 'AS', 'FO'],
+            'side': ['NJ', 'BC', 'DV'],
+        },
+        'p2': {'hand': ['X', 'Y', 'P2H'], 'list': ['P2_EXTRA_1']},
+    },
+    'fp': {'p2': 3},
+    'priority': 'p2',
+    'counters': {'p1': {'hidden_bond': 0}},
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'SG')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'guard'},
+            'messages': [
+                _message(
+                    '비올라는 은연 카운터를 얻은 뒤부터 강해지는 캐릭터입니다. {NJ}나 {PP}처럼 강한 기술은 은연이 있어야 쓸 수 있어요.',
+                    'VIOLA becomes strong once she has Hidden Bond Counters. Powerful techniques such as {PP} and {NJ} can only be used while you have one.',
+                    'ヴィオラは隠縁カウンターを得てから強くなるキャラクターです。{PP}や{NJ}のような強い技は、隠縁がないと使えません。',
+                ),
+                _message(
+                    '은연은 특성 {MT}로 얻습니다. 비올라는 콤보에서 속도를 2 건너뛰어 이을 수 있고, 그렇게 이을 때마다 은연을 1개(최대 3개) 얻어요.',
+                    'You gain them through the trait {MT}. VIOLA can skip ahead by 2 speed in a combo, and each time she does she gains 1 Hidden Bond (max 3).',
+                    '隠縁は特性{MT}で得ます。ヴィオラはコンボで速度を2つ飛ばしてつなげることができ、そうするたびに隠縁を1個（最大3個）得ます。',
+                ),
+                _message(
+                    '게임 초반, 상대가 FP {p2.fp}만큼 유리합니다. 무리해서 공격하지 말고 막은 뒤 캐치로 첫 콤보를 노려 봅시다.',
+                    'It is early in the game and your opponent is ahead by {p2.fp} FP. Rather than forcing an attack, guard and aim for your first combo from a Catch.',
+                    'ゲーム序盤、相手がFP{p2.fp}だけ有利です。無理に攻撃せず、防いでからキャッチで最初のコンボを狙いましょう。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '상단과 중단을 막는 {SG}를 레디하세요.',
+                    'Ready {SG}, which guards high and mid.',
+                    '上段と中段を防ぐ{SG}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-catch',
+            'allow': [('play_catch_card', 'SK')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{X}를 막아 상대 FP가 {p2.fp}이 되었습니다. 속도 {p2.fp_lost} 이하의 기술로 캐치할 수 있어요.',
+                    'You guarded {X}, leaving your opponent at {p2.fp} FP. You can Catch with a technique of speed {p2.fp_lost} or lower.',
+                    '{X}を防ぎ、相手のFPは{p2.fp}になりました。速度{p2.fp_lost}以下の技でキャッチできます。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '속도 {SK.frame}이고 히트 판정이 콤보인 {SK}로 캐치해 콤보를 시작하세요.',
+                    'Catch with {SK} (speed {SK.frame}), whose hit result is Combo, to start a combo.',
+                    'ヒット判定がコンボの{SK}（速度{SK.frame}）でキャッチしてコンボを始めましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-refill',
+            'allow': [('submit_decision', 'DV')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{SK}는 쓰고 나면 브레이크되고, 그 자리를 사이드 덱의 카드로 채울 수 있습니다. 첫 콤보는 리스트를 은연용 카드로 바꿀 기회예요.',
+                    '{SK} breaks after use, and you may refill your list from the side deck. Your first combo is a chance to turn your list into Hidden Bond cards.',
+                    '{SK}は使うとブレイクされ、その分をサイドデッキのカードで補充できます。最初のコンボは、リストを隠縁用のカードに入れ替えるチャンスです。',
+                ),
+                _message(
+                    '은연 3개일 때 리스트에서 바로 콤보에 쓸 수 있는 {DV}를 보충하세요.',
+                    'Refill with {DV}, which can join a combo straight from your list while you have 3 Hidden Bonds.',
+                    '隠縁が3個のときにリストから直接コンボに使える{DV}を補充してください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-combo',
+            'allow': [('select_combo_first', 'QA', {'speed': 6}), ('select_combo_followup', 'PL', {'speed': 8})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '이제 은연을 쌓습니다. {QA}는 콤보에서 속도 6~9 중 하나로, {PL}는 속도 8로도 쓸 수 있어요.',
+                    'Time to build Hidden Bond. In a combo {QA} can be used at any speed from 6 to 9, and {PL} can also be used at speed 8.',
+                    'ここから隠縁を貯めます。{QA}はコンボで速度6～9のどれかで、{PL}は速度8でも使えます。',
+                    {'kind': 'card', 'card': 'QA'},
+                ),
+                _message(
+                    '6 → 8로 이으면 속도가 2 차이 나서 은연을 얻습니다. {PL}는 속도 8로 써야 리스트의 기술을 가져오는 효과도 발동해요.',
+                    'Going 6 → 8 is a gap of 2, so you gain a Hidden Bond. {PL} must also be used at speed 8 for its effect that takes a technique from your list.',
+                    '6 → 8とつなぐと速度の差が2になり、隠縁を得ます。{PL}は速度8で使わないと、リストの技を手札に加える効果も発動しません。',
+                    {'kind': 'card', 'card': 'PL'},
+                ),
+                _message(
+                    '{QA}를 속도 6으로, 이어서 {PL}를 속도 8로 쓰세요.',
+                    'Use {QA} at speed 6, then {PL} at speed 8.',
+                    '{QA}を速度6で、続けて{PL}を速度8で使いましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-order',
+            'allow': [('submit_decision', None, {'ability': 'st6-003-n1'})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '두 효과가 함께 발동했습니다. {PL}의 효과와, 은연을 얻는 {MT}예요. 이번에는 순서가 결과를 바꾸지 않습니다. {PL}의 효과부터 고르세요.',
+                    'Two effects triggered together: {PL} and {MT}, which gives you a Hidden Bond. The order does not matter this time. Choose the effect of {PL} first.',
+                    '2つの効果が同時に発動しました。{PL}の効果と、隠縁を得る{MT}です。今回は順番で結果は変わりません。{PL}の効果から選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-refill-2',
+            'allow': [('submit_decision', 'NJ')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{PL}가 브레이크되어 한 번 더 보충할 수 있습니다. 은연이 있으면 쓸 수 있는 강력한 기술, {NJ}를 리스트에 넣으세요.',
+                    '{PL} broke, so you may refill once more. Put {NJ}, a powerful technique you can use while you have a Hidden Bond, into your list.',
+                    '{PL}がブレイクされたので、もう一度補充できます。隠縁があれば使える強力な技、{NJ}をリストに加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-take',
+            'allow': [('submit_decision', 'AR')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '은연을 {p1.bond}개 얻었습니다! 이제 {PL}의 효과로 리스트에서 기술 1장을 가져옵니다.',
+                    'You now have {p1.bond} Hidden Bond! Next, {PL} lets you take 1 technique from your list.',
+                    '隠縁が{p1.bond}個になりました！次に{PL}の効果で、リストから技を1枚手札に加えます。',
+                    BOND,
+                ),
+                _message(
+                    '{AR}은 은연이 있으면 콤보에서 속도 10으로 쓸 수 있습니다. 8 → 10으로 또 2 차이가 나죠. {AR}을 가져오세요.',
+                    'With a Hidden Bond, {AR} can be used at speed 10 in a combo. That makes 8 → 10, another gap of 2. Take {AR}.',
+                    '{AR}は隠縁があればコンボで速度10で使えます。8 → 10でまた差が2になりますね。{AR}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-finish',
+            'allow': [('play_combo_card', 'AR', {'speed': 10})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{AR}을 속도 10으로 이어 은연을 하나 더 얻으세요.',
+                    'Chain {AR} at speed 10 to gain one more Hidden Bond.',
+                    '{AR}を速度10でつないで、隠縁をもう1個得ましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'PP')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '콤보 한 번으로 은연 {p1.bond}개를 얻고, 리스트에는 {DV}와 {NJ}까지 들어왔습니다.',
+                    'With a single combo you gained {p1.bond} Hidden Bonds and brought {DV} and {NJ} into your list.',
+                    'コンボ1回で隠縁を{p1.bond}個得て、リストには{DV}と{NJ}も入りました。',
+                    BOND,
+                ),
+                _message(
+                    '이제 은연을 쓸 카드를 손에 넣을 차례입니다. {PP}은 원래 속도 {PP.frame}이지만, 내 FP가 유리하지 않으면 8 빨라져 속도 5가 됩니다.',
+                    'Now take a card that uses them. {PP} is normally speed {PP.frame}, but when you are not ahead on FP it becomes 8 faster: speed 5.',
+                    '次は隠縁を生かすカードを手札に加えます。{PP}は本来速度{PP.frame}ですが、自分のFPが有利でなければ8速くなり、速度5になります。',
+                    {'kind': 'card', 'card': 'PP'},
+                ),
+                _message(
+                    '콤보가 끝나면 서로 FP 0이라 바로 쓰기 좋아요. 속도 5로 콤보를 시작할 수 있으니 상대는 빠른 기술로 맞서기 어렵습니다. {PP}을 가져오세요.',
+                    'Both players are at 0 FP after a combo, so it is ready right away. You can start a combo at speed 5, which makes it hard for your opponent to fight back with fast techniques. Take {PP}.',
+                    'コンボが終わるとお互いFP0なので、すぐに使いやすい状態です。速度5でコンボを始められるため、相手は速い技で対抗しにくくなります。{PP}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '배운 것: ① 은연은 콤보에서 속도를 2 차이 나게 이으면 얻는다 ② {PL}는 속도 8로 써서 리스트의 기술을 가져온다 ③ 브레이크 보충과 겟으로 리스트와 손패를 은연용 카드로 바꾼다.',
+            'You learned: ① you gain Hidden Bond by chaining with a speed gap of 2 ② use {PL} at speed 8 to take a technique from your list ③ use break refills and the Get to turn your list and hand into Hidden Bond cards.',
+            '学んだこと：① 隠縁はコンボで速度の差を2にしてつなぐと得られる ② {PL}は速度8で使い、リストの技を手札に加える ③ ブレイクの補充とゲットで、リストと手札を隠縁用のカードに入れ替える。',
+        ),
+    ],
+}
+
+VIOLA_COMBO = {
+    'id': 'viola-combo',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('비올라: 콤보 카드 사용법', 'VIOLA: using your combo cards', 'ヴィオラ：コンボカードの使い方'),
+    'summary': _text(
+        '손패를 아끼는 짧은 콤보와, 한 번에 끝내는 풀콤보를 상황에 맞게 씁니다.',
+        'Choose between a short combo that saves your hand and a full combo that ends the game.',
+        '手札を節約する短いコンボと、一気に決めるフルコンボを状況に合わせて使い分けます。',
+    ),
+    # 비올라 대 이오몽. A는 속도 5(빨라진 PP와 동시히트). 장면 2의 상대 체력 2500 <= 풀콤보 2600.
+    'setup': {
+        'characters': {'p1': 7, 'p2': 14},
+        'cards': {
+            'MT': 'ST6-PS1',
+            'PP': 'ST6-009', 'AR': 'ST6-007', 'FO': 'AWL-AT-043', 'NJ': 'UNC-AT-037', 'SG': 'ST1-011', 'DG': 'ST1-012',
+            'QA': 'UNC-AT-038', 'BC': 'ST6-005', 'DV': 'CRS-AT-037', 'ZS': 'LMI-AT-050',
+            'A': 'CB02-AT-003', 'SG2': 'ST1-011', 'DG2': 'ST1-012', 'P2_EXTRA_1': 'CB02-AT-004',
+        },
+    },
+    'roles': ('MT', 'PP', 'AR', 'FO', 'NJ', 'SG', 'DG', 'QA', 'BC', 'DV', 'ZS', 'A', 'SG2', 'DG2', 'P2_EXTRA_1'),
+    'board': {
+        'p1': {
+            'passive': ['MT'],
+            'hand': ['PP', 'AR', 'FO', 'NJ', 'SG', 'DG', 'QA'],
+            'list': ['DV', 'ZS'],
+            'side': ['BC'],
+        },
+        'p2': {'hand': ['A', 'SG2', 'DG2'], 'list': ['P2_EXTRA_1']},
+    },
+    'counters': {'p1': {'hidden_bond': 2}},
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'PP')],
+            'opponent': [('ready_card', 'A')],
+            'expect': {'battle': 'hit'},
+            'messages': [
+                _message(
+                    '은연을 모은 비올라의 콤보 두 가지를 배웁니다. 손패를 아끼는 짧은 콤보와, 데미지를 최대로 내는 풀콤보예요.',
+                    'You will learn two combos for a VIOLA with Hidden Bonds: a short one that saves your hand and a full one for maximum damage.',
+                    '隠縁を貯めたヴィオラのコンボを2つ学びます。手札を節約する短いコンボと、ダメージを最大にするフルコンボです。',
+                ),
+                _message(
+                    '지금 은연은 {p1.bond}개, 서로 FP는 0입니다. FP가 유리하지 않으니 {PP}은 속도 5로 빨라져요.',
+                    'You have {p1.bond} Hidden Bonds and both players are at 0 FP. Since you are not ahead, {PP} speeds up to 5.',
+                    '今の隠縁は{p1.bond}個、お互いのFPは0です。FPが有利ではないので、{PP}は速度5まで速くなります。',
+                    BOND,
+                ),
+                _message(
+                    '{PP}을 레디하세요.',
+                    'Ready {PP}.',
+                    '{PP}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-combo',
+            'allow': [('select_combo_first', 'FO', {'speed': 9}), ('select_combo_followup', 'AR', {'speed': 11})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '상대도 속도 5인 {A}를 내서 동시히트! 서로 데미지를 받았지만, 콤보를 시작하는 쪽은 비올라입니다.',
+                    'Your opponent also used a speed 5 technique, {A}, so both hit! You each took damage, but only VIOLA gets to start a combo.',
+                    '相手も速度5の{A}を出して同時ヒット！お互いにダメージを受けましたが、コンボを始められるのはヴィオラです。',
+                ),
+                _message(
+                    '{FO}를 속도 9로, {AR}을 속도 11로 이으세요. 2 차이가 나므로 은연이 3개가 됩니다.',
+                    'Use {FO} at speed 9, then {AR} at speed 11. The gap of 2 brings you to 3 Hidden Bonds.',
+                    '{FO}を速度9で、{AR}を速度11でつなぎましょう。差が2なので隠縁が3個になります。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-list',
+            'allow': [('play_combo_card', 'DV')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '은연 {p1.bond}개! 이제 {DV}를 손패가 아니라 리스트에서 바로 쓸 수 있습니다.',
+                    '{p1.bond} Hidden Bonds! Now you can use {DV} straight from your list instead of your hand.',
+                    '隠縁が{p1.bond}個！これで{DV}を手札ではなくリストから直接使えます。',
+                    BOND,
+                ),
+                _message(
+                    '리스트에서 속도 {DV.frame}인 {DV}를 이으세요. 11 → {DV.frame}도 2 차이입니다.',
+                    'Chain {DV} (speed {DV.frame}) from your list. 11 → {DV.frame} is also a gap of 2.',
+                    'リストの{DV}（速度{DV.frame}）をつなぎましょう。11 → {DV.frame}も差は2です。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-effect',
+            'allow': [('submit_decision', None, {'ability': 'crs-at-037-n2'})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{DV}는 은연 1개를 써서, 이번 콤보에 쓴 손·발 판정 기술 1장을 속도와 상관없이 한 번 더 이을 수 있습니다. 은연을 쓰는 효과를 고르세요.',
+                    '{DV} can spend 1 Hidden Bond to chain one Hand or Foot technique you already used in this combo again, ignoring speed. Choose the effect that spends a Hidden Bond.',
+                    '{DV}は隠縁を1個使い、このコンボで使った手・足判定の技を1枚、速度に関係なくもう一度つなげられます。隠縁を使う効果を選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-finish',
+            'allow': [('play_combo_card', 'FO', {'speed': 8})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '은연 1개를 썼지만 2 차이로 이어서 다시 얻었습니다. 그대로 {p1.bond}개예요.',
+                    'You spent 1 Hidden Bond, but the gap of 2 gave it back. You still have {p1.bond}.',
+                    '隠縁を1個使いましたが、差を2にしてつないだので取り戻しました。{p1.bond}個のままです。',
+                    BOND,
+                ),
+                _message(
+                    '마지막은 {FO}, 꼭 속도 8로! 3콤보 뒤에 속도 9로 쓰면 {FO}가 브레이크됩니다. 속도 8로 쓰면 콤보가 끝난 뒤 손으로 돌아와요.',
+                    'Finish with {FO}, and make sure it is speed 8! Used at speed 9 after a 3-combo, {FO} breaks. At speed 8 it returns to your hand when the combo ends.',
+                    '最後は{FO}、必ず速度8で！3コンボの後に速度9で使うと{FO}はブレイクされます。速度8なら、コンボの後に手札へ戻ります。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            # 양식: "아리나 바트망과 페인 프리즌을 다시 손으로 가져온 상태로 진행, 상대 체력은 2500"
+            'scene': {
+                'board': {
+                    'p1': {
+                        'passive': ['MT'],
+                        'hand': ['PP', 'AR', 'FO', 'NJ', 'SG', 'DG', 'QA'],
+                        'list': ['DV', 'ZS'],
+                        'side': ['BC'],
+                    },
+                    'p2': {'hand': ['A', 'SG2', 'DG2'], 'list': ['P2_EXTRA_1']},
+                },
+                'hp': {'p2': 2500},
+                'counters': {'p1': {'hidden_bond': 3}},
+            },
+            'allow': [('ready_card', 'NJ')],
+            'opponent': [('ready_card', 'DG2')],
+            'expect': {'battle': 'hit'},
+            'messages': [
+                _message(
+                    '짧은 콤보 완성! 은연 3개를 지켰고, {AR}에서 끝낼 때보다 데미지를 200 더 넣었으며, {FO}가 돌아와 손패도 1장 아꼈습니다.',
+                    'Short combo complete! You kept 3 Hidden Bonds, dealt 200 more damage than stopping at {AR}, and saved a card because {FO} came back.',
+                    '短いコンボの完成！隠縁3個を保ち、{AR}で終えるよりダメージを200多く与え、{FO}が戻ってきたので手札も1枚節約できました。',
+                ),
+                _message(
+                    '이제 상황을 바꿔 봅시다. 손패를 다시 갖췄고, 상대 체력은 {p2.hp}입니다. 풀콤보로 끝낼 수 있어요.',
+                    "Now for a different situation. Your hand is full again and your opponent has {p2.hp} HP left. A full combo can end it.",
+                    'ここで状況を変えてみましょう。手札がまたそろい、相手の体力は{p2.hp}です。フルコンボで決められます。',
+                    {'kind': 'hud', 'hud': 'p2.hp'},
+                ),
+                _message(
+                    '상대는 하단인 {PP}을 의식해 {DG2}를 내기 쉽습니다. {DG2}는 중단을 막지 못하니, 중단 기술인 {NJ}로 노리세요.',
+                    'Wary of {PP}, a low attack, your opponent is likely to use {DG2}. It cannot stop mid attacks, so aim for it with {NJ}, a mid technique.',
+                    '相手は下段の{PP}を警戒して{DG2}を出しやすい状況です。{DG2}は中段を防げないので、中段技の{NJ}で狙いましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-break',
+            'allow': [('submit_decision', None, {'option': 'break'})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '히트! {NJ}가 맞으면 리스트에 있는, 은연을 소모하는 기술로 캐치할 수 있습니다.',
+                    'Hit! When {NJ} connects, you can Catch with a technique in your list that spends Hidden Bond.',
+                    'ヒット！{NJ}が当たると、リストにある隠縁を消費する技でキャッチできます。',
+                ),
+                _message(
+                    '이때 {NJ}를 브레이크하면 은연이 줄지 않아요. 풀콤보의 마지막에 은연 3개가 필요하니 꼭 아껴야 합니다. 브레이크하세요.',
+                    'If you break {NJ}, that Catch spends no Hidden Bond. You need all 3 at the end of the full combo, so save them: break it.',
+                    'このとき{NJ}をブレイクすれば隠縁は減りません。フルコンボの最後に隠縁が3個必要なので、必ず残しておきましょう。ブレイクしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-refill',
+            'allow': [('submit_decision', 'BC')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '브레이크했으니 사이드 덱에서 리스트로 1장을 보충합니다. 바로 캐치에 쓸 {BC}를 고르세요.',
+                    'Since it broke, refill 1 card from your side deck to your list. Choose {BC}, which you will use for the Catch right away.',
+                    'ブレイクしたので、サイドデッキからリストに1枚補充します。すぐキャッチに使う{BC}を選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-catch',
+            'allow': [('play_catch_card', 'BC')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '방금 리스트에 들어온 {BC}로 캐치하세요. 은연은 {p1.bond}개 그대로 남습니다.',
+                    'Catch with the {BC} that just entered your list. You keep all {p1.bond} Hidden Bonds.',
+                    'リストに加わったばかりの{BC}でキャッチしましょう。隠縁は{p1.bond}個のまま残ります。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-take',
+            'allow': [('submit_decision', 'ZS')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{BC}는 리스트에서 홀수 속도 공격 기술 1장을 가져옵니다. 속도 9와 13 사이를 이어 줄 속도 {ZS.frame}, {ZS}을 고르세요.',
+                    '{BC} takes 1 odd-speed attack technique from your list. Choose {ZS}: its speed {ZS.frame} links 9 and 13.',
+                    '{BC}はリストから奇数速度の攻撃技を1枚手札に加えます。速度9と13の間をつなぐ速度{ZS.frame}の{ZS}を選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-combo',
+            'allow': [('select_combo_first', 'QA', {'speed': 7}), ('select_combo_followup', 'FO', {'speed': 9})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '목표는 {AR}입니다. 5콤보 뒤에 쓰면 데미지 보정을 받지 않아 {AR.damage} 데미지를 그대로 넣어요. 그때까지 7 → 9 → 11 → 13으로 이어 갑니다.',
+                    'The goal is {AR}. Used after a 5-combo it ignores damage scaling and deals its full {AR.damage}. Until then, chain 7 → 9 → 11 → 13.',
+                    '目標は{AR}です。5コンボの後に使うとダメージ補正を受けず、{AR.damage}ダメージをそのまま与えます。それまで7 → 9 → 11 → 13とつなぎます。',
+                    {'kind': 'card', 'card': 'AR'},
+                ),
+                _message(
+                    '{QA}를 속도 7로, {FO}를 속도 9로 쓰세요.',
+                    'Use {QA} at speed 7, then {FO} at speed 9.',
+                    '{QA}を速度7で、{FO}を速度9で使いましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-chain',
+            'allow': [('play_combo_card', 'ZS'), ('play_combo_card', 'PP')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '이어서 {ZS}(속도 {ZS.frame}), {PP}(속도 {PP.frame}) 순서로 쓰세요.',
+                    'Next use {ZS} (speed {ZS.frame}), then {PP} (speed {PP.frame}).',
+                    '続けて{ZS}（速度{ZS.frame}）、{PP}（速度{PP.frame}）の順に使いましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-finish',
+            'allow': [('play_combo_card', 'AR', {'speed': 15})],
+            'opponent': [],
+            'expect': {'winner': 'p1'},
+            'messages': [
+                _message(
+                    '마지막입니다! 은연 3개를 쓰면 {MT}로 손패의 비올라 기술을 원하는 속도로 쓸 수 있어요.',
+                    'The last hit! By spending 3 Hidden Bonds, {MT} lets you use a VIOLA technique from your hand at any speed.',
+                    'いよいよ最後です！隠縁を3個使うと、{MT}で手札のヴィオラの技を好きな速度で使えます。',
+                    BOND,
+                ),
+                _message(
+                    '{AR}을 속도 15로 선언해 마무리하세요. 남은 체력 {p2.hp}보다 큰 {AR.damage} 데미지입니다.',
+                    'Declare {AR} at speed 15 to finish. Its {AR.damage} damage is more than the {p2.hp} HP they have left.',
+                    '{AR}を速度15で宣言して決めましょう。残り体力{p2.hp}を上回る{AR.damage}ダメージです。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '{NJ}부터 {AR}까지 모두 2600 데미지! 풀콤보로 승리했습니다.',
+            'From {NJ} to {AR}, that was 2600 damage in total! You won with a full combo.',
+            '{NJ}から{AR}まで合計2600ダメージ！フルコンボで勝利しました。',
+        ),
+        _message(
+            '배운 것: ① 상대 체력이 어느 정도 낮아졌다면 풀콤보로 강하게 때린다 ② 그렇지 않다면 짧게 치면서 손패와 은연을 유지한다.',
+            "You learned: ① when your opponent's HP is low enough, hit hard with a full combo ② otherwise keep combos short and hold on to your hand and Hidden Bonds.",
+            '学んだこと：① 相手の体力がある程度減っていたら、フルコンボで大きく削る ② そうでなければ短くつないで、手札と隠縁を保つ。',
+        ),
+    ],
+}
+
+VIOLA_VERSUS = {
+    'id': 'viola-versus',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('비올라: 상대하는 법', 'VIOLA: how to fight her', 'ヴィオラ：対策'),
+    'summary': _text(
+        '키스로 비올라를 상대하며, 은연이 없을 때와 있을 때 각각 어떻게 맞설지 배웁니다.',
+        'Play KISS against VIOLA and learn how to face her with and without Hidden Bonds.',
+        'キスでヴィオラと戦い、隠縁がないときとあるときの立ち回りを学びます。',
+    ),
+    # 키스 대 비올라. AB(속도 5, 가드 -6)는 막혀도 비올라가 콤보로 캐치할 기술(속도 8 이상)에 닿지 않는다.
+    'setup': {
+        'characters': {'p1': 5, 'p2': 7},
+        'cards': {
+            'SH': 'ST4-005', 'SS': 'ST3-018', 'AB': 'ST4-001', 'BJ': 'AWL-AT-031', 'DA': 'ST1-015',
+            'RS': 'ST4-006', 'DG': 'ST1-012', 'SG': 'ST1-011',
+            'MT': 'ST6-PS1', 'SK': 'ST1-018', 'SC': 'AWL-AT-051', 'QA': 'UNC-AT-038', 'SG2': 'ST1-011', 'PL': 'ST6-003',
+            'PP': 'ST6-009', 'NJ': 'UNC-AT-037', 'AR': 'ST6-007',
+        },
+    },
+    'roles': (
+        'SH', 'SS', 'AB', 'BJ', 'DA', 'RS', 'DG', 'SG', 'MT', 'SK', 'SC', 'QA', 'SG2', 'PL', 'PP', 'NJ', 'AR',
+    ),
+    'board': {
+        'p1': {'hand': ['SH', 'SS', 'AB', 'BJ'], 'list': ['DA']},
+        'p2': {'passive': ['MT'], 'hand': ['SK', 'SC', 'QA'], 'list': ['SG2', 'PL']},
+    },
+    'phase': 'get',
+    'fp': {'p2': -3},
+    'counters': {'p2': {'hidden_bond': 0}},
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'DA')],
+            'opponent': [('select_get_card', 'SG2')],
+            'messages': [
+                _message(
+                    '이번에는 키스가 되어 비올라를 상대합니다. 비올라는 아직 은연이 없고 FP도 {p2.fp}이라, 내가 유리해요.',
+                    'This time you play KISS against VIOLA. She has no Hidden Bond yet and her FP is {p2.fp}, so you are ahead.',
+                    '今回はキスになってヴィオラと戦います。ヴィオラはまだ隠縁がなく、FPも{p2.fp}なので自分が有利です。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '은연이 없는 비올라에게는 회피 같은 특수 판정으로 받아칠 기술이 거의 없습니다. 불리하면 수비에 기대기 쉬워요.',
+                    'Without Hidden Bond, VIOLA has very few techniques that answer you with special judgments such as dodges. When behind, she tends to rely on defenses.',
+                    '隠縁がないヴィオラには、回避のような特殊判定で切り返せる技がほとんどありません。不利なときは守備に頼りがちです。',
+                ),
+                _message(
+                    '그 수비를 노리는 카드가 {DA}입니다. 데미지를 받지 않으면 FP 6을 얻고 레디를 다시 하죠. {DA}를 가져와 비올라를 압박하세요.',
+                    '{DA} punishes those defenses: if you take no damage you gain 6 FP and both players Ready again. Take {DA} to put pressure on her.',
+                    'その守備を狙うカードが{DA}です。ダメージを受けなければFPを6得て、もう一度レディします。{DA}を加えてヴィオラに圧力をかけましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            'allow': [('ready_card', 'AB')],
+            'opponent': [('ready_card', 'SC')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '비올라는 {DA}가 손에 들어간 것을 봤습니다. 섣불리 수비했다가 {DA}를 당하면 큰 콤보를 맞을 수 있으니, 차라리 공격하고 싶어져요.',
+                    'VIOLA saw you take {DA}. If she defends carelessly and gets dashed on, she may eat a big combo, so she is tempted to attack instead.',
+                    'ヴィオラは{DA}が手札に入ったのを見ています。うかつに守備をして{DA}を受けると大きなコンボをもらいかねないので、いっそ攻撃したくなります。',
+                    {'kind': 'card', 'card': 'DA'},
+                ),
+                _message(
+                    '그 공격을 빠른 기술로 끊습니다. {SH}은 막히면 FP를 9 잃어 캐치 콤보를 맞지만, {AB}는 6만 잃어요. 비올라가 콤보를 시작하는 기술은 속도 8부터라 닿지 않습니다.',
+                    'Cut that attack off with something fast. If guarded, {SH} loses 9 FP and gets caught into a combo, but {AB} loses only 6. VIOLA starts combos from speed 8, so she cannot reach you.',
+                    'その攻撃を速い技で止めます。{SH}は防がれるとFPを9失い、キャッチコンボを受けますが、{AB}は6だけです。ヴィオラがコンボを始める技は速度8からなので届きません。',
+                    {'kind': 'card', 'card': 'SH'},
+                ),
+                _message(
+                    '속도 {AB.frame}인 {AB}를 레디하세요.',
+                    'Ready {AB}, speed {AB.frame}.',
+                    '速度{AB.frame}の{AB}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-ready',
+            # 양식: "상황을 은연이 있는 비올라로 변경"
+            'scene': {
+                'board': {
+                    'p1': {'hand': ['AB', 'SH', 'RS', 'DG', 'SG'], 'list': ['DA']},
+                    'p2': {'passive': ['MT'], 'hand': ['PP', 'NJ', 'QA', 'AR'], 'list': ['SG2']},
+                },
+                'fp': {'p2': 2},
+                'priority': 'p2',
+                'counters': {'p2': {'hidden_bond': 2}},
+            },
+            'allow': [('ready_card', 'AB')],
+            'opponent': [('ready_card', 'PP')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '{SC}를 카운터했습니다! 비올라는 수비도 공격도 편하게 고를 수 없어요.',
+                    'You countered {SC}! VIOLA has no comfortable choice, whether she defends or attacks.',
+                    '{SC}をカウンターしました！ヴィオラは守備も攻撃も気軽には選べません。',
+                ),
+                _message(
+                    '이제 상황을 바꿔, 은연을 {p2.bond}개 가진 비올라를 상대합니다. 이번에는 비올라가 FP {p2.fp}만큼 유리해요.',
+                    'Now for a different situation: VIOLA has {p2.bond} Hidden Bonds and is ahead by {p2.fp} FP.',
+                    'ここで状況を変え、隠縁を{p2.bond}個持つヴィオラと戦います。今回はヴィオラがFP{p2.fp}だけ有利です。',
+                    {'kind': 'hud', 'hud': 'p2.passive.hidden_bond'},
+                ),
+                _message(
+                    '무서워 보이지만, {PP}은 비올라가 유리할 때 빨라지지 않아 속도 {PP.frame} 그대로이고 {NJ}도 속도 {NJ.frame}입니다. FP {p2.fp}를 빼도 내 {AB}(속도 {AB.frame})보다 느려요.',
+                    'It looks scary, but {PP} does not speed up while she is ahead, so it stays at speed {PP.frame}, and {NJ} is speed {NJ.frame}. Even minus {p2.fp} FP, both are slower than your {AB} (speed {AB.frame}).',
+                    '怖く見えますが、{PP}はヴィオラが有利なときは速くならず速度{PP.frame}のまま、{NJ}も速度{NJ.frame}です。FP{p2.fp}を引いても、自分の{AB}（速度{AB.frame}）より遅いのです。',
+                ),
+                _message(
+                    '{QA}에는 질 수 있지만 큰 콤보로 이어지지는 않습니다. 무서운 건 수비하다가 큰 기술을 맞는 쪽이에요. 수비 대신 {AB}를 레디하세요.',
+                    '{QA} can beat you, but it does not lead to a big combo. What you should fear is defending and getting hit by a big technique. Ready {AB} instead of a defense.',
+                    '{QA}には負けることもありますが、大きなコンボにはつながりません。怖いのは、守備をして大技を受けることです。守備ではなく{AB}をレディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '{PP}을 카운터했습니다! 조금 유리한 비올라에게 이렇게 맞서면, 비올라는 느린 큰 기술을 꺼내기가 답답해집니다.',
+            'You countered {PP}! When you fight back like this against a slightly ahead VIOLA, she struggles to use her slow, heavy techniques.',
+            '{PP}をカウンターしました！少し有利なヴィオラにこう立ち向かうと、ヴィオラは遅い大技を出しづらくなります。',
+        ),
+        _message(
+            '배운 것: ① 은연이 없는 비올라는 {DA} 같은 카드로 크게 압박한다 ② 막혀도 FP를 8 이상 잃지 않는 기술을 쓰면 캐치 콤보를 맞지 않는다 ③ 비올라가 조금 유리할 때는 빠른 기술로 맞서 본다.',
+            'You learned: ① pressure a VIOLA without Hidden Bond using cards like {DA} ② techniques that lose less than 8 FP when guarded will not be caught into a combo ③ when VIOLA is only slightly ahead, fight back with a fast technique.',
+            '学んだこと：① 隠縁のないヴィオラには{DA}のようなカードで大きく圧力をかける ② 防がれてもFPを8以上失わない技なら、キャッチコンボを受けない ③ ヴィオラが少しだけ有利なときは、速い技で立ち向かう。',
+        ),
+        _message(
+            '덤으로, 비올라가 {SK}을 이미 써 버렸다면 캐치로 콤보를 시작할 기술이 보통 없습니다. 그때는 막히면 FP를 8 잃는 큰 기술도 노려볼 만해요.',
+            'One more tip: once VIOLA has used {SK}, she usually has nothing left to start a combo from a Catch. Then even big techniques that lose 8 FP when guarded are worth a try.',
+            'もうひとつ。ヴィオラが{SK}をすでに使っていれば、キャッチからコンボを始める技はたいてい残っていません。そのときは、防がれるとFPを8失う大技も狙う価値があります。',
+        ),
+    ],
+}
+
+
 LESSONS = {
     lesson['id']: lesson
     for lesson in (
         BASIC_1, BASIC_2, BASIC_3, BASIC_4, BASIC_5, BASIC_6, BASIC_7,
         MID_FRAME, MID_COUNTING, MID_CATCH, MID_ANTICATCH, MID_MIND, MID_ANTIGRAB, MID_COMBO, MID_HP,
+        VIOLA_BOND, VIOLA_COMBO, VIOLA_VERSUS,
     )
 }
 

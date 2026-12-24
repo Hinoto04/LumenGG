@@ -4,6 +4,7 @@ from .lessons import LESSONS, get_lesson, lesson_setup
 from .runtime import (
     TutorialUnavailable,
     after_command,
+    apply_scene,
     create_tutorial_session,
     filter_actions,
     is_allowed,
@@ -15,7 +16,7 @@ from .runtime import (
 )
 
 __all__ = [
-    'LESSONS', 'TutorialUnavailable', 'after_command', 'create_tutorial_session',
+    'LESSONS', 'TutorialUnavailable', 'after_command', 'apply_scene', 'create_tutorial_session',
     'filter_actions', 'get_lesson', 'is_allowed', 'is_tutorial', 'lesson_available',
     'lesson_setup', 'opponent_decision', 'tutorial_of', 'tutorial_view',
 ]

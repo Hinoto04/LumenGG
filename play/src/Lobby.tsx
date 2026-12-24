@@ -158,13 +158,14 @@ interface TutorialRow {
   summary?: string;
   steps: number;
   available: boolean;
-  /** basic(기초) | intermediate(중급). 예전 서버는 보내지 않는다. */
+  /** basic(기초) | intermediate(중급) | advanced(고급, 캐릭터별). 예전 서버는 보내지 않는다. */
   level?: string;
 }
 
 const TUTORIAL_LEVELS: [string, string][] = [
   ["basic", "기초"],
   ["intermediate", "중급"],
+  ["advanced", "고급"],
 ];
 const TUTORIAL_FOLDERS_KEY = "lumen-play-tutorial-folders";
 /** 튜토리얼이 필요 없는 사용자가 로비에서 과정 카드를 접어 둔다(기기마다). */

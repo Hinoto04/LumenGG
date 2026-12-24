@@ -951,6 +951,7 @@ def perform_automatic_command(session, body, *, allow_ai=False):
                 record_turn_snapshot(document, state_after, archived + len(events_after))
             document['state'] = state_after
             document['events'] = events_after
+            tutorial.apply_scene(document)
             command_log.append({
                 'command_id': command_id, 'actor': role, 'action_id': action_id,
                 'action_type': action_type, 'selections': copy.deepcopy(selections),

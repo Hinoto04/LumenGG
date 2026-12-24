@@ -70,12 +70,19 @@ def _instance_id(side, role):
 
 
 def _role_sides(lesson):
+    boards = [lesson['board'], *(scene['board'] for scene in _scenes(lesson).values())]
     return {
         role: side
-        for side, zones in lesson['board'].items()
+        for board in boards
+        for side, zones in board.items()
         for roles in zones.values()
         for role in roles
     }
+
+
+def _scenes(lesson):
+    """단계 id → 그 단계 앞에서 새로 차리는 장면(보드·체력·FP·우선권·카운터·시작 페이즈)."""
+    return {step['id']: step['scene'] for step in lesson['steps'] if step.get('scene')}
 
 
 def _release_card(snapshot, code):
@@ -165,6 +172,10 @@ def build_tutorial_state(lesson, setup, release):
         players[side]['hp'] = min(int(hp), players[side]['initial_hp'] or int(hp))
     for side, fp in (lesson.get('fp') or {}).items():
         players[side]['fp'] = int(fp)
+    for side, counters in (lesson.get('counters') or {}).items():
+        for key, count in counters.items():
+            entry = players[side]['passive_state'].get(key)
+            players[side]['passive_state'][key] = {**(entry if isinstance(entry, dict) else {}), 'count': int(count)}
     priority = _priority(lesson)
     return {
         'turn': 1,
@@ -207,16 +218,27 @@ def _available_lesson(lesson_id, release):
     return lesson
 
 
-def tutorial_document(lesson, release, seed):
-    """세션 문서(저장 전). DB는 카드·캐릭터를 읽기만 한다."""
+def _arrange(lesson, setup, release, seed):
+    """단원(또는 장면)의 보드로 엔진을 시작한 문서."""
     from ..automatic_services import initialize_automatic_scenario_document
 
-    setup = lesson_setup(lesson)
-    state = build_tutorial_state(lesson, setup, release)
-    document = initialize_automatic_scenario_document(
-        state, release, seed=seed, phase='lumen', priority_player=_priority(lesson),
+    return initialize_automatic_scenario_document(
+        build_tutorial_state(lesson, setup, release), release, seed=seed,
+        phase=lesson.get('phase') or 'lumen', priority_player=_priority(lesson),
         settings=TUTORIAL_SETTINGS,
     )
+
+
+def tutorial_document(lesson, release, seed):
+    """세션 문서(저장 전). DB는 카드·캐릭터를 읽기만 한다."""
+    setup = lesson_setup(lesson)
+    document = _arrange(lesson, setup, release, seed)
+    # 장면이 바뀔 때 쓸 상태도 만들 때 미리 차려 둔다(진행 중 릴리스·단원이 바뀌어도 그대로 간다).
+    scenes = {
+        step_id: _arrange({**scene, 'roles': lesson['roles']}, setup, release, seed)['state']
+        for step_id, scene in _scenes(lesson).items()
+    }
+    steps = [{key: value for key, value in step.items() if key != 'scene'} for step in lesson['steps']]
     sides = _role_sides(lesson)
     document['tutorial'] = {
         'lesson': lesson['id'],
@@ -228,7 +250,8 @@ def tutorial_document(lesson, release, seed):
         'reason': '',
         'created_at': timezone.now().isoformat(),
         # 진행 중에 단원 파일이 바뀌어도 이 세션은 만든 때의 각본으로 끝까지 간다.
-        'steps': copy.deepcopy(lesson['steps']),
+        'steps': copy.deepcopy(steps),
+        'scenes': scenes,
         'completed': copy.deepcopy(lesson['completed']),
         'title': copy.deepcopy(lesson['title']),
         'finish': lesson.get('finish') or 'win',
@@ -285,10 +308,42 @@ def _entries(tutorial, role):
     return list(steps[index].get('allow' if role == 'p1' else 'opponent') or [])
 
 
+def _entry_options(entry):
+    """항목의 세 번째 값: ``'optional'`` 또는 ``{'optional', 'speed', 'ability', 'option'}``."""
+    extra = entry[2] if len(entry) > 2 else None
+    if extra == 'optional':
+        return {'optional': True}
+    return extra if isinstance(extra, dict) else {}
+
+
+def _action_speed(action):
+    payload = action.get('payload') or {}
+    for key in ('choice_speed', 'combo_speed'):
+        if payload.get(key) is not None:
+            return payload[key]
+    return None
+
+
+def _effect_choice(options):
+    """카드 대신 효과(먼저 해결할 효과)나 선택지(예: 브레이크한다)를 고르는 항목인가."""
+    return bool(options.get('ability') or options.get('option'))
+
+
+def _scripted_option(action, options):
+    """효과 id(ability)나 선택지 id(option)로 정한 답의 선택지 id. 창에 없으면 None."""
+    key, wanted = ('ability_id', options['ability']) if options.get('ability') else ('id', options.get('option'))
+    return next((option.get('id') for option in action.get('options') or [] if option.get(key) == wanted), None)
+
+
 def _matches(tutorial, action, entry):
     action_type, card_role = entry[0], entry[1]
     if action.get('type') != action_type:
         return False
+    options = _entry_options(entry)
+    if options.get('speed') is not None and _action_speed(action) != options['speed']:
+        return False
+    if _effect_choice(options):
+        return _scripted_option(action, options) is not None
     if card_role is None:
         return True
     instance = (tutorial.get('instances') or {}).get(card_role)
@@ -300,17 +355,21 @@ def _matches(tutorial, action, entry):
 
 def _optional(entry):
     """``(행동, 역할, 'optional')``: 카드 효과에 따라 생길 수도 있는 행동. 없어도 단계는 끝난다."""
-    return len(entry) > 2 and entry[2] == 'optional'
+    return bool(_entry_options(entry).get('optional'))
 
 
 def _scripted_choice(tutorial, role, action):
-    """각본이 정한 선택 창의 답(카드 instance_id). 정하지 않았으면 None."""
+    """각본이 정한 선택 창의 답(카드 instance_id나 효과 선택지 id). 정하지 않았으면 None."""
     if action.get('type') != 'submit_decision':
         return None
     index = _pending_entry(tutorial, role, action)
     if index is None:
         return None
-    card_role = _entries(tutorial, role)[index][1]
+    entry = _entries(tutorial, role)[index]
+    options = _entry_options(entry)
+    if _effect_choice(options):
+        return _scripted_option(action, options)
+    card_role = entry[1]
     return (tutorial.get('instances') or {}).get(card_role) if card_role else None
 
 
@@ -438,6 +497,30 @@ def after_command(document, role, action, new_events):
             tutorial['completed_at'] = timezone.now().isoformat()
         else:
             _fail(tutorial, '마지막 단계 뒤에도 게임이 끝나지 않았습니다.')
+
+
+def apply_scene(document):
+    """새로 시작한 단계에 장면이 있으면 보드를 그 장면으로 바꾼다. 명령 결과를 문서에 담은 뒤에 부른다.
+
+    기록(events)은 이어서 쌓고 턴 번호도 이어 간다. 한 장면은 한 번만 쓴다.
+    """
+    tutorial = tutorial_of(document)
+    if tutorial is None or tutorial.get('status') != 'running' or any((tutorial.get('done') or {}).values()):
+        return
+    steps = tutorial.get('steps') or []
+    step = steps[int(tutorial.get('step') or 0)]
+    scene = (tutorial.get('scenes') or {}).pop(step.get('id'), None)
+    if scene is None:
+        return
+    previous = document.get('state') or {}
+    before, engine = previous.get('engine') or {}, scene['engine']
+    # 앞 장면이 겟까지 저절로 지나 새 턴을 막 시작했으면 그 턴을 장면이 대신한다.
+    started = previous.get('phase') in ('lumen', 'ready')
+    scene['turn'] = int(previous.get('turn') or 0) + (0 if started else 1)
+    # 선택 창·명령 id가 앞 장면과 겹치지 않게 번호를 이어 간다.
+    for key in ('command_count', 'random_counter', 'id_counter'):
+        engine[key] = max(int(engine.get(key) or 0), int(before.get(key) or 0))
+    document['state'] = scene
 
 
 # --------------------------------------------------------------------------
@@ -613,6 +696,7 @@ def simulate_lesson(lesson_id, release, *, max_commands=60):
         )
         after_command(document, role, action, engine.events[before:])
         document['state'], document['events'] = engine.state, engine.events
+        apply_scene(document)
         if tutorial['step'] != step_before:
             finished_steps.append(tutorial['steps'][step_before]['id'])
     return {
@@ -705,6 +789,9 @@ def _card_values(tutorial, language, state=None):
             return None if limit is None else str(limit)
         if field in ('hp', 'fp'):
             return str(int(player.get(field) or 0))
+        if field == 'bond':
+            counter = (player.get('passive_state') or {}).get('hidden_bond')
+            return str(int((counter if isinstance(counter, dict) else {}).get('count') or 0))
         if field == 'fp_lost':
             return str(max(0, -int(player.get('fp') or 0)))
         if field in ('hand_cards', 'list_cards'):

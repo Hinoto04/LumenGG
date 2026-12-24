@@ -17,6 +17,8 @@ export type SubmitAction = (action: LegalAction, selections?: { selected?: strin
  * 보이고(stageDecision), 다시 끌거나 눌러서 되돌릴 수 있다.
  */
 export function movesOnBoard(options: DecisionOption[]): boolean {
+  // 튜토리얼은 고를 카드가 정해져 있고 화면을 덮어 안내하므로, 끌어 옮기지 않고 선택 창에서 고른다.
+  if (usePlay.getState().envelope?.tutorial) return false;
   const cards = options.filter((option) => option.ui?.card);
   // 카드가 아닌 선택지(예: 사이드 보충의 "보충하지 않음")는 위쪽 안내의 버튼으로 고른다.
   return cards.length > 0 && cards.every((option) => option.ui.to_zone);

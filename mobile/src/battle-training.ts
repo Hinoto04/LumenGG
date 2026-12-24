@@ -6,16 +6,17 @@ export interface TutorialLesson {
   title: string;
   summary: string;
   steps: number;
-  level: "basic" | "intermediate" | string;
+  level: "basic" | "intermediate" | "advanced" | string;
   available: boolean;
 }
 
 export const TUTORIAL_LEVEL_LABELS: Record<string, string> = {
   basic: "기초",
   intermediate: "중급",
+  advanced: "고급",
 };
 
-/** 시작할 수 있는 단원을 단계별로 묶는다(서버가 준 순서대로: 기초 → 중급). */
+/** 시작할 수 있는 단원을 단계별로 묶는다(서버가 준 순서대로: 기초 → 중급 → 고급). */
 export function groupTutorials(
   lessons: TutorialLesson[],
 ): { level: string; lessons: TutorialLesson[] }[] {

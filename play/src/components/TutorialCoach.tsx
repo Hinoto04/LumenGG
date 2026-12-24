@@ -299,6 +299,9 @@ export function TutorialCoach({ envelope, onAction }: { envelope: PlayEnvelope; 
   if (anatomy && !compact) {
     // 카드를 크게 띄운 설명은 화면 가운데에 둔다(보드는 전부 어둡게).
     bubbleStyle = { top: Math.max(60, height / 2 - 220), left: (width - bubbleWidth) / 2, width: bubbleWidth };
+  } else if (deciding && !compact) {
+    // 선택 창의 확인 버튼(오른쪽 아래)을 가리지 않게 왼쪽 아래에 둔다.
+    bubbleStyle = { bottom: 16, left: 16, width: bubbleWidth };
   } else if (compact || !hole) {
     bubbleStyle = hole && hole.y + hole.h / 2 > height * 0.55 ? { top: 16 + 44, left: 16, right: 16 } : { bottom: 16, left: 16, right: 16 };
     if (!compact) bubbleStyle = { ...bubbleStyle, left: (width - bubbleWidth) / 2, right: undefined, width: bubbleWidth };

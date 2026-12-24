@@ -5,6 +5,7 @@
 
 import copy
 import json
+from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -20,7 +21,7 @@ from .models import LumenSimulatorSession, RulesetRelease
 from .play_protocol import validate_play_envelope
 from .simulator_services import serialize_simulator_session
 from .tutorial import create_tutorial_session, tutorial_of
-from .tutorial.runtime import default_selections
+from .tutorial.runtime import default_selections, filter_actions, is_allowed
 
 EMPTY_EFFECT = {'schema_version': 1, 'reviewed': True, 'abilities': []}
 # 역할 → (종류, 속도, 데미지, 위치, 상단 방어)
@@ -398,10 +399,12 @@ class TutorialApiTests(TutorialTestBase):
             + [(lesson_id, True) for lesson_id in (
                 'mid-frame', 'mid-counting', 'mid-catch', 'mid-anticatch',
                 'mid-mind', 'mid-antigrab', 'mid-combo', 'mid-hp',
-            )],
+            )]
+            # 캐릭터별 단원은 실제 카드로 배정되어 있어 합성 릴리스에서는 열리지 않는다(check_tutorials로 확인).
+            + [(lesson_id, False) for lesson_id in ('viola-bond', 'viola-combo', 'viola-versus')],
         )
         self.assertTrue(all(row['summary'] for row in listing))
-        self.assertEqual({row['level'] for row in listing}, {'basic', 'intermediate'})
+        self.assertEqual({row['level'] for row in listing}, {'basic', 'intermediate', 'advanced'})
         response = self.client.post(
             reverse('battlelog:playTutorialNew'), data=json.dumps({'lesson': 'basic-1'}),
             content_type='application/json',
@@ -717,7 +720,7 @@ class IntermediateLessonTests(TutorialTestBase):
         self.assertIn('체력은 1300', seen['t1-ready']['messages'][0]['text'])
         self.assertIn('잃은 7 이하', seen['t1-catch']['messages'][1]['text'])
         view = self.assert_completed(session)
-        self.assertNotIn('next', view)  # 마지막 단원
+        self.assertEqual(view['next']['lesson'], 'viola-bond')  # 중급 다음은 고급(캐릭터별)
 
     def test_check_fails_when_the_opponent_can_stop_the_unbeatable_card(self):
         from .tutorial.runtime import simulate_lesson
@@ -730,6 +733,113 @@ class IntermediateLessonTests(TutorialTestBase):
         self.assertEqual(result['status'], 'failed')
         self.assertIn('t1-ready: 상대가 막을 수 있는 카드가 있습니다', result['reason'])
         self.assertIn('튜토리얼 LOW12', result['reason'])
+
+
+SCENE_LESSON = {
+    'id': 'scene-test', 'version': 1, 'level': 'advanced',
+    'title': {'ko': '장면'}, 'summary': {'ko': '장면'},
+    'roles': ('A', 'B', 'D', 'P1_EXTRA', 'X', 'Y', 'P2_EXTRA_1'),
+    'board': {
+        'p1': {'hand': ['A', 'P1_EXTRA'], 'list': ['D']},
+        'p2': {'hand': ['X'], 'list': ['P2_EXTRA_1']},
+    },
+    'phase': 'get', 'fp': {'p2': -3}, 'counters': {'p1': {'hidden_bond': 1}}, 'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-get', 'allow': [('select_get_card', 'D')], 'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [{'text': {'ko': '은연 {p1.bond}개'}, 'focus': None}],
+        },
+        {
+            'id': 't2-ready', 'allow': [('ready_card', 'A')], 'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'counter'}, 'messages': [],
+        },
+        {
+            'id': 't3-ready',
+            'scene': {
+                'board': {'p1': {'hand': ['B', 'D'], 'list': ['A']}, 'p2': {'hand': ['X', 'Y'], 'list': ['P2_EXTRA_1']}},
+                'hp': {'p2': 900}, 'fp': {'p2': 1}, 'priority': 'p2', 'counters': {'p1': {'hidden_bond': 3}},
+            },
+            'allow': [('ready_card', 'B')], 'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'counter'},
+            'messages': [{'text': {'ko': '은연 {p1.bond}개, 상대 체력 {p2.hp}'}, 'focus': None}],
+        },
+    ],
+    'completed': [{'text': {'ko': '끝'}, 'focus': None}],
+}
+
+
+class SceneLessonTests(TutorialTestBase):
+    """장면 전환과 시작 상태(겟 페이즈, 카운터). 캐릭터별 단원이 쓴다."""
+
+    play = LaterLessonTests.play
+    results = LaterLessonTests.results
+    assert_completed = LaterLessonTests.assert_completed
+
+    def setUp(self):
+        super().setUp()
+        from .tutorial.lessons import LESSONS
+
+        setup = {
+            'characters': {'p1': self.character.id, 'p2': self.character.id},
+            'cards': {role: self.codes[role] for role in SCENE_LESSON['roles']},
+        }
+        patcher = patch.dict(LESSONS, {'scene-test': {**SCENE_LESSON, 'setup': setup}})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_scene_rearranges_the_board_and_keeps_the_log(self):
+        seen = {}
+
+        def inspect(step_id, envelope):
+            seen[step_id] = envelope
+
+        session, steps = self.play('scene-test', inspect)
+        self.assertEqual(steps, ['t1-get', 't2-ready', 't3-ready'])
+        self.assertEqual(self.results(session), ['counter', 'counter'])  # 앞 장면의 기록도 남는다
+        first, second, third = (seen[step]['state'] for step in steps)
+        self.assertEqual(first['phase'], 'get')
+        self.assertEqual(seen['t1-get']['tutorial']['messages'][0]['text'], '은연 1개')
+        self.assertEqual(seen['t3-ready']['tutorial']['messages'][0]['text'], '은연 3개, 상대 체력 900')
+        self.assertEqual(third['turn'], second['turn'] + 1)
+        self.assertEqual(third['players']['p1']['hp'], third['players']['p1']['initial_hp'])
+        self.assertGreater(seen['t3-ready']['event_count'], seen['t2-ready']['event_count'])
+        self.assert_completed(session)
+
+    def test_check_command_follows_the_scene(self):
+        from .tutorial.runtime import simulate_lesson
+
+        self.assertEqual(simulate_lesson('scene-test', self.release)['status'], 'completed')
+
+
+class EntryOptionTests(SimpleTestCase):
+    """각본 항목의 세 번째 값(dict): 속도, 효과 선택, 카드가 아닌 선택지."""
+
+    def document(self, entry):
+        return {'tutorial': {
+            'status': 'running', 'step': 0, 'done': {'p1': [], 'p2': []}, 'instances': {'A': 'a'},
+            'steps': [{'id': 's', 'allow': [entry], 'opponent': []}],
+        }}
+
+    def test_speed_picks_one_use_of_the_card(self):
+        actions = [
+            {'type': 'select_combo_first', 'payload': {'card_instance_id': 'a', 'choice_speed': speed}} for speed in (6, 7)
+        ]
+        document = self.document(('select_combo_first', 'A', {'speed': 6}))
+        self.assertEqual(filter_actions(document, 'p1', actions), actions[:1])
+
+    def test_ability_narrows_the_effect_choice(self):
+        action = {'type': 'submit_decision', 'payload': {}, 'minimum': 1, 'maximum': 1, 'options': [
+            {'id': 'x', 'ability_id': 'one'}, {'id': 'y', 'ability_id': 'two'},
+        ]}
+        document = self.document(('submit_decision', None, {'ability': 'two'}))
+        narrowed = filter_actions(document, 'p1', [action])
+        self.assertEqual([option['id'] for option in narrowed[0]['options']], ['y'])
+        self.assertTrue(is_allowed(document, 'p1', action, {'selected': ['y']}))
+        self.assertFalse(is_allowed(document, 'p1', action, {'selected': ['x']}))
+        document = self.document(('submit_decision', None, {'option': 'x'}))
+        self.assertEqual([o['id'] for o in filter_actions(document, 'p1', [action])[0]['options']], ['x'])
+        document = self.document(('submit_decision', None, {'ability': 'three'}))
+        self.assertEqual(filter_actions(document, 'p1', [action]), [])
 
 
 class PlaceholderTests(SimpleTestCase):

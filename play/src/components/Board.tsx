@@ -197,7 +197,7 @@ function OpponentHand({
 }
 
 /** 패시브 전부: 카운터는 수치(상한이 있으면 n/상한), 상태는 켜짐·꺼짐(꺼짐은 흐리게) */
-function PassiveBadges({ player, manual }: { player: PlayerState; manual: boolean }) {
+function PassiveBadges({ side, player, manual }: { side: Side; player: PlayerState; manual: boolean }) {
   const items = passiveItems(player, manual);
   if (!items.length) return null;
   return (
@@ -206,6 +206,7 @@ function PassiveBadges({ player, manual }: { player: PlayerState; manual: boolea
         <i
           key={item.key}
           data-passive={item.key}
+          data-tutorial={`${side}.passive.${item.key}`}
           className={`is-${item.kind} ${item.kind === "state" && !item.value ? "is-off" : ""} ${
             item.kind === "counter" && !item.value ? "is-zero" : ""
           } ${item.active ? "is-active" : ""}`}
@@ -320,7 +321,7 @@ function Portrait({
             </i>
           )}
         </span>
-        <PassiveBadges player={player} manual={!!onOpen} />
+        <PassiveBadges side={side} player={player} manual={!!onOpen} />
       </div>
     </div>
   );
