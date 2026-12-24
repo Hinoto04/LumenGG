@@ -1162,7 +1162,7 @@ def automatic_observation(session, role, *, include_state=True, include_memory=F
         return {'legal_actions': [], 'engine_status': 'preparing', 'version': session.version}
     engine = _session_engine(session)
     observation = engine.observe(role, include_state=include_state, include_memory=include_memory)
-    observation['legal_actions'] = tutorial.filter_actions(
+    observation['legal_actions'] = tutorial.offered_actions(
         session.document, role, observation['legal_actions'],
     )
     if include_card_changes:

@@ -133,6 +133,10 @@ export function Card({
   // dragSnapToOrigin만으로는 놓은 자리에 남는 경우가 있었다. 상태가 바뀌면 layout 애니메이션이 새 자리로 옮긴다.
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
+  const lift = (up: boolean) => {
+    if (draggingRef.current || (up && !onClick)) return;
+    void animate(dragY, up ? (size === "hand" ? -14 : -4) : 0, { type: "spring", stiffness: 420, damping: 34 });
+  };
   const view = useCardView(card);
   const sleeve = useSleeveClass(card.owner);
   const image = cardImage(view, IMAGE_SIZE[size]);
@@ -185,7 +189,7 @@ export function Card({
       layout
       layoutId={view && size !== "large" && !detached ? `card-${(card as VisibleCard).instance_id}` : undefined}
       className={classes}
-      style={dragHandlers ? { ...style, x: dragX, y: dragY } : style}
+      style={{ ...style, x: dragX, y: dragY }}
       data-select-key={selectKey}
       // 배틀 판정 돌진 연출(anim/clash.ts)이 보드의 카드를 찾는 표식. 사본(선택 창 등)에는 달지 않는다.
       data-instance-id={view && !detached && size !== "large" ? (card as VisibleCard).instance_id : undefined}
@@ -233,7 +237,10 @@ export function Card({
       initial={enter === "flip" && view ? { opacity: 1, rotateY: 90, scale: 1.08 } : { opacity: 0, scale: 0.85 }}
       animate={{ opacity: 1, scale: 1, rotateY: 0 }}
       exit={{ opacity: 0, scale: 0.85, transition: { duration: 0.15 } }}
-      whileHover={onClick ? { y: size === "hand" ? -14 : -4 } : undefined}
+      // 떠오르기도 끌기와 같은 y(dragY)를 직접 움직인다. whileHover로 y를 바꾸면, 놓는 순간 끝난 떠오르기가
+      // 되돌리는 애니메이션을 끊고 끌던 위치를 원래 자리로 여겨 카드가 놓은 자리에 굳었다(리스트 → 손패).
+      onHoverStart={() => lift(true)}
+      onHoverEnd={() => lift(false)}
       transition={{ type: "spring", stiffness: 420, damping: 34 }}
     >
       {!view && <span className="card-back-mark">L</span>}

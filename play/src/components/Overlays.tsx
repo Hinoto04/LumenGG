@@ -11,6 +11,7 @@ import { ManualCardActions } from "./Manual";
 import { decisionCandidates, optionForCard, stagedIds, toggleDecisionPick } from "./Decision";
 import { t, cardCount } from "../i18n";
 import { useCompact } from "./Selection";
+import { wrongTutorialSpeed } from "./tutorialSpeed";
 
 /** 카드 확대 보기. 그 카드에 묶인 행동이 여러 개면 여기서 고른다. */
 export function CardInspector({
@@ -76,7 +77,7 @@ function InspectorPanel({
         {actions.length > 0 && (
           <div className="inspector-actions">
             {actions.map((action) => (
-              <button key={action.action_id} type="button" className="btn-primary" onClick={() => onAction(action)}>
+              <button key={action.action_id} type="button" className="btn-primary" onClick={() => wrongTutorialSpeed(action) || onAction(action)}>
                 {actionVerb(action)}
               </button>
             ))}

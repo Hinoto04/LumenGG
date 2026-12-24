@@ -6,6 +6,7 @@ import { COMPACT_QUERY, cardActions, indexActions, refKey, usePlay } from "../st
 import { Card } from "./Card";
 import { ManualCardActions } from "./Manual";
 import { usePanels } from "./PanelToggle";
+import { wrongTutorialSpeed } from "./tutorialSpeed";
 import { actionVerb, CardDetails } from "./Overlays";
 import { t } from "../i18n";
 
@@ -99,6 +100,7 @@ export function SelectionPopover({ envelope, onAction }: { envelope: PlayEnvelop
               type="button"
               className="btn-primary"
               onClick={() => {
+                if (wrongTutorialSpeed(action)) return;
                 close();
                 onAction(action);
               }}

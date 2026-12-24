@@ -21,7 +21,7 @@ from .models import LumenSimulatorSession, RulesetRelease
 from .play_protocol import validate_play_envelope
 from .simulator_services import serialize_simulator_session
 from .tutorial import create_tutorial_session, tutorial_of
-from .tutorial.runtime import default_selections, filter_actions, is_allowed
+from .tutorial.runtime import default_selections, filter_actions, is_allowed, offered_actions
 
 EMPTY_EFFECT = {'schema_version': 1, 'reviewed': True, 'abilities': []}
 # 역할 → (종류, 속도, 데미지, 위치, 상단 방어)
@@ -826,6 +826,20 @@ class EntryOptionTests(SimpleTestCase):
         ]
         document = self.document(('select_combo_first', 'A', {'speed': 6}))
         self.assertEqual(filter_actions(document, 'p1', actions), actions[:1])
+
+    def test_other_speeds_are_shown_but_not_accepted(self):
+        def use(action_id, speed, card='a'):
+            return {'action_id': action_id, 'type': 'select_combo_first', 'payload': {'card_instance_id': card, 'choice_speed': speed}}
+
+        actions = [use('1', 5), use('2', 6), use('3', 7), use('4', 6, card='b')]
+        document = self.document(('select_combo_first', 'A', {'speed': 6}))
+        offered = offered_actions(document, 'p1', actions)
+        self.assertEqual([(a['action_id'], a.get('tutorial_speed')) for a in offered], [('1', 6), ('2', None), ('3', 6)])
+        self.assertFalse(is_allowed(document, 'p1', actions[0]))
+        self.assertTrue(is_allowed(document, 'p1', actions[1]))
+        # 속도를 정하지 않은 항목은 그대로 하나만 보인다.
+        document = self.document(('select_combo_first', 'B'))
+        self.assertEqual(offered_actions(document, 'p1', actions), [])
 
     def test_ability_narrows_the_effect_choice(self):
         action = {'type': 'submit_decision', 'payload': {}, 'minimum': 1, 'maximum': 1, 'options': [

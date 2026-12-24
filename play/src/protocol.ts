@@ -232,6 +232,8 @@ export interface LegalAction {
   minimum?: number;
   maximum?: number;
   choice_speed?: number;
+  /** 튜토리얼: 보여 주기만 하는 다른 속도의 사용. 값은 이번 단계에서 골라야 할 속도(누르면 알려 준다). */
+  tutorial_speed?: number;
   /** 훈련장: 이 행동을 낼 자리. 한 화면이 양쪽 행동을 함께 받으며 명령에 act_as로 적어 보낸다. */
   seat?: Side;
   [extra: string]: unknown;

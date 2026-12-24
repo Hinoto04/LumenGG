@@ -421,6 +421,37 @@ def filter_actions(document, role, actions):
     return [_narrow(tutorial, role, action) for action in actions if is_allowed(document, role, action)]
 
 
+def offered_actions(document, role, actions):
+    """화면에 보낼 행동: 허용한 행동과, 속도를 정한 카드의 다른 속도.
+
+    실제 대전에서는 카드를 내면 쓸 수 있는 속도 중 하나를 골라야 한다. 튜토리얼에서도 그 선택을 직접 해 보도록
+    다른 속도도 보여 주되 ``tutorial_speed``(골라야 할 속도)를 붙인다. 제출하면 ``is_allowed``가 거절한다.
+    """
+    allowed = filter_actions(document, role, actions)
+    tutorial = tutorial_of(document)
+    if tutorial is None or role != 'p1' or tutorial.get('status') != 'running':
+        return allowed
+    done = set((tutorial.get('done') or {}).get(role) or [])
+    wanted = {}
+    for index, entry in enumerate(_entries(tutorial, role)):
+        speed = _entry_options(entry).get('speed')
+        if index not in done and speed is not None:
+            wanted[(entry[0], (tutorial.get('instances') or {}).get(entry[1]))] = speed
+    allowed_ids = {action.get('action_id') for action in allowed}
+    ready = {
+        (action.get('type'), (action.get('payload') or {}).get('card_instance_id')) for action in allowed
+    }
+    offered = []
+    narrowed = iter(allowed)
+    for action in actions:
+        key = (action.get('type'), (action.get('payload') or {}).get('card_instance_id'))
+        if action.get('action_id') in allowed_ids:
+            offered.append(next(narrowed))
+        elif key in wanted and key in ready and _action_speed(action) is not None:
+            offered.append({**action, 'tutorial_speed': wanted[key]})
+    return offered
+
+
 def _fail(tutorial, reason):
     tutorial['status'] = 'failed'
     tutorial['reason'] = reason
