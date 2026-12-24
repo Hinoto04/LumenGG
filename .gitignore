@@ -194,3 +194,8 @@ LumenGG/staticfiles/
 /tmp/
 .codex-remote-attachments/01a166e3-a58c-7aa2-b325-84fc1d0a7d9e/3bb09e4b-af0c-4f23-9e42-c4e717a03cfa/1-1000055213.jpg
 /.codex-remote-attachments
+
+# 생성 이미지 원본과 확인용 비교 그림(잘라 넣은 결과만 커밋한다)
+/docs/fx-art/out/
+# 플레이어 대전 기록에서 뽑은 콤보 통계(공개 저장소에 올리지 않는다)
+/docs/characters/player_combos*.md
