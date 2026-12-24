@@ -67928,7 +67928,8 @@ def _review_dfr_at_033_definition(definition, card_snapshot, extra_root):
     expected_guess = {
         'op': 'guess_hand_parity', 'selector': guess_selector,
         'categories': ['odd_attack', 'even_attack', 'defense'],
-        'repeat_always': True, 'max_attempts': 5,
+        # 처음 1번 + 반복 5번(Q-AUTO-038)
+        'repeat_always': True, 'max_attempts': 6,
         'on_correct': [
             *copy.deepcopy(reveal_and_hide),
             {
@@ -68013,11 +68014,11 @@ def _review_dfr_at_033_definition(definition, card_snapshot, extra_root):
         ('wrong-category-damages-controller', 'p2', {
             'speeds': (4,), 'declarations': ('odd_attack',),
         }, 1, [False], 200, 0, 1, 'battle'),
-        ('five-repeats-reveal-five-and-deal-five-times', 'p1', {
-            'speeds': (5, 5, 5, 5, 5),
-            'card_types': ('공격',) * 5,
-            'declarations': ('odd_attack',) * 5, 'repeat_count': 5,
-        }, 5, [True] * 5, 0, 2000, 5, 'battle'),
+        ('five-repeats-reveal-six-and-deal-six-times', 'p1', {
+            'speeds': (5,) * 7,
+            'card_types': ('공격',) * 7,
+            'declarations': ('odd_attack',) * 7, 'repeat_count': 7,
+        }, 6, [True] * 6, 0, 2400, 6, 'battle'),
         ('decline-repeat-stops-after-one', 'p2', {
             'speeds': (5, 5, 5), 'card_types': ('공격',) * 3,
             'declarations': ('odd_attack',), 'repeat_count': 1,

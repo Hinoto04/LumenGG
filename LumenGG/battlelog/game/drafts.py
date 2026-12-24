@@ -20723,7 +20723,8 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                         'min': 1, 'max': 1,
                     },
                     'categories': ['odd_attack', 'even_attack', 'defense'],
-                    'repeat_always': True, 'max_attempts': 5,
+                    # "5번까지 반복할 수 있다": 처음 1번 + 반복 5번(Q-AUTO-038)
+                    'repeat_always': True, 'max_attempts': 6,
                     'on_correct': [
                         *reveal_until_after_use,
                         {'op': 'deal_damage', 'player': {'opponent': True}, 'amount': 400},

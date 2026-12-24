@@ -22277,11 +22277,11 @@ class AutomaticEngineTests(SimpleTestCase):
             item['name']: item for item in by_id['dfr-at-033-n1'].scenarios
         }
         repeated = guesses[
-            'five-repeats-reveal-five-and-deal-five-times'
+            'five-repeats-reveal-six-and-deal-six-times'
         ]
-        self.assertEqual(repeated['guess_count'], 5)
-        self.assertEqual(repeated['opponent_hp_loss'], 2000)
-        self.assertEqual(repeated['face_up_before_after_use'], 5)
+        self.assertEqual(repeated['guess_count'], 6)
+        self.assertEqual(repeated['opponent_hp_loss'], 2400)
+        self.assertEqual(repeated['face_up_before_after_use'], 6)
         hidden = guesses['after-use-hides-revealed-card']
         self.assertEqual(hidden['face_up_before_after_use'], 1)
         self.assertEqual(hidden['face_up_after_use'], 0)
@@ -22298,7 +22298,7 @@ class AutomaticEngineTests(SimpleTestCase):
             guess['availability_selector']['where'], {'face_up': False},
         )
         mutated = copy.deepcopy(definition)
-        mutated['abilities'][1]['effects'][0]['max_attempts'] = 4
+        mutated['abilities'][1]['effects'][0]['max_attempts'] = 5
         self.assertFalse(review_automatic_definition(
             mutated, card_has_text=True, card_snapshot=snapshot,
         ).passed)
