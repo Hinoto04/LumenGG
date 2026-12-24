@@ -239,6 +239,7 @@ li>.frame{margin:14px 14px 0}
 .with-sleeve{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;padding-left:14px}
 .with-sleeve .sleeve{width:58px;margin:12px 0;font-size:7px}
 .mission .sleeve{width:92px}
+.with-sleeve>.panel{grid-column:1/-1;margin-left:-14px}
 li:not(.earned)>:is(.panel,.sleeve,.frame){filter:grayscale(.4) brightness(.62)}
 .state{color:#b8b0a4;font-weight:700}
 .earned .state{color:#e0b45b}
