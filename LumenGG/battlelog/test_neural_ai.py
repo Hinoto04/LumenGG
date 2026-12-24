@@ -34,6 +34,45 @@ def ready_engine():
     return engine
 
 
+def get_engine():
+    """첫 배틀이 끝나 p1이 가져올 카드를 고르는 국면. 리스트에 센 카드와 약한 카드가 있다."""
+    p1 = [attack('p1-fast', 'p1', frame=4), attack('p1-slow', 'p1', frame=9, damage=900), defense('p1-guard', 'p1')]
+    p2 = [attack('p2-fast', 'p2', frame=5), attack('p2-slow', 'p2', frame=8), defense('p2-guard', 'p2')]
+    listed = [attack('p1-strong', 'p1', frame=3, damage=1200), attack('p1-weak', 'p1', frame=15, damage=100)]
+    state = base_state(p1, p2)
+    state['players']['p1']['zones']['list'] = listed
+    engine = AutomaticGameEngine.initialize(
+        state, ruleset(*p1, *p2, *listed), now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='get-test',
+    )
+    idle = {'concede', 'pause_clock', 'resume_clock', 'request_rewind', 'answer_rewind'}
+    for _step in range(20):
+        if engine.state['phase'] == 'get' and engine.engine_state.get('current_actor') == 'p1':
+            return engine
+        role, action = next(
+            (role, action) for role in ('p1', 'p2') for action in engine.legal_actions(role)
+            if action['type'] not in idle and (action['type'] != 'ready_card' or action['payload']['card_instance_id'] in ('p1-fast', 'p2-guard'))
+        )
+        engine.submit_action(role, action['action_id'], {})
+    raise AssertionError('겟 차례가 오지 않았다')
+
+
+def effect_engine(target):
+    """배틀 중, p1이 "사용 시 1000 데미지를 줄 수 있다"를 쓸지 고르는 국면. 데미지를 받는 쪽은 ``target``(opponent, controller)이다."""
+    p1 = [attack('p1-fast', 'p1', frame=4), defense('p1-guard', 'p1')]
+    p2 = [attack('p2-slow', 'p2', frame=8), defense('p2-guard', 'p2')]
+    rules = ruleset(*p1, *p2)
+    rules['cards'][p1[0]['code']]['effect_definition'] = {'schema_version': 1, 'abilities': [{
+        'id': 'optional-damage', 'kind': 'effect', 'mode': 'optional', 'visibility': 'public', 'timing': 'use', 'trigger': {'event': 'use'},
+        'effects': [{'op': 'deal_damage', 'player': {target: True}, 'amount': 1000}],
+    }]}
+    engine = AutomaticGameEngine.initialize(base_state(p1, p2), rules, now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='effect-test')
+    for role, kind, card in (('p1', 'pass_phase', None), ('p2', 'pass_phase', None), ('p1', 'ready_card', 'p1-fast'), ('p2', 'ready_card', 'p2-slow')):
+        action = next(a for a in engine.legal_actions(role) if a['type'] == kind and (card is None or a['payload']['card_instance_id'] == card))
+        engine.submit_action(role, action['action_id'], {})
+    assert (engine.engine_state.get('pending_decision') or {}).get('owner') == 'p1'
+    return engine
+
+
 def observe(engine, role='p1'):
     return annotate_effect_codes(engine.observe(role, include_memory=True), engine.ruleset)
 
@@ -116,8 +155,76 @@ class NeuralDecisionTests(SimpleTestCase):
         self.assertIn('look', decision.details)
         json.dumps(decision.details)      # 판단 기록은 JSON으로 저장된다
 
-    def test_busy_server_skips_the_ready_look_ahead(self):
+    def test_the_ready_is_mixed_so_that_being_read_costs_little(self):
+        # 가위바위보: 상대가 바위를 자주 낸다고 예측해도 보자기만 내면, 그것을 읽은 상대의 가위에 매번 진다.
+        import numpy as np
+
+        from .game.neural.play_ai.ready_lookahead import guarded_mix
+
+        wins = np.array([[0.5, 0.0, 1.0], [1.0, 0.5, 0.0], [0.0, 1.0, 0.5]])      # 내 바위·보·가위 × 상대 바위·보·가위
+        guess = np.array([0.6, 0.2, 0.2])
+        sure, safe = guarded_mix(wins, guess, 0.0), guarded_mix(wins, guess, neural_ai.LOOK_WORST)
+
+        self.assertEqual(list(sure), [0.0, 1.0, 0.0])
+        self.assertEqual(int(safe.argmax()), 1)
+        self.assertGreater((safe @ wins).min(), (sure @ wins).min() + 0.2)      # 읽혀도 크게 덜 진다
+        self.assertGreater(safe @ wins @ guess, 0.5)                             # 예측이 맞으면 반반보다 낫다
+
+    def test_a_get_is_chosen_by_playing_out_the_next_turn(self):
+        engine = get_engine()
+        before = repr((engine.state, engine.engine_state))
+
+        decision = self.look(engine)
+
+        look = decision.details['look']
+        self.assertEqual(decision.action['type'], 'select_get_card')
+        self.assertGreater(look['win']['P1-STRONG'], look['win']['P1-WEAK'])
+        self.assertTrue(set(look['rival']) <= {'P2-FAST', 'P2-SLOW', 'P2-GUARD'})
+        self.assertEqual(repr((engine.state, engine.engine_state)), before)
+
+    def test_passing_up_a_card_is_a_last_resort(self):
+        # 자가대국으로 배운 정책은 가져올 수 있는 턴의 절반 가까이를 넘겼다. 정책이 넘기기를 꽤 좋아해도 카드를 가져와야 한다.
+        def likes_passing(action):
+            return 3.0 if action['type'] == 'pass_phase' else 0.0
+
+        self.assertEqual(self.look(get_engine(), bonus=likes_passing).action['type'], 'select_get_card')
+        self.assertEqual(self.look(get_engine(), bonus=likes_passing, busy=True).action['type'], 'pass_phase')
+
+    def test_the_card_just_taken_is_not_thrown_away(self):
+        # 자가대국으로 배운 정책은 패 한도에 걸리면 수읽기로 골라 온 카드를 절반이나 바로 버렸다.
+        engine = get_engine()
+        engine.state['players']['p1']['character'] = {'hand_limit': 3}
+        action = next(a for a in engine.legal_actions('p1') if a['payload'].get('card_instance_id') == 'p1-strong')
+        engine.submit_action('p1', action['action_id'], {})
+        self.assertEqual(engine.engine_state['pending_decision']['kind'], 'hand_limit_discard')
+        before = repr((engine.state, engine.engine_state))
+
+        decision = self.look(engine)
+
+        keep = decision.details['look']['keep']      # 그 카드를 버렸을 때 다음 턴 손패의 값
+        self.assertEqual(set(keep), {'p1-strong', 'p1-fast', 'p1-slow', 'p1-guard'})
+        self.assertEqual(min(keep, key=keep.get), 'p1-strong')
+        self.assertEqual(len(decision.selections['selected']), 1)
+        self.assertNotEqual(decision.selections['selected'], ['p1-strong'])
+        self.assertEqual(repr((engine.state, engine.engine_state)), before)
+        self.assertNotIn('look', self.look(engine, busy=True).details)
+
+    def test_an_effect_is_used_only_when_the_battle_ends_better_for_it(self):
+        for target, wanted in (('opponent', True), ('controller', False)):
+            engine = effect_engine(target)
+            before = repr((engine.state, engine.engine_state))
+
+            decision = self.look(engine)
+
+            chosen = decision.selections.get('selected') or []
+            self.assertEqual(bool(chosen) and chosen != ['decline'], wanted, target)
+            self.assertEqual(len(decision.details['look']['win']), 2)
+            self.assertEqual(repr((engine.state, engine.engine_state)), before)
+            self.assertNotIn('look', self.look(engine, busy=True).details)
+
+    def test_busy_server_skips_the_look_ahead(self):
         self.assertNotIn('look', self.look(ready_engine(), busy=True).details)
+        self.assertNotIn('look', self.look(get_engine(), busy=True).details)
 
     def test_same_seed_gives_the_same_move(self):
         neural = {'enabled': True, 'model': '', 'search': True}

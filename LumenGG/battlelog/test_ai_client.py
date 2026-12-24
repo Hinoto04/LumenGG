@@ -115,13 +115,13 @@ class AskTests(SimpleTestCase):
         with patch.object(ai_client, 'offer', return_value={'version': 'v1'}):
             self.assertTrue(ai_client.register(self.session, 'tab', 'v1'))
 
-    def ask(self, on_job, seconds=2.0):
+    def ask(self, on_job, seconds=2.0, **kwargs):
         class Layer:
             async def send(self, channel, message):
                 on_job(channel, message)
 
         with patch.object(ai_client, 'get_channel_layer', return_value=Layer()):
-            return ai_client.ask_ready(self.session, {'state': {}}, seconds)
+            return ai_client.ask(self.session, {'state': {}}, seconds, **kwargs)
 
     def test_the_browser_answer_becomes_the_decision(self):
         decision = self.ask(lambda channel, message: ai_client.answer(
@@ -129,6 +129,19 @@ class AskTests(SimpleTestCase):
 
         self.assertEqual(decision.action, {'action_id': 'abc', 'type': 'ready_card'})
         self.assertEqual(decision.details, {'client_ms': 1234})
+
+    def test_a_get_is_asked_the_same_way(self):
+        decision = self.ask(lambda channel, message: ai_client.answer(
+            channel, {'id': message['id'], 'decision': {'action_id': 'abc'}, 'ms': 5}), kind='select_get_card')
+
+        self.assertEqual(decision.action, {'action_id': 'abc', 'type': 'select_get_card'})
+
+    def test_a_discard_brings_the_chosen_cards_along(self):
+        for sent, kept in (({'selected': ['card-1']}, {'selected': ['card-1']}), ({}, {}), (None, {}), ({'selected': 'card-1'}, {}), ({'selected': ['x' * 99] * 20}, {'selected': ['x' * 64] * 8})):
+            decision = self.ask(lambda channel, message: ai_client.answer(
+                channel, {'id': message['id'], 'decision': {'action_id': 'abc', 'selections': sent}, 'ms': 5}), kind='submit_decision')
+
+            self.assertEqual((decision.action['type'], decision.selections), ('submit_decision', kept))
 
     def test_answers_from_another_connection_are_ignored(self):
         decision = self.ask(lambda _channel, message: ai_client.answer(
@@ -238,7 +251,7 @@ class AIClientSessionTests(TestCase):
         action = self.ai_ready_action(session, index=-1)
         picked = ai_client.AIDecision({'action_id': action['action_id'], 'type': 'ready_card'}, {}, 0.0, {'client_ms': 812})
 
-        with patch.object(ai_client, 'ask_ready', return_value=picked) as ask, \
+        with patch.object(ai_client, 'ask', return_value=picked) as ask, \
                 patch('battlelog.ai_compute.choose_ai_decision', side_effect=choose_ai_decision) as server, \
                 patch('battlelog.automatic_services._ready_think_seconds', return_value=0.0):
             session = automatic_services.advance_ai_session(session, think=True)
@@ -250,6 +263,53 @@ class AIClientSessionTests(TestCase):
         self.assertTrue(any(
             str(item.get('command_id')).endswith(':client812') for item in session.document['command_log']
         ))
+
+    def test_the_ai_takes_the_card_the_browser_picked(self):
+        session, asked = self.new_session(), []
+
+        def ask(session, _job, _seconds, kind='ready_card'):
+            """레디는 서버에 맡기고 겟만 마지막 후보를 고른다."""
+            actions = [a for a in automatic_services.automatic_observation(session, 'p2')['legal_actions'] if a['type'] == 'select_get_card']
+            if kind != 'select_get_card' or not actions:
+                return None
+            asked.append(actions[-1]['payload']['card_instance_id'])
+            return ai_client.AIDecision({'action_id': actions[-1]['action_id'], 'type': kind}, {}, 0.0, {'client_ms': 7})
+
+        idle = {'concede', 'pause_clock', 'resume_clock', 'request_rewind', 'answer_rewind'}
+        with patch.object(ai_client, 'ask', side_effect=ask), patch('battlelog.automatic_services._ready_think_seconds', return_value=0.0):
+            for _step in range(40):
+                session = automatic_services.advance_ai_session(session, think=True)
+                if asked or session.document['state']['engine']['status'] != 'running':
+                    break
+                action = next(a for a in automatic_services.automatic_observation(session, 'p1')['legal_actions'] if a['type'] not in idle)
+                needed = [option['id'] for option in action.get('options') or []][:action.get('minimum') or 0]
+                session = automatic_services.perform_automatic_command(session, {
+                    'command_id': f'human-{session.version}', 'expected_version': session.version, 'action_id': action['action_id'],
+                    'selections': {'selected': needed} if needed else {}, 'seat': 'p1', 'seat_token': session.player1_token,
+                })
+
+        self.assertTrue(asked, 'AI의 겟을 브라우저에 맡기지 않았다')
+        self.assertTrue(any(str(item.get('command_id')).endswith(':client7') for item in session.document['command_log']))
+
+    def test_a_get_is_only_asked_when_the_ai_looks_ahead(self):
+        self.assertTrue(ai_client.looks_ahead({'ai_difficulty': {'level': 'hard'}}))
+        old = {'neural': {'enabled': True, 'model': 'gen21', 'search': False}}
+        self.assertFalse(ai_client.looks_ahead({'ai_difficulty': {'level': 'normal'}, 'ai_deck': old}))
+        self.assertFalse(ai_client.looks_ahead({}))
+
+        state = {'phase': 'get', 'engine': {'step': 'get_actions', 'current_actor': 'p2'}}
+        self.assertTrue(automatic_services._awaiting_get(state, 'p2'))
+        self.assertFalse(automatic_services._awaiting_get(state, 'p1'))
+        self.assertFalse(automatic_services._awaiting_get({**state, 'phase': 'ready'}, 'p2'))
+        self.assertFalse(automatic_services._awaiting_get({**state, 'engine': {**state['engine'], 'pending_decision': {'owner': 'p2'}}}, 'p2'))
+
+    def test_a_hand_limit_discard_is_recognised(self):
+        pending = {'kind': 'hand_limit_discard', 'owner': 'p2'}
+        self.assertTrue(automatic_services._awaiting_discard({'engine': {'pending_decision': pending}}, 'p2'))
+        self.assertFalse(automatic_services._awaiting_discard({'engine': {'pending_decision': pending}}, 'p1'))
+        self.assertFalse(automatic_services._awaiting_discard({'engine': {'pending_decision': {**pending, 'kind': 'effect_choice'}}}, 'p2'))
+        self.assertFalse(automatic_services._awaiting_discard({'engine': {'pending_decision': pending, 'clock': {'paused': True}}}, 'p2'))
+        self.assertFalse(automatic_services._awaiting_discard({}, 'p2'))
 
     def test_an_illegal_browser_answer_falls_back_to_the_server(self):
         session = self.at_ai_ready(self.new_session())
@@ -325,7 +385,7 @@ class AIClientSocketTests(TransactionTestCase):
                 if session.id in ai_client._hosts:
                     break
                 await asyncio.sleep(0.02)
-            asking = sync_to_async(ai_client.ask_ready, thread_sensitive=False)(session, {'state': {'turn': 3}}, 5)
+            asking = sync_to_async(ai_client.ask, thread_sensitive=False)(session, {'state': {'turn': 3}}, 5)
             task = asyncio.ensure_future(asking)
             job = await self.receive(tab, 'ai_job')
             self.assertEqual(ai_job.unpack(job['data']), {'state': {'turn': 3}})

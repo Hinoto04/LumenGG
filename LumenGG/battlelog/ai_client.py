@@ -1,11 +1,11 @@
-"""AI의 레디 판단을 사람 플레이어의 브라우저에 맡긴다.
+"""AI의 레디·겟·패 한도 버리기 판단을 사람 플레이어의 브라우저에 맡긴다.
 
-"어려움" AI는 카드를 낼 때마다 엔진으로 여러 배틀을 미리 둬 봐서 판단 하나에 CPU를 1~5초 쓴다. 서버는 이런 계산을
+"어려움" AI는 카드를 내거나 가져올 때마다 엔진으로 여러 배틀을 미리 둬 봐서 판단 하나에 CPU를 1~5초 쓴다. 서버는 이런 계산을
 한 번에 몇 개밖에 못 하므로, 사람이 접속한 브라우저가 같은 파이썬 코드(``game.ai_job``)로 대신 계산한다.
 
 - 브라우저는 고르기만 한다. 합법인지 확인하고 판정하는 것은 지금처럼 서버다.
 - 브라우저가 준비되지 않았거나, 늦거나, 낼 수 없는 답을 보내면 서버가 계산한다(``ai_compute``).
-- 맡기는 것은 레디 판단뿐이다. 나머지 판단은 짧아서 주고받는 시간이 더 든다.
+- 맡기는 것은 다음 턴까지 둬 보고 고르는 세 가지(레디, 겟, 패 한도 버리기)뿐이다. 나머지 판단은 짧아서 주고받는 시간이 더 든다.
 - AI의 패와 덱 순서까지 브라우저로 간다. 그래서 대회 매치에는 쓰지 않는다.
 
 기다리는 스레드(``ai_runner``)와 답을 받는 웹소켓은 같은 프로세스에 있으므로 프로세스 메모리로 주고받는다.
@@ -32,6 +32,8 @@ RUNTIME_URL = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/'
 WAIT_SECONDS = 9.0
 # 이만큼 연달아 답을 못 주면 다시 접속할 때까지 그 브라우저에 맡기지 않는다.
 MAX_STRIKES = 2
+# 브라우저의 답에서 읽을 선택지 수의 상한.
+MAX_SELECTED = 8
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +98,11 @@ def _offer(session):
     }
 
 
+def looks_ahead(document):
+    """이 대전의 AI가 수읽기를 하는지. 하지 않으면 겟·버리기 판단은 0.1초도 안 걸려 맡기지 않는다."""
+    return bool((neural_options((document or {}).get('ai_difficulty'), (document or {}).get('ai_deck')) or {}).get('look'))
+
+
 def register(session, channel, version):
     """브라우저가 계산할 준비를 마쳤다. 서버와 다른 판(배포 직후의 예전 화면)이면 받지 않는다."""
     current = offer(session)
@@ -123,8 +130,11 @@ def answer(channel, content):
     if ask is None or ask.channel != channel:
         return
     decision, spent = content.get('decision'), content.get('ms')
+    decision = decision if isinstance(decision, dict) else {}
+    chosen = (decision.get('selections') if isinstance(decision.get('selections'), dict) else {}).get('selected')
     ask.answer = {
-        'action_id': str((decision if isinstance(decision, dict) else {}).get('action_id') or '')[:64],
+        'action_id': str(decision.get('action_id') or '')[:64],
+        'selected': [str(item)[:64] for item in chosen[:MAX_SELECTED]] if isinstance(chosen, list) else [],
         'ms': max(0, min(99999, int(spent))) if isinstance(spent, (int, float)) and spent == spent else 0,
     }
     ask.answered.set()
@@ -136,17 +146,17 @@ def reject(session_id):
         _hosts.pop(session_id, None)
 
 
-def ask_ready(session, job, seconds):
-    """레디 판단 하나를 브라우저에 맡기고 기다린다. 맡길 곳이 없거나 답을 못 받으면 ``None``(서버가 계산한다)."""
+def ask(session, job, seconds, kind='ready_card'):
+    """판단 하나(``kind``: 고를 행동의 종류)를 브라우저에 맡기고 기다린다. 맡길 곳이 없거나 답을 못 받으면 ``None``(서버가 계산한다)."""
     try:
-        return _ask(session, job, seconds)
+        return _ask(session, job, seconds, kind)
     except Exception:  # noqa: BLE001 - 맡기기에 실패해도 대전은 서버 계산으로 이어 간다
         logger.exception('AI 판단을 브라우저에 맡기지 못했습니다(session=%s)', session.id)
         reject(session.id)
         return None
 
 
-def _ask(session, job, seconds):
+def _ask(session, job, seconds, kind):
     with _guard:
         host = _hosts.get(session.id)
         if host is None or seconds <= 0:
@@ -164,8 +174,8 @@ def _ask(session, job, seconds):
         if action_id:
             host.strikes = 0
             return AIDecision(
-                action={'action_id': action_id, 'type': 'ready_card'}, selections={}, score=0.0,
-                details={'client_ms': ask.answer['ms']},
+                action={'action_id': action_id, 'type': kind}, score=0.0, details={'client_ms': ask.answer['ms']},
+                selections={'selected': ask.answer['selected']} if ask.answer['selected'] else {},
             )
         host.strikes += 1
         if host.strikes >= MAX_STRIKES and _hosts.get(session.id) is host:

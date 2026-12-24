@@ -29,7 +29,7 @@ from battlelog.game.neural.features.state_encoder import STATE_FEAT_SLICE
 from battlelog.game.neural.lumen_bridge.fast_engine import AgentDecision
 from battlelog.game.neural.play_ai.guess_bayes import solve_hand_guess
 from battlelog.game.neural.play_ai.ready_lookahead import (
-    fp_lead, habit_distribution, look_rows, look_scores, ready_values, rival_distribution, rival_pool, seat_distribution,
+    GET_TYPES, HAND_LIMIT, SKIP_FLAGS, discard_values, effect_values, fp_lead, get_values, guard_scores, habit_distribution, look_rows, look_scores, ready_values, rival_distribution, rival_pool, seat_distribution,
 )
 from battlelog.game.neural.play_ai.ready_solver import ReadySolver
 from battlelog.game.neural.play_ai.tactical_search import (
@@ -153,6 +153,7 @@ class NumpyLumenNet:
         self.action_meta_dim = int(cfg['action_meta_dim'])
         self.static_card_feats = bool(cfg.get('static_card_feats'))
         self.full_hand = bool(cfg.get('full_hand'))
+        self.sees_skips = bool(cfg.get('sees_skips'))       # 평가 신경망: 배틀 뒤에 누가 겟을 건너뛰는지도 배웠다
 
         # Precompute Opponent Ready key projections once
         all_card_in = np.concatenate(
@@ -440,6 +441,10 @@ class LightweightLumenAgent:
         look_seconds: float = 3.0,
         look_prior: float = 0.0,
         look_habit: float = 0.0,
+        look_get: float = 0.0,
+        look_worst: float = 0.0,
+        look_hand_seconds: float = 2.5,
+        look_effect: float = 0.0,
     ) -> None:
         self.name = name
         self.model, self.catalog, self.meta = NumpyLumenNet.load(export_dir)
@@ -461,12 +466,20 @@ class LightweightLumenAgent:
         # True면 정책만 쓰는 레디(ready_mode='policy')에서 1순위만 내지 않고 확률대로 뽑는다(사람이 수를 읽지 못하게).
         self.ready_sample = ready_sample
         # 0보다 크면 레디마다 맞붙여 본 기대 승률에 이 세기로 비례해 고른다(play_ai/ready_lookahead).
-        # look_size = (상대 카드 두 장과 모두 붙여 본 뒤 남길 내 카드 수, 붙여 볼 상대 카드 수)
+        # look_size = (먼저 모두 붙여 본 뒤 남길 내 카드 수, 붙여 볼 상대 카드 수[, 내 카드를 모두 붙여 볼 상대 카드 수(기본 2)])
         self.ready_look = float(ready_look)
         self.look_size = look_size
         self.look_seconds = look_seconds
         # 수읽기를 한 레디에서 정책 점수를 믿는 정도(0이면 맞붙여 본 값만)와, 이번 대전에서 본 상대의 버릇을 처음에 믿는 정도.
         self.look_prior, self.look_habit = look_prior, look_habit
+        # 0보다 크면 겟과 패 한도 버리기를 다음 턴 수읽기로 고른다(정책 점수에 승률 차를 이만큼 곱해 더한다). ready_look과 사람 모방 정책이 있어야 한다.
+        self.look_get = look_get
+        # 겟과 버리기 하나에 쓸 시간. 넘길 것 같으면 상대 카드를 두 장까지만 본다(라이브 기록으로 채점하면 세 장과 결과가 거의 같다).
+        self.look_hand_seconds = look_hand_seconds
+        # 0보다 크면 배틀 중의 효과 선택을 배틀 끝까지 둬 보고 고른다(정책 점수에 승률 차를 이만큼 곱해 더한다).
+        self.look_effect = look_effect
+        # 0보다 크면 레디를 세기와 정책 점수로 고르지 않고, 상대가 이만큼은 내 확률을 읽고 받아친다고 보고 고른다(guarded_mix).
+        self.look_worst = look_worst
         self.critic = NumpyLumenNet.load_helper(export_dir, 'critic') if self.ready_look > 0 else None
         self.rival_model = NumpyLumenNet.load_helper(export_dir, 'rival') if self.critic is not None else None
 
@@ -541,11 +554,47 @@ class LightweightLumenAgent:
             k = len(s.card_ids)
             ids[i, :k], zones[i, :k], flags[i, :k], mask[i, :k + 1] = s.card_ids, s.card_zones, s.card_flags, True
             zones[i, k], flags[i, k, 2] = self.critic.num_zones - 1, 1.0       # 상대 종류: 사람(training.ppo3.KINDS)
+            if self.critic.sees_skips:
+                skipped = observations[i].get('get_skipped') or ()
+                flags[i, k, SKIP_FLAGS] = [s in skipped for s in (side, 'p2' if side == 'p1' else 'p1')]
         out = self.critic.forward(
             np.stack([s.global_feats for s in states]).astype(np.float32), np.array([s.me_char_idx for s in states]),
             np.array([s.rival_char_idx for s in states]), ids, zones, flags, mask, compute_opp=False,
         )['value_logit']
         return 1.0 / (1.0 + np.exp(-np.clip(out, -30.0, 30.0)))
+
+    def _human_scores(self, observation: dict[str, Any], seat: str, candidates: list[Any], engine: Any) -> np.ndarray:
+        """사람 모방 정책의 점수."""
+        return LightweightLumenAgent._score_candidates(self, observation, seat, candidates, engine=engine, model=self.rival_model)[0]
+
+    def _rival_odds(
+        self, engine: Any, observation: dict[str, Any], side: str, rivals: list[dict[str, Any]], opp_logits: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """상대가 ``rivals``의 각 카드를 낼 확률: 사람 모방 정책을 상대 자리에 앉혀 예측하고, 이번 대전에서 본 버릇 쪽으로 옮긴다."""
+        q = None
+        if self.rival_model is not None and len(rivals) > 1:
+            q = seat_distribution(engine, side, rivals, self._human_scores)
+        if q is None:        # 자가대국으로 배운 예측은 실제 사람에게 "아무거나"보다 나빴다. 모방 정책이 없을 때만 쓴다
+            q = np.full(len(rivals), 1.0 / len(rivals)) if opp_logits is None else rival_distribution(
+                rivals, opp_logits, lambda code: self.catalog.encode_code(code)[0])
+        history = (observation.get('memory') or {}).get('battle_history') or []
+        return habit_distribution(q, [str(c['code']) for c in rivals], history, fp_lead(observation, side), self.look_habit)
+
+    def _look_hand(self, engine: Any, side: str, candidates: list[Any], logits: np.ndarray, *, discard: bool) -> tuple[np.ndarray, dict[str, Any]] | None:
+        """겟(또는 패 한도 버리기) 후보마다 다음 턴의 값이 가장 나은 후보보다 얼마나 낮은지. 재지 못하면 ``None``."""
+        found = (discard_values if discard else get_values)(
+            engine, side, candidates, logits, lambda ahead, obs, rivals: self._rival_odds(ahead, obs, side, rivals), self._human_scores,
+            lambda items: self._state_values(engine, side, items), weights=self._rule_weights(), seconds=min(self._look_seconds(), self.look_hand_seconds),
+            **({'worst': self.look_worst or 0.5} if discard else {}),
+        )
+        if found is None:
+            return None
+        values, info = found
+        name = (lambda c: str(((c.selections or {}).get('selected') or [''])[0])) if discard else (lambda c: (c.card_codes or ('',))[0])
+        return values - values.max(), {
+            ('keep' if discard else 'win'): {name(c): round(float(v), 3) for c, v in zip(candidates, values) if discard or c.action.get('type') in GET_TYPES},
+            'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2),
+        }
 
     def _look_ready(
         self, engine: Any, observation: dict[str, Any], side: str, candidates: list[Any], logits: np.ndarray, opp_logits: np.ndarray,
@@ -556,21 +605,15 @@ class LightweightLumenAgent:
         rows = look_rows(logits, [c.action.get('type') == 'ready_card' for c in candidates])
         if len(rows) < 2:
             return None
-        # 사람 모방 정책을 상대 자리에 앉혀 예측한다. 자가대국으로 배운 예측(opp_logits)은 실제 사람에게 "아무거나"보다 나빴다.
-        q = None
-        if self.rival_model is not None and len(rivals) > 1:
-            q = seat_distribution(engine, side, rivals, lambda obs, seat, cands, copied: LightweightLumenAgent._score_candidates(
-                self, obs, seat, cands, engine=copied, model=self.rival_model)[0])
-        if q is None:
-            q = rival_distribution(rivals, opp_logits, lambda code: self.catalog.encode_code(code)[0])
-        history = (observation.get('memory') or {}).get('battle_history') or []
-        q = habit_distribution(q, [str(c['code']) for c in rivals], history, fp_lead(observation, side), self.look_habit)
+        q = self._rival_odds(engine, observation, side, rivals, opp_logits)
         ids = [str((candidates[i].action.get('payload') or {}).get('card_instance_id')) for i in rows]
         values, info = ready_values(
             engine, observation, side, ids, rivals, q, lambda items: self._state_values(engine, side, items),
             weights=self._rule_weights(), max_rivals=self.look_size[1], seconds=self._look_seconds(), narrow=self.look_size[0],
+            full=(*self.look_size, 2)[2], cover=0.97 if self.look_worst > 0 else 0.9,
         )
-        scores = look_scores(logits, rows, values, self.ready_look, self.look_prior)
+        scores = guard_scores(len(logits), rows, values, info, self.look_worst) if self.look_worst > 0 else look_scores(
+            logits, rows, values, self.ready_look, self.look_prior)
         if scores is None:
             return None
         codes = [(candidates[i].card_codes or ('',))[0] for i in rows]
@@ -640,6 +683,20 @@ class LightweightLumenAgent:
                          'ready_prob': round(float(pol_probs[best_i]), 3), **({'look': look[1]} if look else {})},
             )
 
+        look = None
+        discard = pend_kind == HAND_LIMIT
+        if self.look_get and (discard or types & GET_TYPES) and self.critic is not None and self.rival_model is not None and self._look_seconds() > 0:
+            look = self._look_hand(engine, side, candidates, np.asarray(pol_logits, np.float64), discard=discard)
+            if look is not None:
+                pol_logits = pol_logits + self.look_get * look[0]
+                pol_probs = _softmax(pol_logits, axis=-1)
+        elif self.look_effect and 'submit_decision' in types and self.critic is not None and self._look_seconds() > 0:
+            found = effect_values(engine, side, candidates, pend_kind, lambda items: self._state_values(engine, side, items), weights=self._rule_weights())
+            if found is not None:
+                pol_logits = pol_logits + self.look_effect * (found[0] - found[0].max())
+                pol_probs = _softmax(pol_logits, axis=-1)
+                look = None, {'win': [round(float(v), 3) for v in found[0]], 'sec': round(found[1]['sec'], 2)}
+
         step_seed = f'{seed}:{step_index}'
 
         # 3. Combo Tree Search
@@ -697,5 +754,5 @@ class LightweightLumenAgent:
             action=candidates[best_i].action,
             selections=candidates[best_i].selections,
             score=float(pol_probs[best_i]),
-            details={'mode': 'light_policy', 'state_value': state_val},
+            details={'mode': 'light_policy', 'state_value': state_val, **({'look': look[1]} if look else {})},
         )

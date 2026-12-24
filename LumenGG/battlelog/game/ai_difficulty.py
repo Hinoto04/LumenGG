@@ -98,7 +98,7 @@ def decision_knobs(difficulty):
     return kwargs, ready
 
 
-# 신경망 정책 + 레디 수읽기(look: 맞붙여 본 기대 승률에 비례해 고르는 세기. 클수록 가장 나은 카드에 몰린다).
+# 신경망 + 레디·겟 수읽기(look이 0보다 크면 켜진다. 고르는 방식은 neural_ai의 LOOK_ 상수. look 값은 LOOK_WORST가 0일 때만 세기로 쓰인다).
 # 수읽기 없는 구성으로 되돌리려면 {'enabled': True, 'model': 'gen21', 'search': False}.
 HARD_NEURAL = {'enabled': True, 'model': 'look2', 'search': False, 'look': 120}
 

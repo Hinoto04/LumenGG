@@ -1249,6 +1249,26 @@ def _awaiting_ready(state, role):
     )
 
 
+def _awaiting_get(state, role):
+    """이 좌석이 지금 겟할 카드를 골라야 하는지."""
+    engine = state.get('engine') or {}
+    return (
+        state.get('phase') == 'get' and engine.get('step') == 'get_actions' and engine.get('current_actor') == role
+        and not engine.get('pending_decision') and not engine.get('rewind_request')
+        and not (engine.get('clock') or {}).get('paused')
+    )
+
+
+def _awaiting_discard(state, role):
+    """이 좌석이 지금 패 한도를 넘겨 버릴 카드를 골라야 하는지."""
+    engine = state.get('engine') or {}
+    pending = engine.get('pending_decision') or {}
+    return (
+        pending.get('kind') == 'hand_limit_discard' and pending.get('owner') == role
+        and not engine.get('rewind_request') and not (engine.get('clock') or {}).get('paused')
+    )
+
+
 def advance_ai_session(session, *, max_commands=100, on_command=None, think=False):
     """Advance every AI seat until the engine needs human input or finishes.
 
@@ -1259,7 +1279,8 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
 
     ``think=True`` (the background runner) holds an AI Ready until it has
     "thought" for ``LUMEN_AI_READY_DELAY`` since it first saw that Ready, and
-    may let the human player's browser compute it (``ai_client``).
+    may let the human player's browser compute a Ready, a Get or a hand-limit
+    discard (``ai_client``).
     """
     stale_retries = 0
     ready_seen = {}
@@ -1302,9 +1323,11 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                         ready_seen.setdefault(ready_key, time.monotonic())      # 계산하는 시간도 생각하는 시간에 든다.
                         decision = ready_picks.get(ready_key)
                         if decision is None and think:
-                            decision = ai_client.ask_ready(
-                                session, job, ai_ready_wait(state, role, ai_client.WAIT_SECONDS),
-                            )
+                            decision = ai_client.ask(session, job, ai_ready_wait(state, role, ai_client.WAIT_SECONDS))
+                    elif think and ai_client.looks_ahead(session.document):
+                        kind = 'select_get_card' if _awaiting_get(state, role) else 'submit_decision' if _awaiting_discard(state, role) else ''
+                        if kind:
+                            decision = ai_client.ask(session, job, ai_ready_wait(state, role, ai_client.WAIT_SECONDS), kind)
                     if decision is None:
                         # 무거운 계산(엔진 평가)은 작업 프로세스에서 한다(ai_compute).
                         decision = choose_ai_decision(job)
