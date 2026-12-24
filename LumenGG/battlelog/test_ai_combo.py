@@ -142,6 +142,31 @@ class PlannerTests(SimpleTestCase):
         self.assertEqual(engine.state['players']['p2']['hp'], before)
         self.assertIn((plan.leave or {}).get('type'), (None, 'end_combo'))
 
+    def test_a_narrow_look_widens_when_the_rival_is_nearly_down(self):
+        # 라이브 #2945: 좁은 탐색이 600 데미지에서 멈춰, 1,700으로 끝나는 콤보를 못 보고 "86% 이긴다"고 여겼다.
+        # 여기서는 데미지가 큰 캐치(big)를 먼저 보지만, 끝내려면 콤보를 여는 약한 캐치(opener)부터 쳐야 한다.
+        def position(hp):
+            engine = catch_engine(
+                attack('big', 'p1', frame=8, damage=600, hit='2'), attack('opener', 'p1', frame=7, damage=300, hit='콤보'),
+                attack('next', 'p1', frame=8, damage=500), attack('last', 'p1', frame=9, damage=500),
+            )
+            engine.state['players']['p2']['hp'] = hp
+            return engine, engine.observe('p1', include_memory=True)
+
+        narrow = {'routes': {}, 'max_nodes': 6, 'passes': ((1, 1),)}
+        with patch.object(ai_combo.ComboPlanner, '_priority', lambda _self, node, move: float((node.engine._find_card(
+                (move[1].get('payload') or {}).get('card_instance_id')) or {}).get('damage') or 0)):
+            engine, observation = position(1000)
+            blind = ai_combo.plan_combo(engine, observation, 'p1', **narrow)
+            sharp = ai_combo.plan_combo(engine, observation, 'p1', near=ai_combo.NEAR_FINISH, **narrow)
+            far, seen = position(5000)
+            distant = ai_combo.plan_combo(far, seen, 'p1', near=ai_combo.NEAR_FINISH, **narrow)
+
+        self.assertIsNone(blind.end.engine_state.get('winner'))
+        self.assertEqual(sharp.end.engine_state.get('winner'), 'p1')
+        self.assertEqual(distant.damage, blind.damage)                    # 멀쩡한 상대에게는 넓히지 않는다
+        self.assertLess(distant.nodes, sharp.nodes)
+
     def test_a_judge_chooses_among_endings_the_formula_finds_alike(self):
         # 식은 데미지를 끝까지 늘리지만(6 → 7 → 8속도), 남길 카드가 더 귀하다고 판정하면 거기서 끝낸다.
         engine, seen = combo_engine(), []

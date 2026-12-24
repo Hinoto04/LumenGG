@@ -243,11 +243,13 @@ def guard_scores(
 def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_NODES, memo: dict[Any, Any] | None = None) -> Any:
     """이번 배틀이 끝날 때(겟 직전)까지 둔 엔진. 콤보·캐치는 좁게 훑는 콤보 계획기, 나머지 선택은 규칙 AI.
 
+    맞는 쪽이 얼마 남지 않게 되면(``NEAR_FINISH``) 끝내는 콤보가 있는지 넓게 이어 찾는다. 이것을 놓치면 지는 칸을 이기는 칸으로 본다.
+
     계획기는 고른 길을 이미 끝까지 둬 봤으므로 그 국면에서 이어 간다. 한 장 낼 때마다 다시 계획하면 콤보가 긴 국면에서 몇 배 느리다.
     ``memo``는 같은 레디에서 갈라진 배틀끼리 찾은 콤보를 나눠 쓰는 곳이다(``plan_combo``).
     """
     from battlelog.game.ai import choose_action
-    from battlelog.game.ai_combo import plan_combo
+    from battlelog.game.ai_combo import NEAR_FINISH, plan_combo
 
     turn = engine.state.get('turn')
     for step in range(STEP_LIMIT):
@@ -266,7 +268,7 @@ def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_
                 picks.append((0.0, side, actions[0], {}))
                 continue
             plan = plan_combo(engine, {'legal_actions': every, 'state': engine.state}, side, memo=memo,
-                              max_nodes=plan_nodes, passes=PLAN_PASSES, seconds=PLAN_SECONDS)
+                              max_nodes=plan_nodes, passes=PLAN_PASSES, seconds=PLAN_SECONDS, near=NEAR_FINISH)
             if plan is not None:
                 break
             engine.chosen = every           # 관측을 만들 때 방금 구한 행동 목록을 다시 구하지 않게

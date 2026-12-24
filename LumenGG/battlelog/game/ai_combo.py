@@ -53,6 +53,9 @@ ROUTE_BONUS = 600.0
 # 끝을 따로 판정할 때(``judge``) 견줄 길: 위 식으로 가장 좋은 길보다 이만큼 안쪽인 서로 다른 끝, 많아야 이만큼.
 JUDGE_MARGIN = 600.0
 JUDGE_ENDS = 8
+# 좁게 훑는 수읽기가 상대 체력을 이만큼까지 깎았으면 끝내는 콤보가 있는지 이어서 넓게 찾는다(``near``). 라이브에서 사람이 AI를 끝낸 배틀 10번 중
+# 2번을 좁은 탐색이 못 봤고, 둘 다 94% 이긴다고 본 채 진 마지막 턴이었다(2026-12-24, #2916, #2945). 넓은 탐색은 10번을 모두 찾았다.
+NEAR_FINISH = 1500.0
 # 상대 체력이 이보다 적으면 끝내는 콤보가 있을 수 있어, 다른 국면에서 찾은 길을 체력까지 같을 때만 다시 쓴다.
 FINISH_HP = 2500.0
 
@@ -218,12 +221,13 @@ class _Node:
 
 class ComboPlanner:
     def __init__(self, engine, role, *, routes=None, max_nodes=MAX_NODES, seconds=MAX_SECONDS, passes=PASSES,
-                 card_value=CARD_VALUE):
+                 card_value=CARD_VALUE, near=0.0):
         self.source, self.role, self.rival = engine, role, _rival(role)
         character = (_player(engine, role).get('character') or {}).get('id')
         books = load_routes() if routes is None else routes
         self.combos = books.get(int(character or 0)) or []
         self.max_nodes, self.passes, self.card_value = max_nodes, passes, card_value
+        self.near, self.seconds = near, seconds
         self.deadline = time.monotonic() + seconds
         self.nodes = 0
         self.finishing = False  # 첫 훑기: 시간이 다 돼도 한 길은 끝까지 잇는다
@@ -367,9 +371,21 @@ class ComboPlanner:
             best = self._sweep(start, beam, width, best)
             if self._spent():
                 break
+        self.finishing = False
         if best is None:
             return None
+        if self.near and 0 < _hp(best[1].engine, self.rival) <= self.near:
+            best = self._look_for_a_finish(start, best)
         return self._judged(judge) or self._result(*best)
+
+    def _look_for_a_finish(self, start, best):
+        """상대가 얼마 남지 않았다. 끝내는 콤보가 있는지 넓게 이어 찾고, 찾으면 바로 멈춘다. 이미 둬 본 수는 다시 두지 않는다."""
+        self.max_nodes, self.deadline = MAX_NODES, time.monotonic() + self.seconds
+        for beam, width in PASSES[1:]:
+            best = self._sweep(start, beam, width, best)
+            if best[1].engine.engine_state.get('winner') == self.role or self._spent():
+                break
+        return best
 
     def _judged(self, judge):
         ends = sorted((self.ends or {}).values(), key=lambda item: -item[0])
