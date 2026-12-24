@@ -37,7 +37,8 @@ SKIP_GET_PENALTY = 200.0
 COUNTER_VALUE = 50.0
 # 효과 선택은 덱 설정의 규칙이 더 멀리 본다. 데미지가 이만큼 더 나올 때만 계획기가 바꾼다.
 DECISION_MARGIN = 100.0
-EMPTY_HAND_PENALTY = 3000.0
+# 손패 0장에 겟까지 건너뛰면 다음 턴부터 레디할 카드가 없어 무응답 세 번으로 실격한다. 상대를 끝내는 콤보가 아니면 진 것과 같다.
+EMPTY_HAND_PENALTY = 9000.0
 # 탐색 폭·상한. 노드 하나가 엔진 명령 하나다.
 # (너비, 국면마다 볼 행동 수): 먼저 가장 그럴듯한 길을 끝까지 따라가 답을 하나 확보하고, 시간이 남으면 넓힌다.
 PASSES = ((1, 3), (3, 6), (12, None))
@@ -58,6 +59,8 @@ class ComboPlan:
     route: tuple        # 이어 갈 (카드 코드, 속도)
     route_name: str     # 따라간 루트 책의 콤보 이름(없으면 '')
     nodes: int
+    end: object = None       # 계획대로 끝까지 둔 엔진 사본. 레디 수읽기가 다시 계획하지 않고 여기서 이어 간다
+    leave: dict | None = None    # 더 이을 수 있는데 거기서 그만두는 계획이면 그 행동(end_combo)
 
 
 @lru_cache(maxsize=2)
@@ -214,9 +217,18 @@ class ComboPlanner:
         winner = engine.engine_state.get('winner')
         if winner:
             return value + (WIN_VALUE if winner == self.role else -WIN_VALUE)
-        if (engine.engine_state.get('skip_get') or {}).get(self.role):
-            value -= SKIP_GET_PENALTY + (0 if _hand(engine, self.role) else EMPTY_HAND_PENALTY)
+        for side, sign in ((self.role, -1), (self.rival, 1)):
+            if self._get_skipped(engine, side):
+                value += sign * (SKIP_GET_PENALTY + (0 if _hand(engine, side) else EMPTY_HAND_PENALTY))
         return value
+
+    @staticmethod
+    def _get_skipped(engine, side):
+        """``side``가 이번 턴 겟을 건너뛰는지. 겟 단계에 들어서면 엔진은 표시를 ``skip_get``에서 ``get_skipped_players``로 옮긴다."""
+        state = engine.engine_state
+        if (state.get('skip_get') or {}).get(side):
+            return True
+        return engine.state.get('phase') == 'get' and side in (state.get('get_skipped_players') or [])
 
     # --- 탐색 -------------------------------------------------------------
 
@@ -299,7 +311,8 @@ class ComboPlanner:
             action=action, selections={} if selection is None else {'selected': selection}, value=value,
             damage=self.start[self.rival] - _hp(node.engine, self.rival),
             route=tuple((card.get('code'), speed) for card, speed in node.played),
-            route_name=name if depth > 1 else '', nodes=self.nodes,
+            route_name=name if depth > 1 else '', nodes=self.nodes, end=node.engine,
+            leave=next((move[1] for move in node.moves or () if move[1]['type'] == 'end_combo'), None),
         )
 
     def _sweep(self, start, beam, width, best):
@@ -319,15 +332,20 @@ class ComboPlanner:
                         # 여기서 끝낸 값: 콤보 종료 처리는 생략하고 지금 국면으로 어림한다.
                         best = self._better(best, node)
                         continue
-                    if width is not None and looked >= width and move[1]['type'] not in ('end_combo', 'decline_catch'):
+                    leave = move[1]['type'] == 'decline_catch'
+                    if width is not None and looked >= width and move[1]['type'] != 'end_combo' and not leave:
                         continue
-                    looked += 1
+                    looked += not leave
                     if index not in node.children:
                         if self._spent():
                             continue
                         node.children[index] = self._step(node, move)
                     child = node.children[index]
                     if child is None:
+                        continue
+                    if leave:
+                        # 캐치를 그만두면 거기서 끝이다. 다음 단계의 자리를 주면, 너비가 1일 때 피해가 아직 반영되지 않은 캐치를 밀어낸다.
+                        best = self._better(best, child)
                         continue
                     key = self._key(child, move)
                     if key not in seen:

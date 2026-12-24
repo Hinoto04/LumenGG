@@ -14,7 +14,7 @@ from .game.ai_player import decide_action
 from .game.ai_profile import normalize_profile
 from .game.combo_book import source_digest
 from .game.engine import AutomaticGameEngine
-from .test_automatic_engine import attack, base_state, ruleset
+from .test_automatic_engine import EMPTY_DEFINITION, attack, base_state, ruleset
 
 COMBO_DIR = Path(__file__).resolve().parents[2] / 'docs' / 'characters' / 'combos'
 
@@ -36,6 +36,18 @@ def combo_engine():
     submit(engine, 'p1', 'ready_card', 'starter')
     submit(engine, 'p2', 'ready_card', 'slow')
     assert engine.engine_state.get('step') == 'combo', engine.engine_state.get('step')
+    return engine
+
+
+def catch_engine(*cards):
+    """p1이 가드에 성공해 FP 8을 앞선 채 캐치 차례를 맞은 국면."""
+    engine = AutomaticGameEngine.initialize(
+        base_state(list(cards), [], p2_fp=-8), ruleset(*cards), now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='catch-test',
+    )
+    engine.state['phase'] = 'battle'
+    engine.engine_state['battle'] = {'p1': {}, 'p2': {}}
+    engine._open_catch_or_cleanup()
+    assert engine.engine_state.get('step') == 'catch', engine.engine_state.get('step')
     return engine
 
 
@@ -117,6 +129,71 @@ class PlannerTests(SimpleTestCase):
 
         self.assertEqual(plan.route_name, '책')
         self.assertEqual([code for code, _speed in plan.route], [starter, codes['ten'], codes['eleven']])
+
+    def test_a_plan_carries_the_position_it_ends_in(self):
+        # 레디 수읽기는 한 장 낼 때마다 다시 계획하지 않고 이 국면에서 이어 간다.
+        engine = combo_engine()
+        before = engine.state['players']['p2']['hp']
+
+        plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1')
+
+        self.assertEqual(plan.end.state['players']['p2']['hp'], before - plan.damage)
+        self.assertEqual(engine.state['players']['p2']['hp'], before)
+        self.assertIn((plan.leave or {}).get('type'), (None, 'end_combo'))
+
+    def test_leaving_a_catch_does_not_crowd_out_one_that_pays_later(self):
+        # 첫 타만 보면 FP 8을 지키는 쪽(536)이 콤보를 여는 캐치(440)보다 높다. 레디 수읽기처럼 한 길만 훑어도 콤보까지 보고 골라야 한다.
+        engine = catch_engine(
+            attack('opener', 'p1', frame=8, damage=500, hit='콤보'), attack('plain', 'p1', frame=5, damage=300, hit='2'),
+            attack('next', 'p1', frame=9, damage=600), attack('last', 'p1', frame=10, damage=400),
+        )
+
+        plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, max_nodes=14, passes=((1, 2),))
+
+        self.assertEqual(plan.action['type'], 'play_catch_card')
+        self.assertGreater(plan.damage, 500)
+
+    def test_a_catch_worth_less_than_the_frames_is_left(self):
+        engine = catch_engine(attack('plain', 'p1', frame=5, damage=300, hit='2'))
+
+        for passes in (((1, 2),), ai_combo.PASSES):
+            plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, passes=passes)
+            self.assertEqual(plan.action['type'], 'decline_catch')
+
+    def test_a_combo_that_leaves_no_cards_and_no_get_is_not_played(self):
+        # 「키스 슈타이너」: 쓰면 이번 겟을 건너뛴다. 마지막 손패까지 쓰면 다음 턴부터 무응답이 쌓여 실격하므로 피해가 커도 콤보를 끝낸다.
+        self.assertEqual(play_combo(self.skip_engine(None), routes={}), ['six', 'seven'])
+        self.assertEqual(play_combo(self.skip_engine('controller'), routes={}), [])
+
+    def test_making_the_rival_skip_a_get_is_worth_as_much_as_losing_one(self):
+        plans = {}
+        for who in (None, 'opponent'):
+            position = self.skip_engine(who)
+            plans[who] = ai_combo.plan_combo(position, position.observe('p1', include_memory=True), 'p1', routes={})
+
+        self.assertEqual(plans['opponent'].damage, plans[None].damage)
+        self.assertEqual(plans['opponent'].value - plans[None].value, ai_combo.SKIP_GET_PENALTY)
+
+    @staticmethod
+    def skip_engine(who):
+        """p1의 콤보 차례. 남은 패는 두 장이고, 7속도는 ``who``(controller, opponent)가 이번 겟을 건너뛰게 한다."""
+        p1 = [
+            attack('starter', 'p1', frame=4, damage=500, hit='콤보', counter='콤보'),
+            attack('six', 'p1', frame=6, damage=900), attack('seven', 'p1', frame=7, damage=900),
+        ]
+        p2 = [attack('slow', 'p2', frame=9), attack('spare', 'p2', frame=10)]
+        rules = ruleset(*p1, *p2)
+        if who:
+            rules['cards'][p1[2]['code']]['effect_definition'] = {**EMPTY_DEFINITION, 'abilities': [{
+                'id': 'seven-n1', 'kind': 'effect', 'mode': 'mandatory', 'timing': 'combo', 'trigger': {'event': 'combo'},
+                'effects': [{'op': 'skip_get', 'player': {who: True}}],
+            }]}
+        engine = AutomaticGameEngine.initialize(base_state(p1, p2), rules, now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='skip-test')
+        for role in ('p1', 'p2'):
+            submit(engine, role, 'pass_phase')
+        submit(engine, 'p1', 'ready_card', 'starter')
+        submit(engine, 'p2', 'ready_card', 'slow')
+        return engine
 
     def test_other_turns_are_left_to_the_usual_ai(self):
         engine = combo_engine()
