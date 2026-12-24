@@ -1960,6 +1960,83 @@ class CatchComboJudgmentOrderTests(SimpleTestCase):
         ], engine
 
 
+MY_SOUL_TEXT = (
+    '패에서 [[state:guardian]], [[state:assassin]], [[state:paladin]] 효과가 있는 기술 2장을 버리지 않으면 사용할 수 없다.\n'
+    ' ①사용 시, 이번 턴 자신의 겟 페이즈를 스킵한다.\n'
+    ' ②[[state:saintess]]: 방어 시, 자신의 루멘 존에 [[card:LMI-AT-001]]이 있을 경우 리스트에서 '
+    '[[state:saintess]]효과가 있는 <10속도 이하>기술로 캐치할 수 있다.\n'
+    ' 그 경우, 이하의 효과를 적용한다.\n'
+    ' -캐치한 기술의 데미지+200, 사용한 기술을 패로 가져온다.'
+)
+TRINITY_TEXT = (
+    '<[[character:lita]]> 기술의 효과로 이 기술을 버릴 때, [[state:guardian]], [[state:assassin]], '
+    '[[state:paladin]] 효과가 있는 것으로 취급한다.\n'
+    '①[[state:saintess]]: 캐치 시, <5속도>로 사용할 수 있다.\n'
+    '그 경우, 리스트에서 기술 1장을 획득할 수 있다.'
+)
+
+
+class TrinityUsageConditionTests(SimpleTestCase):
+    """트리니티는 리타 기술의 "효과로" 버릴 때만 다른 상태로 취급한다.
+
+    나의 영혼은 성녀를 위해의 버리기는 번호 없는 사용 조건(Q&A 222·526)이므로 해당하지 않는다.
+    """
+
+    def build(self, *, guardians, numbered=False):
+        from .game.drafts import build_effect_draft
+        soul = defense('soul', 'p1')
+        soul['code'] = 'LMI-AT-010'
+        trinity = attack('trinity', 'p1', code='RFS-AT-041', frame=9)
+        others = [attack(f'guardian{n}', 'p1', code=f'GUARDIAN{n}') for n in range(guardians)]
+        for card in others:
+            card['text'] = '①[[state:guardian]]: 이 기술 데미지+100'
+        trinity['text'] = TRINITY_TEXT
+        for card in (soul, trinity, *others):
+            card['character_key'] = 'lita'
+        foe = attack('foe', 'p2')
+        definition = build_effect_draft('LMI-AT-010', MY_SOUL_TEXT)
+        if numbered:
+            definition['play_costs'][0]['numbered_effect'] = True
+        engine = _combo_engine(
+            {'hand': [soul, trinity, *others]}, [foe], [soul, trinity, *others],
+            definitions={
+                'LMI-AT-010': definition,
+                'RFS-AT-041': build_effect_draft('RFS-AT-041', TRINITY_TEXT),
+            },
+        )
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        return engine
+
+    def readiable(self, engine):
+        return [
+            a['payload'].get('card_instance_id') for a in engine.legal_actions('p1')
+            if a['type'] == 'ready_card'
+        ]
+
+    def test_trinity_is_not_offered_for_the_usage_condition(self):
+        engine = self.build(guardians=2)
+        _act(engine, 'p1', 'ready_card', 'soul')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        decision = engine.engine_state['pending_decision']
+        self.assertEqual(decision['kind'], 'play_cost')
+        self.assertEqual(
+            sorted(option['id'] for option in decision['options']), ['guardian0', 'guardian1'],
+        )
+
+    def test_trinity_does_not_make_the_usage_condition_payable(self):
+        engine = self.build(guardians=1)
+        soul = engine._find_card('soul')
+        self.assertFalse(engine._play_costs_affordable(soul, 'p1', 'ready'))
+        self.assertTrue(
+            self.build(guardians=2)._play_costs_affordable(soul, 'p1', 'ready'),
+        )
+
+    def test_numbered_cost_is_still_a_discard_by_effect(self):
+        engine = self.build(guardians=1, numbered=True)
+        self.assertTrue(engine._play_costs_affordable(engine._find_card('soul'), 'p1', 'ready'))
+
+
 class StateEffectTechniqueFilterTests(SimpleTestCase):
     """「X」 효과가 있는 기술은 효과 번호 바로 뒤에 상태 조건이 붙은 기술(①[[state:x]]:)이다."""
 

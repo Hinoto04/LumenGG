@@ -9643,6 +9643,7 @@ class AutomaticGameEngine:
     def discard_card(
         self, instance_id, *, effect_controller=None, effect_source=None,
         block_hand_until=None, defer_triggers=False, trigger_queue=None,
+        usage_condition=False,
     ):
         location_side, from_zone, _index, card = self._find_location(instance_id)
         if not card:
@@ -9662,6 +9663,7 @@ class AutomaticGameEngine:
                 'controller': effect_controller,
                 'source_card_instance_id': effect_source,
                 'source_card': effect_source_card,
+                'usage_condition': usage_condition,
             },
         )
         self.emit('card_discarded', owner, {
@@ -11147,7 +11149,8 @@ class AutomaticGameEngine:
                 effective[field] = ' · '.join(values)
             else:
                 effective[field] = value
-        if operation != 'discard':
+        if operation != 'discard' or (context or {}).get('usage_condition'):
+            # 카드 효과가 아닌 사용 조건으로 버리면 "효과로 버릴 때"의 취급은 붙지 않는다.
             return effective
         definition = self._definition_for_card(effective)
         alias = definition.get('discard_state_alias') or {}
@@ -11873,11 +11876,14 @@ class AutomaticGameEngine:
             return False
         return not self._rule_blocked('ready', owner, card)
 
-    def _play_cost_context(self, card, owner, use_context):
+    def _play_cost_context(self, card, owner, use_context, cost=None):
         return {
             'controller': owner, 'opponent': opponent(owner),
             'source_card': card, 'source_card_instance_id': card.get('instance_id'),
             'use_context': use_context,
+            # 번호 없는 "~하지 않으면 사용할 수 없다"는 효과가 아니라 사용 조건이다(Q&A 222·526).
+            # 나의 영혼은 성녀를 위해로 트리니티를 버려도 "리타 기술의 효과로" 버린 것이 아니다.
+            'usage_condition': not (cost or {}).get('numbered_effect'),
         }
 
     def _combo_origin_zone(self, combo, card, zone):
@@ -11988,6 +11994,7 @@ class AutomaticGameEngine:
             return self.discard_card(
                 instance_id, effect_controller=owner,
                 effect_source=source_id,
+                usage_condition=bool((context or {}).get('usage_condition')),
             ) is not None
         if operation == 'delete_token':
             existed = self._find_card(instance_id) is not None
@@ -12006,7 +12013,6 @@ class AutomaticGameEngine:
         return False
 
     def _play_costs_affordable(self, card, owner, use_context, *, original_speed=False):
-        context = self._play_cost_context(card, owner, use_context)
         for cost in self._applicable_play_costs(
             card, use_context, original_speed=original_speed,
         ):
@@ -12015,6 +12021,7 @@ class AutomaticGameEngine:
                 continue
             selector = self._play_cost_selector(cost)
             minimum = _number(selector.get('min'), 1)
+            context = self._play_cost_context(card, owner, use_context, cost)
             if len(self.selector_options(selector, context)) < minimum:
                 return False
         return True
@@ -12056,7 +12063,7 @@ class AutomaticGameEngine:
             return False
         cost = costs[0]
         selector = self._play_cost_selector(cost)
-        context = self._play_cost_context(card, owner, use_context)
+        context = self._play_cost_context(card, owner, use_context, cost)
         options = self.selector_options(selector, context)
         minimum = _number(selector.get('min'), 1)
         maximum = _number(selector.get('max'), minimum)
@@ -12103,7 +12110,7 @@ class AutomaticGameEngine:
             card = (
                 (self.engine_state.get('battle') or {}).get(side) or {}
             ).get('card') or {}
-            context = self._play_cost_context(card, side, 'ready')
+            context = self._play_cost_context(card, side, 'ready', cost)
             selector = self._play_cost_selector(cost)
             options = self.selector_options(selector, context)
             minimum = _number(resolve_value(
