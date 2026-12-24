@@ -292,17 +292,27 @@ class CharacterChallengeTests(AchievementTestCase):
     def test_best_game_counts_and_collections_add_up(self):
         self.game(won=False, feats={'over_max': 9, 'calling_cards': ['a', 'b', 'c']})
         self.game(won=False, feats={'over_max': 7, 'calling_cards': ['c', 'd', 'e']})
-        self.assertEqual([self.row(key)['value'] for key in ('over_max', 'calling_cards', 'furnace')], [9, 5, 0])
+        stats = PlayerStats(self.user)
+        self.assertEqual([stats.count(ACHIEVEMENTS[key]) for key in ('over_max', 'calling_cards', 'furnace')], [9, 5, 0])
         self.assertFalse({'over_max', 'calling_cards'} & set(evaluate(self.user)))
         self.game(won=False, feats={'over_max': 10, 'calling_cards': ['f']})
         self.assertTrue({'over_max', 'calling_cards'} <= set(evaluate(self.user)))
         self.assertIn('over_max', unlocked_cosmetics(self.user)['title'])
-        self.assertEqual(featured_row(self.user, 'over_max', 'ko', viewer=self.other)['description'], '니아로 루멘 존에 니아 기술을 10장 이상 모으기')
+        self.assertEqual(featured_row(self.user, 'over_max', 'ko', viewer=self.user)['description'], '니아로 루멘 존에 니아 기술을 10장 이상 모으기')
 
-    def test_they_have_a_group_of_their_own(self):
+    def test_they_stay_hidden_until_earned(self):
+        self.assertEqual(sum(item.feat for item in ACHIEVEMENTS.values()), 19)
+        self.assertTrue(all(item.hidden for item in ACHIEVEMENTS.values() if item.feat))
+        self.game(won=False, feats={'over_max': 9})
+        self.assertIsNone(self.row('over_max'))
+        self.game(won=False, feats={'over_max': 10})
+        evaluate(self.user)
         groups = {group['key']: group for group in achievement_groups(self.user, 'ko', progress=True, viewer=self.user)}
-        self.assertEqual(len(groups['feat']['rows']), 19)
-        self.assertFalse(any(row['key'] == 'over_max' for row in groups['general']['rows']))
+        self.assertEqual([row['key'] for row in groups['hidden']['rows']], ['over_max'])
+        # 이루지 못한 사람에게는 이름만 보이고 조건은 가린다.
+        seen = self.row('over_max', viewer=self.other, progress=False)
+        self.assertEqual((seen['name'], seen['description']), ('오버 맥스', '조건은 비밀입니다.'))
+        self.assertEqual(featured_row(self.user, 'over_max', 'ko', viewer=self.other)['description'], '조건은 비밀입니다.')
 
     def test_names_and_conditions_are_translated(self):
         for item in ACHIEVEMENTS.values():

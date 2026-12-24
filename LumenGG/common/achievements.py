@@ -4,7 +4,7 @@
 - 달성 기록(``UserAchievement.key``)과 보상은 **단계**의 key로 잇는다. 단계가 하나면 업적의 key와 같다.
 - 일반 업적은 ``ACHIEVEMENTS``에 적는다. 캐릭터마다 저절로 생기는 업적도 둘 있다.
   숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승 → 단색 슬리브), 달인 ``mission-<캐릭터 id>``(플레이어 상대 50승 → 일러스트 슬리브)
-- 캐릭터 도전(``_feat``)은 캐릭터마다 하나씩 있는 업적이다. 게임마다 남는 기록은 ``battlelog.play_feats``가 센다.
+- 캐릭터 도전(``_feat``)은 캐릭터마다 하나씩 있는 히든 업적이다. 게임마다 남는 기록은 ``battlelog.play_feats``가 센다.
 - ``hidden`` 업적은 이룬 사람에게만 보인다. 다른 사람의 프로필에서는 이름만 보이고 조건은 가린다.
 
 정의는 코드에, 달성 기록은 DB에 둔다. 한 번 이룬 것은 나중에 덱을 지우거나 해도 거두지 않는다.
@@ -73,7 +73,7 @@ def _staged(key, name, description, stat, *stages, **options):
 
 def _feat(key, name, description, goal=1):
     """캐릭터 도전. 칭호는 업적의 이름과 같다. key와 캐릭터는 ``battlelog.play_feats.FEATS``와 맞춘다."""
-    return _single(key, name, description, '', goal, name, feat=True)
+    return _single(key, name, description, '', goal, name, hidden=True, feat=True)
 
 
 ACHIEVEMENTS = {item.key: item for item in (
@@ -148,7 +148,6 @@ SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
 # 업적 화면의 묶음 (종류, 제목, 설명). 웹과 앱이 함께 쓴다.
 GROUPS = (
     ('general', '업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
-    ('feat', '캐릭터 도전', '캐릭터마다 하나씩 있는 업적입니다. 그 캐릭터로 시뮬레이터 대전을 끝까지 마치면 셉니다. AI 대전도 되고, 이기라는 조건이 없으면 져도 됩니다.'),
     ('hidden', '히든 업적', '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
@@ -456,8 +455,7 @@ def _spec(item, language):
             'key': tier.key, 'goal': tier.goal, 'rewards': rewards,
             'description': ui_text(item.description, language).format(count=tier.goal),
         })
-    group = 'hidden' if item.hidden else 'feat' if item.feat else 'general'
-    return {'key': item.key, 'group': group, 'name': ui_text(item.name, language), 'stages': stages}
+    return {'key': item.key, 'group': 'hidden' if item.hidden else 'general', 'name': ui_text(item.name, language), 'stages': stages}
 
 
 def _character_spec(kind, character, language):
