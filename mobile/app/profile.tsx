@@ -22,6 +22,7 @@ import {
   joinedSummary,
   profilePath,
   sameSelection,
+  savedSelection,
   type AchievementGroup,
   type ProfileData,
   type ProfileSelection,
@@ -143,12 +144,13 @@ function Customize({
 }) {
   const { user, language, online, catalog, t } = useApp();
   const web = useRef<WebView>(null);
-  const [selection, setSelection] = useState<ProfileSelection>(data.selected);
+  const saved = useMemo(() => savedSelection(data), [data]);
+  const [selection, setSelection] = useState<ProfileSelection>(saved);
   const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   // 문서는 처음 받은 값으로 한 번만 만든다. 고른 것은 문서 안에서 바뀌므로 저장해도 다시 그리지 않는다(스크롤이 유지된다).
-  const [html] = useState(() => pickerHtml(data, t));
+  const [html] = useState(() => pickerHtml(data));
   const characters = useMemo(
     () => playableCharacters(catalog?.characters ?? []),
     [catalog],
@@ -156,7 +158,7 @@ function Customize({
   const chosen = data.characters.find(
     (item) => item.id === selection.character_id,
   );
-  const changed = !sameSelection(selection, data.selected);
+  const changed = !sameSelection(selection, saved);
 
   const chooseCharacter = (value: string) => {
     const id = value ? Number(value) : null;
@@ -217,10 +219,18 @@ function Customize({
           const picked = pickerMessage(raw);
           if (picked) {
             setMessage("");
-            setSelection((current) => ({
-              ...current,
-              [picked.kind]: picked.key,
-            }));
+            setSelection((current) => {
+              const { field, key, character } = picked;
+              if (character === undefined) return { ...current, [field]: key };
+              const chosen = current[field];
+              return {
+                ...current,
+                [field]: {
+                  ...(typeof chosen === "object" ? chosen : {}),
+                  [character]: key,
+                },
+              };
+            });
           }
         }}
       />

@@ -138,7 +138,7 @@ tournament records and the account's nickname from `/api/mobile/v1/profile`; it 
 login and a connection. Show people with `displayName()` (`src/types.ts`), never the login ID.
 Panels and card sleeves are CSS backgrounds defined by the server, which React Native
 cannot draw, so `src/profile-swatches.ts` builds a small local WebView document for
-them. It contains no account token and only reports the picked key back to the app.
+them. It draws the fields of the server's `form` in order, so new customization needs no app change. It contains no account token and only reports the picked key back to the app.
 `src/unlock-notice.tsx` announces newly unlocked items on launch, resume and after a
 match. Servers without these endpoints are ignored silently. See `docs/PROFILE.md`.
 
