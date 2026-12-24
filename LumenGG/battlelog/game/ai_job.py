@@ -116,5 +116,5 @@ def _answer(decision):
     return json.dumps({
         'action_id': decision.action['action_id'], 'type': decision.action.get('type'),
         'selections': decision.selections, 'score': float(decision.score),
-        **({'cols': look['cols']} if look.get('cols') else {}),        # 시간 안에 붙여 본 상대 카드 수(기기가 느리면 준다)
+        **({'cols': look['cols'], 'cells': look.get('cells') or 0} if look.get('cols') else {}),     # 붙여 본 상대 카드 수와 둬 본 배틀 수(기기의 빠르기)
     }, ensure_ascii=False)

@@ -5,6 +5,7 @@
 
 - 브라우저는 고르기만 한다. 합법인지 확인하고 판정하는 것은 지금처럼 서버다.
 - 브라우저가 준비되지 않았거나, 늦거나, 낼 수 없는 답을 보내면 서버가 계산한다(``ai_compute``).
+- 기기가 느리면 서버가 비어 있을 때는 서버가 계산한다. 느린 휴대폰은 제한 시간 안에 상대 카드를 두세 장밖에 못 봐서 AI가 약해진다.
 - 맡기는 것은 다음 턴까지 둬 보고 고르는 세 가지(레디, 겟, 패 한도 버리기)뿐이다. 나머지 판단은 짧아서 주고받는 시간이 더 든다.
 - AI의 패와 덱 순서까지 브라우저로 간다. 그래서 대회 매치에는 쓰지 않는다.
 
@@ -32,6 +33,12 @@ RUNTIME_URL = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/'
 WAIT_SECONDS = 9.0
 # 이만큼 연달아 답을 못 주면 다시 접속할 때까지 그 브라우저에 맡기지 않는다.
 MAX_STRIKES = 2
+# 배틀 하나를 둬 보는 데 평균 이만큼(ms) 넘게 걸린 답이 ``SLOW_ANSWERS``번이면 느린 기기로 본다. 라이브 서버는 약 85ms, M1 크롬은 약 45ms가 든다.
+# 라이브 레디 285번에서 느린 브라우저(3.8초 이상)는 규칙대로일 때보다 한 번에 승률 1.2%p를 잃었고, 서버와 빠른 브라우저는 잃지 않았다(2026-12-24).
+SLOW_MS_PER_BATTLE = 150
+SLOW_ANSWERS = 2
+# 둬 본 배틀이 이보다 적은 답은 준비 시간이 더 커서 빠르기를 재지 않는다.
+MIN_BATTLES = 6
 # 브라우저의 답에서 읽을 선택지 수의 상한.
 MAX_SELECTED = 8
 
@@ -46,6 +53,7 @@ _asks = {}
 class _Host:
     channel: str
     strikes: int = 0
+    slow: int = 0       # 느린 답의 수. SLOW_ANSWERS가 되면 서버가 바쁠 때만 맡긴다
 
 
 @dataclass
@@ -103,13 +111,13 @@ def looks_ahead(document):
     return bool((neural_options((document or {}).get('ai_difficulty'), (document or {}).get('ai_deck')) or {}).get('look'))
 
 
-def register(session, channel, version):
-    """브라우저가 계산할 준비를 마쳤다. 서버와 다른 판(배포 직후의 예전 화면)이면 받지 않는다."""
+def register(session, channel, version, slow=False):
+    """브라우저가 계산할 준비를 마쳤다. 서버와 다른 판(배포 직후의 예전 화면)이면 받지 않는다. ``slow``: 지난 대전에서 느렸던 기기."""
     current = offer(session)
     if not current or version != current['version']:
         return False
     with _guard:
-        _hosts[session.id] = _Host(channel)
+        _hosts[session.id] = _Host(channel, slow=SLOW_ANSWERS if slow else 0)
     return True
 
 
@@ -135,7 +143,8 @@ def answer(channel, content):
     ask.answer = {
         'action_id': str(decision.get('action_id') or '')[:64],
         'selected': [str(item)[:64] for item in chosen[:MAX_SELECTED]] if isinstance(chosen, list) else [],
-        'ms': _count(spent, 99999), 'cols': _count(decision.get('cols'), 20), 'workers': _count(content.get('workers'), 9),
+        'ms': _count(spent, 99999), 'cols': _count(decision.get('cols'), 20), 'cells': _count(decision.get('cells'), 999),
+        'workers': _count(content.get('workers'), 9),
     }
     ask.answered.set()
 
@@ -161,10 +170,20 @@ def ask(session, job, seconds, kind='ready_card'):
         return None
 
 
+def _tell_slow(channel):
+    """이 기기가 느리다고 화면에 알린다. 화면이 적어 두고 다음 대전부터는 처음부터 ``slow``로 등록한다(play/src/ai/host.ts)."""
+    try:
+        async_to_sync(get_channel_layer().send)(channel, {'type': 'ai.slow'})
+    except Exception:  # noqa: BLE001 - 알리지 못해도 이미 받은 답은 쓴다
+        logger.exception('느린 기기라고 화면에 알리지 못했습니다')
+
+
 def _ask(session, job, seconds, kind):
+    from .ai_compute import idle
+
     with _guard:
         host = _hosts.get(session.id)
-        if host is None or seconds <= 0:
+        if host is None or seconds <= 0 or (host.slow >= SLOW_ANSWERS and idle()):
             return None
         key = secrets.token_urlsafe(12)
         ask = _asks[key] = _Ask(host.channel)
@@ -174,16 +193,20 @@ def _ask(session, job, seconds, kind):
     finally:
         with _guard:
             _asks.pop(key, None)
-    action_id = ask.answer.get('action_id')
-    with _guard:
-        if action_id:
-            host.strikes = 0
-            return AIDecision(
-                action={'action_id': action_id, 'type': kind}, score=0.0,
-                details={'client_ms': ask.answer['ms'], **{key: ask.answer[key] for key in ('cols', 'workers') if ask.answer[key]}},
-                selections={'selected': ask.answer['selected']} if ask.answer['selected'] else {},
-            )
-        host.strikes += 1
-        if host.strikes >= MAX_STRIKES and _hosts.get(session.id) is host:
-            del _hosts[session.id]
-    return None
+    answer = ask.answer
+    if not answer.get('action_id'):
+        with _guard:
+            host.strikes += 1
+            if host.strikes >= MAX_STRIKES and _hosts.get(session.id) is host:
+                del _hosts[session.id]
+        return None
+    host.strikes = 0
+    if answer['cells'] >= MIN_BATTLES and answer['ms'] >= SLOW_MS_PER_BATTLE * answer['cells']:
+        host.slow += 1
+        if host.slow == SLOW_ANSWERS:
+            _tell_slow(host.channel)
+    return AIDecision(
+        action={'action_id': answer['action_id'], 'type': kind}, score=0.0,
+        details={'client_ms': answer['ms'], **{key: answer[key] for key in ('cols', 'cells', 'workers') if answer[key]}},
+        selections={'selected': answer['selected']} if answer['selected'] else {},
+    )

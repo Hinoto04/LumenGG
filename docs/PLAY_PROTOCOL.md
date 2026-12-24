@@ -33,7 +33,8 @@ ws/battlelog/simulator/<view_token>/?seat=p1&seat_token=...&language=ko
    - `automatic_fallback`: 엔진 오류로 세션이 수동 모드로 바뀌었다. 게임 클라이언트는 종료 화면을 보여 준다.
 
 5. `ai_client`가 온 대전에서 계산할 준비를 마치면 `{type: "ai_host", version}`을 보낸다. 서버가 `{type: "ai_job", id, data}`를 보내면
-   `{type: "ai_answer", id, decision, ms}`로 답한다. 보내지 않아도 된다(서버가 계산한다).
+   `{type: "ai_answer", id, decision, ms}`로 답한다. 보내지 않아도 된다(서버가 계산한다). 서버가 `{type: "ai_slow"}`를 보내면 이 기기가 느리다는 뜻이다.
+   적어 두었다가 다음 대전의 `ai_host`에 `slow: true`를 담으면, 서버가 비어 있을 때 서버가 계산한다.
 
 HTTP로는 `GET simulator/<view_token>/state/`, `POST simulator/<view_token>/command/`가 같은 본문을 쓴다.
 

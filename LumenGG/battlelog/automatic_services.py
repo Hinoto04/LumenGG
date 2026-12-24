@@ -1272,7 +1272,7 @@ def _awaiting_discard(state, role):
 def _computed_note(decision):
     """수읽기를 어디서 얼마나 했는지. 명령 id 끝에 붙여 두면 리플레이에서 볼 수 있다.
 
-    브라우저 ``:client3224c4w2``, 서버 ``:server1830c3`` = 걸린 시간(ms), 시간 안에 붙여 본 상대 카드 수(c), 나눠 계산한 워커 수(w).
+    브라우저 ``:client3224c4n21w2``, 서버 ``:server1830c3n18`` = 걸린 시간(ms), 붙여 본 상대 카드 수(c), 둬 본 배틀 수(n), 나눠 계산한 워커 수(w).
     """
     details = getattr(decision, 'details', None) or {}
     look = details.get('look') or {}
@@ -1282,8 +1282,8 @@ def _computed_note(decision):
         note = f":server{round(1000 * float(look.get('sec') or 0))}"
     else:
         return ''
-    cols, workers = details.get('cols') or look.get('cols'), int(details.get('workers') or 1)
-    return note + (f'c{cols}' if cols else '') + (f'w{workers}' if workers > 1 else '')
+    cols, cells, workers = (details.get(key) or look.get(key) or 0 for key in ('cols', 'cells', 'workers'))
+    return note + (f'c{cols}' if cols else '') + (f'n{cells}' if cells else '') + (f'w{workers}' if workers > 1 else '')
 
 
 def advance_ai_session(session, *, max_commands=100, on_command=None, think=False):

@@ -412,6 +412,20 @@ def _join(tables: list[dict[str, Any]], ids: list[str], rivals: list[str], full:
     return grid, [a for a in range(len(ids)) if seen[a, full:].any() or (cols <= full and seen[a].any())]
 
 
+def rows_to_keep(rows: int, left: int, room: float, low: int) -> int:
+    """시간이 모자랄 때, 남은 상대 카드 ``left``장을 ``room``칸 안에서 모두 보려면 다음 상대 카드에 내 카드를 몇 장 붙일지.
+
+    상대 카드를 하나씩 더 볼 때마다 고르게 줄여 마지막 카드까지 간다(적어도 ``low``장). 앞에서 끊으면 뒤쪽의 치명적인 카드를 못 본다: 2026-12-24 라이브에서
+    세 장까지만 본 휴대폰이, 못 본 카드에 걸리면 승률이 0%인 카드를 92% 이기던 국면에서 냈다. 라이브 레디 620번의 전체 표로 흉내 내면 잴 수 있는 칸이
+    20~26개일 때 레디 한 번에 승률이 0.4~0.6%p 나았다. 시간이 넉넉하면 줄이지 않는 쪽이 낫다.
+    """
+    for top in range(rows, low, -1):
+        for last in range(top, low - 1, -1):
+            if sum(max(last, round(top + (last - top) * i / max(1, left - 1))) for i in range(left)) <= room:
+                return top
+    return min(rows, low)
+
+
 def ready_values(
     engine: Any, observation: dict[str, Any], role: str, card_ids: list[str], rivals: list[dict[str, Any]], q: np.ndarray,
     value: Callable[[list[dict[str, Any]]], np.ndarray], *, weights: Any = None, max_rivals: int = 5, cover: float = 0.9, seconds: float = 6.0,
@@ -420,6 +434,7 @@ def ready_values(
     """카드마다의 기대 승률(재지 못했으면 nan)과 자세한 값. ``value``는 관측 목록 → 승률.
 
     ``narrow``를 주면 가장 그럴듯한 상대 카드 ``full``장에는 내 카드를 모두 붙여 보고, 나은 ``narrow``장만 남겨 나머지 상대 카드와 붙인다.
+    그대로는 ``seconds`` 안에 다 못 볼 것 같으면 내 카드를 더 빨리 줄여서라도 상대 카드를 끝까지 본다(``rows_to_keep``).
     ``engines``는 내 카드마다 따로 쓸 국면(겟 수읽기가 손패를 바꿔 끼운 것). 없으면 모두 ``engine``이다.
     ``judge``를 주면 배틀이 끝난 엔진을 하나씩 넘겨 승률을 받는다(한 턴 더 내다볼 때). ``None``을 돌려준 국면만 ``value``로 잰다.
     """
@@ -439,7 +454,9 @@ def ready_values(
     waiting: list[dict[str, Any]] = []
     cells: list[tuple[int, int]] = []
     memo: dict[Any, Any] = {}
-    cut = False
+    cut, hurried, tried = False, False, 0
+    low = 1 if how[0] == 'part' and how[2] > 1 else 2         # 적어도 두 장은 남겨 섞을 수 있게 한다. 나눠 맡으면 워커마다 한 장
+    flexible = bool(narrow) and not engines        # 레디는 뺀 카드를 내지 않으면 그만이다. 겟은 뺀 후보에도 값을 매겨야 해서 서둘러 빼지 않는다
 
     def settle() -> None:
         if waiting:
@@ -450,16 +467,24 @@ def ready_values(
 
     for b, j in enumerate([] if joined else keep):            # 가장 그럴듯한 상대 카드부터 잰다
         spent = time.monotonic() - t0
-        if b >= 2 and spent * (b + 1) / b > seconds:      # 하나를 더 재면 제한 시간을 넘긴다. 한 장에만 맞추면 위험하므로 두 장까지는 잰다
+        if b >= 2 and not flexible and spent * (b + 1) / b > seconds:      # 하나를 더 재면 제한 시간을 넘긴다. 한 장에만 맞추면 위험하므로 두 장까지는 잰다
             break
-        if narrow and b == full:
-            settle()
-            first = np.nan_to_num(grid[:, :full], nan=0.0) @ q[keep[:full]]
-            rows = sorted([int(a) for a in np.argsort(-first) if int(a) in rows][:narrow])
+        if narrow and b:
+            plan = [len(rows) if c < full else min(narrow, len(rows)) for c in range(b, len(keep))]
+            room = (seconds - spent) * tried / max(spent, 1e-9)         # 남은 시간에 더 잴 수 있는 칸
+            if flexible and sum(plan) > room:
+                if b >= 2 and room < min(low, len(rows)):
+                    break
+                hurried, plan[0] = True, rows_to_keep(len(rows), len(plan), room, low)
+            if plan[0] < len(rows):
+                settle()
+                first = np.nan_to_num(grid[:, :b], nan=0.0) @ q[keep[:b]]
+                rows = sorted([int(a) for a in np.argsort(-first) if int(a) in rows][:plan[0]])
         for a in rows:
             if time.monotonic() - t0 > 1.5 * seconds:      # 콤보가 길어 두 장도 다 못 재는 국면의 상한. 잰 카드끼리만 견준다
                 cut = True
                 break
+            tried += 1
             try:
                 sim = bases[a].ready_position(card_ids[a], rivals[j]['instance_id'])
                 if sim is None:
@@ -480,10 +505,10 @@ def ready_values(
         cols += not cut
     settle()
     if how[0] == 'part':
-        raise PartDone({'ids': names[0], 'rivals': names[1], 'rows': mine, 'cols': max(cols, int(not np.isnan(grid[mine]).all())), 'cut': cut,
+        raise PartDone({'ids': names[0], 'rivals': names[1], 'rows': mine, 'cols': max(cols, int(not np.isnan(grid[mine]).all())), 'cut': cut, 'cells': tried,
                         'grid': [[None if np.isnan(v) else float(v) for v in grid[a]] for a in mine]})
     if joined:
-        (grid, rows), cut = joined, any(t['cut'] for t in how[1])
+        (grid, rows), cut, tried = joined, any(t['cut'] for t in how[1]), sum(int(t.get('cells') or 0) for t in how[1])
     # 낼 수 없는 상대 카드(열이 빈 것)와 못 낸 내 카드(칸이 빈 것)를 뺀다
     done = ~np.isnan(grid[rows]).all(axis=0)
     rows = [a for a in rows if not np.isnan(grid[a, done]).any()]
@@ -491,7 +516,8 @@ def ready_values(
     out = np.full(len(card_ids), np.nan)
     if rows and done.any():
         out[rows] = grid[np.ix_(rows, np.flatnonzero(done))] @ (w[done] / w[done].sum())
-    return out, {'grid': grid, 'rivals': [rivals[j]['code'] for j in keep], 'q': w, 'done': done, 'cut': cut, 'sec': time.monotonic() - t0}
+    return out, {'grid': grid, 'rivals': [rivals[j]['code'] for j in keep], 'q': w, 'done': done, 'cut': cut, 'hurried': hurried, 'cells': tried,
+                 'sec': time.monotonic() - t0}
 
 
 GET_TYPES = frozenset({'select_get_card', 'select_ultimate'})

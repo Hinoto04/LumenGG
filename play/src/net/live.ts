@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { announceAi, runAiJob, stopAi, syncAi } from "../ai/host";
+import { announceAi, rememberSlow, runAiJob, stopAi, syncAi } from "../ai/host";
 import { pushEnvelope, pushEvents, resetPlayback } from "../anim/playback";
 import { syncCatalog } from "../catalog";
 import { installErrorReporter } from "./report";
@@ -265,6 +265,9 @@ export function connectLive(target: LiveTarget): () => void {
         return;
       case "ai_job":
         runAiJob(message.id, message.data);
+        return;
+      case "ai_slow":
+        rememberSlow();
         return;
       case "log_events": {
         const events = message.reset ? message.events : [...useLive.getState().events, ...message.events];

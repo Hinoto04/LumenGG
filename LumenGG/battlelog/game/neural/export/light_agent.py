@@ -606,7 +606,7 @@ class LightweightLumenAgent:
         name = (lambda c: str(((c.selections or {}).get('selected') or [''])[0])) if discard else (lambda c: (c.card_codes or ('',))[0])
         return values - values.max(), {
             ('keep' if discard else 'win'): {name(c): round(float(v), 3) for c, v in zip(candidates, values) if discard or c.action.get('type') in GET_TYPES},
-            'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2), 'cols': int(info['done'].sum()),
+            'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2), 'cols': int(info['done'].sum()), 'cells': int(info['cells']),
         }
 
     def _look_ready(
@@ -633,7 +633,7 @@ class LightweightLumenAgent:
         if scores is None:
             return None
         detail = {'win': {c: round(float(v), 3) for c, v in zip(codes, values) if v == v},
-                  'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2), 'cols': int(info['done'].sum())}
+                  'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2), 'cols': int(info['done'].sum()), 'cells': int(info['cells'])}
         return scores, detail
 
     def select_action(

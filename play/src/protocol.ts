@@ -643,7 +643,7 @@ export type ClientMessage =
   | { type: "log_unsubscribe" }
   | { type: "clock_seen"; clock_id: string }
   /** 이 화면이 AI의 레디를 계산할 준비를 마쳤다(ai_client.version). */
-  | { type: "ai_host"; version: string }
+  | { type: "ai_host"; version: string; slow?: boolean }
   /** ai_job의 답. decision이 null이면 서버가 계산한다. */
   | { type: "ai_answer"; id: string; decision: { action_id: string } | null; ms?: number; workers?: number }
   | { type: "command"; request_id?: string; payload: PlayCommand }
@@ -667,6 +667,8 @@ export type ServerMessage =
   | { type: "state_dirty"; version: number; event_count: number }
   /** AI의 레디 판단 하나를 계산해 달라. 답은 ai_answer로 보낸다. */
   | { type: "ai_job"; id: string; data: string }
+  /** 이 기기는 AI 계산이 느리다. 적어 두었다가 다음 대전의 ai_host에 slow로 알린다. */
+  | { type: "ai_slow" }
   /** log_subscribe 이후 since_seq보다 뒤의 이벤트. reset이면 처음부터 다시 받는다. */
   | { type: "log_events"; events: GameEvent[]; event_count: number; reset?: boolean; [extra: string]: unknown }
   | { type: "command_ack"; request_id?: string; ok: true }

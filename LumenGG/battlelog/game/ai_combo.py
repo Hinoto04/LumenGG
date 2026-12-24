@@ -226,6 +226,7 @@ class ComboPlanner:
         self.max_nodes, self.passes, self.card_value = max_nodes, passes, card_value
         self.deadline = time.monotonic() + seconds
         self.nodes = 0
+        self.finishing = False  # 첫 훑기: 시간이 다 돼도 한 길은 끝까지 잇는다
         self.start = {side: _hp(engine, side) for side in ('p1', 'p2')}
         self.start_counters = _counters(_player(engine, role))
         self.root_values = {}   # 첫 수마다 가장 좋은 끝 값
@@ -323,6 +324,13 @@ class ComboPlanner:
     def _spent(self):
         return self.nodes >= self.max_nodes or time.monotonic() > self.deadline
 
+    def _stop(self, following):
+        """여기서 새 수를 더 둬 보지 않을지. 첫 훑기에서는 시간이 다 돼도 단계마다 하나씩은 이어, 콤보를 도중에 끊긴 값으로 재지 않는다.
+
+        느린 휴대폰에서 수읽기가 상대의 2,100 데미지 캐치 콤보를 첫 타까지만 보고 "막혀도 괜찮다"고 여겨, 가장 위험한 카드를 냈다(라이브 #2937).
+        """
+        return self._spent() and not (self.finishing and not following and self.nodes < self.max_nodes)
+
     def _step(self, node, move):
         side, action, selection = move
         child = clone(node.engine)
@@ -354,7 +362,8 @@ class ComboPlanner:
             self.ends = {}
         start, best = _Node(self.source, None, self._played(self.source)), None
         start.moves = self._ordered(start, roots)
-        for beam, width in self.passes:
+        for index, (beam, width) in enumerate(self.passes):
+            self.finishing = index == 0
             best = self._sweep(start, beam, width, best)
             if self._spent():
                 break
@@ -438,7 +447,7 @@ class ComboPlanner:
                         continue
                     looked += not leave
                     if index not in node.children:
-                        if self._spent():
+                        if self._stop(following):
                             continue
                         node.children[index] = self._step(node, move)
                     child = node.children[index]
@@ -452,7 +461,7 @@ class ComboPlanner:
                     if key not in seen:
                         seen.add(key)
                         following.append((self._heuristic(child), len(following), child))
-            if self._spent():
+            if self._spent() and not (self.finishing and self.nodes < self.max_nodes):
                 for _score, _index, child in following:
                     best = self._better(best, child)
             level = self._prune(following, beam)

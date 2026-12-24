@@ -192,6 +192,55 @@ class AskTests(SimpleTestCase):
 
         self.assertEqual(len(asked), ai_client.MAX_STRIKES)
 
+    def slow_answer(self, sent, ms=5000, cells=15):
+        """맡으면 ``ms``에 배틀 ``cells``번을 둬 본 답을 주는 브라우저. 받은 것은 ``sent``에 남긴다."""
+        def on_job(channel, message):
+            sent.append(message['type'])
+            if message['type'] == 'ai.job':
+                ai_client.answer(channel, {'id': message['id'], 'decision': {'action_id': 'abc', 'cols': 3, 'cells': cells}, 'ms': ms})
+        return on_job
+
+    def test_a_slow_device_hands_over_to_an_idle_server(self):
+        # 라이브 #2937, #2942: 휴대폰이 5초에 배틀을 열다섯 번 남짓 둬 보고 가장 위험한 카드를 골랐다. 서버는 2.8초에 서른 번을 둔다.
+        sent = []
+        for _ in range(ai_client.SLOW_ANSWERS):
+            self.assertEqual(self.ask(self.slow_answer(sent)).action['action_id'], 'abc')
+        self.assertEqual(sent, ['ai.job', 'ai.job', 'ai.slow'])
+
+        self.assertIsNone(self.ask(self.slow_answer(sent)))          # 서버가 계산한다
+        self.assertEqual(len(sent), 3)
+        with patch('battlelog.ai_compute._pending', 1), patch('battlelog.ai_compute.worker_count', return_value=1):
+            self.assertIsNotNone(self.ask(self.slow_answer(sent)))   # 서버가 바쁘면 느려도 맡긴다
+        self.assertEqual(sent[3:], ['ai.job'])                       # 느리다는 말은 한 번만 한다
+
+    def test_a_device_as_fast_as_the_server_keeps_the_work(self):
+        sent = []
+        # 둬 본 배틀이 거의 없는 답(수읽기가 필요 없거나 손패가 두 장뿐인 판단)은 준비 시간이 대부분이라 세지 않는다.
+        for ms, cells in ((2900, 32), (4400, 40), (300, 0), (9000, 0), (2000, 4)):
+            for _ in range(3):
+                self.assertIsNotNone(self.ask(self.slow_answer(sent, ms, cells)))
+        self.assertEqual(set(sent), {'ai.job'})
+
+    def test_a_device_remembered_as_slow_starts_with_the_server(self):
+        with patch.object(ai_client, 'offer', return_value={'version': 'v1'}):
+            ai_client.register(self.session, 'tab', 'v1', slow=True)
+
+        self.assertIsNone(self.ask(self.fail))
+
+    def test_a_lost_slow_notice_keeps_the_answer(self):
+        sent = []
+        self.ask(self.slow_answer(sent))
+
+        def on_job(channel, message):
+            if message['type'] == 'ai.slow':
+                raise RuntimeError('접속이 끊겼다')
+            self.slow_answer(sent)(channel, message)
+
+        with self.assertLogs('battlelog.ai_client', 'ERROR'):
+            decision = self.ask(on_job)
+        self.assertEqual(decision.action['action_id'], 'abc')
+        self.assertIn(self.session.id, ai_client._hosts)
+
     def test_closing_the_tab_releases_the_waiting_thread(self):
         started = threading.Event()
 
@@ -428,6 +477,23 @@ class AIClientSocketTests(TransactionTestCase):
             await tab.send_json_to({'type': 'ai_answer', 'id': job['id'], 'decision': {'action_id': 'xyz'}, 'ms': 40})
             decision = await task
             self.assertEqual((decision.action['action_id'], decision.details), ('xyz', {'client_ms': 40}))
+
+            # 느린 답이 이어지면 화면에 알리고, 화면은 다음 대전부터 slow로 등록한다.
+            for _ in range(ai_client.SLOW_ANSWERS):
+                task = asyncio.ensure_future(sync_to_async(ai_client.ask, thread_sensitive=False)(session, {'state': {}}, 5))
+                job = await self.receive(tab, 'ai_job')
+                await tab.send_json_to({'type': 'ai_answer', 'id': job['id'], 'decision': {'action_id': 'xyz', 'cols': 2, 'cells': 12}, 'ms': 5000})
+                await task
+            await self.receive(tab, 'ai_slow')
+            first = ai_client._hosts[session.id]
+            await tab.send_json_to({'type': 'ai_host', 'version': offer['version'], 'slow': True})
+            for _attempt in range(100):
+                if ai_client._hosts[session.id] is not first:
+                    break
+                await asyncio.sleep(0.02)
+            again = ai_client._hosts[session.id]
+            self.assertIsNot(again, first)
+            self.assertEqual(again.slow, ai_client.SLOW_ANSWERS)
         finally:
             await tab.disconnect()
         self.assertNotIn(session.id, ai_client._hosts)

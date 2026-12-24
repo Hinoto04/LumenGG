@@ -71,6 +71,11 @@ def pending_decisions():
     return _pending
 
 
+def idle():
+    """지금 맡기면 줄을 서지 않고 바로 계산하는지."""
+    return _pending < worker_count()
+
+
 def _engine_eval_allowed():
     if not getattr(settings, 'LUMEN_AI_ENGINE_READY_EVAL', True):
         return False

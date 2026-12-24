@@ -15,6 +15,9 @@ type Send = (message: ClientMessage) => boolean;
 /** 이 크롬 버전부터 확인했다. 앱(WebView)과 엣지·웨일·삼성 인터넷도 같은 엔진이다. */
 const MIN_CHROME = 120;
 const MIN_MEMORY_GB = 4;
+/** 서버가 느리다고 알린 때를 적어 두는 곳. 이 동안은 처음부터 느린 기기라고 알린다(서버가 비어 있으면 서버가 계산한다). */
+const SLOW_KEY = "lumen-play-ai-slow";
+const SLOW_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 나눠 계산하는 중인 판단 */
 interface Shared {
@@ -145,9 +148,26 @@ export function syncAi(offer: AiOffer | null | undefined, sender: Send): void {
   start({ runtime, engine, model, ruleset, setup }, workerCount(navigator.hardwareConcurrency || 2, memory(), /Android|Mobile/.test(navigator.userAgent)));
 }
 
+/** 서버가 이 기기를 느리다고 알렸다. 저장소를 못 쓰면 대전마다 다시 잰다. */
+export function rememberSlow(): void {
+  try {
+    localStorage.setItem(SLOW_KEY, String(Date.now()));
+  } catch {
+    // 적어 두지 못해도 이번 대전은 서버가 알고 있다.
+  }
+}
+
+function wasSlow(): boolean {
+  try {
+    return Date.now() - Number(localStorage.getItem(SLOW_KEY) ?? 0) < SLOW_FOR_MS;
+  } catch {
+    return false;
+  }
+}
+
 /** 계산할 수 있다고 서버에 알린다. 다시 접속하거나 탭으로 돌아왔을 때도 부른다. */
 export function announceAi(): void {
-  if (ready) send({ type: "ai_host", version });
+  if (ready) send({ type: "ai_host", version, ...(wasSlow() ? { slow: true } : {}) });
 }
 
 export function runAiJob(id: string, data: string): void {

@@ -328,7 +328,7 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
             # 이 브라우저가 AI의 레디를 계산할 준비를 마쳤다(battlelog.ai_client).
             session = simulator_queryset().filter(view_token=self.view_token).first()
             if session is not None and self.presence_role in ('p1', 'p2'):
-                ai_client.register(session, self.channel_name, content.get('version'))
+                ai_client.register(session, self.channel_name, content.get('version'), slow=content.get('slow') is True)
             return
         if message_type == 'ai_answer':
             ai_client.answer(self.channel_name, content)
@@ -448,6 +448,10 @@ class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, J
     def ai_job(self, event):
         """AI의 레디 판단 하나를 이 브라우저에 맡긴다(battlelog.ai_client)."""
         self.send_json({'type': 'ai_job', 'id': event['id'], 'data': event['data']})
+
+    def ai_slow(self, event):
+        """이 기기가 AI 계산에 느리다고 알린다. 화면은 적어 두고 다음 대전의 ``ai_host``에 담는다."""
+        self.send_json({'type': 'ai_slow'})
 
     def simulator_changed(self, event):
         signal = event.get('signal')
