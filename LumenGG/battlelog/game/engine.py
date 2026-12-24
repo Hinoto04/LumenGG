@@ -1635,6 +1635,7 @@ class AutomaticGameEngine:
         engine['defense_over_count'] = 0
         engine.pop('catch_fp_history', None)
         engine.pop('combo_source_ids', None)
+        engine.pop('combo_used_ids', None)
         engine.pop('end_battle_requested', None)
         self._clear_clock()
         self.state['phase'] = 'ready'
@@ -1651,6 +1652,19 @@ class AutomaticGameEngine:
         })
         engine['phase_restart_pending_start'] = 'ready'
 
+    def _combo_or_catch_card_ids(self):
+        """이번 배틀에서 콤보를 열었거나 콤보·캐치로 사용한 기술. 배틀이 끝나면 리스트로 간다.
+
+        레디한 기술은 원래 패로 돌아가지만, 캐치로 이어진 콤보에서 다시 쓰면(템포 드 두 ①)
+        콤보에 사용한 기술이다. 콤보 기록은 콤보 타임이 끝나면 지워지므로 따로 남긴다.
+        """
+        engine = self.engine_state
+        return {
+            instance_id
+            for key in ('combo_source_ids', 'combo_used_ids', 'catch_source_ids')
+            for instance_id in engine.get(key) or []
+        }
+
     def _return_battle_cards_for_ready_restart(self):
         """레디를 다시 진행하기 전에 배틀 존에 남은 기술을 비운다.
 
@@ -1660,10 +1674,7 @@ class AutomaticGameEngine:
         """
         engine = self.engine_state
         battle = engine.get('battle') or {}
-        source_ids = (
-            set(engine.get('combo_source_ids') or [])
-            | set(engine.get('catch_source_ids') or [])
-        )
+        source_ids = self._combo_or_catch_card_ids()
         ready_ids = {
             (battle.get(side) or {}).get('instance_id') for side in PLAYER_SIDES
         } - {None} - source_ids
@@ -4644,6 +4655,9 @@ class AutomaticGameEngine:
             })
         self._mark_card_used(card, role, 'combo')
         combo.setdefault('used', []).append(instance_id)
+        combo_used_ids = self.engine_state.setdefault('combo_used_ids', [])
+        if instance_id not in combo_used_ids:
+            combo_used_ids.append(instance_id)
         combo['next_penalty'] = penalty + 100
         self.engine_state['step'] = 'combo_resolution'
         self.engine_state['pipeline'] = {
@@ -7390,18 +7404,13 @@ class AutomaticGameEngine:
             used_order = []
             battle = self.engine_state.get('battle') or {}
             pipeline['defense_over'] = self._record_defense_over(battle)
-            combo_source_ids = set(self.engine_state.get('combo_source_ids') or [])
-            catch_source_ids = set(self.engine_state.get('catch_source_ids') or [])
+            combo_or_catch_ids = self._combo_or_catch_card_ids()
             for side in self._priority_order():
                 if (battle.get(side) or {}).get('instance_id'):
                     instance_id = battle[side]['instance_id']
                     if not self._find_card(instance_id, owner=side, zone='battle'):
                         continue
-                    destination = (
-                        'list'
-                        if instance_id in combo_source_ids | catch_source_ids
-                        else 'hand'
-                    )
+                    destination = 'list' if instance_id in combo_or_catch_ids else 'hand'
                     used_order.append((side, instance_id, destination))
             combo = self.engine_state.get('combo') or {}
             combo_owner = combo.get('owner')
@@ -7495,6 +7504,7 @@ class AutomaticGameEngine:
             self.engine_state.pop('combo_time', None)
             self.engine_state.pop('combo_time_sides', None)
             self.engine_state.pop('combo_source_ids', None)
+            self.engine_state.pop('combo_used_ids', None)
             self.engine_state.pop('catch_source_ids', None)
             self._reset_usage('battle')
             deferred_hand_adjustments = list(

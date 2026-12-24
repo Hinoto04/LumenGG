@@ -1792,6 +1792,38 @@ class TempoDeDeuxAfterCatchTests(SimpleTestCase):
                 damages = [e['payload']['amount'] for e in engine.events if e['type'] == 'damage_dealt']
                 self.assertEqual(damages[-3:], [600, 300, 500])
 
+    def finish_battle(self, engine):
+        for _ in range(20):
+            if engine.state['phase'] != 'battle':
+                return
+            action = next(
+                (a for a in engine.legal_actions('p1') + engine.legal_actions('p2')
+                 if a['type'] in ('pass_combo', 'end_combo', 'pass_catch', 'decline_catch')), None,
+            )
+            self.assertIsNotNone(action, engine.engine_state.get('step'))
+            role = 'p1' if action in engine.legal_actions('p1') else 'p2'
+            engine.submit_action(role, action['action_id'])
+        self.fail('배틀이 끝나지 않았습니다.')
+
+    def test_reused_card_goes_to_list_after_combo(self):
+        """콤보에 다시 쓴 템포 드 두는 레디한 기술이어도 배틀 종료 시 리스트로 간다."""
+        engine = self.build()
+        _act(engine, 'p1', 'play_catch_card', 'catch')
+        _act(engine, 'p1', 'select_combo_first', 'tempo')
+        _act(engine, 'p1', 'select_combo_followup', 'follow')
+        self.finish_battle(engine)
+        for card in ('tempo', 'catch', 'follow'):
+            self.assertEqual(engine._find_location(card)[:2], ('p1', 'list'), card)
+        self.assertNotIn('combo_used_ids', engine.engine_state)
+
+    def test_unused_ready_card_still_returns_to_hand(self):
+        """캐치 콤보에 다시 쓰지 않은 템포 드 두는 종전대로 패로 돌아온다."""
+        engine = self.build()
+        _act(engine, 'p1', 'play_catch_card', 'catch')
+        self.finish_battle(engine)
+        self.assertEqual(engine._find_location('tempo')[:2], ('p1', 'hand'))
+        self.assertEqual(engine._find_location('catch')[:2], ('p1', 'list'))
+
     def test_other_character_catch_does_not_allow_reuse(self):
         engine = self.build(catcher='other')
         _act(engine, 'p1', 'play_catch_card', 'catch')
