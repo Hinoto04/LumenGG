@@ -36425,7 +36425,8 @@ def _review_st6_005_definition(definition, card_snapshot, extra_root):
             and first['decision_owner'] == 'p2'
             and set(first['option_ids']) == set(first['expected_option_ids'])
             and first['selected_zone'] == 'hand'
-            and first['grace_at_choice'] == 1
+            # "콤보 시"(은연 1개)가 "사용 후"(은연 1개)보다 먼저다: 3 → 2 → 1
+            and first['grace_at_choice'] == 2
             and first['grace_after_choice'] == 1
             and first['combo_owner'] == 'p2'
             and first['combo_source'] == 'p2-bad-catcher'

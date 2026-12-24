@@ -1835,6 +1835,131 @@ class TempoDeDeuxAfterCatchTests(SimpleTestCase):
         self.assertFalse(engine._combo_zone_allowed('p1', engine._find_card('tempo'), 'battle', combo))
 
 
+RAI_CHOP_TEXT = (
+    '이 기술은 발 판정만 상쇄할 수 있다.\n'
+    '①콤보 시 속도에 관계없이 [[keyword:lefi]]명이 들어간 기술 다음으로 이을 수 있다.\n'
+    '②[[state:over_limit]]: 콤보 시 루멘 존에 있는 기술 1장을 브레이크 후 리스트에서 기술 1장을 획득한다.'
+)
+OVER_LIMIT_TEXT = (
+    '①[[keyword:rai]] 및 [[keyword:lefi]]명이 들어간 기술의 사용 후, 패나 리스트에서 기술 1장을 루멘 존으로 보낸다.\n'
+    '②루멘 존에 공격·수비 기술이 4장 이상일 때 [[state:over_limit]]상태가 되며 이하의 효과를 적용한다.\n'
+    '-모든 <[[character:nya]] 공격> 기술 데미지+100\n'
+    '-리커버리 페이즈 시 루멘 존에 있는 <[[character:nya]]> 기술 1장을 브레이크 하거나\n'
+    '패나 리스트에서 기술 2장을 루멘 존으로 보낸다.\n'
+    '-루멘 페이즈 시 루멘 존의 기술이 8장 이상일 경우\n'
+    '그 기술 1장당 100데미지를 받고 공격·수비 기술을 모두 리스트로 보낸다. \n'
+    '그 후, 2FP를 잃고 [[state:over_limit]]을 해제한다.'
+)
+
+
+class CatchComboJudgmentOrderTests(SimpleTestCase):
+    """캐치한 기술의 "콤보 시"도 배틀·콤보처럼 데미지와 "사용 후"보다 먼저 해결한다(Q&A 78·387)."""
+
+    def play(self, *, lumen, how='catch'):
+        """라이! 촙!을 캐치 또는 레디로 히트시키고, 나온 선택을 모두 첫 후보로 고른다."""
+        from .game.drafts import build_effect_draft
+        opener = attack('opener', 'p1', code='OPENER', frame=8, damage=300, hit='9')
+        chop = attack('chop', 'p1', code='ST1-005', frame=9, damage=500, hit='콤보')
+        chop.update({'name': '라이! 촙!', 'character_key': 'nya'})
+        spares = [attack(f'spare{n}', 'p1', code=f'SPARE{n}', frame=20 + n) for n in range(2)]
+        stacked = [
+            {**attack(f'lumen{n}', 'p1', code=f'LUMEN{n}'), 'face_up': True} for n in range(lumen)
+        ]
+        trait = {
+            'instance_id': 'trait', 'kind': 'card', 'owner': 'p1', 'code': 'ST1-PS1',
+            'name': '「오버 리밋」', 'type': '특성', 'face_up': True,
+        }
+        foe = defense('foe', 'p2', top=None, mid=None, bottom=None)
+        engine = _combo_engine(
+            {'hand': [opener, chop], 'list': spares, 'lumen': stacked, 'passive': [trait]},
+            [foe], [opener, chop, trait, *spares, *stacked],
+            definitions={
+                'ST1-005': build_effect_draft('ST1-005', RAI_CHOP_TEXT),
+                'ST1-PS1': build_effect_draft('ST1-PS1', OVER_LIMIT_TEXT),
+            },
+        )
+        if lumen >= 4:
+            engine.state['players']['p1']['passive_state']['over_limit'] = {
+                'value': True, 'label': 'over_limit',
+            }
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener' if how == 'catch' else 'chop')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        if how == 'catch':
+            _act(engine, 'p1', 'play_catch_card', 'chop')
+        prompts = []
+        for _ in range(10):
+            decision = engine.engine_state.get('pending_decision')
+            if not decision:
+                break
+            if decision['kind'] != 'effect_order':
+                prompts.append(decision['prompt'])
+            engine._submit_decision(
+                decision['owner'], decision['id'], [decision['options'][0]['id']],
+            )
+            engine._continue()
+        return engine, prompts
+
+    def test_chop_that_enters_over_limit_does_not_use_its_own_effect(self):
+        for how in ('catch', 'ready'):
+            with self.subTest(how=how):
+                engine, prompts = self.play(lumen=3, how=how)
+                self.assertEqual(prompts, ['루멘 존으로 보낼 기술을 선택하세요.'])
+                self.assertTrue(engine.state['players']['p1']['passive_state']['over_limit']['value'])
+                self.assertEqual(engine.state['players']['p1']['zones']['break'], [])
+
+    def test_chop_used_during_over_limit_resolves_before_after_use(self):
+        for how in ('catch', 'ready'):
+            with self.subTest(how=how):
+                engine, prompts = self.play(lumen=4, how=how)
+                self.assertEqual(prompts, [
+                    '브레이크할 앞면 루멘 존 기술을 선택하세요.',
+                    '획득할 리스트의 기술을 선택하세요.',
+                    '루멘 존으로 보낼 기술을 선택하세요.',
+                ])
+
+    def test_combo_timing_damage_bonus_applies_to_the_catch(self):
+        """까치발 걷기 등 "콤보 시, 이 기술의 데미지+N"은 캐치 데미지에도 적용한다."""
+        damages, engine = self.catch_with_combo_effect({
+            'op': 'modify_stat', 'card_instance_id': {'path': 'context.source_card_instance_id'},
+            'stat': 'damage', 'amount': 200, 'duration': 'battle',
+        })
+        self.assertEqual(damages, [300, 700])
+
+    def test_breaking_the_catch_card_at_combo_timing_keeps_its_damage(self):
+        """작열대선풍처럼 "콤보 시" 자신을 브레이크해도 캐치는 끊기지 않고 데미지를 준다."""
+        damages, engine = self.catch_with_combo_effect({'op': 'break_card'})
+        self.assertEqual(damages, [300, 500])
+        self.assertEqual(engine._find_location('caught')[:2], ('p1', 'break'))
+        self.assertFalse(any(e['type'] == 'catch_interrupted' for e in engine.events))
+
+    def catch_with_combo_effect(self, effect):
+        opener = attack('opener', 'p1', code='OPENER', frame=8, damage=300, hit='9')
+        caught = attack('caught', 'p1', code='CAUGHT', frame=9, damage=500, hit='콤보')
+        foe = defense('foe', 'p2', top=None, mid=None, bottom=None)
+        engine = _combo_engine({'hand': [opener, caught]}, [foe], [opener, caught], definitions={
+            'CAUGHT': {'schema_version': 1, 'abilities': [{
+                'id': 'caught-n1', 'label': '콤보 시', 'kind': 'effect', 'mode': 'mandatory',
+                'timing': 'combo', 'active_zones': ['battle'], 'trigger': {'event': 'combo'},
+                'effects': [effect],
+            }]},
+        })
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        _act(engine, 'p1', 'play_catch_card', 'caught')
+        fired = [
+            e for e in engine.events
+            if e['type'] == 'effect_resolved' and e['payload'].get('ability_id') == 'caught-n1'
+        ]
+        self.assertEqual(len(fired), 1)
+        return [
+            e['payload']['amount'] for e in engine.events if e['type'] == 'damage_dealt'
+        ], engine
+
+
 class StateEffectTechniqueFilterTests(SimpleTestCase):
     """「X」 효과가 있는 기술은 효과 번호 바로 뒤에 상태 조건이 붙은 기술(①[[state:x]]:)이다."""
 

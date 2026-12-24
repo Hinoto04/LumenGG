@@ -7008,6 +7008,25 @@ class AutomaticGameEngine:
             return None
         return {'schema_version': 1, 'abilities': abilities}
 
+    def _fire_catch_combo_judgment(self, pipeline):
+        """캐치한 기술의 콤보 판정으로 "콤보 시" 효과를 한 번만 유발한다.
+
+        콤보 타임을 열 수 있는지 확인하기 전에 해결한다. 레기온 「팔라딘」의 리스트 획득처럼
+        이 효과로 첫 두 장을 이을 수 있게 되기도 한다(블레이드 오브 상투스 캐치).
+        """
+        pipeline['combo_judgment_fired'] = True
+        source_id = pipeline['card_instance_id']
+        live_source = self._find_card(source_id)
+        self._fire('combo', {
+            'controller': pipeline['owner'],
+            'source_card_instance_id': source_id,
+            'special_combo': False,
+            'combo_judgment': True,
+            'combo_number': 1,
+            'use_context': 'catch',
+            **({'source_card': fast_deepcopy(live_source)} if live_source else {}),
+        })
+
     def _advance_catch_pipeline(self, pipeline):
         role, card = pipeline['owner'], pipeline['card']
         context = {
@@ -7053,7 +7072,7 @@ class AutomaticGameEngine:
             pipeline['stage'] = 'opponent_hit'
             return not self.is_waiting
         if stage == 'opponent_hit':
-            pipeline['stage'] = 'damage'
+            pipeline['stage'] = 'combo_judgment'
             # 캐치한 기술의 히트는 맞은 쪽에게 "상대 히트 시"다(글레이셜 블룸: 루멘 존의 이 기술).
             # 자신의 히트 시 효과 뒤에 처리한다(Q&A 574/577). 배틀 판정 때 이미 유발된 배틀 존
             # 기술이 다시 유발되지 않도록 원천 기술 없이 루멘·특성·얼티밋 존의 반응만 연다.
@@ -7065,15 +7084,31 @@ class AutomaticGameEngine:
                 'source_battle_card_only': True,
             })
             return not self.is_waiting
-        if stage == 'damage':
-            if str(card.get('hit') or '') == '콤보':
-                # 히트 시 효과(서풍의 제피르)가 판정을 콤보로 바꾼 경우에도 콤보 타임에 진입한다.
-                self.engine_state['combo_time'] = True
-                self.engine_state['combo_time_sides'] = sorted({
-                    *(self.engine_state.get('combo_time_sides') or []), role,
-                })
+        if stage == 'combo_judgment':
+            pipeline['stage'] = 'damage'
+            if str(card.get('hit') or '') != '콤보':
+                return True
+            # 히트 시 효과(서풍의 제피르)가 판정을 콤보로 바꾼 경우에도 콤보 타임에 진입한다.
+            self.engine_state['combo_time'] = True
+            self.engine_state['combo_time_sides'] = sorted({
+                *(self.engine_state.get('combo_time_sides') or []), role,
+            })
             if (
                 not pipeline.get('continue_after_source_left')
+                and not self._find_card(
+                    pipeline['card_instance_id'], owner=role, zone='battle',
+                )
+            ):
+                return True
+            # "콤보 시"는 배틀 판정과 같이 데미지와 "사용 후"보다 먼저다(Q&A 387). 라이! 촙!의
+            # 사용 후 오버 리밋이 되어도 이미 지난 "콤보 시"는 발동하지 않는다(Q&A 78).
+            self._fire_catch_combo_judgment(pipeline)
+            return not self.is_waiting
+        if stage == 'damage':
+            if (
+                not pipeline.get('continue_after_source_left')
+                # 자신의 "콤보 시" 효과로 배틀 존을 떠났다면(작열대선풍) 배틀처럼 데미지는 준다.
+                and not pipeline.get('combo_judgment_fired')
                 and not self._find_card(
                     pipeline['card_instance_id'], owner=role, zone='battle',
                 )
@@ -7180,27 +7215,10 @@ class AutomaticGameEngine:
             return True
         if str(card.get('hit') or '') == '콤보':
             if not pipeline.get('combo_judgment_fired'):
-                # Catch has no separate judgment-trigger sequence. Its
-                # printed Combo judgment fires the "콤보 시" triggers here,
-                # exactly once, and they resolve before the initial-pair
-                # check — as in an ordinary battle, an effect such as
-                # 레기온 「팔라딘」's list acquisition can make the Combo
-                # possible (블레이드 오브 상투스 캐치).
-                pipeline['combo_judgment_fired'] = True
+                # "콤보 시"는 combo_judgment 단계에서 이미 유발했다. 그 단계가 없던 때
+                # 저장된 진행 중 캐치나, 그 뒤에 콤보 판정이 된 기술만 여기서 유발한다.
                 self.engine_state['pipeline'] = pipeline
-                source_id = pipeline['card_instance_id']
-                live_source = self._find_card(source_id)
-                combo_context = {
-                    'controller': role,
-                    'source_card_instance_id': source_id,
-                    'special_combo': False,
-                    'combo_judgment': True,
-                    'combo_number': 1,
-                    'use_context': 'catch',
-                }
-                if live_source:
-                    combo_context['source_card'] = fast_deepcopy(live_source)
-                self._fire('combo', combo_context)
+                self._fire_catch_combo_judgment(pipeline)
                 return not self.is_waiting
             printed_combo = {
                 'owner': role, 'source': pipeline['card_instance_id'],
