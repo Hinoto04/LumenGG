@@ -47,18 +47,29 @@ class NeuralChoiceTests(SimpleTestCase):
         self.assertEqual(self.choice('hard', self.OLD), d.HARD_NEURAL)
         self.assertEqual(self.choice('hard', None), d.HARD_NEURAL)
 
-    def test_other_levels_keep_the_deck_setting(self):
-        self.assertEqual(self.choice('normal', self.OLD), self.OLD['neural'])
-        self.assertIsNone(self.choice('normal', {}))
+    def test_easy_and_games_without_a_level_keep_the_deck_setting(self):
+        for level in ('easy', None):
+            self.assertEqual(self.choice(level, self.OLD), self.OLD['neural'])
+            self.assertIsNone(self.choice(level, {}))
+        self.assertTrue(d.power_options({})['combo_plan'])           # AI 도구와 예전 세션은 콤보 계획만 켠 규칙 AI
+
+    def test_normal_is_the_hard_ai_that_mixes_more(self):
+        normal = self.choice('normal', self.OLD)
+
+        self.assertEqual({**normal, 'spread': None}, {**d.HARD_NEURAL, 'spread': None})
+        self.assertEqual(normal['spread'], d.NORMAL_SPREAD)
+        self.assertNotIn('spread', d.HARD_NEURAL)
 
     def test_a_deck_can_still_turn_the_network_off(self):
-        self.assertIsNone(self.choice('hard', {'neural': {'enabled': False}}))
+        for level in ('hard', 'normal'):
+            self.assertIsNone(self.choice(level, {'neural': {'enabled': False}}))
 
     def test_the_browser_is_asked_for_the_same_network(self):
         from .game.ai_job import neural_options
 
         self.assertEqual(neural_options({'level': 'hard'}, self.OLD), d.HARD_NEURAL)
-        self.assertEqual(neural_options({'level': 'normal'}, self.OLD)['model'], 'gen21')
+        self.assertEqual(neural_options({'level': 'normal'}, self.OLD), d.NORMAL_NEURAL)
+        self.assertEqual(neural_options({'level': 'easy'}, self.OLD)['model'], 'gen21')
 
 
 class AutoTests(SimpleTestCase):
@@ -76,6 +87,20 @@ class AutoTests(SimpleTestCase):
         self.assertLess(result['strength'], 0.7)
         self.assertGreaterEqual(result['strength'], d.MIN_STRENGTH)
         self.assertEqual(result['basis']['games'], 20)
+
+    def test_the_ai_gets_steadily_stronger_as_the_player_wins_more(self):
+        order, seen = {d.EASY: 0, d.NORMAL: 1, d.HARD: 2}, []
+        for wins in range(21):
+            result = d.resolve_difficulty(d.AUTO, (20, wins))
+            seen.append((order[result['level']], result['strength']))
+
+        self.assertEqual(seen, sorted(seen))
+        self.assertEqual({level for level, _strength in seen}, {0, 1, 2})
+        # 반반인 사람은 보통에 머물고, 조금 밀리면 규칙 AI가 거의 제 실력으로 둔다(보통을 약하게 만들지 않는다).
+        self.assertEqual(d.resolve_difficulty(d.AUTO, (20, 10))['level'], d.NORMAL)
+        slipping = d.resolve_difficulty(d.AUTO, (20, 9))
+        self.assertEqual(slipping['level'], d.EASY)
+        self.assertGreater(slipping['strength'], 0.8)
 
     def test_fixed_choice_ignores_record(self):
         self.assertEqual(d.resolve_difficulty(d.EASY, (20, 20))['strength'], d.LEVEL_STRENGTH[d.EASY])

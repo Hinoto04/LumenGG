@@ -128,7 +128,7 @@ class ClientFileTests(SimpleTestCase):
 
     def test_a_decision_without_a_table_is_answered_by_the_share(self):
         engine = ready_engine()
-        job = {**ready_job(engine), 'difficulty': {'level': 'normal', 'strength': 1.0}}
+        job = {**ready_job(engine), 'difficulty': {'level': 'easy', 'strength': 0.4}}
         expected, text = ai_job.decide_job(json.loads(json.dumps(job)), engine.ruleset), ai_job.pack(job)
         with patch.dict(ai_job._rulesets, {'release': engine.ruleset}):
             share = json.loads(ai_job.run_part('release', text, 1, 3))
@@ -297,12 +297,13 @@ class AIClientSessionTests(TestCase):
         observation = automatic_services.automatic_observation(session, 'p2')
         return [a for a in observation['legal_actions'] if a['type'] == 'ready_card'][index]
 
-    def test_only_hard_games_against_a_person_are_offered(self):
+    def test_only_games_with_a_look_ahead_against_a_person_are_offered(self):
         hard = self.new_session()
         files = serialize_simulator_session(hard, 'p1', hard.player1_token)['ai_client']
         self.assertTrue(files['engine'].startswith('/battlelog/play/ai/engine/'))
         self.assertIsNone(serialize_simulator_session(hard)['ai_client'], '관전자에게는 주지 않는다')
-        self.assertIsNone(ai_client.offer(self.new_session('normal')))
+        self.assertIsNotNone(ai_client.offer(self.new_session('normal')))
+        self.assertIsNone(ai_client.offer(self.new_session('easy')), '쉬움은 판단이 짧아 서버가 한다')
 
         hard.document['tournament'] = {'id': 1}
         self.assertIsNone(ai_client.offer(hard), '대회 매치는 서버가 계산한다')
@@ -377,9 +378,9 @@ class AIClientSessionTests(TestCase):
         self.assertTrue(any(str(item.get('command_id')).endswith(':client7') for item in session.document['command_log']))
 
     def test_a_get_is_only_asked_when_the_ai_looks_ahead(self):
-        self.assertTrue(ai_client.looks_ahead({'ai_difficulty': {'level': 'hard'}}))
         old = {'neural': {'enabled': True, 'model': 'gen21', 'search': False}}
-        self.assertFalse(ai_client.looks_ahead({'ai_difficulty': {'level': 'normal'}, 'ai_deck': old}))
+        for level, looks in (('hard', True), ('normal', True), ('easy', False)):
+            self.assertEqual(ai_client.looks_ahead({'ai_difficulty': {'level': level}, 'ai_deck': old}), looks, level)
         self.assertFalse(ai_client.looks_ahead({}))
 
         state = {'phase': 'get', 'engine': {'step': 'get_actions', 'current_actor': 'p2'}}

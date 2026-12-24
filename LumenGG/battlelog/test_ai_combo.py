@@ -353,12 +353,12 @@ class DifficultyTests(SimpleTestCase):
                 self.assertIsNotNone(decision)
                 self.assertEqual(called, planned)
 
-    def test_only_hard_uses_the_neural_policy_and_a_deck_can_opt_out(self):
+    def test_normal_and_hard_use_the_neural_policy_and_a_deck_can_opt_out(self):
         engine = combo_engine()
         observation = engine.observe('p1', include_memory=True)
         off = {**normalize_profile({}), 'neural': {'enabled': False}}
         cases = (
-            (ai_difficulty.EASY, None, False), (ai_difficulty.NORMAL, None, False),
+            (ai_difficulty.EASY, None, False), (ai_difficulty.NORMAL, None, True), (ai_difficulty.NORMAL, off, False),
             (ai_difficulty.HARD, None, True), (ai_difficulty.HARD, off, False),
         )
         for level, profile, expected in cases:

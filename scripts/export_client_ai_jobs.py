@@ -1,6 +1,6 @@
 """브라우저 AI 계산을 재기 위한 자료를 만든다(play/pyodide-lab.html). docs/CLIENT_AI.md
 
-격리 개발 데이터(.temp/play-dev/play.sqlite, scripts/serve_play_dev.py가 만든다)의 임시 사본으로 "보통" 대 "어려움" AI
+격리 개발 데이터(.temp/play-dev/play.sqlite, scripts/serve_play_dev.py가 만든다)의 임시 사본으로 "쉬움" 대 "어려움" AI
 대전을 한 판 두고, "어려움"이 내린 판단을 모두 작업(job)으로 저장한다. 설정된 DB나 개발 서버 파일에는 쓰지 않는다.
 
     .venv/Scripts/python.exe scripts/export_client_ai_jobs.py [--p1 1] [--p2 5]
@@ -18,7 +18,7 @@ import time
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument('--p1', type=int, default=1, help='"보통" AI의 덱 id (개발 데이터)')
+parser.add_argument('--p1', type=int, default=1, help='"쉬움" AI의 덱 id (개발 데이터)')
 parser.add_argument('--p2', type=int, default=5, help='"어려움" AI의 덱 id (개발 데이터)')
 parser.add_argument('--source', default=str(root / '.temp/play-dev/play.sqlite'))
 parser.add_argument('--out', default=str(root / '.temp/client-ai'))
@@ -56,7 +56,7 @@ release = active_ruleset_release()
 decks = {deck.id: deck for deck in Deck.objects.select_related('character').filter(id__in=[args.p1, args.p2])}
 ruleset, weights = _cached_ruleset(release.id), active_ai_policy().weights
 engine = AutomaticGameEngine(start_state(decks[args.p1], decks[args.p2], release), ruleset, version=1, events=[], seed='client-ai')
-LEVELS = {'p1': {'level': 'normal', 'strength': 1.0}, 'p2': {'level': 'hard', 'strength': 1.0}}
+LEVELS = {'p1': {'level': 'easy', 'strength': 1.0}, 'p2': {'level': 'hard', 'strength': 1.0}}
 jobs = []
 for step in range(1500):
     if engine.engine_state.get('status') != 'running':

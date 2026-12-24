@@ -327,6 +327,21 @@ class NeuralDecisionTests(SimpleTestCase):
         self.assertIsNone(neural_ai.combo_judge(engine, 'p1', None))
         self.assertIsNone(neural_ai.combo_judge(engine, 'p1', {'enabled': True, 'model': 'gen21', 'search': False}))
 
+    def test_a_wider_spread_plays_more_of_the_hand(self):
+        engine, seen = ready_engine(), {}
+        for spread in (None, 5.0):
+            neural = {**ai_difficulty.HARD_NEURAL, **({} if spread is None else {'spread': spread})}
+            if neural_ai.load_agent(neural) is None:
+                self.skipTest('모델이 없다')
+            picks = [neural_ai.choose_neural_action(engine, observe(engine), 'p1', neural, seed=f's{index}').action['card']['code'] for index in range(16)]
+            seen[spread] = len(set(picks))
+
+        self.assertEqual(seen[5.0], 3)                     # 손패 세 장을 두루 낸다
+        self.assertLess(seen[None], 3)
+        agent = neural_ai.load_agent(ai_difficulty.HARD_NEURAL)
+        self.assertEqual(agent.look_spread, neural_ai.LOOK_SPREAD)      # 보통과 어려움이 모델을 함께 써도 설정은 섞이지 않는다
+        self.assertIs(agent, neural_ai.load_agent(ai_difficulty.NORMAL_NEURAL))
+
     def test_busy_server_skips_the_look_ahead(self):
         self.assertNotIn('look', self.look(ready_engine(), busy=True).details)
         self.assertNotIn('look', self.look(get_engine(), busy=True).details)

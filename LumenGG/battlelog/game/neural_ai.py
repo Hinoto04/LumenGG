@@ -7,7 +7,7 @@ AI 덱 설정(TOML)에 ``[neural]``이 있고 켜져 있으면 그 덱은 TOML �
     model = "gen21"     # neural/models/ 아래 폴더 이름. 생략하면 DEFAULT_MODEL
     search = true       # 엔진으로 몇 수 앞을 보는 탐색(레디 롤아웃·콤보·캐치·겟·효과). 끄면 정책만 쓴다(빠름)
 
-난이도 "어려움"(``ai_difficulty.HARD_NEURAL``)은 여기에 ``look``(레디 수읽기 세기)을 더한다. 모델 폴더에 승률 평가 신경망(critic)과
+난이도 "보통"과 "어려움"(``ai_difficulty.HARD_NEURAL``)은 여기에 ``look``(레디 수읽기 세기)을 더한다. "보통"은 ``spread``로 레디를 더 고르게 섞는다. 모델 폴더에 승률 평가 신경망(critic)과
 사람 모방 정책(rival)이 있어야 한다. 레디마다 사람 모방 정책을 상대 자리에 앉히고 이번 대전에서 본 그 사람의 버릇을 더해 낼 카드를 예측한
 뒤, 내 카드를 하나씩 엔진으로 맞붙여 보고, 그 예측이 맞을 때와 상대가 나를 읽었을 때를 함께 셈해 섞어 낸다(``LOOK_WORST``). 겟도 가져올
 카드를 다음 턴에 냈을 때의 기대 승률로 고르고, 패 한도로 버릴 카드와 배틀 중의 효과도 둬 보고 고른다(``LOOK_GET``, ``LOOK_EFFECT``).
@@ -105,6 +105,16 @@ def _with_bonus(base):
         def _look_seconds(self):
             return getattr(self.local, 'look_seconds', self.look_seconds)
 
+        @property
+        def look_spread(self):
+            """비슷한 카드끼리 섞는 정도. 난이도마다 달라서 판단마다 받는다(모델은 난이도끼리 함께 쓴다)."""
+            spread = getattr(self.local, 'spread', None)
+            return self.own_spread if spread is None else spread
+
+        @look_spread.setter
+        def look_spread(self, value):
+            self.own_spread = value
+
     return BonusAgent
 
 
@@ -178,7 +188,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         observation = {**observation, 'legal_actions': safe}
     local = getattr(agent, 'local', None)
     if local is not None:
-        local.bonus, local.weights = bonus, weights
+        local.bonus, local.weights, local.spread = bonus, weights, neural.get('spread')
         local.look_seconds = 0.0 if busy else LOOK_SECONDS
     try:
         decision = agent.select_action(engine, observation, role, 0, seed)
@@ -189,7 +199,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         return None
     finally:
         if local is not None:
-            local.bonus = None
+            local.bonus = local.spread = None
     if decision is None:
         return None
     legal_ids = {a.get('action_id') for a in observation.get('legal_actions') or []}
