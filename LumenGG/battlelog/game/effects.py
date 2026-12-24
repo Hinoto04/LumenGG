@@ -3,7 +3,7 @@
 import re
 
 from .handlers import get_handler
-from .fastcopy import deepcopy as fast_deepcopy
+from .fastcopy import deepcopy as fast_deepcopy, scratch_copy
 from .spec import MAX_EVENT_DEPTH, MAX_RESOLUTION_STEPS, PLAYER_SIDES, TIMING_ORDER
 
 
@@ -818,7 +818,7 @@ class EffectResolver:
             for zone, cards in zones.items():
                 for card in cards:
                     if (
-                        codes is not None and str(card.get('code') or '') not in codes
+                        codes is not None and card.get('code') not in codes
                         and (replaced_id is None or card.get('instance_id') != replaced_id)
                     ):
                         continue
@@ -838,6 +838,9 @@ class EffectResolver:
     def collect(self, event_type, event_context=None, *, depth=0, extra=None):
         if depth > MAX_EVENT_DEPTH:
             raise EffectResolutionError('효과 이벤트 깊이 제한을 초과했습니다.')
+        listeners = self._active_cards(event_context or {}, event=event_type)
+        if not listeners and not extra:
+            return 0        # 이 이벤트에 유발되는 카드가 없다(대부분). 문맥을 복사할 것도 없다
         event_context = fast_deepcopy(event_context or {})
         event_card = fast_deepcopy(event_context.get('source_card'))
         event_printed_card = self.engine._printed_card_snapshot(event_card)
@@ -859,7 +862,7 @@ class EffectResolver:
             ):
                 break
             for controller, zone, card, definition in (
-                self._active_cards(event_context, 'with_other') if piggyback_pass else self._active_cards(event_context, event=event_type)
+                self._active_cards(event_context, 'with_other') if piggyback_pass else listeners
             ):
                 if controller in excluded_controllers:
                     continue
@@ -1280,29 +1283,28 @@ class EffectResolver:
         return self._ordered(collected)
 
     def _ordered(self, items):
+        """타이밍 → 공개·비공개 → 우선권 쪽부터 번갈아(한쪽 안에서는 카드 코드·능력 순)."""
         priority = self.state.get('priority_player')
         other = _opponent(priority) if priority in PLAYER_SIDES else 'p2'
+        groups = {}
+        for item in items:
+            ability, controller = item['ability'], item['controller']
+            visibility = ability.get('visibility', 'public')
+            if controller not in (priority, other) or visibility not in ('public', 'private'):
+                continue
+            key = (TIMING_ORDER.get(ability.get('timing'), 999), visibility == 'private')
+            groups.setdefault(key, ([], []))[controller != priority].append(item)
         output = []
-        timings = sorted({TIMING_ORDER.get(item['ability'].get('timing'), 999) for item in items})
-        for timing in timings:
-            for visibility in ('public', 'private'):
-                timed = [
-                    item for item in items
-                    if TIMING_ORDER.get(item['ability'].get('timing'), 999) == timing
-                    and item['ability'].get('visibility', 'public') == visibility
-                ]
-                buckets = {
-                    priority: [item for item in timed if item['controller'] == priority],
-                    other: [item for item in timed if item['controller'] == other],
-                }
-                for side in (priority, other):
-                    buckets[side].sort(key=lambda item: (
+        for key in sorted(groups):
+            first, second = groups[key]
+            for side in (first, second):
+                if len(side) > 1:
+                    side.sort(key=lambda item: (
                         str(item['card_code'] or ''), str(item['ability'].get('id') or ''),
                     ))
-                while buckets.get(priority) or buckets.get(other):
-                    for side in (priority, other):
-                        if buckets.get(side):
-                            output.append(buckets[side].pop(0))
+            for index in range(max(len(first), len(second))):
+                output.extend(first[index:index + 1])
+                output.extend(second[index:index + 1])
         return output
 
     def drain(self):
@@ -1580,7 +1582,7 @@ class EffectResolver:
             handler = get_handler(handler_name)
             if not handler:
                 raise EffectResolutionError(f'등록되지 않은 효과 핸들러입니다: {handler_name}')
-            effects = handler(fast_deepcopy(self.state), fast_deepcopy(context), fast_deepcopy(ability))
+            effects = handler(scratch_copy(self.state), fast_deepcopy(context), fast_deepcopy(ability))
             if effects is None:
                 effects = []
             if not isinstance(effects, list) or any(not isinstance(effect, dict) for effect in effects):
@@ -1616,12 +1618,13 @@ class EffectResolver:
             'card_instance_id': item.get('card_instance_id'),
             'card_code': item.get('card_code'),
         })
-        cost_context = fast_deepcopy(context)
-        # Reactions to an HP payment must distinguish a real ability cost
-        # from battle/effect damage or an unrelated HP change.  Preserve that
-        # provenance through the nested ``hp_changed`` event.
-        cost_context['effect_cost'] = True
-        self.execute_effects(ability.get('cost') or [], cost_context)
+        if ability.get('cost'):
+            cost_context = fast_deepcopy(context)
+            # Reactions to an HP payment must distinguish a real ability cost
+            # from battle/effect damage or an unrelated HP change.  Preserve that
+            # provenance through the nested ``hp_changed`` event.
+            cost_context['effect_cost'] = True
+            self.execute_effects(ability['cost'], cost_context)
         effect_context = fast_deepcopy(context)
         effect_context['effect_resolution_id'] = self.engine._next_id(
             'effect-resolution',

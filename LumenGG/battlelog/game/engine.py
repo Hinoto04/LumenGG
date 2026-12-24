@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone as datetime_timezone
 
 from .effects import EffectResolver, EffectResolutionError, card_matches, condition_matches, resolve_value
 from .card_identity import PASSIVE_CARD_TYPE, is_passive_card, normalize_passive_card
-from .fastcopy import deepcopy as fast_deepcopy
+from .fastcopy import deepcopy as fast_deepcopy, scratch_copy
 from .spec import (
     ALL_ZONES,
     DEFAULT_EFFECT_CHOICE_SECONDS,
@@ -416,8 +416,9 @@ def _source_card_payload(context):
 class AutomaticGameEngine:
     """Ruleset-pinned automatic simulator engine."""
 
-    def __init__(self, state, ruleset, *, version=1, now=None, events=None, seed=''):
-        self.state = fast_deepcopy(state or {})
+    def __init__(self, state, ruleset, *, version=1, now=None, events=None, seed='', share_history=False):
+        # ``share_history``: 수읽기처럼 쓰고 버릴 엔진(fastcopy.scratch_copy)
+        self.state = scratch_copy(state) if share_history else fast_deepcopy(state or {})
         # Published cached rulesets are immutable snapshots. Ad-hoc rulesets
         # remain defensively copied because tests/editors may mutate them.
         self.ruleset = (
@@ -1324,6 +1325,9 @@ class AutomaticGameEngine:
         룰셋은 엔진마다 고정이라 한 번만 센다.
         """
         cached = getattr(self, '_state_check_code_cache', None)
+        shared = getattr(self.ruleset, '_automatic_immutable_ruleset', False)
+        if cached is None and shared:
+            cached = self._state_check_code_cache = getattr(self.ruleset, '_state_check_code_cache', None)
         if cached is None:
             cached = {}
             for code, entry in (self.ruleset.get('cards') or {}).items():
@@ -1335,6 +1339,8 @@ class AutomaticGameEngine:
                     current = cached.get(str(code), set())
                     cached[str(code)] = None if zones is None or current is None else current | set(zones)
             self._state_check_code_cache = cached
+            if shared:
+                self.ruleset._state_check_code_cache = cached
         return cached
 
     def _fire_state_checks(self):
@@ -5375,8 +5381,8 @@ class AutomaticGameEngine:
         if getattr(self, '_combo_simulation', False) or not card_id:
             return None
         sim = type(self)(
-            fast_deepcopy(self.state), self.ruleset, version=self.version,
-            now=self.now, events=[], seed=self.seed,
+            self.state, self.ruleset, version=self.version,
+            now=self.now, events=[], seed=self.seed, share_history=True,
         )
         sim._combo_simulation = True
         # 2번째 카드를 이어 낼 자리이므로 콤보 타임을 끝내지 않는다.
@@ -8638,7 +8644,8 @@ class AutomaticGameEngine:
     # Effect-resolver domain commands
 
     def _fire(self, event_type, context=None):
-        context = fast_deepcopy(context or {})
+        # 예약 효과가 먼저 돌면 문맥의 카드가 바뀔 수 있어 지금 모습을 남긴다. 없으면 collect가 곧바로 복사한다.
+        context = fast_deepcopy(context or {}) if self.engine_state.get('scheduled') else dict(context or {})
         parent_depth = context.get('depth')
         context['depth'] = 0 if parent_depth is None else _number(parent_depth) + 1
         self._refresh_continuous_state_grants()
@@ -8684,6 +8691,8 @@ class AutomaticGameEngine:
                 and context.get('controller') != expected_controller
             ):
                 matches = False
+            if not matches:
+                continue
             scheduled_context = {
                 **fast_deepcopy(item.get('context') or {}),
                 **fast_deepcopy(context),
@@ -9282,6 +9291,18 @@ class AutomaticGameEngine:
         if cache is not None and target in cache:
             return fast_deepcopy(cache[target])
         limits = []
+        # 이런 효과가 있는 카드는 몇 종뿐이다. 필드에 없으면 지속 효과를 모아 볼 것도 없다.
+        # 캐치 중인 카드는 효과가 통째로 바뀔 수 있어 코드만 보고 건너뛰지 않는다.
+        index = self._rule_index()
+        if index is not None and (self.engine_state.get('pipeline') or {}).get('kind') != 'catch_resolution' and not any(
+            str(card.get('code') or '') in index['zone_limit_grants']
+            for side in PLAYER_SIDES
+            for cards in self.state['players'][side]['zones'].values()
+            for card in cards
+        ):
+            if cache is not None:
+                cache[target] = []
+            return limits
         # 여기서는 효과 정의와 출처 id만 보고 문맥은 읽지 않으므로 카드 사본을 만들지 않는다.
         for item in self.resolver.continuous_effects({
             'phase': self.state.get('phase'),
@@ -11404,22 +11425,39 @@ class AutomaticGameEngine:
         # and newly created sessions apply effect ② exactly when this instance
         # was the starter or a later Technique of the Combo that just ended.
         if str(card.get('code') or '').upper() == 'DFR-AT-020':
-            definition = fast_deepcopy(definition)
-            for ability in definition.get('abilities') or []:
-                if ability.get('id') != 'dfr-at-020-n2':
-                    continue
-                ability.setdefault('active_zones', ['battle'])
-                ability.setdefault('requires_combo_use', True)
+            definition = self._endless_ballare_definition(definition)
         if card.get('numbered_effects_negated'):
             definition = self._numbered_root_rules_marked(
                 str(card.get('code') or ''), definition,
             )
-        if card.get('instance_id'):
+        instance_id = card.get('instance_id')
+        if instance_id:
+            # 특성 무효만 존을 본다. 존을 모르면 카드가 몇 장 없는 특성 존만 확인한다.
+            in_passive = zone == 'passive'
             if zone is None:
-                _side, zone, _index, _live = self._find_location(card.get('instance_id'))
-            if zone == 'passive' and self._traits_negated():
+                players = self.state['players']
+                for live in (*players['p1']['zones'].get('passive', ()), *players['p2']['zones'].get('passive', ())):
+                    if live.get('instance_id') == instance_id:
+                        in_passive = True
+            if in_passive and self._traits_negated():
                 return {}
         return definition
+
+    def _endless_ballare_definition(self, definition):
+        """콤보 종료 조건이 빠진 예전 릴리스의 엔드리스 발라레 정의를 채운 사본. 바뀌지 않는 룰셋에서는 한 번만 만든다."""
+        shared = getattr(self.ruleset, '_automatic_immutable_ruleset', False)
+        cached = getattr(self.ruleset, '_endless_ballare_cache', None) if shared else None
+        if cached is not None and cached[0] is definition:
+            return cached[1]
+        patched = fast_deepcopy(definition)
+        for ability in patched.get('abilities') or []:
+            if ability.get('id') != 'dfr-at-020-n2':
+                continue
+            ability.setdefault('active_zones', ['battle'])
+            ability.setdefault('requires_combo_use', True)
+        if shared:
+            self.ruleset._endless_ballare_cache = (definition, patched)
+        return patched
 
     def _numbered_root_rules_marked(self, code, definition):
         """번호 효과(①②…)만 static_rule로 쓰는 루트 규칙 목록에 numbered_effect를 채운다.
@@ -11475,6 +11513,15 @@ class AutomaticGameEngine:
                     c for c, d in rows.items()
                     if any((ability or {}).get('mode') == 'continuous' for ability in d.get('abilities') or [])
                 ),
+                # 지속 효과로 플레이어에게 존 매수 제한을 주는 카드(_active_player_zone_limits)
+                'zone_limit_grants': frozenset(
+                    c for c, d in rows.items()
+                    if any(
+                        (effect or {}).get('op') == 'static_rule' and 'zone_limits' in (effect.get('rules') or [])
+                        for ability in d.get('abilities') or [] if (ability or {}).get('mode') == 'continuous'
+                        for effect in ability.get('effects') or []
+                    )
+                ),
             }
             # 이벤트마다 그 이벤트에 유발될 수 있는 카드('with_other': 다른 유발에 얹혀 유발되는 카드)
             events, riders = {}, set()
@@ -11499,7 +11546,7 @@ class AutomaticGameEngine:
         for side in PLAYER_SIDES:
             for zone, live_cards in ((self.state.get('players') or {}).get(side, {}).get('zones') or {}).items():
                 for live_card in live_cards:
-                    if negators is not None and str(live_card.get('code') or '') not in negators:
+                    if negators is not None and live_card.get('code') not in negators:
                         continue
                     definition = (
                         (cards.get(str(live_card.get('code') or '')) or {})
@@ -11524,7 +11571,7 @@ class AutomaticGameEngine:
                 if zone == 'passive' and traits_negated:
                     continue
                 for live_card in live_cards:
-                    if granting is not None and str(live_card.get('code') or '') not in granting:
+                    if granting is not None and live_card.get('code') not in granting:
                         continue
                     definition = (
                         (cards.get(str(live_card.get('code') or '')) or {})
@@ -12883,8 +12930,8 @@ class AutomaticGameEngine:
         if battle.get('result'):
             return dict(battle['result'])
         sim = type(self)(
-            fast_deepcopy(self.state), self.ruleset, version=self.version,
-            now=self.now, events=[], seed=self.seed,
+            self.state, self.ruleset, version=self.version,
+            now=self.now, events=[], seed=self.seed, share_history=True,
         )
         try:
             sim._capture_battle_speed()

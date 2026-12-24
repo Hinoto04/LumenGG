@@ -15,6 +15,16 @@ import copy as _copy
 
 _ATOMIC = frozenset({str, int, float, bool, type(None)})
 
+# 덧붙이기만 하고 지난 항목은 고치지 않는 엔진 기록. 판이 길어지면 상태의 절반을 넘는다.
+APPEND_ONLY_HISTORIES = ('battle_result_history', 'card_use_history', 'ability_resolution_history')
+
+
+def scratch_copy(state):
+    """버릴 상태 사본. 지난 기록은 목록만 새로 만들고 항목은 원본과 함께 쓴다(그 밖은 ``deepcopy``와 같다)."""
+    engine_state = (state or {}).get('engine') or {}
+    histories = [engine_state.get(key) for key in APPEND_ONLY_HISTORIES]
+    return deepcopy(state or {}, {id(rows): list(rows) for rows in histories if type(rows) is list})
+
 
 def deepcopy(value, memo=None):
     cls = type(value)
