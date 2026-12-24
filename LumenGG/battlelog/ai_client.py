@@ -135,9 +135,14 @@ def answer(channel, content):
     ask.answer = {
         'action_id': str(decision.get('action_id') or '')[:64],
         'selected': [str(item)[:64] for item in chosen[:MAX_SELECTED]] if isinstance(chosen, list) else [],
-        'ms': max(0, min(99999, int(spent))) if isinstance(spent, (int, float)) and spent == spent else 0,
+        'ms': _count(spent, 99999), 'cols': _count(decision.get('cols'), 20), 'workers': _count(content.get('workers'), 9),
     }
     ask.answered.set()
+
+
+def _count(value, most):
+    """브라우저가 적어 보낸 수(기록용). 수가 아니면 0."""
+    return max(0, min(most, int(value))) if isinstance(value, (int, float)) and value == value else 0
 
 
 def reject(session_id):
@@ -174,7 +179,8 @@ def _ask(session, job, seconds, kind):
         if action_id:
             host.strikes = 0
             return AIDecision(
-                action={'action_id': action_id, 'type': kind}, score=0.0, details={'client_ms': ask.answer['ms']},
+                action={'action_id': action_id, 'type': kind}, score=0.0,
+                details={'client_ms': ask.answer['ms'], **{key: ask.answer[key] for key in ('cols', 'workers') if ask.answer[key]}},
                 selections={'selected': ask.answer['selected']} if ask.answer['selected'] else {},
             )
         host.strikes += 1

@@ -1269,6 +1269,23 @@ def _awaiting_discard(state, role):
     )
 
 
+def _computed_note(decision):
+    """수읽기를 어디서 얼마나 했는지. 명령 id 끝에 붙여 두면 리플레이에서 볼 수 있다.
+
+    브라우저 ``:client3224c4w2``, 서버 ``:server1830c3`` = 걸린 시간(ms), 시간 안에 붙여 본 상대 카드 수(c), 나눠 계산한 워커 수(w).
+    """
+    details = getattr(decision, 'details', None) or {}
+    look = details.get('look') or {}
+    if details.get('client_ms') is not None:
+        note = f":client{details['client_ms']}"
+    elif look.get('cols'):
+        note = f":server{round(1000 * float(look.get('sec') or 0))}"
+    else:
+        return ''
+    cols, workers = details.get('cols') or look.get('cols'), int(details.get('workers') or 1)
+    return note + (f'c{cols}' if cols else '') + (f'w{workers}' if workers > 1 else '')
+
+
 def advance_ai_session(session, *, max_commands=100, on_command=None, think=False):
     """Advance every AI seat until the engine needs human input or finishes.
 
@@ -1351,13 +1368,12 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                     time.sleep(wait)
                     continue  # 기다리는 동안 상태가 바뀌었을 수 있으니 다시 읽고 고른다.
             token = session.player1_token if role == 'p1' else session.player2_token
-            # 브라우저가 계산한 수는 걸린 시간(ms)을 명령 id에 남긴다. 리플레이에서 어디서 얼마나 걸렸는지 볼 수 있다.
             client_ms = (getattr(decision, 'details', None) or {}).get('client_ms')
             try:
                 session = perform_automatic_command(
                     session,
                     {
-                        'command_id': f'ai:{session.id}:{session.version}:{role}' + ('' if client_ms is None else f':client{client_ms}'),
+                        'command_id': f'ai:{session.id}:{session.version}:{role}{_computed_note(decision)}',
                         'expected_version': session.version,
                         'action_id': decision.action['action_id'],
                         'selections': decision.selections,

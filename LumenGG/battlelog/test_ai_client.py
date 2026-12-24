@@ -23,6 +23,7 @@ from . import ai_client, ai_client_files, automatic_services
 from . import test_automatic_engine as engine_tests
 from .ai_compute import choose_ai_decision
 from .game import ai_job
+from .game.neural.play_ai import ready_lookahead
 from .game.ai_difficulty import HARD_NEURAL
 from .models import LumenSimulatorSession
 from .play_start import start_session
@@ -98,6 +99,41 @@ class ClientFileTests(SimpleTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         answer = json.loads(result.stdout)
         self.assertEqual((answer['action_id'], answer['type']), (expected.action['action_id'], 'ready_card'))
+
+    def test_workers_that_share_the_table_choose_like_one(self):
+        """코어가 넉넉한 브라우저는 워커 여럿이 내 카드를 나눠 맡아 표를 만들고, 하나가 합쳐서 고른다."""
+        engine = ready_engine()
+        job = ready_job(engine)
+        expected, text = ai_job.decide_job(json.loads(json.dumps(job)), engine.ruleset), ai_job.pack(job)
+        with patch.dict(ai_job._rulesets, {'release': engine.ruleset}):
+            shares = [json.loads(ai_job.run_part('release', text, part, 2)) for part in range(2)]
+            self.assertEqual([list(share) for share in shares], [['table'], ['table']])
+            tables = [share['table'] for share in shares]
+            self.assertEqual(sorted(tables[0]['rows'] + tables[1]['rows']), list(range(len(tables[0]['ids']))))
+            with patch.object(ready_lookahead, 'play_battle', side_effect=AssertionError('표를 다시 만들었다')):
+                answer = json.loads(ai_job.run_packed('release', text, json.dumps(tables)))
+
+        self.assertEqual((answer['action_id'], answer['type']), (expected.action['action_id'], 'ready_card'))
+        self.assertEqual(answer['cols'], expected.details['look']['cols'])
+
+    def test_shares_of_another_position_are_ignored(self):
+        engine = ready_engine()
+        job = ready_job(engine)
+        expected, text = ai_job.decide_job(json.loads(json.dumps(job)), engine.ruleset), ai_job.pack(job)
+        with patch.dict(ai_job._rulesets, {'release': engine.ruleset}):
+            strange = [{'ids': ['없는 카드'], 'rivals': [], 'rows': [], 'cols': 0, 'cut': False, 'grid': []}]
+            answer = json.loads(ai_job.run_packed('release', text, json.dumps(strange)))
+
+        self.assertEqual(answer['action_id'], expected.action['action_id'])
+
+    def test_a_decision_without_a_table_is_answered_by_the_share(self):
+        engine = ready_engine()
+        job = {**ready_job(engine), 'difficulty': {'level': 'normal', 'strength': 1.0}}
+        expected, text = ai_job.decide_job(json.loads(json.dumps(job)), engine.ruleset), ai_job.pack(job)
+        with patch.dict(ai_job._rulesets, {'release': engine.ruleset}):
+            share = json.loads(ai_job.run_part('release', text, 1, 3))
+
+        self.assertEqual(share['decision']['action_id'], expected.action['action_id'])
 
     def test_the_same_files_always_get_the_same_address(self):
         first = ai_client_files.engine_file()

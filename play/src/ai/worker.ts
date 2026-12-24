@@ -16,12 +16,19 @@ export interface AiFiles {
   setup: string;
 }
 
-export type AiRequest = { type: "init"; files: AiFiles } | { type: "job"; id: string; data: string };
+export type AiRequest =
+  | { type: "init"; files: AiFiles }
+  /** 판단 하나. tables는 여러 워커가 나눠 만든 수읽기 표(JSON 글자)이고, 있으면 표를 다시 만들지 않는다. */
+  | { type: "job"; id: string; data: string; tables?: string }
+  /** 판단 하나에 필요한 수읽기 표를 워커 parts개가 나눠 만든다. part는 0부터. */
+  | { type: "part"; id: string; data: string; part: number; parts: number };
 
 export type AiReply =
   | { type: "ready"; ms: number; heap: number }
   /** decision은 서버가 읽을 JSON 글자다(낼 것이 없으면 "null"). */
   | { type: "result"; id: string; decision: string; ms: number; heap: number }
+  /** answer는 {"table": 표} 또는 표가 필요 없던 판단의 {"decision": 결정}(JSON 글자) */
+  | { type: "part"; id: string; part: number; answer: string; ms: number; heap: number }
   | { type: "error"; id?: string; error: string };
 
 /** Pyodide에서 쓰는 부분만 적은 타입 */
@@ -35,7 +42,8 @@ interface Pyodide {
 interface AiJob {
   load_ruleset: (key: string, path: string) => number;
   warm_up: (options: string) => void;
-  run_packed: (key: string, data: string) => string;
+  run_packed: (key: string, data: string, tables?: string) => string;
+  run_part: (key: string, data: string, part: number, parts: number) => string;
 }
 
 const ROOT = "/lumen";
@@ -88,9 +96,15 @@ self.onmessage = async (event: MessageEvent<AiRequest>) => {
     }
     if (!job) throw new Error("준비되지 않았습니다.");
     const started = performance.now();
-    const decision = job.run_packed(RULESET, request.data);
-    post({ type: "result", id: request.id, decision, ms: Math.round(performance.now() - started), heap: heapSize() });
+    const spent = () => Math.round(performance.now() - started);
+    if (request.type === "part") {
+      const answer = job.run_part(RULESET, request.data, request.part, request.parts);
+      post({ type: "part", id: request.id, part: request.part, answer, ms: spent(), heap: heapSize() });
+      return;
+    }
+    const decision = request.tables ? job.run_packed(RULESET, request.data, request.tables) : job.run_packed(RULESET, request.data);
+    post({ type: "result", id: request.id, decision, ms: spent(), heap: heapSize() });
   } catch (error) {
-    post({ type: "error", id: request.type === "job" ? request.id : undefined, error: String((error as Error)?.stack || error).slice(0, 2000) });
+    post({ type: "error", id: request.type === "init" ? undefined : request.id, error: String((error as Error)?.stack || error).slice(0, 2000) });
   }
 };

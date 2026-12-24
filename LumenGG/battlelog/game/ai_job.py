@@ -83,12 +83,38 @@ def warm_up(options):
     load_agent(json.loads(options))
 
 
-def run_packed(key, text):
-    """``pack``한 작업을 계산해 결정을 JSON 글자로 돌려준다. 낼 것이 없으면 ``null``."""
-    decision = decide_job(unpack(text), _rulesets[key])
+def run_packed(key, text, tables=None):
+    """``pack``한 작업을 계산해 결정을 JSON 글자로 돌려준다. 낼 것이 없으면 ``null``.
+
+    ``tables``는 ``run_part``가 나눠 만든 수읽기 표들의 JSON 글자(목록). 주면 표를 다시 만들지 않고 합쳐서 고른다.
+    """
+    from .neural.play_ai.ready_lookahead import split_look
+
+    with split_look(('whole', json.loads(tables)) if tables else None):
+        return _answer(decide_job(unpack(text), _rulesets[key]))
+
+
+def run_part(key, text, part, parts):
+    """수읽기 표를 워커 ``parts``개가 나눠 만들 때 그중 ``part``번째 몫(0부터). ``{"table": 표}``의 JSON 글자를 돌려준다.
+
+    수읽기가 필요 없는 판단이면 이미 끝난 결정을 ``{"decision": 결정}``으로 돌려준다.
+    """
+    from .neural.play_ai.ready_lookahead import PartDone, split_look
+
+    try:
+        with split_look(('part', int(part), int(parts))):
+            decision = decide_job(unpack(text), _rulesets[key])
+    except PartDone as done:
+        return json.dumps({'table': done.table})
+    return f'{{"decision": {_answer(decision)}}}'
+
+
+def _answer(decision):
     if decision is None:
         return 'null'
+    look = (decision.details or {}).get('look') or {}
     return json.dumps({
         'action_id': decision.action['action_id'], 'type': decision.action.get('type'),
         'selections': decision.selections, 'score': float(decision.score),
+        **({'cols': look['cols']} if look.get('cols') else {}),        # 시간 안에 붙여 본 상대 카드 수(기기가 느리면 준다)
     }, ensure_ascii=False)

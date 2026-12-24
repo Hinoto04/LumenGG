@@ -645,7 +645,7 @@ export type ClientMessage =
   /** 이 화면이 AI의 레디를 계산할 준비를 마쳤다(ai_client.version). */
   | { type: "ai_host"; version: string }
   /** ai_job의 답. decision이 null이면 서버가 계산한다. */
-  | { type: "ai_answer"; id: string; decision: { action_id: string } | null; ms?: number }
+  | { type: "ai_answer"; id: string; decision: { action_id: string } | null; ms?: number; workers?: number }
   | { type: "command"; request_id?: string; payload: PlayCommand }
   /** 수동 모드 행동. payload.action은 move_card, hp, set_phase 등 */
   | { type: "action"; request_id?: string; payload: { action: string; payload: Record<string, unknown> } }
