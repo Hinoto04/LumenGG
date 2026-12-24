@@ -355,7 +355,7 @@ def can_view_deck_for_simulator(user, deck):
 
 
 def _player_cards(seat_users, names):
-    """자리별 프로필 패널·슬리브(``common.cosmetics.player_card``). 이름은 대전에 쓰는 이름(대회 표시명 등)이 먼저다."""
+    """자리별 프로필 패널·대전판·테두리·슬리브(``common.cosmetics.player_card``). 이름은 대전에 쓰는 이름(대회 표시명 등)이 먼저다."""
     from django.contrib.auth import get_user_model
 
     from common.cosmetics import player_card
@@ -375,7 +375,18 @@ def player_profiles(document):
     from common.cosmetics import player_card_view
 
     cards = (document or {}).get('player_cards') or {}
-    return {side: player_card_view(cards.get(side)) for side in PLAYER_SIDES}
+    return {side: player_card_view(cards.get(side), _seat_character_id(document, side)) for side in PLAYER_SIDES}
+
+
+def _seat_character_id(document, side):
+    """그 자리의 지금 캐릭터. 덱 준비 중에는 아직 상태가 없어 등록한 덱에서 읽는다."""
+    document = document or {}
+    character = (((document.get('state') or {}).get('players') or {}).get(side) or {}).get('character') or {}
+    preparation = document.get('preparation') or {}
+    if preparation.get('status') == 'editing':
+        registered = ((preparation.get('players') or {}).get(side) or {}).get('registered') or {}
+        return registered.get('character_id') or character.get('id')
+    return character.get('id')
 
 
 def create_simulator_session(

@@ -1,0 +1,4 @@
+{# 달성 보상 하나의 견본. 칭호는 글자라 여기서 그리지 않는다. #}
+{% if reward.kind == "sleeve" %}{% include "common/_sleeve.html" with sleeve=reward %}
+{% elif reward.kind == "frame" %}<span class="v2-frame-swatch"><img src="{{ reward.image }}" alt="" loading="lazy"></span>
+{% elif reward.kind == "panel" or reward.kind == "board" %}<div class="v2-panel-swatch" style="background: {{ reward.background }}"></div>{% endif %}

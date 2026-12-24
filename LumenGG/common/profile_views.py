@@ -21,8 +21,8 @@ from deck.models import CardInDeck, Deck, DeckLike
 from tournament.history import attach_result, hosted_tournaments, joined_tournaments
 
 from . import customization, unlocks as unlock_notices
-from .achievements import achievement_groups, evaluate
-from .cosmetics import panel_for, user_data
+from .achievements import achievement_groups, evaluate, featured_row, title_choices
+from .cosmetics import FRAMES, panel_for, user_data
 from .language import get_language, ui_text
 from .models import UserAchievement
 from .nicknames import NicknameError, name_q, set_nickname
@@ -109,19 +109,19 @@ def _tournament_tab(req, target, own):
 
 
 def _achievement_tab(req, target, own):
-    groups = achievement_groups(target, get_language(req), progress=own)
+    groups = achievement_groups(target, get_language(req), progress=own, viewer=req.user)
     rows = [row for group in groups for row in group['rows']]
     return {
         'achievement_groups': groups,
-        'achievement_total': len(rows),
-        'achievement_earned': sum(row['earned'] for row in rows),
+        # 단계마다 하나로 센다. 프로필 위쪽의 업적 수와 같다.
+        'achievement_total': sum(row['stage_count'] for row in rows),
+        'achievement_earned': sum(row['stage'] for row in rows),
     }
 
 
 def _customize_tab(req, target, own):
     return {
-        **customization.options(target, get_language(req)),
-        'selected': customization.selection(target),
+        'fields': customization.form(target, get_language(req)),
         'characters': Character.objects.order_by('id'),
     }
 
@@ -154,11 +154,16 @@ def profileV2(req, id=0):
     tab = req.GET.get('tab', '')
     tab = tab if tab in dict(tabs) else 'decks'
     data = user_data(target)
+    language = get_language(req)
+    chosen = customization.selection(target)
     context = {
         'target': target,
         'target_data': data,
         'own': own,
         'panel': panel_for(data.panel if data else ''),
+        'frame': FRAMES.get(chosen['frame']),
+        'title': next((item['name'] for item in title_choices([chosen['title']], language)), '') if chosen['title'] else '',
+        'featured': featured_row(target, chosen['featured'], language, viewer=req.user),
         'tabs': tabs,
         'tab': tab,
         'profile_url': reverse('common:userpage', args=[target.id]),
@@ -189,16 +194,24 @@ def nickname(req):
     return redirect(reverse('common:mypage') + '?tab=account')
 
 
+def _customize_values(post):
+    """꾸미기 폼에서 보낸 칸만 고른다. 캐릭터별 슬리브는 ``sleeve-<캐릭터 id>`` 칸으로 온다."""
+    values = {name: post[name] for name in ('panel', 'frame', 'board', 'sleeve', 'title', 'featured') if name in post}
+    if 'character' in post:
+        values['character_id'] = post['character']
+    sleeves = {name.removeprefix('sleeve-'): value for name, value in post.items() if name.startswith('sleeve-')}
+    if sleeves:
+        values['character_sleeves'] = sleeves
+    return values
+
+
 @login_required(login_url='common:login')
 @require_POST
 def customize(req):
     """꾸미기 저장. 열지 못한 패널이나 없는 슬리브를 보내면 아무것도 바꾸지 않는다."""
     language = get_language(req)
     try:
-        customization.save(
-            req.user, panel=req.POST.get('panel', ''), sleeve=req.POST.get('sleeve', ''),
-            character_id=req.POST.get('character', ''),
-        )
+        customization.save(req.user, **_customize_values(req.POST))
     except customization.CustomizationError as exc:
         messages.error(req, ui_text(str(exc), language))
     else:

@@ -71,6 +71,44 @@
     object-fit: cover;
 }
 
+/* 초상 테두리: 그림 가운데의 구멍이 얼굴 둘레에 맞도록 얼굴보다 크게 깐다. */
+.v2-profile-avatar-box {
+    position: relative;
+    z-index: 1;
+    flex: none;
+}
+
+.v2-avatar-frame {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    left: 50%;
+    width: 156%;
+    max-width: none;
+    aspect-ratio: 1;
+    pointer-events: none;
+    translate: -50% -50%;
+}
+
+.v2-avatar-frame:not([hidden]) {
+    display: block;
+}
+
+/* 테두리가 이름과 화면 끝에 닿지 않게 벌린다. */
+.v2-profile-avatar-box:has(.v2-avatar-frame:not([hidden])) {
+    margin: 6px 22px 6px 16px;
+}
+
+.v2-kicker.is-title {
+    font-size: .95rem;
+    letter-spacing: .02em;
+}
+
+.v2-profile-featured small {
+    margin-left: 4px;
+    opacity: .8;
+}
+
 .v2-profile-title .v2-chip-row {
     margin-top: 10px;
 }
@@ -80,7 +118,8 @@
 }
 
 /* 캐릭터 아이콘은 마름모 칸에 맞춰 반시계 방향으로 45도 기울어져 그려져 있다. */
-.v2-profile-avatar img.is-tilted {
+.v2-profile-avatar img.is-tilted,
+.v2-character-face img.is-tilted {
     transform: rotate(45deg);
 }
 
@@ -216,25 +255,42 @@
 /* 업적 */
 .v2-achievement-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
     gap: 12px;
 }
 
 .v2-achievement {
+    display: flex;
     overflow: hidden;
+    flex-direction: column;
 }
 
-/* 열지 못한 패널·슬리브는 업적 화면에서만 보이므로, 어떤 모양인지는 알아볼 수 있게 둔다. */
-.v2-achievement:not(.is-earned) :is(.v2-panel-swatch, .v2-sleeve) {
+.v2-achievement-look:not(:has(*)) {
+    display: none;
+}
+
+.v2-achievement-look .v2-panel-swatch {
+    border-width: 0 0 1px;
+}
+
+.v2-achievement-look .v2-frame-swatch {
+    margin: 14px 14px 0;
+}
+
+/* 열지 못한 꾸미기는 업적 화면에서만 보이므로, 어떤 모양인지는 알아볼 수 있게 둔다. */
+.v2-achievement:not(.is-earned) .v2-achievement-look > * {
     filter: grayscale(.4) brightness(.62);
 }
 
-.v2-achievement.is-earned {
+.v2-achievement.is-earned,
+.v2-achievement.is-started {
     border-color: color-mix(in srgb, var(--v2-accent) 60%, transparent);
 }
 
 .v2-achievement-body {
     display: grid;
+    flex: 1;
+    align-content: start;
     gap: 6px;
     padding: 12px 14px 14px;
 }
@@ -245,9 +301,38 @@
     font-weight: 900;
 }
 
+.v2-achievement-stage {
+    margin-left: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    color: var(--v2-accent);
+    background: color-mix(in srgb, var(--v2-accent) 16%, transparent);
+    font-size: .78rem;
+}
+
 .v2-achievement-body p {
     color: var(--v2-muted);
     font-size: .88rem;
+}
+
+.v2-achievement-rewards,
+.v2-achievement-stages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: .86rem;
+    font-weight: 800;
+}
+
+.v2-achievement-rewards small,
+.v2-achievement-stages small,
+.v2-achievement-ratio {
+    color: var(--v2-muted);
+    font-size: .78rem;
+    font-weight: 600;
 }
 
 .v2-achievement-state {
@@ -256,7 +341,7 @@
     font-weight: 800;
 }
 
-.is-earned .v2-achievement-state {
+.is-earned > .v2-achievement-body > .v2-achievement-state {
     color: var(--v2-accent);
 }
 
@@ -274,8 +359,48 @@
     background: var(--v2-accent);
 }
 
+/* 단계: 목표 숫자와 그 단계의 보상 */
+.v2-achievement-stages {
+    display: grid;
+    gap: 3px;
+    padding-top: 8px;
+    border-top: 1px solid var(--v2-line);
+    color: var(--v2-muted);
+    font-size: .8rem;
+    font-weight: 600;
+}
+
+.v2-achievement-stages li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+}
+
+.v2-achievement-stages small {
+    opacity: .75;
+}
+
+.v2-achievement-stages b {
+    min-width: 3.2em;
+}
+
+.v2-achievement-stages b::before {
+    margin-right: 5px;
+    color: var(--v2-line);
+    content: "○";
+}
+
+.v2-achievement-stages .is-earned b {
+    color: var(--v2-accent);
+}
+
+.v2-achievement-stages li.is-earned b::before {
+    color: var(--v2-accent);
+    content: "●";
+}
+
 /* 캐릭터 숙련(is-win)과 캐릭터 달인(is-mission): 카드 슬리브가 왼쪽에 온다. */
-.v2-achievement-grid:is(.is-win, .is-mission) {
+.v2-achievement-grid.is-win {
     grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
 }
 
@@ -292,10 +417,6 @@
 }
 
 /* 일러스트가 보이도록 크게 */
-.v2-achievement-grid.is-mission {
-    grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
-}
-
 .is-mission .v2-sleeve {
     width: 88px;
     margin: 12px 0;
@@ -328,75 +449,50 @@
     line-height: 1.35;
 }
 
+/* 초상 테두리 견본: 가운데 구멍에 얼굴이 들어간다. 구멍의 지름은 그림 너비의 64%다(scripts/build_profile_art.py). */
+.v2-frame-swatch {
+    position: relative;
+    display: block;
+    width: 84px;
+    aspect-ratio: 1;
+}
+
+.v2-frame-swatch::before {
+    position: absolute;
+    inset: 18%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 38%, #4a4d5a 0 18%, transparent 19%), radial-gradient(circle at 50% 92%, #4a4d5a 0 38%, transparent 39%), #24262e;
+    content: "";
+}
+
+.v2-frame-swatch img {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
 /* 꾸미기 */
 .v2-customize-box {
     padding: 16px;
 }
 
-.v2-panel-options {
+.v2-swatch-options {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
     gap: 12px;
 }
 
+.v2-swatch-options.is-wide {
+    grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
+}
+
 @media (min-width: 761px) {
-    .v2-panel-options {
+    .v2-swatch-options.is-wide {
         grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
     }
 }
 
-.v2-panel-option,
-.v2-sleeve-option {
-    position: relative;
-    display: grid;
-    align-content: start;
-    gap: 6px;
-    cursor: pointer;
-}
-
-.v2-panel-option input,
-.v2-sleeve-option input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-}
-
-.v2-panel-option .v2-panel-swatch {
-    border-radius: 10px;
-}
-
-.v2-panel-option:hover .v2-panel-swatch {
-    transform: translateY(-2px);
-    border-color: rgba(255, 255, 255, .36);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 18px rgba(0, 0, 0, .32);
-}
-
-.v2-panel-option small,
-.v2-sleeve-option small {
-    color: var(--v2-muted);
-    font-size: .8rem;
-}
-
-.v2-panel-option input:checked ~ small,
-.v2-sleeve-option input:checked ~ small {
-    color: var(--v2-text);
-    font-weight: 800;
-}
-
-.v2-panel-option input:checked + .v2-panel-swatch,
-.v2-sleeve-option input:checked + .v2-sleeve {
-    outline: 3px solid var(--v2-accent);
-    outline-offset: 2px;
-}
-
-.v2-panel-option input:focus-visible + .v2-panel-swatch,
-.v2-sleeve-option input:focus-visible + .v2-sleeve {
-    outline: 3px solid var(--v2-teal);
-    outline-offset: 2px;
-}
-
-.v2-sleeve-options {
-    display: grid;
+.v2-swatch-options:is(.is-card, .is-face) {
     grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
     gap: 16px 12px;
     padding: 14px;
@@ -405,17 +501,106 @@
     background: #131313;
 }
 
-.v2-sleeve-option {
+.v2-swatch-option {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.v2-swatch-option input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.v2-swatch-option .v2-panel-swatch {
+    border-radius: 10px;
+}
+
+.v2-swatch-option:hover .v2-panel-swatch {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, .36);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 18px rgba(0, 0, 0, .32);
+}
+
+.v2-swatch-option small {
+    color: var(--v2-muted);
+    font-size: .8rem;
+}
+
+.v2-swatch-option input:checked ~ small {
+    color: var(--v2-text);
+    font-weight: 800;
+}
+
+.v2-swatch-option input:checked + span {
+    outline: 3px solid var(--v2-accent);
+    outline-offset: 2px;
+}
+
+.v2-swatch-option input:focus-visible + span {
+    outline: 3px solid var(--v2-teal);
+    outline-offset: 2px;
+}
+
+:is(.is-card, .is-face) > .v2-swatch-option {
     justify-items: center;
     text-align: center;
 }
 
-.v2-sleeve-option small {
+:is(.is-card, .is-face) > .v2-swatch-option small {
     color: #b8b0a4;
 }
 
-.v2-sleeve-option input:checked ~ small {
+:is(.is-card, .is-face) > .v2-swatch-option input:checked ~ small {
     color: #fff;
+}
+
+.is-face .v2-frame-swatch {
+    border-radius: 50%;
+}
+
+.v2-character-sleeves {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+    gap: 8px 18px;
+}
+
+.v2-character-sleeves label {
+    display: grid;
+    grid-template-columns: 36px 5em minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    font-weight: 800;
+}
+
+.v2-character-sleeves select {
+    width: 100%;
+    min-height: 36px;
+    padding: 0 8px;
+    border: 1px solid var(--v2-line);
+    border-radius: 8px;
+    color: var(--v2-text);
+    background: var(--v2-surface-2);
+    font: inherit;
+    font-size: .88rem;
+    font-weight: 600;
+}
+
+.v2-character-face {
+    overflow: hidden;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--v2-surface-3);
+}
+
+.v2-character-face img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 
 /* 대전 화면의 카드 뒷면(play/src/styles.css .card-back)과 같은 모양. 글자 크기가 카드 폭을 따른다. */

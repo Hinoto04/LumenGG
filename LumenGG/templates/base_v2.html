@@ -42,8 +42,8 @@
     <script defer src="{% static "theme.js" %}"></script>
     <script defer src="{% static "v2/navigation.js" %}"></script>
     {% if user.is_authenticated %}
-    <link rel="stylesheet" href="{% static "common/unlocks.css" %}?v=20261224">
-    <script defer src="{% static "common/unlocks.js" %}?v=20261224" data-url="{% url "common:unlocks" %}" data-customize-url="{% url "common:mypage" %}?tab=customize" data-auto></script>
+    <link rel="stylesheet" href="{% static "common/unlocks.css" %}?v=20261225">
+    <script defer src="{% static "common/unlocks.js" %}?v=20261225" data-url="{% url "common:unlocks" %}" data-customize-url="{% url "common:mypage" %}?tab=customize" data-auto></script>
     {% endif %}
     {% block style %}{% endblock style %}
 </head>

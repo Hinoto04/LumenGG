@@ -17,6 +17,7 @@ from tournament.history import attach_result, hosted_tournaments, joined_tournam
 
 # 앱 화면에 보일 최근 대회 수. 전체는 웹 마이페이지에서 본다.
 TOURNAMENT_LIMIT = 30
+SAVED_FIELDS = ('panel', 'frame', 'board', 'sleeve', 'title', 'featured', 'character_id', 'character_sleeves')
 
 
 def _language(request):
@@ -59,7 +60,9 @@ def _view(user, language):
         'selected': {
             'panel': selected['panel'], 'sleeve': selected['sleeve'], 'character_id': character.pk if character else None,
         },
-        **customization.options(user, language),
+        # 1.9.0까지의 앱은 panels·sleeves로 고르는 화면을 만든다. 그 뒤의 앱은 form의 칸을 순서대로 그린다.
+        **{key: value for key, value in customization.options(user, language).items() if key in ('panels', 'sleeves')},
+        'form': customization.form(user, language),
         'characters': [
             {
                 'id': item.pk,
@@ -73,7 +76,7 @@ def _view(user, language):
                 {**row, 'earned_at': timezone.localtime(row['earned_at']).date().isoformat() if row['earned_at'] else None}
                 for row in group['rows']
             ]}
-            for group in achievement_groups(user, language, progress=True)
+            for group in achievement_groups(user, language, progress=True, viewer=user)
         ],
         'tournaments': {
             'joined_count': len(joined),
@@ -92,14 +95,14 @@ def _view(user, language):
 
 @api_view(['GET', 'POST'])
 def profile(request):
-    """GET 마이페이지, POST ``{panel, sleeve, character_id}`` 저장. 둘 다 저장된 뒤의 전체 상태를 돌려준다."""
+    """GET 마이페이지, POST ``{panel, sleeve, character_id, ...}`` 저장(보낸 것만). 둘 다 저장된 뒤의 전체 상태를 돌려준다."""
     language = _language(request)
     if request.method == 'POST':
         body = request.data if isinstance(request.data, dict) else {}
+        if not any(key in body for key in SAVED_FIELDS):
+            raise ValidationError(['Nothing to save.'])
         try:
-            customization.save(
-                request.user, panel=body.get('panel'), sleeve=body.get('sleeve'), character_id=body.get('character_id'),
-            )
+            customization.save(request.user, **{key: body[key] for key in SAVED_FIELDS if key in body})
         except customization.CustomizationError as exc:
             raise ValidationError([ui_text(str(exc), language)])
         request.user.refresh_from_db()

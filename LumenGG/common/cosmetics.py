@@ -1,10 +1,12 @@
-"""프로필 패널과 카드 슬리브(뒷면) 목록.
+"""프로필 패널, 대전판, 초상 테두리, 카드 슬리브(뒷면) 목록.
 
 모양은 CSS 배경 값으로 여기 한 곳에만 적는다. 마이페이지와 대전 클라이언트(play/)는 받은 값을 그대로 칠하므로,
 패널·슬리브를 더하거나 고칠 때 이 파일만 바꾸면 된다. 값은 모두 코드에 적힌 상수라 사용자가 넣은 문자열이
 스타일로 나가지 않는다.
 
-- 패널: ``achievement``가 있으면 그 업적(``common.achievements``)을 이룬 사람만 쓴다.
+- 패널·대전판·테두리: ``achievement``에 적은 업적 단계(``common.achievements``의 ``Tier.key``)를 이룬 사람만 쓴다.
+- 대전판(``BOARDS``)과 테두리(``FRAMES``)는 그림 파일이 있는 것만 살아난다. 그림을 넣기 전에는 어느 화면에도 나오지 않고,
+  넣으면 이미 조건을 이룬 사람도 바로 쓸 수 있다(scripts/build_profile_art.py, docs/gemini/PROFILE_*.md).
 - 슬리브: 기본과 루멘콘덴서는 누구나 쓴다. ``color-<캐릭터 id>``(테마색 단색)는 그 캐릭터로 5승, ``art-<캐릭터 id>``(카드 일러스트)는
   플레이어 상대로 50승을 하면 열린다.
 - 열지 못한 것은 꾸미기 화면에 나오지 않고, 업적 화면에서 달성 보상으로만 보인다.
@@ -14,7 +16,9 @@
 import colorsys
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
+from django.conf import settings
 from django.templatetags.static import static
 
 DEFAULT_PANEL = 'default'
@@ -32,6 +36,8 @@ class Panel:
     accent: str
     background: str
     achievement: str = ''
+
+    kind = 'panel'
 
     def payload(self):
         """화면에 보낼 값. 기본 패널은 배경이 비어 있고, 화면이 원래 모양을 쓴다."""
@@ -64,6 +70,62 @@ PANELS = {panel.key: panel for panel in (
     Panel('champion', '챔피언', '#fff0b8', _panel_bg('champion.webp', '#120c04'), achievement='tournament_win'),
     Panel('new_lcdcs_1', 'NEW LCDCS 1회', '#ffe3a3', _lcdcs_panel_bg(1, '#0b1012'), achievement='new_lcdcs_1'),
 )}
+
+
+@dataclass(frozen=True)
+class Picture:
+    """그림 한 장으로 된 꾸미기(대전판 board, 초상 테두리 frame). 그림은 ``static/common/<kind>s/<key>.webp``."""
+
+    kind: str
+    key: str
+    name: str
+    achievement: str = ''
+
+    @property
+    def path(self):
+        return f'common/{self.kind}s/{self.key}.webp'
+
+    @property
+    def ready(self):
+        return (Path(settings.BASE_DIR) / 'static' / self.path).is_file()
+
+    def payload(self):
+        """``image``는 그림 주소, ``background``는 견본 칸에 칠할 CSS. 기본은 둘 다 비어 있다."""
+        if not self.achievement:
+            return {'key': self.key, 'name': self.name, 'image': '', 'background': ''}
+        image = static(self.path)
+        fit = 'cover' if self.kind == 'board' else 'contain'
+        return {'key': self.key, 'name': self.name, 'image': image, 'background': f'url("{image}") center / {fit} no-repeat #131313'}
+
+
+# 그림을 만들 대전판과 테두리 전체. 이름과 조건을 바꾸면 docs/gemini의 프롬프트 문서도 맞춘다.
+PICTURES = (
+    Picture('board', 'colosseum', '불꽃 투기장', 'win_streak_10'),
+    Picture('board', 'garden', '달빛 정원', 'attendance_14'),
+    Picture('board', 'starmap', '별자리 지도', 'wide_circle_20'),
+    Picture('board', 'grand_hall', '결승전 무대', 'tournament_regular_5'),
+    Picture('board', 'kaleidoscope', '만화경', 'all_rounder'),
+    Picture('board', 'dawn', '새벽 폐허', 'comeback'),
+    Picture('board', 'crater', '갈라진 대지', 'one_shot'),
+    Picture('frame', 'flame', '불꽃', 'win_streak_5'),
+    Picture('frame', 'crown', '왕관', 'win_streak_20'),
+    Picture('frame', 'vine', '새싹 덩굴', 'attendance_7'),
+    Picture('frame', 'constellation', '별자리', 'wide_circle_10'),
+    Picture('frame', 'laurel', '월계관', 'tournament_regular_3'),
+    Picture('frame', 'mirror', '은빛 거울', 'mirror_match'),
+    Picture('frame', 'crystal', '흠 없는 수정', 'flawless'),
+    Picture('frame', 'fireworks', '불꽃놀이', 'finale'),
+)
+
+
+def _pictures(kind):
+    rows = [Picture(kind, 'default', '기본'), *(item for item in PICTURES if item.kind == kind and item.ready)]
+    return {item.key: item for item in rows}
+
+
+DEFAULT_BOARD = DEFAULT_FRAME = 'default'
+BOARDS = _pictures('board')
+FRAMES = _pictures('frame')
 
 
 # 대전에서 고를 수 없는 중립 카드용 캐릭터(세츠메이). 숙련 업적과 슬리브가 없다.
@@ -212,34 +274,40 @@ def player_card(user):
     from .achievements import unlocked_cosmetics
 
     data = user_data(user)
-    sleeve = (data.sleeve if data else '') or DEFAULT_SLEEVE
-    # 슬리브가 모두 열려 있던 첫 버전에서 고른 것은, 지금 조건을 이룰 때까지 쓰지 않는다.
-    if sleeve not in FREE_SLEEVES and sleeve not in unlocked_cosmetics(user)[1]:
-        sleeve = DEFAULT_SLEEVE
-    card = {
-        'name': user.nickname,
-        'panel': panel_for(data.panel if data else '').key,
-        'sleeve': sleeve,
+    card = {'name': user.nickname, 'panel': DEFAULT_PANEL, 'board': DEFAULT_BOARD, 'frame': DEFAULT_FRAME, 'sleeve': DEFAULT_SLEEVE}
+    if data is None:
+        return card
+    unlocked = unlocked_cosmetics(user)
+    # 슬리브가 모두 열려 있던 첫 버전에서 고른 것처럼, 지금 조건을 이루지 못한 것은 쓰지 않는다.
+    card.update({kind: getattr(data, kind) for kind in ('panel', 'board', 'frame', 'sleeve') if getattr(data, kind) in unlocked[kind]})
+    # 다음 게임에서 덱(캐릭터)을 바꿀 수 있어 캐릭터별 슬리브를 모두 남긴다. 고르는 것은 player_card_view가 한다.
+    card['character_sleeves'] = {
+        str(character): key for character, key in (data.character_sleeves or {}).items() if key in unlocked['sleeve']
     }
-    match = COLOR_SLEEVE.match(card['sleeve'])
-    if match and int(match.group(1)) not in CHARACTER_COLORS:
+    unlisted = {
+        int(match.group(1)): key for key in (card['sleeve'], *card['character_sleeves'].values())
+        if (match := COLOR_SLEEVE.match(key)) and int(match.group(1)) not in CHARACTER_COLORS
+    }
+    if unlisted:
         from card.models import Character
 
-        card['sleeve_color'] = (
-            Character.objects.filter(pk=int(match.group(1))).values_list('color', flat=True).first() or ''
-        )
-    if data and data.character:
+        colors = dict(Character.objects.filter(pk__in=unlisted).values_list('pk', 'color'))
+        card['sleeve_colors'] = {key: colors.get(pk) or '' for pk, key in unlisted.items()}
+    if data.character:
         card['icon'] = data.character.icon_img or data.character.sd_img or ''
     return card
 
 
-def player_card_view(card):
-    """``player_card`` → 화면에 보낼 값 ``{name, icon, panel, sleeve}``."""
+def player_card_view(card, character_id=None):
+    """``player_card`` → 화면에 보낼 값. ``character_id``는 지금 그 자리의 캐릭터(캐릭터별 슬리브를 고른다)."""
     if not isinstance(card, dict):
         return None
+    sleeve = (card.get('character_sleeves') or {}).get(str(character_id)) or card.get('sleeve')
     return {
         'name': str(card.get('name') or ''),
         'icon': str(card.get('icon') or ''),
         'panel': panel_for(card.get('panel')).payload(),
-        'sleeve': sleeve_for(card.get('sleeve'), card.get('sleeve_color') or ''),
+        'board': (BOARDS.get(card.get('board')) or BOARDS[DEFAULT_BOARD]).payload(),
+        'frame': (FRAMES.get(card.get('frame')) or FRAMES[DEFAULT_FRAME]).payload(),
+        'sleeve': sleeve_for(sleeve, (card.get('sleeve_colors') or {}).get(sleeve) or ''),
     }

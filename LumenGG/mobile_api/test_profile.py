@@ -53,6 +53,27 @@ class MobileProfileTests(TestCase):
         self.assertEqual(data['tournaments']['hosted'][0]['name'], '연 대회')
         self.assertIn(self.character.id, [row['id'] for row in data['characters']])
 
+    def test_own_hidden_achievement_and_old_app_fields(self):
+        UserAchievement.objects.create(user=self.user, key='comeback')
+        data = self.client.get(f'{API}/profile').json()
+        rows = {row['key']: row for group in data['achievement_groups'] for row in group['rows']}
+        self.assertIn('체력 1000 이하', rows['comeback']['description'])
+        self.assertNotIn('finale', rows)
+        # 1.9.0까지의 앱은 보상 하나(reward)를 패널이나 슬리브로만 그린다.
+        self.assertEqual({row['reward']['kind'] for row in rows.values()} - {'panel', 'sleeve'}, set())
+        self.assertTrue(all(row['reward']['name'] for row in rows.values()))
+
+    def test_new_fields_are_saved_and_old_ones_kept(self):
+        for key in ('comeback', f'win-{self.character.id}'):
+            UserAchievement.objects.create(user=self.user, key=key)
+        self.client.post(f'{API}/profile', {'panel': 'default', 'sleeve': 'lumen', 'character_id': self.character.id}, format='json')
+        body = {'title': 'comeback', 'featured': 'comeback', 'character_sleeves': {str(self.character.id): f'color-{self.character.id}'}}
+        saved = self.client.post(f'{API}/profile', body, format='json')
+        self.assertEqual(saved.status_code, 200, saved.content)
+        values = {item['field']: item['value'] for item in saved.json()['form']}
+        self.assertEqual({key: values[key] for key in body}, body)
+        self.assertEqual((values['sleeve'], saved.json()['selected']['character_id']), ('lumen', self.character.id))
+
     def test_save_and_locked_choices(self):
         locked = self.client.post(
             f'{API}/profile', {'panel': 'default', 'sleeve': f'color-{self.character.id}', 'character_id': None}, format='json',

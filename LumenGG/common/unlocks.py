@@ -1,4 +1,4 @@
-"""해금 알림: 업적을 이뤄 열린 패널·슬리브를 화면에 한 번 알린다.
+"""달성 알림: 이룬 업적 단계와 그때 열린 칭호·꾸미기를 화면에 한 번 알린다.
 
 - 사이트의 모든 화면(``static/common/unlocks.js``)과 앱은 열릴 때, 대전 화면은 게임이 끝난 뒤 ``pending``을 부른다.
   그때 업적을 다시 세므로, 접속하지 않은 사이에 이룬 것(대회 종료, 덱 추천 등)도 다음 접속에서 알린다.
@@ -35,7 +35,7 @@ def mark_seen(user, keys):
 
 def labels(language):
     return {
-        'title': ui_text('새로운 꾸미기가 열렸습니다', language),
+        'title': ui_text('업적을 달성했습니다', language),
         'customize': ui_text('꾸미러 가기', language),
         'close': ui_text('확인', language),
     }

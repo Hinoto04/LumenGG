@@ -7,14 +7,14 @@ from django.contrib.auth.models import User
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from common.models import UserData
+from common.models import UserAchievement, UserData
 
 from . import test_automatic_engine as engine_tests
 from . import test_play_records as records
 from . import test_play_rooms as rooms
 from .models import LumenSimulatorSession, SimulatorGameRecord
 from .play_practice import KEPT_DOCUMENT_KEYS
-from .simulator_services import serialize_simulator_session
+from .simulator_services import player_profiles, serialize_simulator_session
 
 
 class PlayerProfileTests(TestCase):
@@ -23,6 +23,7 @@ class PlayerProfileTests(TestCase):
     start = records.PlayRecordTests.start
 
     def test_every_role_sees_both_profiles(self):
+        UserAchievement.objects.create(user=self.user, key='first_battle')
         UserData.objects.create(user=self.user, panel='arena', sleeve='lumen')
         session = self.start()
         for seat, token in (('p1', session.player1_token), ('p2', session.player2_token), ('', '')):
@@ -35,6 +36,7 @@ class PlayerProfileTests(TestCase):
 
     def test_profiles_survive_deck_preparation_and_do_not_change_mid_match(self):
         """``start``는 두 사람이 준비를 마친 뒤의 세션이다(문서를 새로 만든다)."""
+        UserAchievement.objects.create(user=self.user, key='first_battle')
         UserData.objects.create(user=self.user, panel='arena', sleeve='lumen')
         session = self.start()
         self.assertEqual(session.document['preparation']['status'], 'playing')
@@ -42,6 +44,16 @@ class PlayerProfileTests(TestCase):
         profile = serialize_simulator_session(session, 'p1', session.player1_token)['player_profiles']['p1']
         self.assertEqual((profile['panel']['key'], profile['sleeve']['key']), ('arena', 'lumen'))
         self.assertIn('player_cards', KEPT_DOCUMENT_KEYS)
+
+    def test_sleeve_follows_the_character_of_each_game(self):
+        """캐릭터별 슬리브는 그 자리의 지금 캐릭터를 따른다. 다음 게임을 준비할 때는 새로 고른 덱의 캐릭터다."""
+        session = self.start()
+        character = session.document['state']['players']['p1']['character']['id']
+        card = {'name': 'x', 'sleeve': 'default', 'character_sleeves': {str(character): 'lumen'}}
+        document = {**session.document, 'player_cards': {'p1': card}}
+        self.assertEqual(player_profiles(document)['p1']['sleeve']['key'], 'lumen')
+        preparation = {'status': 'editing', 'players': {'p1': {'registered': {'character_id': 999999}}}}
+        self.assertEqual(player_profiles({**document, 'preparation': preparation})['p1']['sleeve']['key'], 'default')
 
     def test_match_name_wins_over_the_account_name(self):
         profiles = serialize_simulator_session(self.start(), '', '')['player_profiles']
@@ -83,6 +95,7 @@ class RoomProfileTests(TestCase):
 
     def test_waiting_room_shows_profiles_of_signed_in_players(self):
         user = User.objects.create_user('room-host')
+        UserAchievement.objects.create(user=user, key='tournament_host')
         UserData.objects.create(user=user, panel='stage', sleeve='color-3')
         host = Client()
         host.force_login(user)

@@ -190,6 +190,10 @@ def _close(record, status, state=None):
         record.winner = game_winner(state) or ''
         record.reason = str(engine.get('reason') or '')[:60]
         record.turns = int(state.get('turn') or 0)
+        if frames:
+            from .play_highlights import game_highlights
+
+            record.highlights = game_highlights(frames)
     elif frames:
         last = next(iter(frames[-1].values()), {}) if frames[-1] else {}
         record.turns = int(((last.get('state') or {}).get('turn')) or 0)

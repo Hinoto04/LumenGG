@@ -86,3 +86,9 @@ def keywords_i18n(value, language):
     if not keywords:
         return ui_text('태그 없음', language)
     return '#' + ' #'.join(game_term(keyword, language) for keyword in keywords)
+
+
+@register.filter
+def sleeve_of(chosen, character_id):
+    """캐릭터별 슬리브 ``{캐릭터 id: key}``에서 그 캐릭터의 것."""
+    return (chosen or {}).get(str(character_id), '')

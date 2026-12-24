@@ -46,6 +46,13 @@ class UserData(models.Model):
     # 프로필 패널·카드 슬리브의 key(common.cosmetics). 목록은 코드에 있고, 빈 값과 사라진 key는 기본으로 본다.
     panel = models.CharField(max_length=32, blank=True, default='')
     sleeve = models.CharField(max_length=32, blank=True, default='')
+    board = models.CharField(max_length=32, blank=True, default='')
+    frame = models.CharField(max_length=32, blank=True, default='')
+    # 캐릭터마다 따로 고른 슬리브 {"2": "art-2"}. 없는 캐릭터는 sleeve를 쓴다.
+    character_sleeves = models.JSONField(blank=True, default=dict)
+    # 칭호: 그 칭호를 준 업적 단계의 key. 대표 업적: 업적의 key(common.achievements)
+    title = models.CharField(max_length=40, blank=True, default='')
+    featured = models.CharField(max_length=40, blank=True, default='')
     
     def __str__(self):
         return self.user.username
@@ -61,7 +68,7 @@ class UserData(models.Model):
 
 
 class UserAchievement(models.Model):
-    """이룬 업적(캐릭터 숙련·달인 포함). 정의는 common.achievements에 있다."""
+    """이룬 업적 단계(캐릭터 숙련·달인 포함). 정의는 common.achievements에 있다."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='achievements')
     key = models.CharField(max_length=40)

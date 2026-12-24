@@ -701,6 +701,9 @@ class SimulatorGameRecord(models.Model):
     winner = models.CharField(max_length=2, blank=True, default='')
     reason = models.CharField(max_length=60, blank=True, default='')
     turns = models.PositiveIntegerField(default=0)
+    # 자리별 특징 {"p1": {"taken": 1200, "low": 300, "combo": 2400, "ultimate": true}} (play_highlights.py).
+    # 업적이 쓴다. 계산하기 전이거나 중단된 게임은 NULL이다.
+    highlights = models.JSONField(null=True, blank=True, default=None)
     match_format = models.CharField(max_length=12, blank=True, default='')
     ruleset_version = models.CharField(max_length=60, blank=True, default='')
     # 장면을 기록한 시점(사람 자리). 예: ["p1"]

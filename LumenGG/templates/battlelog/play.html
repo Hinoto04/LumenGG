@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
   {# 게임이 끝나면 클라이언트(play/src/unlocks.ts)가 부르는 해금 알림 #}
-  <link rel="stylesheet" href="{% static "common/unlocks.css" %}?v=20261224">
-  <script defer src="{% static "common/unlocks.js" %}?v=20261224" data-url="{% url "common:unlocks" %}" data-customize-url="{% url "common:mypage" %}?tab=customize"></script>
+  <link rel="stylesheet" href="{% static "common/unlocks.css" %}?v=20261225">
+  <script defer src="{% static "common/unlocks.js" %}?v=20261225" data-url="{% url "common:unlocks" %}" data-customize-url="{% url "common:mypage" %}?tab=customize"></script>
   {# 게임 클라이언트 번들: play/에서 npm run build:django로 만든다 #}
   <link rel="stylesheet" href="{% static 'play/play.css' %}?v={{ bundle_version }}">
   <script type="module" src="{% static 'play/play.js' %}?v={{ bundle_version }}"></script>

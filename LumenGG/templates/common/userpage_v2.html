@@ -4,21 +4,27 @@
 {% block title %}{{ target.nickname }} - LumenDB V2{% endblock title %}
 {% block legacy_href %}{% url "common:legacyUserpage" target.id %}{% endblock legacy_href %}
 {% block content %}
-<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261227">
+<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261228">
 <section class="v2-profile-head v2-panel {% if panel.background %}has-panel{% endif %}" id="v2ProfileHead"{% if panel.background %} style="--panel-accent: {{ panel.accent }}; --panel-background: {{ panel.background }}"{% endif %}>
     {% if target_data.character.sd_img %}
     <img class="v2-profile-bg" src="{{ target_data.character.sd_img }}" alt="">
     {% endif %}
+    <span class="v2-profile-avatar-box">
     <span class="v2-profile-avatar">
         {% if target_data.character.icon_img %}<img class="is-tilted" src="{{ target_data.character.icon_img }}" alt="">{% elif target_data.character.sd_img %}<img src="{{ target_data.character.sd_img }}" alt="">{% else %}{{ target.nickname|slice:":1"|upper }}{% endif %}
     </span>
+    <img class="v2-avatar-frame" id="v2AvatarFrame" src="{% if frame.achievement %}{{ frame.payload.image }}{% endif %}" alt=""{% if not frame.achievement %} hidden{% endif %}>
+    </span>
     <div class="v2-profile-title">
-        <div class="v2-kicker">PROFILE</div>
+        <div class="v2-kicker{% if title %} is-title{% endif %}" id="v2ProfileTitle">{{ title|default:"PROFILE" }}</div>
         <h1 class="v2-title">{{ target.nickname }}</h1>
         <div class="v2-chip-row">
             <span class="v2-chip">{% tr "업적" %} {{ earned_count }}</span>
             {% if target_data.character %}
             <a class="v2-chip" href="{% url "card:character" %}?id={{ target_data.character.id }}">{{ target_data.character|character_name:current_language }}</a>
+            {% endif %}
+            {% if featured %}
+            <a class="v2-chip v2-profile-featured" href="{{ profile_url }}?tab=achievements" title="{{ featured.description }}">🏆 {{ featured.name }} <small>{% tr "달성한 유저" %} {{ featured.ratio_text }}</small></a>
             {% endif %}
         </div>
     </div>

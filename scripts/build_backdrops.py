@@ -26,11 +26,11 @@ SPARKLE_FROM_EDGE = 121 / 3061
 SPARKLE_HALF = 46 / 3061
 
 
-def remove_sparkle(image: Image.Image) -> Image.Image:
+def remove_sparkle(image: Image.Image, from_edge: float = SPARKLE_FROM_EDGE, half: float = SPARKLE_HALF) -> Image.Image:
     """워터마크 칸을 네 변의 색으로 보간해 메운다(검은 사각형으로 덮으면 불꽃·안개 위에 구멍이 보인다)."""
     w, h = image.size
-    c = round(w * SPARKLE_FROM_EDGE)
-    r = max(8, round(w * SPARKLE_HALF))
+    c = round(w * from_edge)
+    r = max(8, round(w * half))
     x0, y0, x1, y1 = w - c - r, h - c - r, w - c + r, h - c + r
     px = image.load()
     top = [px[x, y0 - 1] for x in range(x0, x1)]

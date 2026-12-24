@@ -1,24 +1,29 @@
-"""업적. 이루면 꾸미기 하나가 열린다.
+"""업적. 이루면 칭호나 꾸미기가 열린다(보상이 없는 단계도 있다).
 
-- 일반 업적(``ACHIEVEMENTS``) → 프로필 패널
-- 캐릭터 숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승) → 그 캐릭터 색의 단색 슬리브
-- 캐릭터 달인 ``mission-<캐릭터 id>``(그 캐릭터로 플레이어 상대 50승) → 그 캐릭터의 카드 일러스트 슬리브
+- 업적 하나는 단계(``Tier``) 하나 이상으로 되어 있다. 한 단계를 이루면 다음 단계가 이어진다.
+- 달성 기록(``UserAchievement.key``)과 보상은 **단계**의 key로 잇는다. 단계가 하나면 업적의 key와 같다.
+- 일반 업적은 ``ACHIEVEMENTS``에 적는다. 캐릭터마다 저절로 생기는 업적도 둘 있다.
+  숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승 → 단색 슬리브), 달인 ``mission-<캐릭터 id>``(플레이어 상대 50승 → 일러스트 슬리브)
+- ``hidden`` 업적은 이룬 사람에게만 보인다. 다른 사람의 프로필에서는 이름만 보이고 조건은 가린다.
 
-정의는 코드에, 달성 기록은 ``UserAchievement``에 둔다. 한 번 이룬 업적은 나중에 덱을 지우거나 해도 거두지 않는다.
+정의는 코드에, 달성 기록은 DB에 둔다. 한 번 이룬 것은 나중에 덱을 지우거나 해도 거두지 않는다.
 ``evaluate``가 아직 이루지 못한 것만 다시 센다. 예전에 만든 덱·대전 기록·대회도 모두 센다.
-언제 부르고 어떻게 알리는지는 ``common.unlocks``에 있다.
+언제 부르고 어떻게 알리는지는 ``common.unlocks``, 접속하지 않은 사람까지 한꺼번에 세는 것은 ``evaluate_achievements`` 명령이다.
 """
 
 import re
 from collections import Counter
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import cached_property
 
+from django.contrib.auth.models import User
 from django.db.models import Count, Q
+from django.utils import timezone
 
 from .cosmetics import (
-    ART_SLEEVE_CHARACTERS, FREE_SLEEVES, NEUTRAL_CHARACTER_ID, PANELS, art_sleeve_key, character_color, color_sleeve_key,
-    sleeve_for,
+    ART_SLEEVE_CHARACTERS, BOARDS, FRAMES, FREE_SLEEVES, NEUTRAL_CHARACTER_ID, PANELS, art_sleeve_key, character_color,
+    color_sleeve_key, sleeve_for,
 )
 from .language import translated_character_field, ui_text
 
@@ -26,34 +31,78 @@ from .language import translated_character_field, ui_text
 CHAMPION_MINIMUM_PLAYERS = 4
 # 기념 패널을 주는 대회. 누구나 같은 이름의 대회를 만들 수 있으므로 번호로 지정한다.
 NEW_LCDCS_1_TOURNAMENT_ID = 31
+# 기사회생: 상대보다 체력이 적은 채로 이 아래까지 내려갔다가 이긴 게임
+COMEBACK_HP = 1000
+
+
+@dataclass(frozen=True)
+class Tier:
+    """업적의 한 단계. ``title``은 이루면 쓸 수 있는 칭호(없으면 빈 문자열)."""
+
+    key: str
+    goal: int
+    title: str = ''
 
 
 @dataclass(frozen=True)
 class Achievement:
     key: str
     name: str
+    # ``{count}``가 있으면 단계의 목표가 들어간다.
     description: str
+    # PlayerStats의 속성. 모든 단계가 같은 수를 센다.
     stat: str
-    goal: int = 1
-    # 이미 끝난 행사처럼 새로 이룰 수 없는 업적. 이룬 사람에게만 보이고 전체 수에도 이룬 사람만 넣는다.
+    tiers: tuple[Tier, ...]
+    # 이미 끝난 행사처럼 새로 이룰 수 없는 업적. 이룬 사람에게만 보인다.
     limited: bool = False
+    # 이루기 전에는 보이지 않는 업적
+    hidden: bool = False
+
+
+def _single(key, name, description, stat, goal=1, title='', **options):
+    return Achievement(key, name, description, stat, (Tier(key, goal, title),), **options)
+
+
+def _staged(key, name, description, stat, *stages, **options):
+    """``stages``: ``(목표, 칭호)``를 낮은 것부터. 단계의 key는 ``<key>_<목표>``라 목표를 바꾸면 새 단계가 된다."""
+    return Achievement(key, name, description, stat, tuple(Tier(f'{key}_{goal}', goal, title) for goal, title in stages), **options)
 
 
 ACHIEVEMENTS = {item.key: item for item in (
-    Achievement('first_deck', '첫 설계', '덱을 1개 작성하기', 'decks'),
-    Achievement('deck_characters', '다재다능', '서로 다른 캐릭터 5명의 덱을 작성하기', 'deck_characters', 5),
-    Achievement('deck_likes', '인기 덱', '내 덱이 받은 추천 10개 모으기', 'deck_likes', 10),
-    Achievement('first_battle', '첫 대전', '시뮬레이터 대전 1판을 끝까지 마치기', 'battles'),
-    Achievement('battle_50', '백전노장', '시뮬레이터 대전 50판을 끝까지 마치기', 'battles', 50),
-    Achievement('ai_wins', '기계 사냥꾼', 'AI를 상대로 10번 이기기', 'ai_wins', 10),
-    Achievement('pvp_wins', '호적수', '로그인한 다른 플레이어를 상대로 10번 이기기', 'pvp_wins', 10),
-    Achievement('tournament_join', '출사표', '대회에 1번 참가하기', 'tournaments_joined'),
-    Achievement('tournament_host', '판을 여는 자', '대회를 1번 주최해 끝까지 마치기', 'tournaments_hosted'),
-    Achievement('tournament_win', '챔피언', '4명 이상이 참가한 대회에서 우승하기', 'tournaments_won'),
-    Achievement('new_lcdcs_1', '대문을 연 사람', 'NEW LCDCS 1회에 참가하기', 'new_lcdcs_1', limited=True),
+    _single('first_deck', '첫 설계', '덱을 1개 작성하기', 'decks'),
+    _single('deck_characters', '다재다능', '서로 다른 캐릭터 5명의 덱을 작성하기', 'deck_characters', 5, '다재다능'),
+    _single('deck_likes', '인기 덱', '내 덱이 받은 추천 10개 모으기', 'deck_likes', 10, '덱 장인'),
+    _single('first_battle', '첫 대전', '시뮬레이터 대전 1판을 끝까지 마치기', 'battles'),
+    _single('battle_50', '백전노장', '시뮬레이터 대전 50판을 끝까지 마치기', 'battles', 50, '백전노장'),
+    _single('ai_wins', '기계 사냥꾼', 'AI를 상대로 10번 이기기', 'ai_wins', 10, '기계 사냥꾼'),
+    _single('pvp_wins', '호적수', '로그인한 다른 플레이어를 상대로 10번 이기기', 'pvp_wins', 10, '호적수'),
+    _staged(
+        'win_streak', '연승가도', '로그인한 다른 플레이어를 상대로 {count}번 연속으로 이기기', 'win_streak',
+        (3, '기세 오른 자'), (5, '연승가도'), (10, '무패의 검'), (20, '꺾이지 않는 자'),
+    ),
+    _staged(
+        'attendance', '개근상', '{count}일 연속으로 시뮬레이터 대전을 마치기', 'attendance',
+        (3, ''), (7, '개근상'), (14, ''), (30, '하루도 빠짐없이'),
+    ),
+    _staged(
+        'wide_circle', '발이 넓은 자', '서로 다른 로그인한 플레이어 {count}명과 대전을 마치기', 'opponents',
+        (5, ''), (10, '발이 넓은 자'), (20, ''), (50, '모두의 친구'),
+    ),
+    _single('tournament_join', '출사표', '대회에 1번 참가하기', 'tournaments_joined'),
+    _staged(
+        'tournament_regular', '대회 단골', '대회에 {count}번 참가하기', 'tournaments_joined',
+        (3, '대회 단골'), (5, ''), (10, '대회의 산증인'),
+    ),
+    _single('tournament_host', '판을 여는 자', '대회를 1번 주최해 끝까지 마치기', 'tournaments_hosted', title='판을 여는 자'),
+    _single('tournament_win', '챔피언', '4명 이상이 참가한 대회에서 우승하기', 'tournaments_won', title='챔피언'),
+    _single('new_lcdcs_1', '대문을 연 사람', 'NEW LCDCS 1회에 참가하기', 'new_lcdcs_1', title='대문을 연 사람', limited=True),
+    _single('all_rounder', '팔방미인', '서로 다른 캐릭터 10명으로 한 번씩 이기기', 'winning_characters', 10, '팔방미인', hidden=True),
+    _single('mirror_match', '거울 속의 나', '같은 캐릭터끼리 겨루는 대전에서 5번 이기기', 'mirror_wins', 5, '거울 속의 나', hidden=True),
+    _single('comeback', '기사회생', '상대보다 체력이 적은 채로 체력 1000 이하까지 몰렸다가 이기기', 'comebacks', title='기사회생', hidden=True),
+    _single('flawless', '완벽한 승리', '데미지를 한 번도 받지 않고 상대의 체력을 0으로 만들어 이기기', 'flawless_wins', title='완벽주의자', hidden=True),
+    _single('one_shot', '한 방', '콤보가 이어진 배틀 한 번에 4000 이상의 데미지 주기', 'best_combo', 4000, '한 방 승부사', hidden=True),
+    _single('finale', '피날레', '얼티밋으로 상대의 체력을 0으로 만들어 이기기', 'ultimate_finishes', title='피날레', hidden=True),
 )}
-PANEL_REWARDS = {panel.achievement: panel for panel in PANELS.values() if panel.achievement}
-
 
 # 캐릭터 업적의 종류. 달성 기록의 key와 화면의 스타일(앱 1.8.0부터)이 이 이름을 쓰므로 바꾸지 않는다.
 WIN = 'win'  # 숙련
@@ -71,10 +120,13 @@ SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
 
 # 업적 화면의 묶음 (종류, 제목, 설명). 웹과 앱이 함께 쓴다.
 GROUPS = (
-    ('general', '업적', '이루면 프로필 패널이 열립니다.'),
+    ('general', '업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
+    ('hidden', '히든 업적', '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
 )
+
+KIND_LABELS = {'panel': '프로필 패널', 'board': '대전판', 'frame': '초상 테두리', 'sleeve': '카드 슬리브', 'title': '칭호'}
 
 
 def character_key(kind, character_id):
@@ -90,6 +142,19 @@ def split_character_key(key):
 def has_sleeve(kind, character_id):
     """그 종류의 슬리브가 있는 캐릭터인지. 일러스트는 그림이 준비된 캐릭터에게만 있다."""
     return kind == WIN or character_id in ART_SLEEVE_CHARACTERS
+
+
+def _picture_rewards():
+    """단계 key → 그 단계가 여는 그림 꾸미기 ``[(종류, 꾸미기)]``."""
+    rewards = {}
+    for items in (PANELS, BOARDS, FRAMES):
+        for item in items.values():
+            if item.achievement:
+                rewards.setdefault(item.achievement, []).append((item.kind, item))
+    return rewards
+
+
+PICTURE_REWARDS = _picture_rewards()
 
 
 class PlayerStats:
@@ -120,41 +185,102 @@ class PlayerStats:
         return Deck.objects.filter(author=self.user, deleted=False)
 
     @cached_property
-    def _battle_groups(self):
-        """끝까지 마친 자동 판정 대전을 (캐릭터, 상대 종류, 이겼는지)로 묶은 판 수. 자리마다 쿼리 한 번이다.
+    def _games(self):
+        """끝까지 마친 자동 판정 대전을 오래된 순서로. 자리마다 쿼리 한 번이다.
 
-        한 계정이 양쪽에 앉은 대전은 세지 않는다.
+        한 계정이 양쪽에 앉은 대전은 세지 않는다. ``rival``은 로그인한 상대의 계정 id(AI와 비로그인 상대는 None)다.
         """
         from battlelog.models import SimulatorGameRecord
 
-        groups = []
+        def character(value):
+            value = (value or {}).get('id')
+            return int(value) if str(value or '').isdigit() else None
+
+        games = []
         for side, mine, other in (('p1', 'player1', 'player2'), ('p2', 'player2', 'player1')):
             rows = (
                 SimulatorGameRecord.objects
                 .filter(status=SimulatorGameRecord.STATUS_FINISHED, **{f'{mine}_user': self.user})
                 .exclude(**{f'{other}_user': self.user})
                 .order_by()
-                .values_list(f'{mine}_character__id', f'{other}_controller', 'winner')
-                # 로그인한 상대 수: 상대 계정이 빈 줄은 Count가 세지 않는다.
-                .annotate(games=Count('id'), known=Count(f'{other}_user'))
+                .values_list(
+                    'started_at', 'winner', 'reason', 'highlights', f'{mine}_character', f'{other}_character',
+                    f'{other}_controller', f'{other}_user',
+                )
             )
-            groups += [
-                {'character': character, 'opponent': opponent, 'won': winner == side, 'games': games, 'known': known}
-                for character, opponent, winner, games, known in rows
+            games += [
+                {
+                    'at': at, 'won': winner == side, 'knockout': reason == 'hp_zero', 'facts': (highlights or {}).get(side) or {},
+                    'character': character(me), 'against': character(them), 'ai': controller == 'ai',
+                    'rival': rival if controller == 'human' else None,
+                }
+                for at, winner, reason, highlights, me, them, controller, rival in rows
             ]
-        return groups
+        return sorted(games, key=lambda game: game['at'])
+
+    @cached_property
+    def _wins(self):
+        return [game for game in self._games if game['won']]
 
     @cached_property
     def battles(self):
-        return sum(group['games'] for group in self._battle_groups)
+        return len(self._games)
 
     @cached_property
     def ai_wins(self):
-        return sum(group['games'] for group in self._battle_groups if group['won'] and group['opponent'] == 'ai')
+        return sum(game['ai'] for game in self._wins)
 
     @cached_property
     def pvp_wins(self):
-        return sum(group['known'] for group in self._battle_groups if group['won'] and group['opponent'] == 'human')
+        return sum(bool(game['rival']) for game in self._wins)
+
+    @cached_property
+    def win_streak(self):
+        """로그인한 다른 플레이어를 상대로 이어 간 가장 긴 연승. 그사이의 AI 대전은 연승을 끊지 않는다."""
+        best = current = 0
+        for game in self._games:
+            if game['rival']:
+                current = current + 1 if game['won'] else 0
+                best = max(best, current)
+        return best
+
+    @cached_property
+    def attendance(self):
+        """대전한 날이 이어진 가장 긴 일수(한국 날짜)."""
+        best = current = 0
+        previous = None
+        for day in sorted({timezone.localtime(game['at']).date() for game in self._games}):
+            current = current + 1 if previous and day - previous == timedelta(days=1) else 1
+            best, previous = max(best, current), day
+        return best
+
+    @cached_property
+    def opponents(self):
+        return len({game['rival'] for game in self._games if game['rival']})
+
+    @cached_property
+    def winning_characters(self):
+        return len({game['character'] for game in self._wins} - {None, NEUTRAL_CHARACTER_ID})
+
+    @cached_property
+    def mirror_wins(self):
+        return sum(bool(game['character']) and game['character'] == game['against'] for game in self._wins)
+
+    @cached_property
+    def comebacks(self):
+        return sum(0 < game['facts'].get('low', 0) <= COMEBACK_HP for game in self._wins)
+
+    @cached_property
+    def flawless_wins(self):
+        return sum(game['knockout'] and game['facts'].get('taken') == 0 for game in self._wins)
+
+    @cached_property
+    def best_combo(self):
+        return max((game['facts'].get('combo', 0) for game in self._games), default=0)
+
+    @cached_property
+    def ultimate_finishes(self):
+        return sum(game['knockout'] and bool(game['facts'].get('ultimate')) for game in self._wins)
 
     @cached_property
     def character_wins(self):
@@ -163,12 +289,10 @@ class PlayerStats:
         숙련은 상대를 가리지 않는다. 달인은 ``pvp_wins``처럼 로그인한 다른 플레이어를 이긴 판만 센다.
         """
         wins = {WIN: Counter(), MISSION: Counter()}
-        for group in self._battle_groups:
-            # DB에 따라 JSON 값이 숫자나 문자열로 온다.
-            if group['won'] and str(group['character'] or '').isdigit() and int(group['character']) != NEUTRAL_CHARACTER_ID:
-                wins[WIN][int(group['character'])] += group['games']
-                if group['opponent'] == 'human':
-                    wins[MISSION][int(group['character'])] += group['known']
+        for game in self._wins:
+            if game['character'] and game['character'] != NEUTRAL_CHARACTER_ID:
+                wins[WIN][game['character']] += 1
+                wins[MISSION][game['character']] += bool(game['rival'])
         return wins
 
     @cached_property
@@ -192,7 +316,6 @@ class PlayerStats:
 
         return won_tournament_count(self.user, CHAMPION_MINIMUM_PLAYERS)
 
-
     @cached_property
     def new_lcdcs_1(self):
         return self._played_in(NEW_LCDCS_1_TOURNAMENT_ID)
@@ -214,17 +337,26 @@ def earned_keys(user):
     return set(UserAchievement.objects.filter(user=user).values_list('key', flat=True))
 
 
-def evaluate(user):
-    """새로 이룬 업적을 기록하고 그 key 목록을 돌려준다."""
-    from .models import UserAchievement
-
-    held = earned_keys(user)
+def newly_earned(user, held):
+    """``held`` 말고 새로 이룬 단계의 key 목록. 기록하지는 않는다."""
     stats = PlayerStats(user)
-    fresh = [item.key for item in ACHIEVEMENTS.values() if item.key not in held and getattr(stats, item.stat) >= item.goal]
+    fresh = []
+    for item in ACHIEVEMENTS.values():
+        waiting = [tier for tier in item.tiers if tier.key not in held]
+        if waiting:
+            fresh += [tier.key for tier in waiting if getattr(stats, item.stat) >= tier.goal]
     fresh += [
         character_key(kind, pk) for kind, goal in CHARACTER_WINS.items() for pk, wins in sorted(stats.character_wins[kind].items())
         if wins >= goal and has_sleeve(kind, pk) and character_key(kind, pk) not in held
     ]
+    return fresh
+
+
+def evaluate(user):
+    """새로 이룬 단계를 기록하고 그 key 목록을 돌려준다."""
+    from .models import UserAchievement
+
+    fresh = newly_earned(user, earned_keys(user))
     if fresh:
         # 두 창에서 동시에 열어도 한 번만 남는다(user·key 유일 제약).
         UserAchievement.objects.bulk_create(
@@ -248,84 +380,175 @@ def character_sleeve(kind, character, language):
     return {**look, 'name': ui_text(SLEEVE_NAMES[kind], language).format(name=name)}
 
 
+# ---------------------------------------------------------------------------
+# 화면에 보일 모양. 일반 업적과 캐릭터 업적을 같은 모양(spec)으로 옮긴 뒤 줄을 만든다.
+
+
 def _reward(kind, look, language):
     return {
         'kind': kind,
-        'kind_label': ui_text('프로필 패널' if kind == 'panel' else '카드 슬리브', language),
+        'kind_label': ui_text(KIND_LABELS[kind], language),
         'key': look['key'],
         'name': look['name'],
-        'background': look['background'],
-        'border': look.get('border', ''),
-        'ink': look.get('ink', ''),
-        'accent': look.get('accent', ''),
+        **{field: look.get(field, '') for field in ('background', 'border', 'ink', 'accent', 'image')},
     }
 
 
-def _general_row(item, language):
-    panel = PANEL_REWARDS[item.key]
-    return {
-        'key': item.key,
-        'name': ui_text(item.name, language),
-        'description': ui_text(item.description, language),
-        'goal': item.goal,
-        'reward': _reward('panel', panel.payload() | {'name': ui_text(panel.name, language)}, language),
-    }
+def _title_reward(key, text, language):
+    return _reward('title', {'key': key, 'name': text}, language)
 
 
-def _character_row(kind, character, language):
+def _spec(item, language):
+    """일반 업적 → ``{key, group, name, stat, stages: [{key, goal, description, rewards}]}``"""
+    stages = []
+    for tier in item.tiers:
+        rewards = [
+            _reward(kind, look.payload() | {'name': ui_text(look.name, language)}, language)
+            for kind, look in PICTURE_REWARDS.get(tier.key, ())
+        ]
+        if tier.title:
+            rewards.append(_title_reward(tier.key, ui_text(tier.title, language), language))
+        stages.append({
+            'key': tier.key, 'goal': tier.goal, 'rewards': rewards,
+            'description': ui_text(item.description, language).format(count=tier.goal),
+        })
+    return {'key': item.key, 'group': 'hidden' if item.hidden else 'general', 'name': ui_text(item.name, language), 'stages': stages}
+
+
+def _character_spec(kind, character, language):
     values = {'name': translated_character_field(character, language, 'name'), 'count': CHARACTER_WINS[kind]}
+    key, name = character_key(kind, character.pk), ui_text(CHARACTER_TITLES[kind], language).format(**values)
+    rewards = [_reward('sleeve', character_sleeve(kind, character, language), language)]
+    if kind == MISSION:
+        rewards.append(_title_reward(key, name, language))
     return {
-        'key': character_key(kind, character.pk),
-        'name': ui_text(CHARACTER_TITLES[kind], language).format(**values),
-        'description': ui_text(CHARACTER_DESCRIPTIONS[kind], language).format(**values),
-        'goal': CHARACTER_WINS[kind],
-        'reward': _reward('sleeve', character_sleeve(kind, character, language), language),
+        'key': key, 'group': kind, 'name': name,
+        'stages': [{
+            'key': key, 'goal': CHARACTER_WINS[kind], 'rewards': rewards,
+            'description': ui_text(CHARACTER_DESCRIPTIONS[kind], language).format(**values),
+        }],
     }
+
+
+def _specs(keys, language):
+    """업적 key나 단계 key의 목록 → ``{그 key: spec}``. 지금은 없는 것은 뺀다."""
+    owners = {tier.key: item for item in ACHIEVEMENTS.values() for tier in item.tiers} | ACHIEVEMENTS
+    parts = {key: split_character_key(key) for key in keys}
+    ids = [part[1] for part in parts.values() if part]
+    characters = {item.pk: item for item in characters_with_cosmetics(ids)} if ids else {}
+    found = {}
+    for key, part in parts.items():
+        if key in owners:
+            found[key] = _spec(owners[key], language)
+        elif part and part[1] in characters and has_sleeve(*part):
+            found[key] = _character_spec(part[0], characters[part[1]], language)
+    return found
+
+
+def legacy_reward(rewards, language):
+    """앱 1.9.0까지 읽는 보상 하나. 그 앱은 패널과 슬리브만 그릴 줄 안다."""
+    if not rewards:
+        return _reward('panel', {'key': '', 'name': ui_text('없음', language)}, language) | {'kind_label': ui_text('보상', language)}
+    reward = next((item for item in rewards if item['background']), rewards[0])
+    return reward if reward['kind'] == 'sleeve' else reward | {'kind': 'panel'}
+
+
+def _stage_name(spec, index, language):
+    if len(spec['stages']) == 1:
+        return spec['name']
+    return ui_text('{name} {stage}단계', language).format(name=spec['name'], stage=index + 1)
 
 
 def describe(keys, language):
-    """달성 기록의 key 목록 → 화면에 보일 줄(이름·설명·열린 꾸미기). 지금은 없는 업적은 뺀다."""
-    parts = {key: split_character_key(key) for key in keys}
-    characters = {item.pk: item for item in characters_with_cosmetics([part[1] for part in parts.values() if part])}
+    """달성 기록의 key 목록 → 해금 알림에 보일 줄(이름·설명·열린 것)."""
     rows = []
-    for key, part in parts.items():
-        if key in ACHIEVEMENTS:
-            rows.append(_general_row(ACHIEVEMENTS[key], language))
-        elif part and part[1] in characters and has_sleeve(*part):
-            rows.append(_character_row(part[0], characters[part[1]], language))
+    for key, spec in _specs(keys, language).items():
+        index, stage = next(((n, item) for n, item in enumerate(spec['stages']) if item['key'] == key), (0, None))
+        if stage:
+            rows.append({
+                'key': key, 'name': _stage_name(spec, index, language), 'description': stage['description'],
+                'rewards': stage['rewards'], 'reward': legacy_reward(stage['rewards'], language),
+            })
     return rows
 
 
-def achievement_groups(user, language, *, progress):
+def achievement_ratios():
+    """단계 key → 이룬 사람의 비율(%). 분모는 쓸 수 있는 모든 계정이다(대회의 AI 참가자와 막힌 계정은 뺀다)."""
+    from .models import UserAchievement
+
+    total = User.objects.filter(is_active=True).count()
+    counts = UserAchievement.objects.filter(user__is_active=True).order_by().values_list('key').annotate(n=Count('id'))
+    return {key: count * 100 / total for key, count in counts} if total else {}
+
+
+def ratio_text(percent, language):
+    """``12.3%``. 아주 적으면 0으로 보이지 않게 ``0.1% 미만``으로 적는다."""
+    if 0 < percent < .1:
+        return ui_text('0.1% 미만', language)
+    return f'{percent:.1f}'.removesuffix('.0') + '%'
+
+
+def _row(spec, earned, ratios, language, *, value=None, concealed=False):
+    """업적 한 줄. ``earned``는 {단계 key: 이룬 때}, ``value``는 지금까지 센 수를 돌려주는 함수(없으면 진행도를 세지 않는다)."""
+    stages = spec['stages']
+    done = [stage for stage in stages if stage['key'] in earned]
+    current = next((stage for stage in stages if stage['key'] not in earned), stages[-1])
+    complete = len(done) == len(stages)
+    count = current['goal'] if complete else min(value(), current['goal']) if value else 0
+    # 비율은 지금까지 이룬 단계의 것이다. 아직 하나도 이루지 못했으면 첫 단계의 것을 보여 준다.
+    ratio = ratios.get((done[-1] if done else stages[0])['key'], 0)
+    hint = ui_text('조건은 비밀입니다.', language)
+    return {
+        'key': spec['key'],
+        'name': spec['name'],
+        'description': hint if concealed else current['description'],
+        'goal': current['goal'],
+        'value': count,
+        'percent': round(count * 100 / current['goal']),
+        # 모든 단계를 이뤘는지. 단계가 남았으면 stage가 이룬 단계 수다.
+        'earned': complete,
+        'stage': len(done),
+        'stage_count': len(stages),
+        'stages': [
+            {
+                'number': number, 'goal': stage['goal'], 'earned': stage['key'] in earned,
+                'description': hint if concealed else stage['description'], 'rewards': stage['rewards'],
+            }
+            for number, stage in enumerate(stages, start=1)
+        ],
+        'earned_at': earned[done[-1]['key']] if done else None,
+        'rewards': current['rewards'],
+        'reward': legacy_reward(current['rewards'], language),
+        'ratio': ratio,
+        'ratio_text': ratio_text(ratio, language),
+    }
+
+
+def achievement_groups(user, language, *, progress, viewer):
     """업적 화면의 묶음 ``[{key, title, note, rows}]``. 보일 줄이 없는 묶음은 뺀다.
 
-    ``progress``면 이루지 못한 업적의 진행도도 센다(본인 화면).
+    ``progress``면 이루지 못한 업적의 진행도도 센다(본인 화면). ``viewer``는 보고 있는 사람이다. 자기가 이루지 못한
+    히든 업적의 조건은 가려서 보인다.
     """
     from .models import UserAchievement
 
     earned = dict(UserAchievement.objects.filter(user=user).values_list('key', 'earned_at'))
-    stats = PlayerStats(user)
+    known = earned.keys() if viewer == user else earned_keys(viewer) if viewer.is_authenticated else set()
+    stats, ratios = PlayerStats(user), achievement_ratios()
+    rows = {key: [] for key, _, _ in GROUPS}
+    for item in ACHIEVEMENTS.values():
+        if (item.limited or item.hidden) and not any(tier.key in earned for tier in item.tiers):
+            continue
+        concealed = item.hidden and not any(tier.key in known for tier in item.tiers)
+        spec = _spec(item, language)
+        value = (lambda: getattr(stats, item.stat)) if progress else None
+        rows[spec['group']].append(_row(spec, earned, ratios, language, value=value, concealed=concealed))
     characters = characters_with_cosmetics()
-
-    def finish(row, count):
-        done = row['key'] in earned
-        value = row['goal'] if done else min(count(), row['goal']) if progress else 0
-        return {
-            **row, 'earned': done, 'earned_at': earned.get(row['key']),
-            'value': value, 'percent': round(value * 100 / row['goal']),
-        }
-
-    rows = {
-        'general': [
-            finish(_general_row(item, language), lambda: getattr(stats, item.stat)) for item in ACHIEVEMENTS.values()
-            if not item.limited or item.key in earned
-        ],
-    }
     for kind in CHARACTER_WINS:
-        rows[kind] = [
-            finish(_character_row(kind, item, language), lambda: stats.character_wins[kind][item.pk])
-            for item in characters if has_sleeve(kind, item.pk)
-        ]
+        for character in characters:
+            if has_sleeve(kind, character.pk):
+                value = (lambda: stats.character_wins[kind][character.pk]) if progress else None
+                rows[kind].append(_row(_character_spec(kind, character, language), earned, ratios, language, value=value))
     return [
         {'key': key, 'title': ui_text(title, language), 'note': ui_text(note, language), 'rows': rows[key]}
         for key, title, note in GROUPS if rows[key]
@@ -333,8 +556,53 @@ def achievement_groups(user, language, *, progress):
 
 
 def unlocked_cosmetics(user):
-    """이 계정이 쓸 수 있는 ``(패널 key 집합, 슬리브 key 집합)``."""
+    """이 계정이 쓸 수 있는 꾸미기 ``{종류: key 집합}``. 칭호의 key는 그 칭호를 준 단계의 key다."""
     held = earned_keys(user)
-    panels = {panel.key for panel in PANELS.values() if not panel.achievement or panel.achievement in held}
-    sleeves = {SLEEVE_KEYS[kind](pk) for kind, pk in filter(None, map(split_character_key, held))}
-    return panels, {*FREE_SLEEVES, *sleeves}
+    titled = {tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers if tier.title}
+    parts = [part for part in map(split_character_key, held) if part and has_sleeve(*part)]
+    return {
+        **{
+            kind: {item.key for item in items.values() if not item.achievement or item.achievement in held}
+            for kind, items in (('panel', PANELS), ('board', BOARDS), ('frame', FRAMES))
+        },
+        'sleeve': {*FREE_SLEEVES, *(SLEEVE_KEYS[kind](pk) for kind, pk in parts)},
+        'title': (titled & held) | {character_key(kind, pk) for kind, pk in parts if kind == MISSION},
+    }
+
+
+def title_choices(keys, language):
+    """칭호 key 목록 → ``[{key, name}]``. 업적을 적은 순서대로."""
+    order = {tier.key: n for n, tier in enumerate(tier for item in ACHIEVEMENTS.values() for tier in item.tiers)}
+    rows = []
+    for key, spec in _specs(sorted(keys, key=lambda key: (order.get(key, len(order)), key)), language).items():
+        rewards = [item for stage in spec['stages'] if stage['key'] == key for item in stage['rewards'] if item['kind'] == 'title']
+        rows += [{'key': key, 'name': item['name']} for item in rewards]
+    return rows
+
+
+def featured_choices(user, language):
+    """대표 업적으로 고를 수 있는(한 단계라도 이룬) 업적 ``[{key, name}]``. 단계가 오르면 대표 업적도 함께 오른다."""
+    held = earned_keys(user)
+    owners = {tier.key: item.key for item in ACHIEVEMENTS.values() for tier in item.tiers}
+    order = {key: n for n, key in enumerate(ACHIEVEMENTS)}
+    keys = sorted({owners.get(key, key) for key in held}, key=lambda key: (order.get(key, len(order)), key))
+    return [{'key': key, 'name': spec['name']} for key, spec in _specs(keys, language).items()]
+
+
+def featured_row(user, key, language, *, viewer):
+    """프로필에 보일 대표 업적 한 줄. 이루지 못했거나 사라진 업적이면 None."""
+    from .models import UserAchievement
+
+    spec = _specs([key], language).get(key) if key else None
+    if not spec:
+        return None
+    stage_keys = {stage['key'] for stage in spec['stages']}
+    earned = dict(UserAchievement.objects.filter(user=user, key__in=stage_keys).values_list('key', 'earned_at'))
+    if not earned:
+        return None
+    concealed = spec['group'] == 'hidden' and viewer != user and not (
+        viewer.is_authenticated and stage_keys & earned_keys(viewer)
+    )
+    row = _row(spec, earned, achievement_ratios(), language, concealed=concealed)
+    done = row['stages'][row['stage'] - 1]
+    return {**row, 'name': _stage_name(spec, row['stage'] - 1, language), 'description': done['description']}

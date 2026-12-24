@@ -1,0 +1,362 @@
+"""단계·히든 업적, 달성 비율, 칭호·대표 업적, 대전판·테두리, 캐릭터별 슬리브."""
+
+from datetime import datetime, timedelta
+from io import StringIO
+from unittest.mock import patch
+
+from django.contrib.auth.models import AnonymousUser, User
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from battlelog.models import SimulatorGameRecord
+from battlelog.play_highlights import game_highlights
+from card.models import Character
+from common import achievements, cosmetics, customization, unlocks
+from common.achievements import (
+    ACHIEVEMENTS, PlayerStats, achievement_groups, evaluate, featured_row, ratio_text, unlocked_cosmetics,
+)
+from common.cosmetics import BOARDS, FRAMES, PANELS, PICTURES, Picture, player_card, player_card_view
+from common.models import UserAchievement, UserData
+
+NOON = timezone.make_aware(datetime(2026, 12, 1, 12))
+
+
+class AchievementTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user('owner')
+        cls.other = User.objects.create_user('visitor')
+        cls.characters = [
+            Character.objects.create(id=9000 + n, name=f'캐릭터{n}', description='', color='#336699', datas={}) for n in range(11)
+        ]
+
+    def game(self, won=True, rival=None, day=0, mine=0, theirs=1, reason='hp_zero', **facts):
+        """하루에 한 판. ``rival``이 없으면 AI 대전이다."""
+        record = SimulatorGameRecord.objects.create(
+            token=f'game-{SimulatorGameRecord.objects.count()}', player1_user=self.user, player2_user=rival,
+            player2_controller='human' if rival else 'ai', winner='p1' if won else 'p2', status='finished', reason=reason,
+            player1_character={'id': self.characters[mine].id}, player2_character={'id': self.characters[theirs].id},
+            highlights={'p1': facts, 'p2': {}} if facts else None,
+        )
+        # auto_now_add라 만든 뒤에 시간을 옮긴다. 같은 날의 판은 만든 순서대로 둔다.
+        SimulatorGameRecord.objects.filter(pk=record.pk).update(started_at=NOON + timedelta(days=day, seconds=record.pk))
+        return record
+
+    def row(self, key, user=None, viewer=None, progress=True):
+        user = user or self.user
+        groups = achievement_groups(user, 'ko', progress=progress, viewer=viewer or user)
+        return next((row for group in groups for row in group['rows'] if row['key'] == key), None)
+
+
+class StageTests(AchievementTestCase):
+    def test_next_stage_follows_an_earned_one(self):
+        row = self.row('win_streak')
+        self.assertEqual((row['stage'], row['stage_count'], row['goal'], row['earned']), (0, 4, 3, False))
+        for _ in range(4):
+            self.game(rival=self.other)
+        self.assertIn('win_streak_3', evaluate(self.user))
+        row = self.row('win_streak')
+        self.assertEqual((row['stage'], row['value'], row['goal'], row['earned']), (1, 4, 5, False))
+        self.assertIn('5번 연속', row['description'])
+        self.assertTrue(row['stages'][0]['earned'] and not row['stages'][1]['earned'])
+        self.game(rival=self.other)
+        self.assertIn('win_streak_5', evaluate(self.user))
+
+    def test_several_stages_can_be_earned_at_once(self):
+        for _ in range(10):
+            self.game(rival=self.other)
+        fresh = [key for key in evaluate(self.user) if key.startswith('win_streak')]
+        self.assertEqual(fresh, ['win_streak_3', 'win_streak_5', 'win_streak_10'])
+        notices = {item['key']: item for item in unlocks.pending(self.user, 'ko')}
+        self.assertEqual(notices['win_streak_5']['name'], '연승가도 2단계')
+        self.assertEqual([item['name'] for item in notices['win_streak_5']['rewards'] if item['kind'] == 'title'], ['연승가도'])
+
+    def test_stage_without_a_reward(self):
+        with patch.dict(achievements.PICTURE_REWARDS, clear=True):
+            row = self.row('attendance')
+            self.assertEqual((row['stages'][0]['rewards'], row['rewards']), ([], []))
+            # 앱 1.9.0까지는 보상이 하나 있다고 보고 그린다.
+            self.assertEqual((row['reward']['kind'], row['reward']['name']), ('panel', '없음'))
+
+    def test_finished_series_shows_the_last_stage(self):
+        for tier in ACHIEVEMENTS['tournament_regular'].tiers:
+            UserAchievement.objects.create(user=self.user, key=tier.key)
+        row = self.row('tournament_regular')
+        self.assertEqual((row['earned'], row['stage'], row['percent'], row['goal']), (True, 3, 100, 10))
+
+    def test_stage_keys_are_unique_and_goals_rise(self):
+        keys = [tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertTrue(all(len(key) <= 40 for key in keys))
+        for item in ACHIEVEMENTS.values():
+            goals = [tier.goal for tier in item.tiers]
+            self.assertEqual(goals, sorted(set(goals)), item.key)
+
+
+class StatTests(AchievementTestCase):
+    @property
+    def stats(self):
+        return PlayerStats(self.user)
+
+    def test_win_streak_ignores_ai_and_breaks_on_a_loss(self):
+        for won, rival in ((True, True), (True, True), (True, False), (False, False), (True, True), (False, True), (True, True)):
+            self.game(won=won, rival=self.other if rival else None)
+        self.assertEqual(self.stats.win_streak, 3)
+
+    def test_attendance_counts_consecutive_days(self):
+        for day in (0, 0, 1, 2, 4, 5):
+            self.game(day=day)
+        self.assertEqual(self.stats.attendance, 3)
+
+    def test_opponents_are_distinct_signed_in_players(self):
+        third = User.objects.create_user('third')
+        for rival in (self.other, self.other, third, None):
+            self.game(won=False, rival=rival)
+        self.assertEqual(self.stats.opponents, 2)
+
+    def test_characters_and_mirrors(self):
+        for mine in range(10):
+            self.game(mine=mine, theirs=0)
+        self.game(won=False, mine=10, theirs=10)
+        self.assertEqual((self.stats.winning_characters, self.stats.mirror_wins), (10, 1))
+
+    def test_facts_of_a_game(self):
+        self.game(taken=0, combo=3900)
+        self.game(taken=0, reason='concede')
+        self.game(won=False, taken=5000, combo=4000, low=100, ultimate=True)
+        self.assertEqual(
+            (self.stats.flawless_wins, self.stats.best_combo, self.stats.comebacks, self.stats.ultimate_finishes), (1, 4000, 0, 0),
+        )
+        self.game(taken=4000, low=1000, ultimate=True)
+        self.game(taken=3900, low=1100)
+        self.assertEqual((self.stats.comebacks, self.stats.ultimate_finishes), (1, 1))
+
+    def test_records_without_facts(self):
+        self.game()
+        self.assertEqual((self.stats.flawless_wins, self.stats.best_combo, self.stats.comebacks), (0, 0, 0))
+
+
+class HiddenTests(AchievementTestCase):
+    def test_hidden_until_earned_and_condition_is_kept_from_others(self):
+        page = self.client.get(reverse('common:userpage', args=[self.user.id]), {'tab': 'achievements'})
+        self.assertNotContains(page, '기사회생')
+        self.assertNotContains(page, '히든 업적')
+        self.assertIsNone(self.row('comeback'))
+        self.game(taken=4900, low=100)
+        self.assertIn('comeback', evaluate(self.user))
+        self.assertIn('체력 1000 이하', self.row('comeback')['description'])
+        for viewer in (self.other, AnonymousUser()):
+            row = self.row('comeback', viewer=viewer, progress=False)
+            self.assertEqual((row['name'], row['description'], row['stages'][0]['description']), ('기사회생', '조건은 비밀입니다.', '조건은 비밀입니다.'))
+        UserAchievement.objects.create(user=self.other, key='comeback')
+        self.assertIn('체력 1000 이하', self.row('comeback', viewer=self.other, progress=False)['description'])
+
+    def test_total_counts_stages_and_only_found_hidden_ones(self):
+        def total():
+            self.client.force_login(self.user)
+            return self.client.get(reverse('common:mypage'), {'tab': 'achievements'}).context['achievement_total']
+
+        before = total()
+        self.game(taken=0)
+        self.assertIn('flawless', evaluate(self.user))
+        self.assertEqual(total(), before + 1)
+
+
+class RatioTests(AchievementTestCase):
+    def test_ratio_of_the_stage_reached(self):
+        users = [self.user, self.other, *(User.objects.create_user(f'u{n}') for n in range(6))]
+        User.objects.create_user('blocked', is_active=False)
+        for user in users[:4]:
+            UserAchievement.objects.create(user=user, key='win_streak_3')
+        UserAchievement.objects.create(user=self.user, key='win_streak_5')
+        # 아직 하나도 못 이룬 사람은 첫 단계, 이룬 사람은 지금까지 이룬 단계의 비율을 본다.
+        self.assertEqual(self.row('win_streak', user=users[-1])['ratio_text'], '50%')
+        self.assertEqual(self.row('win_streak', user=self.other)['ratio_text'], '50%')
+        self.assertEqual(self.row('win_streak')['ratio_text'], '12.5%')
+        self.assertEqual(self.row('first_deck')['ratio_text'], '0%')
+
+    def test_small_ratio_does_not_read_as_zero(self):
+        self.assertEqual((ratio_text(.04, 'ko'), ratio_text(.04, 'en'), ratio_text(100, 'ko')), ('0.1% 미만', 'under 0.1%', '100%'))
+
+
+class TitleTests(AchievementTestCase):
+    def test_title_and_featured_achievement_on_the_profile(self):
+        with self.assertRaises(customization.CustomizationError):
+            customization.save(self.user, title='win_streak_3')
+        with self.assertRaises(customization.CustomizationError):
+            customization.save(self.user, featured='win_streak')
+        UserAchievement.objects.create(user=self.user, key='win_streak_3')
+        customization.save(self.user, title='win_streak_3', featured='win_streak')
+        page = self.client.get(reverse('common:userpage', args=[self.user.id]))
+        self.assertContains(page, '기세 오른 자')
+        self.assertContains(page, '연승가도 1단계')
+        # 단계가 오르면 대표 업적도 함께 오른다. 칭호는 고른 것이 그대로다.
+        UserAchievement.objects.create(user=self.user, key='win_streak_5')
+        self.assertEqual(featured_row(self.user, 'win_streak', 'ko', viewer=self.other)['name'], '연승가도 2단계')
+
+    def test_character_expert_title(self):
+        expert = Character.objects.filter(pk=2).first() or Character.objects.create(id=2, name='니아', description='', color='#fff', datas={})
+        UserAchievement.objects.create(user=self.user, key='mission-2')
+        customization.save(self.user, title='mission-2')
+        self.assertContains(self.client.get(reverse('common:userpage', args=[self.user.id])), f'{expert.name} 달인')
+
+    def test_featured_hidden_achievement_keeps_its_secret(self):
+        UserAchievement.objects.create(user=self.user, key='finale')
+        customization.save(self.user, featured='finale')
+        self.assertIn('얼티밋', featured_row(self.user, 'finale', 'ko', viewer=self.user)['description'])
+        self.assertEqual(featured_row(self.user, 'finale', 'ko', viewer=self.other)['description'], '조건은 비밀입니다.')
+
+    def test_values_can_be_saved_separately(self):
+        customization.save(self.user, sleeve='lumen')
+        UserAchievement.objects.create(user=self.user, key='first_battle')
+        customization.save(self.user, panel='arena')
+        data = UserData.objects.get(user=self.user)
+        self.assertEqual((data.sleeve, data.panel), ('lumen', 'arena'))
+
+
+class PictureTests(AchievementTestCase):
+    """대전판과 테두리는 그림을 넣으면 살아난다."""
+
+    def with_pictures(self):
+        board, frame = (next(item for item in PICTURES if item.kind == kind) for kind in ('board', 'frame'))
+        rewards = {**achievements.PICTURE_REWARDS, board.achievement: [('board', board)], frame.achievement: [('frame', frame)]}
+        for target, values in ((BOARDS, {board.key: board}), (FRAMES, {frame.key: frame}), (achievements.PICTURE_REWARDS, rewards)):
+            patcher = patch.dict(target, values)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return board, frame
+
+    def test_every_picture_belongs_to_an_existing_stage(self):
+        stages = {tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers}
+        for item in (*PICTURES, *(panel for panel in PANELS.values() if panel.achievement)):
+            self.assertIn(item.achievement, stages, item.key)
+        self.assertEqual(len({(item.kind, item.key) for item in PICTURES}), len(PICTURES))
+
+    def test_missing_picture_is_not_ready(self):
+        self.assertFalse(Picture('board', 'no-such-picture', 'x', 'comeback').ready)
+
+    def test_board_and_frame(self):
+        board, frame = self.with_pictures()
+        for name, item in (('board', board), ('frame', frame)):
+            with self.assertRaises(customization.CustomizationError):
+                customization.save(self.user, **{name: item.key})
+        self.assertNotIn('board', [item['field'] for item in customization.form(self.user, 'ko')])
+        for item in (board, frame):
+            UserAchievement.objects.create(user=self.user, key=item.achievement)
+        self.assertIn('board', [item['field'] for item in customization.form(self.user, 'ko')])
+        customization.save(self.user, board=board.key, frame=frame.key)
+        self.user.refresh_from_db()
+        view = player_card_view(player_card(self.user))
+        self.assertIn(f'boards/{board.key}.webp', view['board']['background'])
+        self.assertIn(f'frames/{frame.key}.webp', view['frame']['image'])
+
+    def test_guests_and_old_cards_use_the_default(self):
+        view = player_card_view({'name': 'x', 'panel': 'gone', 'sleeve': 'gone'})
+        self.assertEqual((view['board']['background'], view['frame']['image']), ('', ''))
+
+
+class CharacterSleeveChoiceTests(AchievementTestCase):
+    def test_sleeve_follows_the_character(self):
+        first, second = self.characters[:2]
+        key = f'color-{first.id}'
+        with self.assertRaises(customization.CustomizationError):
+            customization.save(self.user, character_sleeves={str(second.id): key})
+        UserAchievement.objects.create(user=self.user, key=f'win-{first.id}')
+        customization.save(self.user, sleeve='lumen', character_sleeves={str(second.id): key, str(first.id): ''})
+        self.assertEqual(UserData.objects.get(user=self.user).character_sleeves, {str(second.id): key})
+        self.user.refresh_from_db()
+        card = player_card(self.user)
+        self.assertEqual(player_card_view(card, second.id)['sleeve']['key'], key)
+        self.assertIn('linear-gradient', player_card_view(card, second.id)['sleeve']['background'])
+        for character_id in (first.id, None, 1):
+            self.assertEqual(player_card_view(card, character_id)['sleeve']['key'], 'lumen')
+
+    def test_bad_values(self):
+        for value in ('x', ['x'], {'x': 'lumen'}, {'999999': 'lumen'}, {str(self.characters[0].id): 'art-2'}, {str(self.characters[0].id): {}, 'y': 1}):
+            with self.assertRaises(customization.CustomizationError, msg=value):
+                customization.save(self.user, character_sleeves=value)
+        self.assertFalse(UserData.objects.filter(user=self.user).exists())
+
+    def test_web_form(self):
+        self.client.force_login(self.user)
+        character = self.characters[0]
+        page = self.client.post(reverse('common:customize'), {'sleeve': 'default', f'sleeve-{character.id}': 'lumen'}, follow=True)
+        self.assertContains(page, '꾸미기를 저장했습니다.')
+        self.assertEqual(UserData.objects.get(user=self.user).character_sleeves, {str(character.id): 'lumen'})
+
+
+class CommandTests(AchievementTestCase):
+    def test_evaluate_everyone(self):
+        self.game()
+        out = StringIO()
+        call_command('evaluate_achievements', stdout=out)
+        self.assertIn('first_battle: 1', out.getvalue())
+        self.assertFalse(UserAchievement.objects.exists())
+        call_command('evaluate_achievements', '--apply', stdout=out)
+        self.assertTrue(UserAchievement.objects.filter(user=self.user, key='first_battle', seen_at=None).exists())
+
+
+def frame(*events, hp=(5000, 5000), cards=()):
+    players = {side: {'hp': value, 'zones': {'battle': []}} for side, value in zip(('p1', 'p2'), hp)}
+    players['p1']['zones']['battle'] = [{'instance_id': key, 'ultimate': ultimate} for key, ultimate in cards]
+    return {'p1': {'state': {'players': players}, 'events': [{'type': kind, 'actor': actor, 'payload': payload} for kind, actor, payload in events]}}
+
+
+def hit(target, before, amount, source='battle', card=None):
+    attacker = 'p2' if target == 'p1' else 'p1'
+    after = max(0, before - amount)
+    payload = {'before': before, 'after': after, 'amount': -amount, 'source': source} | ({'source_card_instance_id': card} if card else {})
+    return [('hp_changed', target, payload), ('damage_dealt', attacker, {'target': target, 'amount': amount})]
+
+
+class HighlightTests(TestCase):
+    def test_combo_includes_the_opening_hit_of_that_battle_only(self):
+        facts = game_highlights([
+            frame(('battle_revealed', 'system', {}), *hit('p2', 5000, 700)),
+            frame(('battle_revealed', 'system', {}), *hit('p2', 4300, 500), ('combo_started', 'p1', {}), *hit('p2', 3800, 400), *hit('p2', 3400, 300), ('combo_ended', 'p1', {}), *hit('p2', 3100, 900)),
+        ])
+        self.assertEqual(facts['p1']['combo'], 1200)
+        self.assertNotIn('combo', facts['p2'])
+        self.assertEqual((facts['p1']['taken'], facts['p2']['taken']), (0, 2800))
+
+    def test_lowest_hp_counts_only_while_behind(self):
+        facts = game_highlights([frame(*hit('p1', 5000, 4200), *hit('p2', 5000, 4900), *hit('p1', 800, 200))])
+        self.assertEqual((facts['p1']['low'], facts['p2']['low']), (800, 100))
+
+    def test_paid_hp_is_not_damage(self):
+        facts = game_highlights([frame(('hp_changed', 'p1', {'before': 5000, 'after': 4500, 'amount': -500, 'source': 'cost'}))])
+        self.assertEqual(facts['p1']['taken'], 0)
+
+    def test_ultimate_finish(self):
+        def finish(card, ultimate, **options):
+            return game_highlights([frame(*hit('p2', 300, 500, card=card, **options), hp=(100, 300), cards=[('p1-card-1', ultimate)])])['p1']
+
+        self.assertTrue(finish('p1-card-1', True)['ultimate'])
+        self.assertNotIn('ultimate', finish('p1-card-1', False))
+        self.assertNotIn('ultimate', finish('p2-card-1', True))
+
+    def test_old_records_use_the_card_that_was_played(self):
+        events = [('battle_revealed', 'system', {'p1': {'card_instance_id': 'p1-card-1'}}), *hit('p2', 300, 500)]
+        self.assertTrue(game_highlights([frame(*events, cards=[('p1-card-1', True)])])['p1']['ultimate'])
+
+    def test_no_frames(self):
+        self.assertEqual(game_highlights([]), {'p1': {'taken': 0}, 'p2': {'taken': 0}})
+
+
+class PictureRequestTests(TestCase):
+    """제미나이에 넣는 문서와 코드의 목록이 어긋나지 않는지."""
+
+    def test_every_picture_has_a_prompt(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        folder = Path(settings.BASE_DIR).parent / 'docs' / 'gemini'
+        for kind, name in (('board', 'PROFILE_BOARDS.md'), ('frame', 'PROFILE_FRAMES.md')):
+            text = (folder / name).read_text(encoding='utf-8')
+            keys = [item.key for item in PICTURES if item.kind == kind]
+            self.assertEqual([key for key in keys if f'`{kind}_{key}`: ' not in text], [])
+            self.assertIn(f'({len(keys)} images)', text)
+            self.assertEqual(text.count('\n## '), len(keys) + 1)

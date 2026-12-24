@@ -13,36 +13,52 @@
         </select>
     </section>
 
+    {% for item in fields %}
     <section class="v2-section v2-panel v2-customize-box">
-        <h2 class="v2-section-title">{% tr "프로필 패널" %}</h2>
-        <p class="v2-profile-note">{% tr "마이페이지와 시뮬레이터의 내 체력 패널에 보입니다." %} {% tr "업적을 이루면 더 열립니다." %} <a href="{{ profile_url }}?tab=achievements">{% tr "업적 보기" %}</a></p>
-        <div class="v2-panel-options">
-            {% for item in panels %}
-            <label class="v2-panel-option">
-                <input type="radio" name="panel" value="{{ item.key }}" data-background="{{ item.background }}" data-accent="{{ item.accent }}" {% if item.key == selected.panel %}checked{% endif %}>
-                <span class="v2-panel-swatch" {% if item.background %}style="background: {{ item.background }}"{% endif %}></span>
-                <small>{{ item.name }}</small>
+        <h2 class="v2-section-title">{{ item.title }}</h2>
+        <p class="v2-profile-note">{{ item.note }}{% if item.type == "swatches" %} {% tr "업적을 이루면 더 열립니다." %} <a href="{{ profile_url }}?tab=achievements">{% tr "업적 보기" %}</a>{% endif %}</p>
+        {% if item.type == "select" %}
+        <select name="{{ item.field }}" aria-label="{{ item.title }}">
+            {% for option in item.options %}
+            <option value="{{ option.key }}" {% if option.key == item.value %}selected{% endif %}>{{ option.name }}</option>
+            {% endfor %}
+        </select>
+        {% elif item.type == "swatches" %}
+        <div class="v2-swatch-options is-{{ item.shape }}" role="radiogroup" aria-label="{{ item.title }}">
+            {% for option in item.options %}
+            <label class="v2-swatch-option">
+                <input type="radio" name="{{ item.field }}" value="{{ option.key }}" data-background="{{ option.background }}" data-accent="{{ option.accent }}" data-image="{{ option.image }}" {% if option.key == item.value %}checked{% endif %}>
+                {% if item.shape == "card" %}
+                {% include "common/_sleeve.html" with sleeve=option %}
+                {% elif item.shape == "face" %}
+                <span class="v2-frame-swatch">{% if option.image %}<img src="{{ option.image }}" alt="" loading="lazy">{% endif %}</span>
+                {% else %}
+                <span class="v2-panel-swatch" {% if option.background %}style="background: {{ option.background }}"{% endif %}></span>
+                {% endif %}
+                <small>{{ option.name }}</small>
             </label>
             {% endfor %}
         </div>
-    </section>
-
-    <section class="v2-section v2-panel v2-customize-box">
-        <h2 class="v2-section-title">{% tr "카드 슬리브" %}</h2>
-        <p class="v2-profile-note">{% tr "시뮬레이터에서 내 카드의 뒷면으로 보입니다. 상대에게도 보입니다." %} {% tr "업적을 이루면 더 열립니다." %} <a href="{{ profile_url }}?tab=achievements">{% tr "업적 보기" %}</a></p>
-        <div class="v2-sleeve-options">
-            {% for sleeve in sleeves %}
-            <label class="v2-sleeve-option">
-                <input type="radio" name="sleeve" value="{{ sleeve.key }}" {% if sleeve.key == selected.sleeve %}checked{% endif %}>
-                {% include "common/_sleeve.html" %}
-                <small>{{ sleeve.name }}</small>
+        {% elif item.type == "characters" %}
+        <div class="v2-character-sleeves">
+            {% for character in item.characters %}
+            <label>
+                {% if character.icon %}<span class="v2-character-face"><img {% if character.tilted %}class="is-tilted" {% endif %}src="{{ character.icon }}" alt="" loading="lazy"></span>{% endif %}
+                <span>{{ character.name }}</span>
+                <select name="sleeve-{{ character.id }}">
+                    {% for option in item.options %}
+                    <option value="{{ option.key }}" {% if option.key == item.value|sleeve_of:character.id %}selected{% endif %}>{{ option.name }}</option>
+                    {% endfor %}
+                </select>
             </label>
             {% endfor %}
         </div>
+        {% endif %}
     </section>
+    {% endfor %}
 
     <div class="v2-customize-save">
         <button class="v2-button v2-button-primary" type="submit">{% tr "저장" %}</button>
     </div>
 </form>
-<script src="{% static "common/customize.js" %}?v=20261223"></script>
+<script src="{% static "common/customize.js" %}?v=20261225"></script>

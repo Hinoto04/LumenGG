@@ -24,7 +24,7 @@ class UserDataInline(admin.StackedInline):
     model = UserData
     can_delete = False
     verbose_name_plural = 'data'
-    fields = ('nickname', 'language', 'character', 'panel', 'sleeve', 'card1', 'card2', 'card3')
+    fields = ('nickname', 'language', 'character', 'panel', 'board', 'frame', 'sleeve', 'character_sleeves', 'title', 'featured', 'card1', 'card2', 'card3')
     
     autocomplete_fields = ('user', 'character', 'card1', 'card2', 'card3')
 class UserAdmin(BaseUserAdmin):

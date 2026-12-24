@@ -40,7 +40,10 @@
         return node;
     };
 
-    const swatch = (reward) => {
+    // 칭호만 열렸거나 보상이 없는 단계는 그림이 없어 트로피를 보인다.
+    const swatch = (rewards) => {
+        const reward = rewards.find((item) => item.background);
+        if (!reward) return element("span", "lumen-unlock-trophy", "🏆");
         const node = element("span", `lumen-unlock-${reward.kind}`);
         // 모양은 서버의 상수(common/cosmetics.py)라 그대로 칠한다.
         node.style.background = reward.background;
@@ -63,12 +66,9 @@
         data.unlocks.forEach((item) => {
             const row = element("li", "");
             const text = element("div", "");
-            text.append(
-                element("small", "", item.reward.kind_label),
-                element("b", "", item.reward.name),
-                element("span", "", `${item.name} · ${item.description}`),
-            );
-            row.append(swatch(item.reward), text);
+            text.append(element("b", "", item.name), element("span", "", item.description));
+            item.rewards.forEach((reward) => text.append(element("small", "", `${reward.kind_label} · ${reward.name}`)));
+            row.append(swatch(item.rewards), text);
             list.append(row);
         });
         box.append(list);

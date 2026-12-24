@@ -57,10 +57,24 @@
     font-size: 12px;
 }
 
-.lumen-unlock-panel {
+.lumen-unlock-panel,
+.lumen-unlock-board {
     display: block;
     height: 48px;
     border-radius: 8px;
+}
+
+.lumen-unlock-frame {
+    display: block;
+    width: 60px;
+    aspect-ratio: 1;
+    justify-self: center;
+    border-radius: 8px;
+}
+
+.lumen-unlock-trophy {
+    justify-self: center;
+    font-size: 30px;
 }
 
 .lumen-unlock-sleeve {

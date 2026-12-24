@@ -8,23 +8,34 @@
     <p class="v2-profile-note">{{ group.note }}</p>
     <div class="v2-achievement-grid is-{{ group.key }}">
         {% for row in group.rows %}
-        <article class="v2-panel v2-achievement {% if row.earned %}is-earned{% endif %}">
-            {% if row.reward.kind == "panel" %}
-            <div class="v2-panel-swatch" style="background: {{ row.reward.background }}"><span>{{ row.reward.name }}</span></div>
-            {% else %}
-            {% include "common/_sleeve.html" with sleeve=row.reward %}
-            {% endif %}
+        <article class="v2-panel v2-achievement {% if row.earned %}is-earned{% elif row.stage %}is-started{% endif %}">
+            <div class="v2-achievement-look">
+                {% for reward in row.rewards %}{% include "common/_reward.html" %}{% endfor %}
+            </div>
             <div class="v2-achievement-body">
-                <h3>{{ row.name }}</h3>
+                <h3>{{ row.name }}{% if row.stage_count > 1 %} <span class="v2-achievement-stage">{{ row.stage }}/{{ row.stage_count }}</span>{% endif %}</h3>
                 <p>{{ row.description }}</p>
+                {% if row.rewards %}
+                <ul class="v2-achievement-rewards">
+                    {% for reward in row.rewards %}<li class="is-{{ reward.kind }}"><small>{{ reward.kind_label }}</small> {{ reward.name }}</li>{% endfor %}
+                </ul>
+                {% endif %}
                 {% if row.earned %}
                 <span class="v2-achievement-state">{% tr "달성" %} · {{ row.earned_at|date:"Y-m-d" }}</span>
                 {% elif own %}
                 <div class="v2-achievement-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ row.goal }}" aria-valuenow="{{ row.value }}"><i style="width: {{ row.percent }}%"></i></div>
                 <span class="v2-achievement-state">{{ row.value }} / {{ row.goal }}</span>
-                {% else %}
+                {% elif not row.stage %}
                 <span class="v2-achievement-state">{% tr "미달성" %}</span>
                 {% endif %}
+                {% if row.stage_count > 1 %}
+                <ol class="v2-achievement-stages">
+                    {% for stage in row.stages %}
+                    <li class="{% if stage.earned %}is-earned{% endif %}"><b>{{ stage.goal }}</b>{% for reward in stage.rewards %}<span><small>{{ reward.kind_label }}</small> {{ reward.name }}</span>{% endfor %}</li>
+                    {% endfor %}
+                </ol>
+                {% endif %}
+                <span class="v2-achievement-ratio">{% if row.stage_count > 1 and row.stage %}{% tr "이룬 단계까지 달성한 유저" %}{% else %}{% tr "달성한 유저" %}{% endif %} {{ row.ratio_text }}</span>
             </div>
         </article>
         {% endfor %}

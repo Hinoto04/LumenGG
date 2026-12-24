@@ -235,6 +235,28 @@ class PlayRecordTests(TestCase):
         capture(self.concede(session, 'p1'))
         return SimulatorGameRecord.objects.get()
 
+    def test_finished_game_keeps_its_highlights(self):
+        record = self.finished_record()
+        self.assertEqual(record.highlights, {'p1': {'taken': 0}, 'p2': {'taken': 0}})
+
+    def test_backfill_fills_only_missing_highlights(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        record = self.finished_record()
+        SimulatorGameRecord.objects.update(highlights=None)
+        call_command('backfill_game_highlights', stdout=StringIO())
+        record.refresh_from_db()
+        self.assertIsNone(record.highlights)
+        out = StringIO()
+        call_command('backfill_game_highlights', '--apply', stdout=out)
+        record.refresh_from_db()
+        self.assertEqual(record.highlights['p1']['taken'], 0)
+        self.assertIn('저장 1, 실패 0', out.getvalue())
+        call_command('backfill_game_highlights', '--apply', stdout=out)
+        self.assertIn('저장 0, 실패 0', out.getvalue())
+
     def post(self, name, token, body=None):
         import json
 
