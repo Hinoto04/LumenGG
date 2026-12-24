@@ -614,6 +614,7 @@ export const EN: Record<string, string> = {
   "발동하려면 효과를 고르고 확정하세요": "Select the effect and confirm to activate it",
   "먼저 발동할 효과를 고르세요. 모두 발동하지 않을 수도 있습니다": "Choose which effect to activate first. You may also activate none",
   "먼저 해결할 효과를 고르세요": "Choose which effect resolves first",
+  "뒷면 카드의 순서는 매번 섞입니다": "Face-down cards are reshuffled every time",
   "발동하지 않아도 됨": "may be skipped",
   "반드시 해결": "always resolves",
   "발동하지 않기": "Don't activate",

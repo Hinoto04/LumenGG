@@ -373,6 +373,9 @@ export function DecisionPanel({
   // 자동 발동을 보내기 전·보내는 중에는 선택 창을 띄우지 않는다. 보내기에 실패해 같은 선택이
   // 남아 있으면(보낸 뒤 busy가 풀림) 창을 띄워 직접 고르게 한다.
   if ((autoChoice || autoSelection) && (autoSent.current !== decisionId || busy)) return null;
+  // 서버는 뒷면 카드 선택지를 요청마다 섞어 "뒷면 카드 N"으로 보낸다. 번호가 손패 자리처럼 보이므로 알려 준다.
+  const shuffled = shownOptions.filter((option) => String(option.id).includes("-hidden-")).length > 1;
+
   if (hidden) return null;
 
   return (
@@ -465,6 +468,7 @@ export function DecisionPanel({
                 {countHint}
                 {maximum > 1 ? ` · ${t("{n}개 선택", { n: selected.length })}` : ""}
               </span>
+              {shuffled && <span className="decision-shuffled">{t("뒷면 카드의 순서는 매번 섞입니다")}</span>}
               {kind === "effect_order" && (
                 <span className="effect-mode-legend">
                   {modes.has("optional") && (

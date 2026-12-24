@@ -6182,6 +6182,11 @@ a.record-row:focus-visible {
   border-style: dashed;
 }
 
+.decision-shuffled {
+  font-size: 0.9em;
+  color: var(--muted);
+}
+
 .effect-mode-legend {
   display: flex;
   flex-wrap: wrap;
