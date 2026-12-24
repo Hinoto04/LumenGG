@@ -36,7 +36,7 @@ import {
 } from "../src/deck-edit";
 import { deckSections } from "../src/deck-display";
 import { importDeckCode } from "../src/deck-exchange";
-import { sortCards } from "../src/card-search";
+import { sortCards, splitCharacterQuery } from "../src/card-search";
 import { cardImageFor, columnsFor } from "../src/layout";
 import { CharacterGrid } from "../src/character-picker";
 import { request } from "../src/api";
@@ -744,6 +744,16 @@ function SearchPage({
     () => copyAvailability(deck, catalog),
     [deck.cards, deck.character_id, deck.trait_card_id, catalog],
   );
+  // 이 덱에 넣을 수 있는 카드를 가진 캐릭터만 이름으로 찾는다. 다른 캐릭터의 이름은
+  // 평소처럼 카드명·키워드에서 찾는다.
+  const nameable = useMemo(() => {
+    const ids = new Set(
+      sorted
+        .filter((c) => usableBy(c, deck.character_id))
+        .map((c) => c.character_id),
+    );
+    return catalog.characters.filter((c) => ids.has(c.id));
+  }, [sorted, catalog, deck.character_id]);
   if (!deck.character_id)
     return (
       <EmptyState
@@ -757,12 +767,14 @@ function SearchPage({
         }}
       />
     );
-  const needle = normalizeSearch(query);
+  const { ids: named, rest } = splitCharacterQuery(query, nameable);
+  const needle = normalizeSearch(rest);
   const counts = new Map(deck.cards.map((e) => [e.card_id, e.count]));
   // 매수 제한만큼 넣은 카드는 결과에서 빼서 같은 카드를 더 넣지 못하게 한다.
   const results = sorted.filter(
     (c) =>
       usableBy(c, deck.character_id) &&
+      (!named.size || named.has(c.character_id)) &&
       (!kind ||
         (kind === "ultimate"
           ? c.ultimate
@@ -782,7 +794,7 @@ function SearchPage({
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.md }}>
         <SearchInput
           accessibilityLabel={t("추가할 카드 검색")}
-          placeholder="카드명·번호 검색"
+          placeholder="카드명·번호·캐릭터 검색"
           value={query}
           onChangeText={setQuery}
         />

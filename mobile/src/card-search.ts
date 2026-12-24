@@ -1,5 +1,5 @@
-import { localized } from "./core";
-import type { Card, Catalog, Language } from "./types";
+import { localized, normalizeSearch } from "./core";
+import type { Card, Catalog, Character, Language } from "./types";
 
 export const CARD_SORT_OPTIONS = [
   { key: "code_asc", label: "번호 오름차순" },
@@ -23,6 +23,40 @@ export type CardSort = (typeof CARD_SORT_OPTIONS)[number]["key"];
 export type CardDisplay = "grid" | "detail";
 export function isCardSort(value: unknown): value is CardSort {
   return CARD_SORT_OPTIONS.some((option) => option.key === value);
+}
+/**
+ * 검색어에서 띄어쓰기로 구분된 캐릭터 이름(모든 언어)을 떼어 낸다.
+ * 이름 전체가 맞을 때만 캐릭터로 본다. 웹의 split_character_query(card/search.py)와 같은 규칙이다.
+ */
+export function splitCharacterQuery(
+  query: string,
+  characters: Pick<Character, "id" | "localized">[],
+): { ids: Set<number>; rest: string } {
+  const names = new Map<string, number>();
+  for (const character of characters)
+    for (const fields of Object.values(character.localized)) {
+      const name = normalizeSearch(fields?.name || "");
+      if (name && !names.has(name)) names.set(name, character.id);
+    }
+  const words = query.split(/\s+/).filter(Boolean);
+  const ids = new Set<number>();
+  const rest: string[] = [];
+  let index = 0;
+  while (index < words.length) {
+    // 이름에 띄어쓰기가 있을 수 있어 긴 묶음부터 맞춰 본다.
+    let end = words.length;
+    let id: number | undefined;
+    for (; end > index; end--) {
+      id = names.get(normalizeSearch(words.slice(index, end).join("")));
+      if (id !== undefined) break;
+    }
+    if (id === undefined) rest.push(words[index++]!);
+    else {
+      ids.add(id);
+      index = end;
+    }
+  }
+  return { ids, rest: rest.join(" ") };
 }
 function numeric(value: unknown): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;

@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.db.models import Case, When
 
 from card.models import Card, Character
-from card.search import card_matches_search
+from card.search import card_matches_search, split_character_query
 from common.language import DEFAULT_LANGUAGE, get_language, translated_card_field
 from ..models import Deck, CardInDeck, DeckLike, DeckComment, is_forced_side_card
 from ..forms import DeckSearchForm, DeckMakeForm
@@ -466,9 +466,21 @@ def createSearch(req):
     frametype = req.GET.get('frametype', '일치')
     keyword = req.GET.get('keyword', '')
     
+    # 검색어에 캐릭터 이름이 있으면 그 캐릭터 카드만 본다. 이 덱이 쓸 수 없는 캐릭터의
+    # 이름은 캐릭터로 보지 않고 평소처럼 카드명·키워드에서 찾는다.
+    named = set()
+    if keyword != '':
+        nameable = Character.objects.all()
+        if req.GET.get('all_cards') != '1' and char != str(KIMERA_CHARACTER_ID):
+            nameable = nameable.filter(
+                id__in=[NEUTRAL_CHARACTER_ID, *([int(char)] if char != '' else [])],
+            )
+        named, keyword = split_character_query(keyword, nameable)
+
     q = Q()
     c = Q()
-    if neutral != '':
+    # 중립 캐릭터를 이름으로 찾으면 중립 포함을 켜지 않아도 보여 준다.
+    if neutral != '' or NEUTRAL_CHARACTER_ID in named:
         c.add(Q(character__id=NEUTRAL_CHARACTER_ID), c.OR)
     if char == str(KIMERA_CHARACTER_ID):
         other_character_ids = Character.objects.exclude(
@@ -485,6 +497,8 @@ def createSearch(req):
         c.add(Q(character__id=int(char)), c.OR)
     if req.GET.get('all_cards') != '1':
         q.add(c, q.AND)
+    if named:
+        q.add(Q(character__id__in=named), q.AND)
     if framenum != '':
         if frametype == '일치': q.add(Q(frame=int(framenum)), q.AND)
         if frametype == '이상': q.add(Q(frame__gte=int(framenum)), q.AND)

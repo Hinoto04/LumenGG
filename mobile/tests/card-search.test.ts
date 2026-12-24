@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sortCards } from "../src/card-search";
+import { sortCards, splitCharacterQuery } from "../src/card-search";
 import type { Card, Catalog } from "../src/types";
 
 const catalog: Pick<Catalog, "packs" | "collection"> = {
@@ -108,4 +108,28 @@ test("release sorting uses the first printing date even when later reprints exis
     ids(sortCards([card(1), card(2), card(3)], "release_asc", "ko", releases)),
     [1, 2, 3],
   );
+});
+
+test("검색어의 캐릭터 이름을 떼어 내고 나머지는 카드 검색어로 남긴다", () => {
+  const characters = [
+    {
+      id: 1,
+      localized: { ko: { name: "세츠메이" }, en: { name: "Setsumei" } },
+    },
+    { id: 2, localized: { ko: { name: "니아" }, en: { name: "Nia" } } },
+    { id: 3, localized: { ko: { name: "린" }, en: { name: "Lin Mei" } } },
+  ] as any;
+  const split = (query: string) => {
+    const { ids, rest } = splitCharacterQuery(query, characters);
+    return [[...ids], rest];
+  };
+  assert.deepEqual(split("니아"), [[2], ""]);
+  assert.deepEqual(split(" nia  스크류 "), [[2], "스크류"]);
+  assert.deepEqual(split("레피 스크류 니아"), [[2], "레피 스크류"]);
+  assert.deepEqual(split("니아 세츠메이"), [[2, 1], ""]);
+  assert.deepEqual(split("lin mei kick"), [[3], "kick"]);
+  // 이름의 일부이거나 다른 낱말에 들어 있으면 캐릭터로 보지 않는다.
+  assert.deepEqual(split("세츠"), [[], "세츠"]);
+  assert.deepEqual(split("크린치"), [[], "크린치"]);
+  assert.deepEqual(split(""), [[], ""]);
 });

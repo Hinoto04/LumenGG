@@ -646,6 +646,10 @@ const words: Record<string, [string, string]> = {
   // 덱 작성 화면
   "카드 검색": ["Card search", "カード検索"],
   덱리스트: ["Deck list", "デッキリスト"],
+  "카드명·번호·캐릭터 검색": [
+    "Card name, number or character",
+    "カード名・番号・キャラクター検索",
+  ],
   "덱 정보": ["Deck info", "デッキ情報"],
   "덱 정보로": ["Go to deck info", "デッキ情報へ"],
   공격: ["Attack", "攻撃"],

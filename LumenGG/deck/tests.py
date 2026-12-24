@@ -245,3 +245,51 @@ class DeckBuilderV2Tests(TestCase):
         self.assertNotContains(response, 'id="Reserve"')
         self.assertNotContains(response, 'data-deck-copy-zone="교체 덱"')
         self.assertContains(response, '금제 · 무금제')
+
+
+class DeckCardSearchCharacterTests(TestCase):
+    """덱 작성·수정 화면의 카드 검색에서 캐릭터 이름으로 그 캐릭터 카드만 찾는다."""
+
+    @classmethod
+    def setUpTestData(cls):
+        def character(pk, name):
+            return Character.objects.update_or_create(
+                pk=pk, defaults={'name': name, 'color': '#123456', 'datas': {}},
+            )[0]
+
+        cls.neutral = character(1, '세츠메이')
+        cls.nia = character(2, '니아')
+        cls.root = character(3, '루트')
+        cls.kimera = character(15, '키메라')
+        for owner, names in (
+            (cls.neutral, ['로우킥', '니아의 선물']),
+            (cls.nia, ['레피 스크류', '니 부스팅']),
+            (cls.root, ['파이어 킥']),
+            (cls.kimera, ['키메라 킥']),
+        ):
+            for name in names:
+                Card.objects.create(name=name, character=owner, type='공격', img='', img_mid='')
+
+    def search(self, keyword, **params):
+        response = self.client.get(reverse('deck:createSearch'), {'keyword': keyword, **params})
+        self.assertEqual(response.status_code, 200)
+        return [card['name'] for card in response.json()]
+
+    def test_character_name_shows_only_that_characters_cards(self):
+        self.assertEqual(self.search('니아', char='2', neutral='1'), ['레피 스크류', '니 부스팅'])
+
+    def test_neutral_name_works_without_the_neutral_checkbox(self):
+        self.assertEqual(self.search('세츠메이', char='2'), ['로우킥', '니아의 선물'])
+
+    def test_character_name_combines_with_card_name(self):
+        self.assertEqual(self.search('니아 스크류', char='2', neutral='1'), ['레피 스크류'])
+
+    def test_unusable_character_name_stays_a_card_search(self):
+        self.assertEqual(self.search('니아', char='3', neutral='1'), ['니아의 선물'])
+        self.assertEqual(self.search('루트', char='2', neutral='1'), [])
+
+    def test_kimera_can_look_up_other_characters(self):
+        self.assertEqual(self.search('루트', char='15', neutral='1'), ['파이어 킥'])
+
+    def test_plain_card_name_search_is_unchanged(self):
+        self.assertEqual(self.search('킥', char='3', neutral='1'), ['로우킥', '파이어 킥'])
