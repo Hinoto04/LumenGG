@@ -491,6 +491,15 @@ export interface CardSleeve {
   ink: string;
 }
 
+/** 그림 한 장으로 된 꾸미기(대전판·초상 테두리). 기본이면 image와 background가 비어 있다. */
+export interface ProfilePicture {
+  key: string;
+  name: string;
+  image: string;
+  /** CSS background 값 */
+  background: string;
+}
+
 /** 플레이어가 마이페이지에서 꾸민 프로필(대전을 만들 때의 값으로 고정) */
 export interface PlayerProfile {
   name: string;
@@ -498,6 +507,10 @@ export interface PlayerProfile {
   icon: string;
   panel: ProfilePanel;
   sleeve: CardSleeve;
+  /** 자기 쪽 필드의 바닥. 예전 리플레이에는 없다. */
+  board?: ProfilePicture;
+  /** 얼굴 둘레의 테두리. 그림 가운데 구멍의 지름은 너비의 72%다. 예전 리플레이에는 없다. */
+  frame?: ProfilePicture;
 }
 
 export interface PlayEnvelope {

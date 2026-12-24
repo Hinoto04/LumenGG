@@ -27,6 +27,13 @@ import { StateAuras } from "./StateAuras";
  */
 const TALL_RATIO = 2.2;
 
+/** 플레이어가 고른 대전판. 패시브 배경보다 뒤에 깔고, 배경 그림을 끄면 상대의 것도 함께 사라진다. */
+export function FieldBoard({ background }: { background?: string }) {
+  const enabled = useBackdropSettings((state) => state.enabled);
+  if (!enabled || !background) return null;
+  return <div className="field-board" style={{ background }} aria-hidden="true" />;
+}
+
 /** 필드 뒤에 까는 패시브 배경. 클릭·드래그를 가로채지 않고, 상태가 바뀌면 천천히 교차한다. */
 export function PassiveBackdrop({ player, side, turn, mine, negated }: { player: PlayerState; side: Side; turn: number; mine?: boolean; negated?: boolean }) {
   const enabled = useBackdropSettings((state) => state.enabled);

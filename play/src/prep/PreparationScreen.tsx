@@ -475,7 +475,12 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
               </small>
               <b>{rival.character.name}</b>
             </span>
-            {rivalProfile?.icon && <img className="prep-rival-icon" src={rivalProfile.icon} alt="" draggable={false} />}
+            {rivalProfile?.icon && (
+              <span className="prep-rival-face">
+                <img className="prep-rival-icon" src={rivalProfile.icon} alt="" draggable={false} />
+                {rivalProfile.frame?.image && <img className="portrait-frame" src={rivalProfile.frame.image} alt="" draggable={false} />}
+              </span>
+            )}
           </div>
         )}
         <div className="prep-status">

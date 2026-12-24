@@ -329,12 +329,12 @@ function CardFxToggle() {
   );
 }
 
-/** 패시브 상태(리타 레기온 축복 등)에 맞춰 필드 뒤에 까는 배경 그림 */
+/** 필드 뒤에 까는 그림: 플레이어가 고른 대전판과 패시브 상태(리타 레기온 축복 등)의 배경 */
 function BackdropToggle() {
   const { enabled, setEnabled } = useBackdropSettings();
   return (
     <label className="menu-row menu-toggle">
-      <span>{t("패시브 배경 연출")}</span>
+      <span>{t("대전판·패시브 배경")}</span>
       <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
     </label>
   );

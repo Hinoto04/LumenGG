@@ -124,6 +124,17 @@ button {
  * 패시브 배경 연출(backdrops.ts). 필드 뒤 화면 폭 전체에 깔고, 가장자리는 마스크로 흐린다.
  * 그림은 검은 바탕 위의 빛이라 screen 합성으로 검은 부분이 사라지고 빛만 남는다.
  */
+/* 플레이어가 고른 대전판. 카드와 글자가 먼저 보이도록 어둡게 누르고, 필드 위아래 끝은 바탕으로 흐린다. */
+.field-board {
+  position: absolute;
+  inset: 0 calc(-1 * var(--gutter));
+  z-index: -1;
+  pointer-events: none;
+  filter: saturate(0.9) brightness(0.72);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 14%, #000 86%, transparent);
+}
+
 .passive-backdrop {
   position: absolute;
   inset: 0 calc(-1 * var(--gutter));
@@ -368,6 +379,40 @@ button {
   font-weight: 900;
   overflow: hidden;
   border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+/* 초상 테두리: 그림 가운데 구멍(너비의 64%)이 얼굴 둘레에 맞도록 얼굴보다 크게 겹친다 */
+.portrait-face.has-frame {
+  position: relative;
+  margin-inline: 0.2em 0.45em;
+  overflow: visible;
+}
+
+.portrait-face.has-frame > img:first-child {
+  border-radius: 50%;
+}
+
+.portrait-face .portrait-frame,
+.prep-rival-face .portrait-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 156%;
+  height: auto;
+  max-width: none;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  object-fit: contain;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
+.prep-rival-face {
+  position: relative;
+  display: grid;
+  flex: none;
 }
 
 .portrait-face span {

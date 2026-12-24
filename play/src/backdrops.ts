@@ -228,7 +228,7 @@ interface BackdropSettings {
   setEnabled: (enabled: boolean) => void;
 }
 
-/** 메뉴의 「패시브 배경 연출」 켜기·끄기. 기본은 켬, 이 기기에 저장한다. */
+/** 메뉴의 「대전판·패시브 배경」 켜기·끄기. 기본은 켬, 이 기기에 저장한다. */
 export const useBackdropSettings = create<BackdropSettings>((set) => ({
   enabled: storedEnabled(),
   setEnabled: (enabled) => {

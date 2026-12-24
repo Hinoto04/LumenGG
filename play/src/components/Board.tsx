@@ -2,7 +2,7 @@ import { panelStyle, profileOf } from "../profile";
 import { opponentName, viewerName } from "../viewerName";
 import { AnimatePresence, animate as animateValue, motion, useAnimate } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
-import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type ProfilePanel, type Side, type ZoneName } from "../protocol";
+import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type ProfilePanel, ProfilePicture, type Side, type ZoneName } from "../protocol";
 import { PHASE_LABELS, PHASE_ORDER, PILE_ZONES, SINGLE_ZONES, ZONE_LABELS } from "../labels";
 import { cardActions, indexActions, perspective, refKey, showCardInfo, usePlay, type ActionIndex } from "../store";
 import { useFx } from "../anim/fx";
@@ -25,7 +25,7 @@ import {
   toggleDecisionPick,
 } from "./Decision";
 import { Floats } from "./FxLayer";
-import { PassiveBackdrop } from "./PassiveBackdrop";
+import { FieldBoard, PassiveBackdrop } from "./PassiveBackdrop";
 import { traitsNegated } from "../backdrops";
 import { playFxSound } from "../sound/sfx";
 import { ZoneDock, pileMovable } from "./ZoneDock";
@@ -232,6 +232,7 @@ function Portrait({
   active,
   playerName,
   panel,
+  frame,
   onOpen,
 }: {
   player: PlayerState;
@@ -239,6 +240,8 @@ function Portrait({
   playerName?: string;
   /** 플레이어가 마이페이지에서 고른 프로필 패널. 초상 뒤에 깐다. */
   panel?: ProfilePanel | null;
+  /** 얼굴 둘레의 테두리 */
+  frame?: ProfilePicture | null;
   side: Side;
   active: boolean;
   onOpen?: () => void;
@@ -281,12 +284,13 @@ function Portrait({
       )}
       <Floats side={side} />
       {character.img && <img className="portrait-body" src={String(character.img)} alt="" draggable={false} />}
-      <div className="portrait-face">
+      <div className={`portrait-face ${frame?.image ? "has-frame" : ""}`}>
         {face ? (
           <img src={String(face)} alt="" draggable={false} />
         ) : (
           <span>{String(character.name ?? side).slice(0, 1)}</span>
         )}
+        {frame?.image && <img className="portrait-frame" src={frame.image} alt="" draggable={false} />}
       </div>
       <div className="portrait-info">
         {playerName ? (
@@ -394,6 +398,7 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
       className={`field ${mine ? "field-me" : "field-opp"} ${negated ? "is-traits-negated" : ""} ${isFrosted(player) ? "is-frosted" : ""}`}
       aria-label={mine ? t("내 필드") : t("상대 필드")}
     >
+      <FieldBoard background={profileOf(envelope, side)?.board?.background} />
       <PassiveBackdrop player={player} side={side} turn={envelope.state.turn} mine={mine} negated={negated} />
       {/* 가로 화면: 캐릭터 패널(가운데 선 쪽) · 패시브·얼티밋(배틀존 옆). 세로 화면에서는 감싸지 않은 것처럼 놓인다. */}
       <div className="field-lead">
@@ -403,6 +408,7 @@ function Field({ side, player, actions, envelope, onAction, mine }: FieldProps) 
           active={priority}
           playerName={playerNameOf(envelope, side)}
           panel={profileOf(envelope, side)?.panel}
+          frame={profileOf(envelope, side)?.frame}
           onOpen={isManual(envelope) ? () => usePlay.getState().setPlayerSheet(side) : undefined}
         />
         {!compact && <LumenStrip side={side} player={player} actions={actions} onAction={onAction} />}
