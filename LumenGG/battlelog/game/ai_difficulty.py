@@ -100,7 +100,7 @@ def decision_knobs(difficulty):
 
 # 신경망 + 레디·겟 수읽기(look이 0보다 크면 켜진다. 고르는 방식은 neural_ai의 LOOK_ 상수. look 값은 LOOK_WORST가 0일 때만 세기로 쓰인다).
 # 수읽기 없는 구성으로 되돌리려면 {'enabled': True, 'model': 'gen21', 'search': False}.
-HARD_NEURAL = {'enabled': True, 'model': 'look2', 'search': False, 'look': 120}
+HARD_NEURAL = {'enabled': True, 'model': 'look3', 'search': False, 'look': 120}
 
 # 단계별 추가 판단(``ai_player``). 난이도가 없는 대전(예전 세션, AI 도구)은 보통과 같다.
 # 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 적은 신경망은 난이도에 신경망이 없을 때만 쓴다(``neural_choice``).

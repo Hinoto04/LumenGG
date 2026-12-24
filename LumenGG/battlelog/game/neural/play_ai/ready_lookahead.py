@@ -8,8 +8,9 @@
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from functools import lru_cache
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import numpy as np
 
@@ -123,6 +124,23 @@ def habit_distribution(q: np.ndarray, codes: list[str], history: list[dict[str, 
     return (1.0 - weight) * q + weight * (seen + HABIT_PRIOR * q) / (seen.sum() + HABIT_PRIOR)
 
 
+# 내 버릇 숨기기: 한 턴 전으로 갈 때마다 남는 무게(최근에 낸 카드, 비슷한 상황에서 낸 카드)
+OWN_RECENT, OWN_SITUATION = 0.5, 0.85
+
+
+def own_habit(codes: list[str], history: list[dict[str, Any]], lead: float) -> np.ndarray:
+    """내 카드마다, 최근에 냈거나 지금과 비슷한 FP 상황(``lead`` = 내 FP 우위)에서 냈던 만큼 커지는 무게(0 이상).
+
+    사람은 이런 카드를 또 낼 것이라고 예상한다. 수읽기만 하던 어려움 AI는 비슷한 상황에서 36~46%로 같은 카드를 내서(사람은 30%) 읽힌다는
+    의견을 받았다(2026-12-24).
+    """
+    out, names = np.zeros(len(codes)), np.array(codes)
+    past = [(str(e['me']), float(e.get('me_fp') or 0) - float(e.get('rival_fp') or 0)) for e in history if e.get('me')]
+    for age, (code, then) in enumerate(reversed(past)):
+        out[names == code] += OWN_RECENT ** age + OWN_SITUATION ** age * np.exp(-abs(then - lead) / HABIT_WIDTH)
+    return out
+
+
 def fp_lead(observation: dict[str, Any], role: str) -> float:
     """상대의 FP 우위(내 FP보다 얼마나 많은지)."""
     players = (observation.get('state') or {}).get('players') or {}
@@ -176,7 +194,7 @@ def look_scores(logits: np.ndarray, rows: list[int], values: np.ndarray, strengt
     return out
 
 
-def guarded_mix(grid: np.ndarray, q: np.ndarray, worst: float, rounds: int = 200) -> np.ndarray:
+def guarded_mix(grid: np.ndarray, q: np.ndarray, worst: float, rounds: int = 200, spread: float = 0.0) -> np.ndarray:
     """상대가 ``q``대로 낼 때의 승률과 상대가 내 확률을 읽고 받아칠 때(최악)의 승률을 ``1-worst : worst``로 더해 가장 크게 하는 카드 확률.
 
     ``grid``는 내 카드 × 상대 카드의 승률(빈 칸 없음), ``q``의 합은 1. 상대가 ``worst``만큼은 가장 아픈 카드로 옮겨 온다고 보는 두 사람
@@ -184,13 +202,15 @@ def guarded_mix(grid: np.ndarray, q: np.ndarray, worst: float, rounds: int = 200
 
     사람은 AI의 방식에 맞춰 온다: 2026-12-24 라이브에서 수읽기만 쓰던 규칙은 그 전 기록으로 채점한 이득의 절반을 잃었다. 사람이 그만큼
     맞춰 온다고 보고 견주면 최악을 1/3쯤 섞은 것이 가장 나았고, 맞춰 오기 전의 기록에서도 섞지 않은 것과 거의 같았다.
+
+    ``spread``를 주면 한 카드에 쏠린 만큼(확률의 제곱) 승률을 깎고 푼다. 값이 이만큼 안에서 비슷한 카드끼리는 섞고, 뚜렷이 나은 카드는 그대로 낸다.
     """
     pay = (1.0 - worst) * (grid @ q)[:, None] + worst * grid
     m, k = pay.shape
     regret, blame, mix = np.zeros(m), np.zeros(k), np.zeros(m)
     x, y = np.full(m, 1.0 / m), np.full(k, 1.0 / k)
     for n in range(1, rounds + 1):
-        gain = pay @ y
+        gain = pay @ y - 2.0 * spread * x
         regret = np.maximum(regret + gain - x @ gain, 0.0)
         x = regret / regret.sum() if regret.any() else np.full(m, 1.0 / m)
         loss = x @ pay
@@ -200,22 +220,31 @@ def guarded_mix(grid: np.ndarray, q: np.ndarray, worst: float, rounds: int = 200
     return mix / mix.sum()
 
 
-def guard_scores(count: int, rows: list[int], values: np.ndarray, info: dict[str, Any], worst: float) -> np.ndarray | None:
-    """``guarded_mix``의 확률을 ``look_scores``와 같은 꼴(softmax하면 확률)로. ``values``·``info``는 ``ready_values``의 결과다."""
+def guard_scores(
+    count: int, rows: list[int], values: np.ndarray, info: dict[str, Any], worst: float, *, spread: float = 0.0, fade: np.ndarray | None = None,
+) -> np.ndarray | None:
+    """``guarded_mix``의 확률을 ``look_scores``와 같은 꼴(softmax하면 확률)로. ``values``·``info``는 ``ready_values``의 결과다.
+
+    ``fade``(``rows``의 카드마다 0 이상)만큼 확률을 exp(-fade)배로 낮춘다. 섞어 낼 만한 카드가 하나뿐이면 그대로 낸다.
+    """
     good, done = ~np.isnan(values), info['done']
     if not good.any():
         return None
     q = info['q'][done]
-    mix = guarded_mix(info['grid'][good][:, done], q / q.sum(), worst)
+    mix = guarded_mix(info['grid'][good][:, done], q / q.sum(), worst, spread=spread)
+    if fade is not None:
+        mix = mix * np.exp(-fade[good])
+        mix = mix / mix.sum()
     out = np.full(count, -np.inf)
     out[np.asarray(rows)[good]] = np.log(np.maximum(mix, 1e-12))
     return out
 
 
-def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_NODES) -> Any:
+def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_NODES, memo: dict[Any, Any] | None = None) -> Any:
     """이번 배틀이 끝날 때(겟 직전)까지 둔 엔진. 콤보·캐치는 좁게 훑는 콤보 계획기, 나머지 선택은 규칙 AI.
 
     계획기는 고른 길을 이미 끝까지 둬 봤으므로 그 국면에서 이어 간다. 한 장 낼 때마다 다시 계획하면 콤보가 긴 국면에서 몇 배 느리다.
+    ``memo``는 같은 레디에서 갈라진 배틀끼리 찾은 콤보를 나눠 쓰는 곳이다(``plan_combo``).
     """
     from battlelog.game.ai import choose_action
     from battlelog.game.ai_combo import plan_combo
@@ -229,13 +258,15 @@ def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_
         owner = pending.get('owner')
         for side in ((owner,) if owner in ('p1', 'p2') else ('p1', 'p2')):
             every = engine.player_actions(side)
+            engine.settled = True
             actions = [a for a in every if a.get('type') not in IDLE_TYPES]
             if not actions:
                 continue
             if len(actions) == 1 and actions[0]['type'] != 'submit_decision':
                 picks.append((0.0, side, actions[0], {}))
                 continue
-            plan = plan_combo(engine, {'legal_actions': every, 'state': engine.state}, side, max_nodes=plan_nodes, passes=PLAN_PASSES, seconds=PLAN_SECONDS)
+            plan = plan_combo(engine, {'legal_actions': every, 'state': engine.state}, side, memo=memo,
+                              max_nodes=plan_nodes, passes=PLAN_PASSES, seconds=PLAN_SECONDS)
             if plan is not None:
                 break
             engine.chosen = every           # 관측을 만들 때 방금 구한 행동 목록을 다시 구하지 않게
@@ -269,10 +300,17 @@ def _look_classes() -> tuple[type, type]:
     class LookEngine(_PlanEngine):
         """낼 때만 방금 본 행동의 재검사를 건너뛴다. 관측에는 진짜 행동 목록이 들어가야 한다."""
 
+        settled = False        # 지속 효과를 방금 다시 셈했고 그 뒤로 아무것도 두지 않았다: 다른 자리의 행동 목록과 관측은 그대로 쓴다
+
+        def _refresh_continuous_rules(self):
+            if not self.settled:
+                super()._refresh_continuous_rules()
+
         def player_actions(self, side):
             return list(self.chosen) if self.chosen else AutomaticGameEngine.player_actions(self, side)
 
         def submit_chosen(self, side, action, selections, command):
+            self.settled = False
             self.chosen = (action,)
             try:
                 self.submit_action(side, action['action_id'], selections, command_id=command)
@@ -281,11 +319,24 @@ def _look_classes() -> tuple[type, type]:
 
     class Evaluator(EngineReadyEvaluator):
         hidden = None
+        halves = None        # 내 카드 → 그 카드만 레디한 국면. 상대 카드마다 내 레디부터 다시 하지 않는다
 
-        def _copy(self):
-            copied = clone(self.hidden)
+        def _copy(self, source=None):
+            copied = clone(source or self.hidden)
             copied.__class__ = LookEngine
             return copied
+
+        def ready_position(self, my_id, rival_id):
+            if not (self.hidden.engine_state.get('ready_cards') or {}):
+                if my_id not in self.halves:
+                    half = self._copy()
+                    self.halves[my_id] = half if self._ready(half, self.role, my_id) else None
+                half = self.halves[my_id]
+                if half is not None:
+                    copied = self._copy(half)
+                    if self._ready(copied, 'p2' if self.role == 'p1' else 'p1', rival_id):
+                        return copied
+            return super().ready_position(my_id, rival_id)
 
         def _ready(self, copied, side, instance_id):
             action = next((a for a in copied.legal_actions(side) if a.get('type') == 'ready_card'
@@ -308,7 +359,7 @@ def look_clone(engine: Any) -> Any:
 
 def _evaluator(engine: Any, role: str, weights: Any) -> Any:
     evaluator = _look_classes()[1](engine, role, weights=weights)
-    evaluator.hidden = hide_ready(engine, 'p2' if role == 'p1' else 'p1')
+    evaluator.hidden, evaluator.halves = hide_ready(engine, 'p2' if role == 'p1' else 'p1'), {}
     return evaluator
 
 
@@ -321,25 +372,73 @@ def get_skipped(engine: Any) -> list[str]:
     return list(engine.engine_state.get('get_skipped_players') or []) if engine.state.get('phase') == 'get' else []
 
 
+class PartDone(BaseException):
+    """나눠 맡은 몫의 표를 다 만들었다. 결정까지 가지 않고 표만 들고 빠져나온다(``Exception``이 아니라 중간의 대비책에 잡히지 않는다)."""
+
+    def __init__(self, table: dict[str, Any]) -> None:
+        super().__init__('나눠 맡은 표')
+        self.table = table
+
+
+# 표를 어떻게 만들지: None = 혼자 다 만든다, ('part', 번째, 몫 수) = 내 카드 가운데 한 몫만, ('whole', [몫들의 표]) = 이미 만든 몫을 합쳐 쓴다
+_split: tuple | None = None
+
+
+@contextmanager
+def split_look(how: tuple | None) -> Iterator[None]:
+    """이 안에서 하는 수읽기의 표를 나눠 만들거나(``PartDone``으로 나온다) 나눠 만든 것을 합쳐 쓴다. 브라우저가 워커 여럿으로 계산할 때 쓴다."""
+    global _split
+    before, _split = _split, how
+    try:
+        yield
+    finally:
+        _split = before
+
+
+def _join(tables: list[dict[str, Any]], ids: list[str], rivals: list[str], full: int) -> tuple[np.ndarray, list[int]] | None:
+    """나눠 만든 표들 → (합친 표, 견줄 내 카드들). 같은 국면의 것이 아니거나 비었으면 ``None``."""
+    grid, done = np.full((len(ids), len(rivals)), np.nan), []
+    for t in tables:
+        if not isinstance(t, dict) or t.get('ids') != ids or t.get('rivals') != rivals:
+            return None
+        if t['rows']:
+            grid[t['rows']] = np.array(t['grid'], dtype=np.float64)       # 빈칸(None)은 nan이 된다
+            done.append(int(t['cols']))
+    cols = min(done, default=0)            # 어느 몫이든 시간이 모자라 못 본 상대 카드는 모두 빼야 내 카드끼리 견줄 수 있다
+    if not cols:
+        return None
+    grid[:, cols:] = np.nan
+    seen = ~np.isnan(grid)
+    return grid, [a for a in range(len(ids)) if seen[a, full:].any() or (cols <= full and seen[a].any())]
+
+
 def ready_values(
     engine: Any, observation: dict[str, Any], role: str, card_ids: list[str], rivals: list[dict[str, Any]], q: np.ndarray,
     value: Callable[[list[dict[str, Any]]], np.ndarray], *, weights: Any = None, max_rivals: int = 5, cover: float = 0.9, seconds: float = 6.0,
-    narrow: int = 0, full: int = 2, engines: list[Any] | None = None,
+    narrow: int = 0, full: int = 2, engines: list[Any] | None = None, judge: Callable[[Any], float | None] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """카드마다의 기대 승률(재지 못했으면 nan)과 자세한 값. ``value``는 관측 목록 → 승률.
 
     ``narrow``를 주면 가장 그럴듯한 상대 카드 ``full``장에는 내 카드를 모두 붙여 보고, 나은 ``narrow``장만 남겨 나머지 상대 카드와 붙인다.
     ``engines``는 내 카드마다 따로 쓸 국면(겟 수읽기가 손패를 바꿔 끼운 것). 없으면 모두 ``engine``이다.
+    ``judge``를 주면 배틀이 끝난 엔진을 하나씩 넘겨 승률을 받는다(한 턴 더 내다볼 때). ``None``을 돌려준 국면만 ``value``로 잰다.
     """
     order = np.argsort(-q)
     keep = [int(j) for n, j in enumerate(order) if n == 0 or (n < max_rivals and q[order[:n]].sum() < cover)]
 
-    bases = [_evaluator(e, role, weights) for e in engines] if engines else [_evaluator(engine, role, weights)] * len(card_ids)
+    how, names = _split or ('all',), ([str(x) for x in card_ids], [str(rivals[j]['code']) for j in keep])
+    joined = _join(how[1], *names, full if narrow else len(keep)) if how[0] == 'whole' else None
+    bases = [] if joined else [_evaluator(e, role, weights) for e in engines] if engines else [_evaluator(engine, role, weights)] * len(card_ids)
     t0 = time.monotonic()
     grid = np.full((len(card_ids), len(keep)), np.nan)
     rows = list(range(len(card_ids)))
+    if how[0] == 'part':
+        rows = rows[how[1]::how[2]]
+        narrow = narrow and -(-narrow // how[2]) + 1        # 좋은 카드가 한 몫에 몰릴 수 있어 하나씩 더 남긴다
+    mine, cols = list(rows), 0
     waiting: list[dict[str, Any]] = []
     cells: list[tuple[int, int]] = []
+    memo: dict[Any, Any] = {}
     cut = False
 
     def settle() -> None:
@@ -349,14 +448,14 @@ def ready_values(
             waiting.clear()
             cells.clear()
 
-    for b, j in enumerate(keep):            # 가장 그럴듯한 상대 카드부터 잰다
+    for b, j in enumerate([] if joined else keep):            # 가장 그럴듯한 상대 카드부터 잰다
         spent = time.monotonic() - t0
         if b >= 2 and spent * (b + 1) / b > seconds:      # 하나를 더 재면 제한 시간을 넘긴다. 한 장에만 맞추면 위험하므로 두 장까지는 잰다
             break
         if narrow and b == full:
             settle()
             first = np.nan_to_num(grid[:, :full], nan=0.0) @ q[keep[:full]]
-            rows = sorted(int(a) for a in np.argsort(-first)[:narrow])
+            rows = sorted([int(a) for a in np.argsort(-first) if int(a) in rows][:narrow])
         for a in rows:
             if time.monotonic() - t0 > 1.5 * seconds:      # 콤보가 길어 두 장도 다 못 재는 국면의 상한. 잰 카드끼리만 견준다
                 cut = True
@@ -365,16 +464,26 @@ def ready_values(
                 sim = bases[a].ready_position(card_ids[a], rivals[j]['instance_id'])
                 if sim is None:
                     continue
-                sim = play_battle(sim, role, weights)
+                sim = play_battle(sim, role, weights, memo=memo)
             except Exception:               # 가정이 규칙과 맞지 않는 칸만 버린다
                 continue
             winner = sim.engine_state.get('winner')
             if sim.engine_state.get('status') != 'running':
                 grid[a, b] = 0.5 if winner is None else float(winner == role)
+                continue
+            deeper = judge(sim) if judge else None
+            if deeper is not None:
+                grid[a, b] = deeper
             else:
                 waiting.append({**sim.observe(role, include_memory=True), 'get_skipped': get_skipped(sim)})
                 cells.append((a, b))
+        cols += not cut
     settle()
+    if how[0] == 'part':
+        raise PartDone({'ids': names[0], 'rivals': names[1], 'rows': mine, 'cols': max(cols, int(not np.isnan(grid[mine]).all())), 'cut': cut,
+                        'grid': [[None if np.isnan(v) else float(v) for v in grid[a]] for a in mine]})
+    if joined:
+        (grid, rows), cut = joined, any(t['cut'] for t in how[1])
     # 낼 수 없는 상대 카드(열이 빈 것)와 못 낸 내 카드(칸이 빈 것)를 뺀다
     done = ~np.isnan(grid[rows]).all(axis=0)
     rows = [a for a in rows if not np.isnan(grid[a, done]).any()]
@@ -393,10 +502,13 @@ PASS_COST = 0.02
 
 def next_ready(
     engine: Any, role: str, action: dict[str, Any], selections: dict[str, Any], weights: Any, score: Callable[[dict[str, Any], str, list[Any], Any], np.ndarray],
+    *, own_get: bool = False, ended: bool = False,
 ) -> Any:
     """이 겟을 한 뒤 다음 턴 레디 직전까지 진행한 엔진. 판이 끝나거나 진행하지 못하면 ``None``.
 
     상대의 겟은 사람 모방 정책(``score``, ``seat_distribution``과 같은 꼴)의 1순위로, 그 밖의 선택은 규칙 AI로 정한다.
+    ``own_get``: 겟이 아닌 선택에서 시작했다. 내 겟이 남아 있으면 그것도 모방 정책이 고르고, 레디 앞에 남은 선택까지 마친다.
+    ``ended``: 판이 끝났으면 끝난 엔진을 돌려준다. 루멘 단계(또는 레디 앞)의 선택에서 시작하면 같은 턴의 레디에서 멈춘다.
     """
     from battlelog.game.ai import choose_action
     from battlelog.game.neural.features import expand_legal_candidates
@@ -404,14 +516,18 @@ def next_ready(
     copied, turn = look_clone(engine), engine.state.get('turn')
     copied.submit_chosen(role, action, selections, 'look-get')
     for step in range(STEP_LIMIT):
-        if copied.engine_state.get('status') != 'running' or copied.state.get('turn') not in (turn, turn + 1):
+        if copied.engine_state.get('status') != 'running':
+            return copied if ended else None
+        if copied.state.get('turn') not in (turn, turn + 1):
             return None
-        if copied.state.get('turn') == turn + 1 and copied.state.get('phase') == 'ready':
+        fresh = copied.state.get('turn') == turn + 1 or engine.state.get('phase') in ('lumen', 'ready')
+        if fresh and copied.state.get('phase') == 'ready' and not (own_get and copied.engine_state.get('pending_decision')):
             return copied
         picks = []
         owner = (copied.engine_state.get('pending_decision') or {}).get('owner')
         for side in ((owner,) if owner in ('p1', 'p2') else ('p1', 'p2')):
             every = copied.player_actions(side)
+            copied.settled = True
             actions = [a for a in every if a.get('type') not in IDLE_TYPES]
             if not actions:
                 continue
@@ -423,7 +539,7 @@ def next_ready(
                 obs = copied.observe(side, include_memory=True)
             finally:
                 copied.chosen = ()
-            if side != role and any(a['type'] in GET_TYPES for a in actions):
+            if (own_get or side != role) and any(a['type'] in GET_TYPES for a in actions):
                 cands = [c for c in expand_legal_candidates(obs, side, max_multi_subsets=24) if c.action.get('type') not in IDLE_TYPES][:32]
                 best = cands[int(np.argmax(score(obs, side, cands, copied)))]
                 picks.append((1e6, side, best.action, best.selections))
@@ -555,29 +671,70 @@ def discard_values(
     return out - KEEP_USEFUL * own, {**info, 'hand': out, 'own': own}
 
 
+def plan_values(
+    plans: list[Any], role: str, value: Callable[[list[dict[str, Any]]], np.ndarray], *, weights: Any = None, seconds: float = 1.5,
+) -> list[float | None]:
+    """콤보·캐치 계획(``ai_combo.ComboPlan``)마다, 그 계획대로 끝내고 배틀이 끝날 때까지 둔 뒤의 승률. 재지 못한 계획은 ``None``.
+
+    계획기의 데미지 식은 데미지 100과 남길 카드 한 장, FP 1을 늘 같은 비율로 바꾼다. 봇 대전의 콤보·캐치 361번에서, 식으로 비슷하게 좋은 끝들
+    가운데 평가 신경망이 가장 좋게 본 것을 고르니 한 턴 더 둬 본 승률이 고를 때마다 0.6~0.8%p 나았다(한 판에 한쪽이 두세 번 고른다).
+    """
+    out: list[float | None] = [None] * len(plans)
+    waiting, cells, t0 = [], [], time.monotonic()
+    for i, plan in enumerate(plans):               # 식으로 좋은 것부터 온다. 시간이 모자라면 앞의 것끼리만 견준다
+        if i > 1 and time.monotonic() - t0 > seconds:
+            break
+        try:
+            sim = look_clone(plan.end)
+            if plan.leave:
+                sim.submit_chosen(role, next(a for a in sim.legal_actions(role) if a['type'] == plan.leave['type']), {}, 'look-leave')
+            sim = play_battle(sim, role, weights)
+        except Exception:
+            continue
+        winner = sim.engine_state.get('winner')
+        if sim.engine_state.get('status') != 'running':
+            out[i] = 0.5 if winner is None else float(winner == role)
+        else:
+            waiting.append({**sim.observe(role, include_memory=True), 'get_skipped': get_skipped(sim)})
+            cells.append(i)
+    if waiting:
+        for i, v in zip(cells, value(waiting)):
+            out[i] = float(v)
+    return out
+
+
 # 고르는 것이 결과를 바꾸지 않거나(같은 때 일어나는 효과의 순서) 따로 푸는(상대 패 맞히기) 결정
 SETTLED_KINDS = frozenset({'effect_order', 'hand_guess_card', 'hand_guess_parity', HAND_LIMIT})
 
 
 def effect_values(
     engine: Any, role: str, cands: list[Any], kind: str, value: Callable[[list[dict[str, Any]]], np.ndarray], *, weights: Any = None,
-    seconds: float = 1.5, most: int = 10,
+    seconds: float = 1.5, most: int = 10, score: Callable[[dict[str, Any], str, list[Any], Any], np.ndarray] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]] | None:
-    """배틀 중의 효과 선택: 후보마다 그것을 고르고 배틀이 끝날 때까지 뒀을 때의 승률. 배틀 밖이거나 다 재지 못하면 ``None``.
+    """효과 선택: 후보마다 그것을 고르고 배틀이 끝날 때까지 뒀을 때의 승률. 다 재지 못하면 ``None``.
 
     배틀 중에는 두 카드가 이미 공개돼 있어 끝까지 둬 보는 계산이 정확하다. 자가대국 정책의 효과 선택은 "아무거나"보다 0.25%p 나았고,
     이렇게 고르는 것보다는 결정마다 0.5%p 못했다. 한 판에 수십 번 하는 결정이다.
+
+    배틀 밖(루멘·겟·회복 단계)의 선택은 ``score``(``next_ready``와 같은 꼴)를 줄 때만, 다음 레디 직전까지 진행한 국면으로 잰다. 봇 대전 28판의
+    결정 216번에서 정책보다 0.4%p 나았다(겟 단계의 고르기는 0.9%p).
     """
-    if engine.state.get('phase') != 'battle' or kind in SETTLED_KINDS or not 2 <= len(cands) <= most:
+    battle = engine.state.get('phase') == 'battle'
+    if (not battle and score is None) or kind in SETTLED_KINDS or not 2 <= len(cands) <= most:
         return None
-    values, waiting, cells, t0 = np.full(len(cands), np.nan), [], [], time.monotonic()
+    values, waiting, cells, memo, t0 = np.full(len(cands), np.nan), [], [], {}, time.monotonic()
     for i, c in enumerate(cands):
         if time.monotonic() - t0 > seconds:
             return None
         try:
-            sim = look_clone(engine)
-            sim.submit_chosen(role, c.action, c.selections, 'look-effect')
-            sim = play_battle(sim, role, weights)
+            if battle:
+                sim = look_clone(engine)
+                sim.submit_chosen(role, c.action, c.selections, 'look-effect')
+                sim = play_battle(sim, role, weights, memo=memo)
+            else:
+                sim = next_ready(engine, role, c.action, c.selections, weights, score, own_get=True, ended=True)
+                if sim is None:
+                    return None             # 어떤 후보는 끝까지 못 가 보면 나머지와 견줄 수 없다
         except Exception:                   # 고를 수 없는 묶음 선택 등은 그 후보만 뺀다
             continue
         winner = sim.engine_state.get('winner')

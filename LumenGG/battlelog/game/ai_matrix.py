@@ -25,8 +25,12 @@ ITERATIONS = 400
 RECENT_DECAY = 0.5
 RECENT_PRIOR = 2.0
 BEST_RESPONSE_TEMPERATURE = 0.5
-# 자기 패턴 숨기기: 자기가 최근 낸 카드일수록 무겁게(한 배틀 전마다 OWN_DECAY배).
+# 자기 패턴 숨기기: 자기가 최근 낸 카드일수록 무겁게(한 배틀 전마다 OWN_DECAY배). 비슷한 FP 상황에서 낸 카드는 더 오래 기억된다고
+# 보고 한 배틀 전마다 SITUATION_DECAY배, 그때와 지금의 FP 우위가 SITUATION_WIDTH만큼 다를 때마다 e배 가볍게 센다.
+# 실제 대전(2026-12)에서 AI는 비슷한 상황에서 30~46%로 같은 카드를 또 내서 읽힌다는 의견을 받았다.
 OWN_DECAY = 0.5
+SITUATION_DECAY = 0.85
+SITUATION_WIDTH = 1.5
 
 
 def recent_column_weights(observation, options):
@@ -43,14 +47,26 @@ def recent_column_weights(observation, options):
     return weights
 
 
-def own_recent_weights(observation, codes):
-    """자기가 최근 배틀에 낸 카드로 본 후보별 가중치(직전 1, 그 전 OWN_DECAY …)."""
-    recent = ((observation.get('memory') or {}).get('own_recent_readies') or [])
+def own_recent_weights(observation, codes, role=None):
+    """자기가 최근 배틀에 낸 카드로 본 후보별 가중치(직전 1, 그 전 OWN_DECAY …).
+
+    ``role``을 주면 지금과 비슷한 FP 상황에서 냈던 카드에도 1까지 더 얹는다. 사람은 "이럴 때는 늘 이 카드"를 기억하고 노린다.
+    """
+    memory = observation.get('memory') or {}
     weights = [0.0] * len(codes)
-    for age, code in enumerate(reversed(recent)):
+
+    def add(code, weight):
         for index, other in enumerate(codes):
             if other and other == code:
-                weights[index] += OWN_DECAY ** age
+                weights[index] += weight
+
+    for age, code in enumerate(reversed(memory.get('own_recent_readies') or [])):
+        add(code, OWN_DECAY ** age)
+    if role:
+        my_fp, their_fp = fp_values(observation, role)
+        for age, entry in enumerate(reversed(memory.get('battle_history') or [])):
+            then = float(entry.get('me_fp') or 0) - float(entry.get('rival_fp') or 0)
+            add(entry.get('me'), SITUATION_DECAY ** age * math.exp(-abs(then - (my_fp - their_fp)) / SITUATION_WIDTH))
     return weights
 
 
@@ -227,7 +243,7 @@ def choose_ready(
     policy = _softmax([score for score, _action in ready], POLICY_TEMPERATURE)
     mixed = [coverage * e + (1.0 - coverage) * p for e, p in zip(equilibrium, policy)]
     mixed, repetition = read_repetition(matrix, mixed, recent_column_weights(observation, options), repetition)
-    own_weights = own_recent_weights(observation, [str((a.get('card') or {}).get('code') or '') for a in actions])
+    own_weights = own_recent_weights(observation, [str((a.get('card') or {}).get('code') or '') for a in actions], role)
     mixed = vary_own_pattern(mixed, own_weights, variety)
     if temperature is not None and temperature <= 0:
         index = max(range(len(mixed)), key=lambda i: (mixed[i], ready[i][0]))

@@ -42,9 +42,15 @@ LOOK_SIZE = (5, 6, 3)
 LOOK_SECONDS = 4.0
 # 레디를 고를 때 상대가 내 방식을 읽고 받아치는 경우를 셈하는 비중(0 = 예측만 믿고 가장 나은 카드에 몰기, 1 = 누가 읽어도 손해가 가장 적게 섞기)과
 # 상대의 버릇을 처음에 믿는 정도(맞아 온 만큼 스스로 커진다).
-# 사람은 AI의 방식에 맞춰 둔다. 예측만 믿던 규칙(2026-12-24)은 배포 뒤 이득의 절반을 잃었다. 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」.
-LOOK_WORST = 0.5
+# 사람은 AI의 방식에 맞춰 둔다. 예측만 믿던 규칙(2026-12-24)은 배포 뒤 이득의 절반을 잃었다. 0.5로 둔 라이브 20판(레디 176번)을 채점하니
+# 0.35가 턴당 47 나았고, 읽혔을 때는 0.7%p만 더 잃었다. 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」.
+LOOK_WORST = 0.35
 LOOK_HABIT = 0.7
+# 읽히지 않게 섞기: 최근에 냈거나 비슷한 FP 상황에서 냈던 카드의 확률을 낮추는 세기와, 승률이 이만큼 안에서 비슷한 카드끼리 더 섞는 정도.
+# 뚜렷이 나은 카드가 하나뿐이면 그대로 되풀이한다. 라이브 20판에서 거의 한 장만 내는 턴이 19% → 7%, 직전 카드를 또 낼 확률이 19% → 11%로 준다
+# (아무렇게나 섞을 때가 14%쯤이다).
+LOOK_VARY = 0.5
+LOOK_SPREAD = 0.02
 # 겟과 패 한도 버리기(다음 턴까지), 배틀 중의 효과 선택(배틀 끝까지)을 둬 보고 고르는 세기: 정책 점수에 승률 차를 이만큼 곱해 더한다.
 # 자가대국으로 배운 겟은 "아무거나"와 같았고, 버리기는 그보다 나빴다.
 LOOK_GET = 200.0
@@ -115,7 +121,7 @@ def _agent(model, search, look=0.0):
             options = SEARCH_OPTIONS if search else {
                 **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_size': LOOK_SIZE, 'look_seconds': LOOK_SECONDS,
                 'look_worst': LOOK_WORST, 'look_habit': LOOK_HABIT, 'look_get': LOOK_GET if look else 0.0,
-                'look_effect': LOOK_EFFECT if look else 0.0,
+                'look_effect': LOOK_EFFECT if look else 0.0, 'look_outside': True, 'look_vary': LOOK_VARY, 'look_spread': LOOK_SPREAD,
             }
             agent = _with_bonus(LightweightLumenAgent)(MODELS_DIR / model, name=f'neural:{model}', **options)
         except Exception:
@@ -132,6 +138,25 @@ def _agent(model, search, look=0.0):
 def load_agent(neural):
     """설정(``[neural]``)의 에이전트. 처음 부를 때 모델을 읽는다(1초 안팎). 읽지 못하면 ``None``."""
     return _agent(str(neural.get('model') or DEFAULT_MODEL), neural.get('search', True), neural.get('look'))
+
+
+def combo_judge(engine, role, neural, *, weights=None):
+    """콤보·캐치 계획마다 끝낸 뒤의 승률을 재는 함수(``ai_combo.ComboPlanner.plan``의 ``judge``). 수읽기를 하지 않는 구성이면 ``None``."""
+    agent = load_agent(neural) if neural and neural.get('look') else None
+    if agent is None or getattr(agent, 'critic', None) is None:
+        return None
+
+    def judge(plans):
+        agent.local.weights = weights
+        try:
+            return agent.judge_plans(engine, role, plans)
+        except Exception:
+            if _strict():
+                raise
+            logger.exception('콤보의 끝을 신경망으로 견주다 오류가 났습니다(role=%s)', role)
+            return [None] * len(plans)
+
+    return judge
 
 
 def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None, weights=None, busy=False):

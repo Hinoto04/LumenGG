@@ -12,12 +12,11 @@
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
 from .engine import AutomaticGameEngine
-from .fastcopy import deepcopy as fast_deepcopy
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +26,11 @@ STEP_TYPES = frozenset({
 })
 CATCH_TYPES = frozenset({'play_catch_card', 'decline_catch'})
 
-# 끝 국면 점수(데미지 단위). 레디 수치표의 환산(FP 1 = 약 67 데미지)과 맞춘다.
-FP_VALUE = 67.0
+# 끝 국면 점수의 단위는 체력이 2000~3000 남았을 때의 데미지 1이다. 아래 두 표는 평가 신경망이 라이브 대전의 배틀 직후 국면 2만 3천 곳에
+# 매긴 승률에서 얻었다(2026-12-24). 남은 체력이 적을수록 데미지가 값지고, FP 우위는 1~3에서 거의 다 벌고 5부터는 더 늘지 않는다.
+# 예전에는 FP 1을 늘 67로 쳐서, 상대 체력이 500 남았는데도 FP 6을 아끼려고 300 데미지 캐치를 포기했다.
+HP_RATES = ((500.0, 4.3), (1000.0, 1.35), (2000.0, 1.25), (3000.0, 1.0), (4000.0, 0.95), (float('inf'), 0.8))   # (여기까지, 체력 1의 값)
+FP_LEADS = (0.0, 110.0, 155.0, 195.0, 225.0, 250.0)      # FP 우위 0, 1, 2, …의 값
 # 콤보에 쓴 패 1장의 값. 이보다 적은 데미지를 더하려고 카드를 쓰지 않는다.
 CARD_VALUE = 60.0
 WIN_VALUE = 10000.0
@@ -48,6 +50,11 @@ MAX_SECONDS = 2.5
 MAX_DEPTH = 40
 DECISION_OPTIONS = 5
 ROUTE_BONUS = 600.0
+# 끝을 따로 판정할 때(``judge``) 견줄 길: 위 식으로 가장 좋은 길보다 이만큼 안쪽인 서로 다른 끝, 많아야 이만큼.
+JUDGE_MARGIN = 600.0
+JUDGE_ENDS = 8
+# 상대 체력이 이보다 적으면 끝내는 콤보가 있을 수 있어, 다른 국면에서 찾은 길을 체력까지 같을 때만 다시 쓴다.
+FINISH_HP = 2500.0
 
 
 @dataclass
@@ -61,6 +68,25 @@ class ComboPlan:
     nodes: int
     end: object = None       # 계획대로 끝까지 둔 엔진 사본. 레디 수읽기가 다시 계획하지 않고 여기서 이어 간다
     leave: dict | None = None    # 더 이을 수 있는데 거기서 그만두는 계획이면 그 행동(end_combo)
+    path: tuple = ()         # 끝까지 둔 수의 이름(move_name). 같은 콤보가 열리는 다른 국면에서 다시 쓴다(plan_combo의 memo)
+
+
+@lru_cache(maxsize=1024)
+def hp_worth(hp):
+    """남은 체력의 값(``HP_RATES``). 체력 0이면 0."""
+    total, low = 0.0, 0.0
+    for high, rate in HP_RATES:
+        if hp <= low:
+            break
+        total += (min(hp, high) - low) * rate
+        low = high
+    return total
+
+
+def fp_worth(lead):
+    """FP 우위의 값(``FP_LEADS``). 뒤지면 같은 크기의 음수."""
+    worth = FP_LEADS[min(int(abs(lead)), len(FP_LEADS) - 1)]
+    return worth if lead > 0 else -worth
 
 
 @lru_cache(maxsize=2)
@@ -128,6 +154,7 @@ class _PlanEngine(AutomaticGameEngine):
     """탐색용 사본. 방금 본 합법 행동을 다시 검사하지 않고, 제한 시간도 맞추지 않는다(명령 하나가 2배쯤 빠르다)."""
 
     chosen = ()
+    first_cards = None      # (그 사이 아무 일도 없었는지 볼 표시, 처리해 본 첫 카드들)
 
     def player_actions(self, role):
         return list(self.chosen)
@@ -135,10 +162,25 @@ class _PlanEngine(AutomaticGameEngine):
     def _sync_action_clock(self):
         return None
 
+    def _convenience_choice(self, decision):
+        return None      # 화면에만 쓰는 힌트다. 배틀을 한 번 더 판정해 보느라 비싸다
+
+    def _simulate_combo_first_card(self, role, card_id, speed, ignore, speed_ignore, combo=None):
+        """콤보의 첫 카드를 처리해 본 사본. 고를 때, 고른 뒤, 이을 카드를 늘어놓을 때마다 같은 것을 다시 만들지 않는다."""
+        state = self.engine_state
+        now = (state.get('command_count'), state.get('id_counter'), state.get('random_counter'), state.get('step'), len(self.events))
+        if self.first_cards is None or self.first_cards[0] != now:
+            self.first_cards = (now, {})
+        key = (role, card_id, speed, bool(ignore), bool(speed_ignore), json.dumps(combo, sort_keys=True, default=str))
+        found = self.first_cards[1]
+        if key not in found:
+            found[key] = super()._simulate_combo_first_card(role, card_id, speed, ignore, speed_ignore, combo)
+        return found[key]
+
 
 def clone(engine):
     copied = _PlanEngine(
-        engine.state, engine.ruleset, version=engine.version, now=engine.now, events=[], seed='combo-plan',
+        engine.state, engine.ruleset, version=engine.version, now=engine.now, events=[], seed='combo-plan', share_history=True,
     )
     copied.state['random_seed'] = copied.seed = 'combo-plan'
     # 룰셋에서만 나오는 색인은 사본마다 다시 만들지 않는다.
@@ -159,11 +201,18 @@ def root_key(action, selection):
     return action.get('action_id'), tuple(sorted(str(item) for item in selection or []))
 
 
-class _Node:
-    __slots__ = ('engine', 'root', 'played', 'cards', 'moves', 'children')
+def move_name(move):
+    """국면이 달라도 같은 수면 같은 이름. ``action_id``와 결정 번호는 국면마다 달라 뺀다."""
+    side, action, selection = move
+    payload = {key: value for key, value in (action.get('payload') or {}).items() if key != 'decision_id'}
+    return side, action['type'], json.dumps(payload, sort_keys=True, default=str), None if selection is None else tuple(selection)
 
-    def __init__(self, engine, root, played, cards=0):
-        self.engine, self.root, self.played, self.cards = engine, root, played, cards
+
+class _Node:
+    __slots__ = ('engine', 'root', 'played', 'cards', 'moves', 'children', 'path')
+
+    def __init__(self, engine, root, played, cards=0, path=()):
+        self.engine, self.root, self.played, self.cards, self.path = engine, root, played, cards, path
         self.moves, self.children = None, {}
 
 
@@ -180,6 +229,7 @@ class ComboPlanner:
         self.start = {side: _hp(engine, side) for side in ('p1', 'p2')}
         self.start_counters = _counters(_player(engine, role))
         self.root_values = {}   # 첫 수마다 가장 좋은 끝 값
+        self.ends = None        # 서로 다른 끝마다 (값, 국면). 끝을 따로 판정할 때만 모은다
 
     # --- 국면 읽기 ---------------------------------------------------------
 
@@ -209,10 +259,10 @@ class ComboPlanner:
                    default=(0, ''), key=lambda item: item[0])
 
     def _value(self, engine, cards):
-        dealt = self.start[self.rival] - _hp(engine, self.rival)
-        taken = self.start[self.role] - _hp(engine, self.role)
+        dealt = hp_worth(self.start[self.rival]) - hp_worth(_hp(engine, self.rival))
+        taken = hp_worth(self.start[self.role]) - hp_worth(_hp(engine, self.role))
         value = dealt - taken - self.card_value * cards
-        value += FP_VALUE * (float(_player(engine, self.role).get('fp') or 0) - float(_player(engine, self.rival).get('fp') or 0))
+        value += fp_worth(float(_player(engine, self.role).get('fp') or 0) - float(_player(engine, self.rival).get('fp') or 0))
         value += COUNTER_VALUE * (_counters(_player(engine, self.role)) - self.start_counters)
         winner = engine.engine_state.get('winner')
         if winner:
@@ -289,13 +339,19 @@ class ComboPlanner:
         if action['type'] == 'play_catch_card':
             card = child._find_card((action.get('payload') or {}).get('card_instance_id'))
             played, cards = ((card, None),) if card else (), 1
-        return _Node(child, node.root if node.root is not None else move, played, cards)
+        return _Node(child, node.root if node.root is not None else move, played, cards, (*node.path, move))
 
-    def plan(self, actions):
-        """``actions``(지금 고를 수 있는 내 행동) 중 하나를 고른 ``ComboPlan``. 고를 것이 없으면 ``None``."""
+    def plan(self, actions, judge=None):
+        """``actions``(지금 고를 수 있는 내 행동) 중 하나를 고른 ``ComboPlan``. 고를 것이 없으면 ``None``.
+
+        데미지 식(``_value``)은 어디까지 이을지와 어떤 카드를 남길지를 대충만 안다. ``judge(계획들)``이 계획마다 승률(모르면 ``None``)을 돌려주면,
+        식으로 비슷하게 좋은 끝들 가운데 승률이 가장 높은 것을 고른다.
+        """
         roots = self._moves(self.source, actions)
         if not roots or roots[0][0] != self.role:
             return None
+        if judge is not None and roots[0][1]['type'] != 'submit_decision':
+            self.ends = {}
         start, best = _Node(self.source, None, self._played(self.source)), None
         start.moves = self._ordered(start, roots)
         for beam, width in self.passes:
@@ -304,7 +360,51 @@ class ComboPlanner:
                 break
         if best is None:
             return None
-        value, node = best
+        return self._judged(judge) or self._result(*best)
+
+    def _judged(self, judge):
+        ends = sorted((self.ends or {}).values(), key=lambda item: -item[0])
+        ends = [item for item in ends if item[0] >= ends[0][0] - JUDGE_MARGIN][:JUDGE_ENDS]
+        if len(ends) < 2:
+            return None
+        for _value, node in ends:
+            if node.moves is None:
+                node.moves = self._moves(node.engine)
+        plans = [self._result(*item) for item in ends]
+        odds = judge(plans)
+        known = [index for index, value in enumerate(odds) if value is not None]
+        return plans[max(known, key=lambda index: (odds[index], -index))] if known else None
+
+    def situation(self, actions):
+        """같은 콤보가 열렸는지 가리는 열쇠: 고를 수 있는 첫 수, 연 카드, 내 손패·카운터, 끝낼 수 있을 만큼 줄어든 상대 체력.
+
+        FP와 많이 남은 체력은 넣지 않는다. 이을 수 있는 수가 달라지면 첫 수의 목록이 다르고, 끝까지 같은 데미지로 이어지는지는 둬 봐서 확인한다.
+        """
+        engine, rival_hp = self.source, _hp(self.source, self.rival)
+        combo, pending = engine.engine_state.get('combo') or {}, engine.engine_state.get('pending_decision') or {}
+        return (
+            self.role, tuple(move_name(move) for move in self._moves(engine, actions)),
+            combo.get('source'), tuple(combo.get('used') or ()), pending.get('prompt'),
+            tuple(sorted(str(card.get('instance_id')) for card in _hand(engine, self.role))),
+            _counters(_player(engine, self.role)), rival_hp if rival_hp <= FINISH_HP else None, engine.state.get('turn'),
+        )
+
+    def follow(self, actions, known):
+        """다른 국면에서 찾은 계획 ``known``을 여기서 그대로 둬 본다. 끝까지 같은 데미지로 이어지지 않으면 ``None``(새로 찾는다)."""
+        node, moves = _Node(self.source, None, self._played(self.source)), self._moves(self.source, actions)
+        for name in known.path:
+            move = next((item for item in moves if move_name(item) == name), None)
+            node = None if move is None else self._step(node, move)
+            if node is None:
+                return None
+            moves = self._moves(node.engine)
+        node.moves = moves
+        if node.root is None or (moves and not any(move[1]['type'] == 'end_combo' for move in moves)):
+            return None
+        plan = self._result(self._value(node.engine, node.cards), node)
+        return plan if plan.damage == known.damage else None
+
+    def _result(self, value, node):
         _side, action, selection = node.root
         depth, name = self._route(node.played)
         return ComboPlan(
@@ -313,6 +413,7 @@ class ComboPlanner:
             route=tuple((card.get('code'), speed) for card, speed in node.played),
             route_name=name if depth > 1 else '', nodes=self.nodes, end=node.engine,
             leave=next((move[1] for move in node.moves or () if move[1]['type'] == 'end_combo'), None),
+            path=tuple(move_name(move) for move in node.path),
         )
 
     def _sweep(self, start, beam, width, best):
@@ -416,22 +517,42 @@ class ComboPlanner:
         value = self._value(node.engine, node.cards)
         key = root_key(node.root[1], node.root[2])
         self.root_values[key] = max(value, self.root_values.get(key, value))
+        if self.ends is not None:
+            engine = node.engine
+            same = (
+                tuple(sorted(str(card.get('instance_id')) for card in _hand(engine, self.role))), _hp(engine, 'p1'), _hp(engine, 'p2'),
+                _player(engine, 'p1').get('fp'), _player(engine, 'p2').get('fp'),
+            )
+            if same not in self.ends or value > self.ends[same][0]:
+                self.ends[same] = (value, node)
         return (value, node) if best is None or value > best[0] else best
 
 
-def plan_combo(engine, observation, role, **options):
-    """콤보·캐치 차례면 ``ComboPlan``, 아니거나 계획하지 못하면 ``None``."""
+def plan_combo(engine, observation, role, *, memo=None, **options):
+    """콤보·캐치 차례면 ``ComboPlan``, 아니거나 계획하지 못하면 ``None``.
+
+    ``memo``(빈 dict로 시작)를 주면 같은 콤보가 열린 국면끼리 찾은 길을 나눠 쓴다. 수읽기는 상대 카드만 바꿔 가며 같은 콤보를 여러 번 만난다.
+    """
     actions = list(observation.get('legal_actions') or [])
     if not is_combo_decision(observation, role, actions):
         return None
-    return ComboPlanner(engine, role, **options).plan(actions)
+    planner = ComboPlanner(engine, role, **options)
+    if memo is None:
+        return planner.plan(actions)
+    key = planner.situation(actions)
+    known = memo.get(key)
+    plan = planner.follow(actions, known) if known is not None and known.path else None
+    if plan is None:
+        plan = planner.plan(actions)
+        memo[key] = None if plan is None else replace(plan, end=None, leave=None)      # 엔진 사본까지 쥐고 있지 않게
+    return plan
 
 
-def choose_combo_action(engine, observation, role, fallback, **options):
+def choose_combo_action(engine, observation, role, fallback, *, judge=None, **options):
     """콤보·캐치 차례의 ``AIDecision``. 계획기가 맡지 않는 차례면 ``None``(부르는 쪽이 평소대로 고른다).
 
     ``fallback()``은 평소 AI의 결정이다. 콤보 도중의 효과 선택에서만 부르고, 그 선택보다 데미지가
-    ``DECISION_MARGIN`` 넘게 나을 때만 바꾼다.
+    ``DECISION_MARGIN`` 넘게 나을 때만 바꾼다. ``judge``는 ``ComboPlanner.plan``에 넘긴다.
     """
     from .ai import AIDecision
 
@@ -440,7 +561,7 @@ def choose_combo_action(engine, observation, role, fallback, **options):
         return None
     try:
         planner = ComboPlanner(engine, role, **options)
-        plan = planner.plan(actions)
+        plan = planner.plan(actions, judge) if judge else planner.plan(actions)
     except Exception:  # 계획이 실패해도 대전은 평소 AI로 이어 간다.
         logger.exception('AI 콤보 계획 중 오류가 났습니다(role=%s)', role)
         return None

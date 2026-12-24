@@ -11,11 +11,13 @@ from unittest.mock import patch
 from django.test import SimpleTestCase, override_settings
 
 from . import ai_compute
-from .game import neural_ai
+from .game import ai_difficulty, neural_ai
+from .game.ai_combo import plan_combo
 from .game.ai_decisions import annotate_effect_codes
 from .game.ai_player import decide_action
 from .game.ai_profile import ProfileError, parse_profile_text
 from .game.engine import AutomaticGameEngine
+from .test_ai_combo import combo_engine
 from .test_automatic_engine import attack, base_state, defense, ruleset
 
 LUMENCONAI = Path(__file__).resolve().parents[2].parent / 'LumenConAI'
@@ -70,6 +72,22 @@ def effect_engine(target):
         action = next(a for a in engine.legal_actions(role) if a['type'] == kind and (card is None or a['payload']['card_instance_id'] == card))
         engine.submit_action(role, action['action_id'], {})
     assert (engine.engine_state.get('pending_decision') or {}).get('owner') == 'p1'
+    return engine
+
+
+def lumen_engine(target):
+    """턴이 시작될 때(루멘 단계) p1이 "1000 데미지를 줄 수 있다"를 쓸지 고르는 국면."""
+    trait = {**attack('p1-trait', 'p1', code='TRAIT'), 'type': '특성', 'face_up': True}
+    p1 = [attack('p1-fast', 'p1', frame=4), defense('p1-guard', 'p1')]
+    p2 = [attack('p2-slow', 'p2', frame=8), defense('p2-guard', 'p2')]
+    state, rules = base_state(p1, p2), ruleset(trait, *p1, *p2)
+    state['players']['p1']['zones']['passive'] = [trait]
+    rules['cards']['TRAIT']['effect_definition'] = {'schema_version': 1, 'abilities': [{
+        'id': 'start-damage', 'kind': 'effect', 'mode': 'optional', 'visibility': 'public', 'timing': 'function', 'trigger': {'event': 'turn_start'},
+        'active_zones': ['passive'], 'effects': [{'op': 'deal_damage', 'player': {target: True}, 'amount': 1000}],
+    }]}
+    engine = AutomaticGameEngine.initialize(state, rules, now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='lumen-test')
+    assert engine.state['phase'] == 'lumen' and (engine.engine_state.get('pending_decision') or {}).get('owner') == 'p1'
     return engine
 
 
@@ -170,6 +188,39 @@ class NeuralDecisionTests(SimpleTestCase):
         self.assertGreater((safe @ wins).min(), (sure @ wins).min() + 0.2)      # 읽혀도 크게 덜 진다
         self.assertGreater(safe @ wins @ guess, 0.5)                             # 예측이 맞으면 반반보다 낫다
 
+    def test_the_card_of_the_last_turns_is_played_less_when_another_is_as_good(self):
+        # "같은 카드를 반복해서 예상이 된다"는 의견(2026-12-24): 값이 같은 카드가 있으면 방금 두 번 낸 카드를 덜 낸다.
+        import numpy as np
+
+        from .game.neural.play_ai.ready_lookahead import guard_scores
+
+        def odds(played):
+            hand = [attack('p1-one', 'p1', frame=5), attack('p1-two', 'p1', frame=5)]
+            rival = [attack('p2-fast', 'p2', frame=5), attack('p2-slow', 'p2', frame=7)]
+            engine = AutomaticGameEngine.initialize(
+                base_state(hand, rival), ruleset(*hand, *rival), now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='habit-test',
+            )
+            for role in ('p1', 'p2'):
+                action = next(a for a in engine.legal_actions(role) if a['type'] == 'pass_phase')
+                engine.submit_action(role, action['action_id'], {})
+            engine.engine_state['battle_result_history'] = [
+                {'turn': turn, 'player': side, 'result': 'hit', 'card': {'code': code}, 'fp': 0}
+                for turn in range(played) for side, code in (('p1', hand[0]['code']), ('p2', rival[0]['code']))
+            ]
+            seen = []
+
+            def spy(*args, **kwargs):
+                seen.append(guard_scores(*args, **kwargs))
+                return seen[-1]
+
+            with patch('battlelog.game.neural.export.light_agent.guard_scores', spy):
+                self.look(engine)
+            p = np.exp(seen[0] - seen[0].max())
+            return dict(zip([card['code'] for card in hand], p / p.sum()))[hand[0]['code']]
+
+        self.assertAlmostEqual(odds(0), 0.5, delta=0.05)
+        self.assertLess(odds(2), 0.35)
+
     def test_a_get_is_chosen_by_playing_out_the_next_turn(self):
         engine = get_engine()
         before = repr((engine.state, engine.engine_state))
@@ -221,6 +272,60 @@ class NeuralDecisionTests(SimpleTestCase):
             self.assertEqual(len(decision.details['look']['win']), 2)
             self.assertEqual(repr((engine.state, engine.engine_state)), before)
             self.assertNotIn('look', self.look(engine, busy=True).details)
+
+    def test_an_effect_outside_battle_is_judged_at_the_next_ready(self):
+        from .game.neural.play_ai import ready_lookahead
+
+        for target, wanted in (('opponent', True), ('controller', False)):
+            engine = lumen_engine(target)
+            before = repr((engine.state, engine.engine_state))
+            stops = []
+            original = ready_lookahead.next_ready
+
+            def spy(*args, **kwargs):
+                stops.append(original(*args, **kwargs))
+                return stops[-1]
+
+            with patch.object(ready_lookahead, 'next_ready', spy):
+                decision = self.look(engine)
+
+            chosen = decision.selections.get('selected') or []
+            self.assertEqual(bool(chosen) and chosen != ['decline'], wanted, target)
+            self.assertEqual([(stop.state['turn'], stop.state['phase']) for stop in stops], [(1, 'ready')] * 2)      # 같은 턴의 레디에서 잰다
+            self.assertEqual(repr((engine.state, engine.engine_state)), before)
+
+    def test_the_end_of_a_combo_is_judged_by_the_network(self):
+        engine = combo_engine()
+        observation = observe(engine)
+        plans = []
+
+        def judge(engine, role, neural, weights=None):
+            def values(found):
+                plans.append(len(found))
+                return [float(index) for index in range(len(found))]         # 식으로 가장 나쁜 끝을 가장 좋게 본다
+            return values
+
+        with patch('battlelog.game.neural_ai.combo_judge', judge):
+            judged = decide_action(engine, observation, 'p1', weights=None, seed='combo', difficulty={'level': 'hard', 'strength': 1.0})
+        usual = decide_action(engine, observation, 'p1', weights=None, seed='combo', difficulty={'level': 'normal', 'strength': 1.0})
+
+        self.assertGreater(plans[0], 1)
+        self.assertLess(judged.details['combo_plan']['damage'], usual.details['combo_plan']['damage'])
+
+    def test_plans_are_worth_what_the_battle_leaves(self):
+        engine = combo_engine()
+        judge = neural_ai.combo_judge(engine, 'p1', ai_difficulty.HARD_NEURAL)
+        if judge is None:
+            self.skipTest('평가 신경망이 든 모델이 없다')
+        plan = plan_combo(engine, observe(engine), 'p1', routes={})
+        before = plan.end.state['players']['p2']['hp']
+
+        value, = judge([plan])
+
+        self.assertTrue(0.5 < value < 1.0)              # 크게 앞선 콤보의 끝
+        self.assertEqual(plan.end.state['players']['p2']['hp'], before)
+        self.assertIsNone(neural_ai.combo_judge(engine, 'p1', None))
+        self.assertIsNone(neural_ai.combo_judge(engine, 'p1', {'enabled': True, 'model': 'gen21', 'search': False}))
 
     def test_busy_server_skips_the_look_ahead(self):
         self.assertNotIn('look', self.look(ready_engine(), busy=True).details)

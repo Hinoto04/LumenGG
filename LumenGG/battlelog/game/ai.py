@@ -1027,7 +1027,7 @@ def _sample_card_action(ranked, *, seed, role, top_k, margin, temperature, obser
             str((item[1].get('card') or {}).get('code') or '') if item[1].get('type') == 'ready_card' else ''
             for item in shortlist
         ]
-        probabilities = vary_own_pattern(probabilities, own_recent_weights(observation, codes), variety)
+        probabilities = vary_own_pattern(probabilities, own_recent_weights(observation, codes, role), variety)
     # Seeded per decision point: replays of the same seed are reproducible,
     # while each session/version draws independently.
     key = ':'.join(

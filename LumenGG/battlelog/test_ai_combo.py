@@ -1,6 +1,7 @@
 """AI 콤보 계획(ai_combo): 루트 파일, 엔진으로 끝까지 이어 보기, 난이도 연결."""
 
 import json
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import skipUnless
@@ -141,24 +142,103 @@ class PlannerTests(SimpleTestCase):
         self.assertEqual(engine.state['players']['p2']['hp'], before)
         self.assertIn((plan.leave or {}).get('type'), (None, 'end_combo'))
 
+    def test_a_judge_chooses_among_endings_the_formula_finds_alike(self):
+        # 식은 데미지를 끝까지 늘리지만(6 → 7 → 8속도), 남길 카드가 더 귀하다고 판정하면 거기서 끝낸다.
+        engine, seen = combo_engine(), []
+
+        def judge(plans):
+            seen.extend(plans)
+            return [0.9 if 'eight' in [card['instance_id'] for card in plan.end.state['players']['p1']['zones']['hand']] else 0.5 for plan in plans]
+
+        observation = engine.observe('p1', include_memory=True)
+        usual = ai_combo.ComboPlanner(engine, 'p1', routes={}).plan(observation['legal_actions'])
+        judged = ai_combo.ComboPlanner(engine, 'p1', routes={}).plan(observation['legal_actions'], judge)
+
+        self.assertGreater(len(seen), 1)
+        self.assertLessEqual(len(seen), ai_combo.JUDGE_ENDS)
+        self.assertGreater(usual.damage, judged.damage)
+        self.assertIn('eight', [card['instance_id'] for card in judged.end.state['players']['p1']['zones']['hand']])
+        self.assertTrue(all(plan.value >= usual.value - ai_combo.JUDGE_MARGIN for plan in seen))
+
+    def test_a_judge_that_knows_nothing_leaves_the_formula_in_charge(self):
+        engine = combo_engine()
+        actions = engine.observe('p1', include_memory=True)['legal_actions']
+        usual = ai_combo.ComboPlanner(engine, 'p1', routes={}).plan(actions)
+
+        silent = ai_combo.ComboPlanner(engine, 'p1', routes={}).plan(actions, lambda plans: [None] * len(plans))
+
+        self.assertEqual((silent.route, silent.damage), (usual.route, usual.damage))
+
+    def test_a_combo_found_in_a_sibling_position_is_replayed(self):
+        # 레디 수읽기: 상대 카드만 다른 배틀에서 같은 콤보가 또 열린다. 상대의 남은 체력과 FP가 달라도 같은 길을 다시 찾지 않는다.
+        memo, first, second = {}, combo_engine(), combo_engine()
+        second.state['players']['p2'].update({'hp': 4100, 'fp': -1})
+
+        plans = [ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, memo=memo) for engine in (first, second)]
+
+        self.assertEqual(len(memo), 1)
+        self.assertEqual((plans[1].route, plans[1].damage), (plans[0].route, plans[0].damage))
+        self.assertEqual(plans[1].nodes, len(plans[0].path))
+        self.assertLess(plans[1].nodes, plans[0].nodes)
+        self.assertEqual(plans[1].end.state['players']['p2']['hp'], 4100 - plans[1].damage)
+
+    def test_a_remembered_combo_that_no_longer_links_is_searched_again(self):
+        engine = combo_engine()
+        observation, memo = engine.observe('p1', include_memory=True), {}
+        plan = ai_combo.plan_combo(engine, observation, 'p1', routes={}, memo=memo)
+        for broken in (
+            replace(plan, path=(*plan.path[:1], ('p1', 'play_combo_card', '{}', None))), replace(plan, path=plan.path[:1]), replace(plan, damage=1.0),
+        ):
+            again = ai_combo.plan_combo(engine, observation, 'p1', routes={}, memo={key: broken for key in memo})
+            self.assertEqual((again.route, again.damage), (plan.route, plan.damage))
+
+    def test_a_rival_who_can_be_finished_is_searched_separately(self):
+        memo = {}
+        for hp in (5000, 1500, 1600):
+            engine = combo_engine()
+            engine.state['players']['p2']['hp'] = hp
+            ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, memo=memo)
+
+        self.assertEqual(len(memo), 3)
+
     def test_leaving_a_catch_does_not_crowd_out_one_that_pays_later(self):
-        # 첫 타만 보면 FP 8을 지키는 쪽(536)이 콤보를 여는 캐치(440)보다 높다. 레디 수읽기처럼 한 길만 훑어도 콤보까지 보고 골라야 한다.
+        # 첫 타만 보면 FP 8을 지키는 쪽(250)이 콤보를 여는 캐치(180)보다 높다. 레디 수읽기처럼 한 길만 훑어도 콤보까지 보고 골라야 한다.
         engine = catch_engine(
-            attack('opener', 'p1', frame=8, damage=500, hit='콤보'), attack('plain', 'p1', frame=5, damage=300, hit='2'),
+            attack('opener', 'p1', frame=8, damage=300, hit='콤보'), attack('plain', 'p1', frame=5, damage=100, hit='2'),
             attack('next', 'p1', frame=9, damage=600), attack('last', 'p1', frame=10, damage=400),
         )
 
         plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, max_nodes=14, passes=((1, 2),))
 
         self.assertEqual(plan.action['type'], 'play_catch_card')
-        self.assertGreater(plan.damage, 500)
+        self.assertGreater(plan.damage, 300)
 
     def test_a_catch_worth_less_than_the_frames_is_left(self):
-        engine = catch_engine(attack('plain', 'p1', frame=5, damage=300, hit='2'))
+        engine = catch_engine(attack('plain', 'p1', frame=5, damage=100, hit='2'))
 
         for passes in (((1, 2),), ai_combo.PASSES):
             plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, passes=passes)
             self.assertEqual(plan.action['type'], 'decline_catch')
+
+    def test_a_rival_who_is_nearly_down_is_hit_instead_of_saving_frames(self):
+        # 라이브 #2902: 상대 체력 500에서 FP를 아끼려고 300 데미지 캐치를 포기했다. 같은 캐치라도 상대가 얼마 남지 않았으면 값이 크다.
+        for hp, wanted in ((5000, 'decline_catch'), (500, 'play_catch_card')):
+            engine = catch_engine(attack('plain', 'p1', frame=5, damage=100, hit='2'))
+            engine.state['players']['p2']['hp'] = hp
+
+            plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={})
+
+            self.assertEqual(plan.action['type'], wanted, hp)
+
+    def test_frames_stop_paying_after_a_few_and_life_is_dearer_near_the_end(self):
+        leads = [ai_combo.fp_worth(lead) for lead in range(0, 29)]
+        self.assertEqual(leads, sorted(leads))
+        self.assertEqual(leads[5], leads[28])                                    # 콤보로 FP를 28까지 쌓아도 5와 같다
+        self.assertEqual(ai_combo.fp_worth(-3), -ai_combo.fp_worth(3))
+        steps = [ai_combo.hp_worth(hp + 100) - ai_combo.hp_worth(hp) for hp in range(0, 6000, 100)]
+        self.assertTrue(all(first >= second - 1e-6 for first, second in zip(steps, steps[1:])))
+        self.assertEqual(ai_combo.hp_worth(0), 0)
+        self.assertAlmostEqual(ai_combo.hp_worth(2600) - ai_combo.hp_worth(2500), 100)
 
     def test_a_combo_that_leaves_no_cards_and_no_get_is_not_played(self):
         # 「키스 슈타이너」: 쓰면 이번 겟을 건너뛴다. 마지막 손패까지 쓰면 다음 턴부터 무응답이 쌓여 실격하므로 피해가 커도 콤보를 끝낸다.
