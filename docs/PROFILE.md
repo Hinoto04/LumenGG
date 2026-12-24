@@ -47,6 +47,7 @@
 | 캐릭터 도전(`_feat`) | `over_max` 등 | 히든 업적이다. 캐릭터마다 하나씩, 그 캐릭터로만 이룬다. 칭호는 업적의 이름과 같다 |
 | 캐릭터 숙련 | `win-<캐릭터 id>` | 그 캐릭터로 5승(상대를 가리지 않음) → 단색 슬리브 `color-<id>` |
 | 캐릭터 달인 | `mission-<캐릭터 id>` | 그 캐릭터로 **로그인한 다른 플레이어** 상대 50승 → 일러스트 슬리브 `art-<id>`와 칭호 |
+| 비전서 | `tutor-<캐릭터 id>` | 그 캐릭터의 튜토리얼을 만든 사람에게 운영진이 준다 → 칭호, 패널·슬리브 `tome-<id>`. 받은 사람에게만 보인다 |
 
 - 아직 이루지 못한 것만 다시 센다(`evaluate`). 예전 덱·대전·대회도 포함된다. 한 번 이루면 거두지 않는다.
 - 대전은 전적(`SimulatorGameRecord`)이 "끝남"인 것만 센다. 한 계정이 양쪽에 앉은 대전은 빼고, 플레이어 상대는 로그인한 상대만 센다.
@@ -61,6 +62,26 @@
 
 **업적 추가**: `ACHIEVEMENTS`에 한 줄을 넣고, 새 통계가 필요하면 `PlayerStats`에 속성을 더한다. 그림 보상은 `cosmetics.PANELS`·`PICTURES`에서 `achievement`에 **단계의 key**를 적어 잇는다.
 이름·설명·칭호의 번역은 `common/language.py`에 넣는다. key는 DB에 남으므로 바꾸지 않는다. 단계의 목표를 바꾸면 key도 바뀌어 새 단계가 된다.
+
+### 비전서(튜토리얼 제작자 보상)
+
+**주는 법**: 관리자 화면의 User achievements → 추가에서 받는 사람(아이디·닉네임으로 찾기)과 만든 튜토리얼의 캐릭터를 고르고 저장한다.
+받은 사람은 다음에 접속할 때 달성 알림을 본다. 여러 명이 함께 만들었으면 한 명씩 준다. 잘못 줬으면 그 줄을 지운다.
+
+- 칭호는 캐릭터마다 다르다(`achievements.TUTOR_TITLES`). 목록에 없는 새 캐릭터는 "{이름} 교관"이다.
+- 패널과 슬리브는 그림(`static/common/panels/tome-<id>.webp`, `sleeves/tome-<id>.webp`)이 있는 캐릭터 것만 살아난다.
+  그림을 넣기 전에 준 사람도, 그림이 들어가고 서버를 다시 시작하면 바로 쓸 수 있다.
+
+**그림 만들기**: 그림 두 장으로 모든 캐릭터 것을 만든다.
+
+1. `docs/gemini/PROFILE_TOME.md`를 제미나이에 그대로 넣는다.
+2. 받은 그림을 `.temp/gemini-art/`에 `tome_cover.png`(표지), `tome_pages.png`(펼친 책)로 넣는다.
+3. `.venv\Scripts\python.exe scripts\build_tome_art.py --preview .temp\tome.png`로 만들고 미리보기를 확인한다.
+   회색인 곳만 캐릭터 색으로 물들고 카드의 캐릭터 마크(`scripts/assets/marks/<id>.png`)가 찍힌다. 문양이 원판에서 벗어나면 `--cover-emblem 가로 세로 지름`, `--panel-emblem`으로 맞춘다.
+4. `LumenGG/static/common/sleeves`, `panels`의 `tome-*.webp`를 커밋한다.
+
+새 캐릭터는 `cosmetics.CHARACTER_COLORS`와 `achievements.TUTOR_TITLES`에 더하고, `scripts\build_character_marks.py --only <id>`로 마크를 만든 뒤 3번을 다시 돌린다.
+마크는 기술 카드의 효과 글 뒤에 깔린 것을 여러 장 겹쳐 뽑으므로 새 디자인 카드가 몇 장은 있어야 한다.
 
 ### 캐릭터 도전
 
@@ -132,6 +153,7 @@
 | `default` | 원래 뒷면(빗금과 L). 화면이 그린다. 누구나 쓴다 |
 | `lumen` | `static/common/sleeves/lumen.webp`. 누구나 쓴다 |
 | `color-<캐릭터 id>` | 캐릭터 색 단색 천 짜임. 캐릭터 숙련(5승)으로 열린다. 색은 `CHARACTER_COLORS`, 목록에 없는 새 캐릭터는 DB `color`를 다듬어 쓴다 |
+| `tome-<캐릭터 id>` | 비전서의 책 표지(`static/common/sleeves/tome-<id>.webp`). 튜토리얼을 만든 사람에게 준다 |
 | `art-<캐릭터 id>` | 카드 일러스트(`static/common/sleeves/char-<id>.webp`, `scripts/build_character_sleeves.py`로 생성). 캐릭터 달인(플레이어 상대 50승)으로 열린다. 새 캐릭터는 그림을 만든 뒤 `ART_SLEEVE_CHARACTERS`에 더한다 |
 
 단색 뒷면은 어두운 배틀 필드와 섞이지 않게 천 짜임 무늬, 위쪽 빛, 밝은 테두리를 넣고 너무 어두운 색은 밝힌다(`readable_color`).

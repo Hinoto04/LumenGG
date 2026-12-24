@@ -422,6 +422,23 @@
     margin: 12px 0;
 }
 
+/* 비전서(is-tutor): 펼친 책 패널의 어두운 왼쪽에 책 표지 슬리브를 얹는다. */
+.is-tutor .v2-achievement-look:has(.v2-panel-swatch) {
+    position: relative;
+}
+
+.is-tutor .v2-panel-swatch {
+    min-height: 116px;
+}
+
+.is-tutor .v2-panel-swatch + .v2-sleeve {
+    position: absolute;
+    top: 50%;
+    left: 16px;
+    width: 66px;
+    translate: 0 -50%;
+}
+
 /* 패널 견본 */
 .v2-panel-swatch {
     display: flex;

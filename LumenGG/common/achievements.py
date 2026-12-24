@@ -4,6 +4,7 @@
 - 달성 기록(``UserAchievement.key``)과 보상은 **단계**의 key로 잇는다. 단계가 하나면 업적의 key와 같다.
 - 일반 업적은 ``ACHIEVEMENTS``에 적는다. 캐릭터마다 저절로 생기는 업적도 둘 있다.
   숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승 → 단색 슬리브), 달인 ``mission-<캐릭터 id>``(플레이어 상대 50승 → 일러스트 슬리브)
+- 비전서 ``tutor-<캐릭터 id>``는 그 캐릭터의 튜토리얼을 만든 사람에게 주는 기념 업적이다. 세지 않고 운영진이 관리자 화면에서 준다.
 - 캐릭터 도전(``_feat``)은 캐릭터마다 하나씩 있는 히든 업적이다. 게임마다 남는 기록은 ``battlelog.play_feats``가 센다.
 - ``hidden`` 업적은 이룬 사람에게만 보인다. 다른 사람의 프로필에서는 이름만 보이고 조건은 가린다.
 
@@ -23,8 +24,8 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from .cosmetics import (
-    ART_SLEEVE_CHARACTERS, BOARDS, FRAMES, FREE_SLEEVES, NEUTRAL_CHARACTER_ID, PANELS, art_sleeve_key, character_color,
-    color_sleeve_key, sleeve_for,
+    ART_SLEEVE_CHARACTERS, BOARDS, FRAMES, FREE_SLEEVES, NEUTRAL_CHARACTER_ID, PANELS, TOME_SLEEVES, art_sleeve_key,
+    character_color, color_sleeve_key, sleeve_for, tome_key,
 )
 from .language import translated_character_field, ui_text
 
@@ -134,21 +135,47 @@ ACHIEVEMENTS = {item.key: item for item in (
 # 캐릭터 업적의 종류. 달성 기록의 key와 화면의 스타일(앱 1.8.0부터)이 이 이름을 쓰므로 바꾸지 않는다.
 WIN = 'win'  # 숙련
 MISSION = 'mission'  # 달인
+TUTOR = 'tutor'  # 비전서. 운영진이 준다.
 # 그 캐릭터로 이겨야 하는 대전 수
 CHARACTER_WINS = {WIN: 5, MISSION: 50}
-CHARACTER_TITLES = {WIN: '{name} 숙련', MISSION: '{name} 달인'}
+CHARACTER_NAMES = {WIN: '{name} 숙련', MISSION: '{name} 달인', TUTOR: '{name}의 비전서'}
 CHARACTER_DESCRIPTIONS = {
     WIN: '{name} 캐릭터로 시뮬레이터 대전에서 {count}번 이기기',
     MISSION: '{name} 캐릭터로 로그인한 다른 플레이어를 {count}번 이기기',
+    TUTOR: '{name} 튜토리얼 만들기',
 }
-CHARACTER_KEY = re.compile(rf'^({WIN}|{MISSION})-(\d{{1,9}})$')
-SLEEVE_KEYS = {WIN: color_sleeve_key, MISSION: art_sleeve_key}
-SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
+CHARACTER_KEY = re.compile(rf'^({WIN}|{MISSION}|{TUTOR})-(\d{{1,9}})$')
+SLEEVE_KEYS = {WIN: color_sleeve_key, MISSION: art_sleeve_key, TUTOR: tome_key}
+SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트', TUTOR: '{name} 비전서'}
+# 비전서의 칭호. 목록에 없는 새 캐릭터는 "{name} 교관"이다.
+TUTOR_TITLE = '{name} 교관'
+TUTOR_TITLES = {
+    2: '만학의 냥교수',  # 니아
+    3: '빛길의 안내자',  # 루트
+    4: '수석 정비사',  # 델피
+    5: '괴도의 공범',  # 키스
+    6: '제국 교관',  # 울프
+    7: '은연의 안무가',  # 비올라
+    8: '팔괘 사범',  # 타오
+    9: '성녀의 인도자',  # 리타
+    10: '장막의 스승',  # 레브
+    11: '염화의 코치',  # 린
+    12: '작전 통제관',  # 요한
+    13: '여왕의 가정교사',  # 이제벨
+    14: '오목눈이 조련사',  # 이오몽
+    15: '금단의 연구자',  # 키메라
+    16: '이름 없는 사범',  # 무영
+    17: '비행 교관',  # 핀프
+    19: '앨범 프로듀서',  # CMYK
+    20: '달의 대변인',  # 미녕이
+    24: '대공의 책사',  # 부쿠키
+}
 
 # 업적 화면의 묶음 (종류, 제목, 설명). 웹과 앱이 함께 쓴다.
 GROUPS = (
     ('general', '업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
     ('hidden', '히든 업적', '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.'),
+    (TUTOR, '비전서', '캐릭터 튜토리얼을 만들어 주신 분께 드리는 기념 보상입니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
 )
@@ -167,8 +194,8 @@ def split_character_key(key):
 
 
 def has_sleeve(kind, character_id):
-    """그 종류의 슬리브가 있는 캐릭터인지. 일러스트는 그림이 준비된 캐릭터에게만 있다."""
-    return kind == WIN or character_id in ART_SLEEVE_CHARACTERS
+    """그 종류의 슬리브가 있는 캐릭터인지. 일러스트와 비전서는 그림이 준비된 캐릭터에게만 있다."""
+    return kind == WIN or character_id in {MISSION: ART_SLEEVE_CHARACTERS, TUTOR: TOME_SLEEVES}[kind]
 
 
 def _picture_rewards():
@@ -416,11 +443,15 @@ def characters_with_cosmetics(ids=None):
     return list(queryset if ids is None else queryset.filter(pk__in=ids))
 
 
+def character_look_name(kind, character, language):
+    """캐릭터 꾸미기의 이름. 비전서는 패널과 슬리브의 이름이 같다."""
+    return ui_text(SLEEVE_NAMES[kind], language).format(name=translated_character_field(character, language, 'name'))
+
+
 def character_sleeve(kind, character, language):
-    """캐릭터 슬리브의 모양과 이름. ``kind``: 숙련이면 단색, 달인이면 카드 일러스트."""
+    """캐릭터 슬리브의 모양과 이름. ``kind``: 숙련이면 단색, 달인이면 카드 일러스트, 튜토리얼 제작자면 비전서."""
     look = sleeve_for(SLEEVE_KEYS[kind](character.pk), character_color(character.pk, character.color))
-    name = translated_character_field(character, language, 'name')
-    return {**look, 'name': ui_text(SLEEVE_NAMES[kind], language).format(name=name)}
+    return {**look, 'name': character_look_name(kind, character, language)}
 
 
 # ---------------------------------------------------------------------------
@@ -459,15 +490,25 @@ def _spec(item, language):
 
 
 def _character_spec(kind, character, language):
-    values = {'name': translated_character_field(character, language, 'name'), 'count': CHARACTER_WINS[kind]}
-    key, name = character_key(kind, character.pk), ui_text(CHARACTER_TITLES[kind], language).format(**values)
-    rewards = [_reward('sleeve', character_sleeve(kind, character, language), language)]
+    # 비전서는 세지 않고 준다. 이룬 사람에게만 보이므로 목표는 언제나 1/1이다.
+    goal = CHARACTER_WINS.get(kind, 1)
+    values = {'name': translated_character_field(character, language, 'name'), 'count': goal}
+    key, name = character_key(kind, character.pk), ui_text(CHARACTER_NAMES[kind], language).format(**values)
+    rewards = [
+        _reward(item_kind, look.payload() | {'name': character_look_name(kind, character, language)}, language)
+        for item_kind, look in PICTURE_REWARDS.get(key, ())
+    ]
+    if has_sleeve(kind, character.pk):
+        rewards.append(_reward('sleeve', character_sleeve(kind, character, language), language))
     if kind == MISSION:
         rewards.append(_title_reward(key, name, language))
+    elif kind == TUTOR:
+        title = ui_text(TUTOR_TITLES.get(character.pk, TUTOR_TITLE), language).format(**values)
+        rewards.append(_title_reward(key, title, language))
     return {
         'key': key, 'group': kind, 'name': name,
         'stages': [{
-            'key': key, 'goal': CHARACTER_WINS[kind], 'rewards': rewards,
+            'key': key, 'goal': goal, 'rewards': rewards,
             'description': ui_text(CHARACTER_DESCRIPTIONS[kind], language).format(**values),
         }],
     }
@@ -483,7 +524,7 @@ def _specs(keys, language):
     for key, part in parts.items():
         if key in owners:
             found[key] = _spec(owners[key], language)
-        elif part and part[1] in characters and has_sleeve(*part):
+        elif part and part[1] in characters and (part[0] == TUTOR or has_sleeve(*part)):
             found[key] = _character_spec(part[0], characters[part[1]], language)
     return found
 
@@ -592,6 +633,10 @@ def achievement_groups(user, language, *, progress, viewer):
             if has_sleeve(kind, character.pk):
                 value = (lambda: stats.character_wins[kind][character.pk]) if progress else None
                 rows[kind].append(_row(_character_spec(kind, character, language), earned, ratios, language, value=value))
+    rows[TUTOR] = [
+        _row(_character_spec(TUTOR, character, language), earned, ratios, language)
+        for character in characters if character_key(TUTOR, character.pk) in earned
+    ]
     return [
         {'key': key, 'title': ui_text(title, language), 'note': ui_text(note, language), 'rows': rows[key]}
         for key, title, note in GROUPS if rows[key]
@@ -602,14 +647,16 @@ def unlocked_cosmetics(user):
     """이 계정이 쓸 수 있는 꾸미기 ``{종류: key 집합}``. 칭호의 key는 그 칭호를 준 단계의 key다."""
     held = earned_keys(user)
     titled = {tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers if tier.title}
-    parts = [part for part in map(split_character_key, held) if part and has_sleeve(*part)]
+    parts = [part for part in map(split_character_key, held) if part]
     return {
         **{
             kind: {item.key for item in items.values() if not item.achievement or item.achievement in held}
             for kind, items in (('panel', PANELS), ('board', BOARDS), ('frame', FRAMES))
         },
-        'sleeve': {*FREE_SLEEVES, *(SLEEVE_KEYS[kind](pk) for kind, pk in parts)},
-        'title': (titled & held) | {character_key(kind, pk) for kind, pk in parts if kind == MISSION},
+        'sleeve': {*FREE_SLEEVES, *(SLEEVE_KEYS[kind](pk) for kind, pk in parts if has_sleeve(kind, pk))},
+        'title': (titled & held) | {
+            character_key(kind, pk) for kind, pk in parts if kind == TUTOR or kind == MISSION and has_sleeve(kind, pk)
+        },
     }
 
 

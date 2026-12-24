@@ -9,6 +9,8 @@
   넣으면 이미 조건을 이룬 사람도 바로 쓸 수 있다(scripts/build_profile_art.py, docs/gemini/PROFILE_*.md).
 - 슬리브: 기본과 루멘콘덴서는 누구나 쓴다. ``color-<캐릭터 id>``(테마색 단색)는 그 캐릭터로 5승, ``art-<캐릭터 id>``(카드 일러스트)는
   플레이어 상대로 50승을 하면 열린다.
+- 비전서(``tome-<캐릭터 id>``): 그 캐릭터의 튜토리얼을 만든 사람에게 운영진이 주는 패널과 슬리브. 대전판처럼 그림이 있는
+  캐릭터 것만 살아난다(scripts/build_tome_art.py, docs/gemini/PROFILE_TOME.md).
 - 열지 못한 것은 꾸미기 화면에 나오지 않고, 업적 화면에서 달성 보상으로만 보인다.
 - 계정에는 key만 저장한다(``UserData.panel``·``UserData.sleeve``). 사라진 key는 기본값으로 본다.
 """
@@ -27,6 +29,7 @@ LUMEN_SLEEVE = 'lumen'
 FREE_SLEEVES = (DEFAULT_SLEEVE, LUMEN_SLEEVE)
 COLOR_SLEEVE = re.compile(r'^color-(\d{1,9})$')
 ART_SLEEVE = re.compile(r'^art-(\d{1,9})$')
+TOME = re.compile(r'^tome-(\d{1,9})$')
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,8 @@ class Panel:
     accent: str
     background: str
     achievement: str = ''
+    # 캐릭터 것이면 그 id. 화면의 이름에 캐릭터 이름이 붙는다.
+    character: int = 0
 
     kind = 'panel'
 
@@ -155,6 +160,15 @@ CHARACTER_COLORS = {
     24: '#d3dff2',  # 부쿠키
 }
 
+
+def _tomes(folder):
+    """비전서 그림(``static/common/<folder>/tome-<캐릭터 id>.webp``)이 있는 캐릭터."""
+    found = (TOME.match(path.stem) for path in (Path(settings.BASE_DIR) / 'static' / 'common' / folder).glob('tome-*.webp'))
+    return frozenset(int(match.group(1)) for match in found if match) & CHARACTER_COLORS.keys()
+
+
+TOME_SLEEVES = _tomes('sleeves')
+
 # 카드 일러스트 슬리브 그림(static/common/sleeves/char-<id>.webp)이 있는 캐릭터. scripts/build_character_sleeves.py로 만든다.
 ART_SLEEVE_CHARACTERS = frozenset(CHARACTER_COLORS)
 
@@ -169,6 +183,26 @@ def _hex(rgb):
 
 def _mix(color, other, amount):
     return _hex(a + (b - a) * amount for a, b in zip(_rgb(color), _rgb(other)))
+
+
+def _tome_panel(character_id):
+    color = CHARACTER_COLORS[character_id]
+    return Panel(
+        tome_key(character_id), '비전서', _mix(color, '#ffffff', .45),
+        _panel_bg(f'{tome_key(character_id)}.webp', _mix(color, '#000000', .88)), tutor_key(character_id), character_id,
+    )
+
+
+def tome_key(character_id):
+    return f'tome-{character_id}'
+
+
+def tutor_key(character_id):
+    """비전서를 여는 업적(``common.achievements``의 TUTOR)의 key"""
+    return f'tutor-{character_id}'
+
+
+PANELS |= {panel.key: panel for panel in map(_tome_panel, sorted(_tomes('panels')))}
 
 
 def readable_color(color):
@@ -204,10 +238,10 @@ def _color_sleeve(key, color):
     }
 
 
-def _art_sleeve(key, character_id):
-    """그 캐릭터의 카드 일러스트로 만든 뒷면. 그림이 뜨기 전에는 어두운 테마색이 보인다."""
+def _art_sleeve(key, character_id, filename):
+    """그림 한 장으로 된 캐릭터 뒷면(카드 일러스트·비전서). 그림이 뜨기 전에는 어두운 테마색이 보인다."""
     color = CHARACTER_COLORS[character_id]
-    image = static(f'common/sleeves/char-{character_id}.webp')
+    image = static(f'common/sleeves/{filename}.webp')
     return {
         'key': key,
         'name': '',
@@ -243,7 +277,10 @@ def sleeve_for(key, color=''):
             return _color_sleeve(key, character_color(character_id, color))
     elif match := ART_SLEEVE.match(key):
         if int(match.group(1)) in ART_SLEEVE_CHARACTERS:
-            return _art_sleeve(key, int(match.group(1)))
+            return _art_sleeve(key, int(match.group(1)), f'char-{match.group(1)}')
+    elif match := TOME.match(key):
+        if int(match.group(1)) in TOME_SLEEVES:
+            return _art_sleeve(key, int(match.group(1)), key)
     return _fixed_sleeve(key)
 
 

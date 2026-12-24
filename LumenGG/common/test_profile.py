@@ -16,7 +16,7 @@ from common.achievements import (
     ACHIEVEMENTS, NEW_LCDCS_1_TOURNAMENT_ID, PlayerStats, evaluate, unlocked_cosmetics,
 )
 from common.cosmetics import (
-    ART_SLEEVE_CHARACTERS, CHARACTER_COLORS, NEUTRAL_CHARACTER_ID, PANELS, player_card, player_card_view, readable_color,
+    ART_SLEEVE_CHARACTERS, CHARACTER_COLORS, NEUTRAL_CHARACTER_ID, PANELS, player_card, player_card_view, readable_color, tutor_key,
     sleeve_for,
 )
 from common.models import UserAchievement, UserData
@@ -492,7 +492,8 @@ class CosmeticsTests(ProfileTestCase):
     def test_an_achievement_opens_at_most_one_panel(self):
         opened = [panel.achievement for panel in PANELS.values() if panel.achievement]
         self.assertEqual(len(opened), len(set(opened)))
-        self.assertLessEqual(set(opened), {tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers})
+        stages = {tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers}
+        self.assertLessEqual(set(opened), stages | {tutor_key(pk) for pk in CHARACTER_COLORS})
 
     def test_panel_pictures_exist(self):
         for panel in PANELS.values():

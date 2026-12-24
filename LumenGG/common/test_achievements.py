@@ -231,7 +231,7 @@ class PictureTests(AchievementTestCase):
 
     def test_every_picture_belongs_to_an_existing_stage(self):
         stages = {tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers}
-        for item in (*PICTURES, *(panel for panel in PANELS.values() if panel.achievement)):
+        for item in (*PICTURES, *(panel for panel in PANELS.values() if panel.achievement and not panel.character)):
             self.assertIn(item.achievement, stages, item.key)
         self.assertEqual(len({(item.kind, item.key) for item in PICTURES}), len(PICTURES))
 

@@ -1,9 +1,14 @@
+from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
 from django.db import models
 from django_summernote.widgets import SummernoteWidget
 
+from card.models import Character
+
+from .achievements import MISSION, TUTOR, TUTOR_TITLE, TUTOR_TITLES, WIN, character_key, split_character_key
+from .cosmetics import NEUTRAL_CHARACTER_ID
 from .models import (
     Rule,
     Rulebook,
@@ -38,11 +43,72 @@ admin.site.register(User, UserAdmin)
 admin.site.register(SiteSettings)
 
 
+class TutorChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, character):
+        return f'{character.name} — 「{TUTOR_TITLES.get(character.pk, TUTOR_TITLE).format(name=character.name)}」'
+
+
+class GiveTomeForm(forms.ModelForm):
+    """튜토리얼 제작자에게 비전서(칭호·패널·슬리브)를 준다. 받은 사람은 다음에 접속할 때 알림을 본다."""
+
+    character = TutorChoiceField(
+        Character.objects.exclude(pk=NEUTRAL_CHARACTER_ID).order_by('id'), label='만든 튜토리얼',
+        help_text='그 캐릭터의 비전서 칭호·프로필 패널·카드 슬리브가 열립니다. 여러 명이 함께 만들었으면 한 명씩 추가하세요. '
+                  '대전으로 이루는 업적은 저절로 기록되므로 여기서 주지 않습니다.',
+    )
+
+    class Meta:
+        model = UserAchievement
+        fields = ('user',)
+        labels = {'user': '받는 사람'}
+
+    def clean(self):
+        values = super().clean()
+        user, character = values.get('user'), values.get('character')
+        if user and character:
+            self.instance.key = character_key(TUTOR, character.pk)
+            if UserAchievement.objects.filter(user=user, key=self.instance.key).exists():
+                raise forms.ValidationError(f'{user.nickname}님은 이미 {character.name}의 비전서를 받았습니다.')
+        return values
+
+
+class AchievementKindFilter(admin.SimpleListFilter):
+    title = '종류'
+    parameter_name = 'kind'
+
+    def lookups(self, request, model_admin):
+        return [(TUTOR, '비전서'), (WIN, '캐릭터 숙련'), (MISSION, '캐릭터 달인')]
+
+    def queryset(self, request, queryset):
+        return queryset.filter(key__startswith=f'{self.value()}-') if self.value() else queryset
+
+
 class UserAchievementAdmin(admin.ModelAdmin):
-    list_display = ('user', 'key', 'earned_at', 'seen_at')
-    list_filter = ('key',)
+    """추가는 비전서를 주는 화면이다. 잘못 줬으면 그 줄을 지운다."""
+
+    list_display = ('user', 'key', 'character', 'earned_at', 'seen_at')
+    list_filter = (AchievementKindFilter, 'key')
+    list_select_related = ('user',)
     search_fields = ('user__username', 'user__data__nickname')
     autocomplete_fields = ('user',)
+
+    def get_form(self, request, obj=None, **kwargs):
+        if obj is None:
+            kwargs['form'] = GiveTomeForm
+        return super().get_form(request, obj, **kwargs)
+
+    def get_fields(self, request, obj=None):
+        return ('user', 'character') if obj is None else ('user', 'key', 'seen_at')
+
+    @admin.display(description='캐릭터')
+    def character(self, achievement):
+        part = split_character_key(achievement.key)
+        return self._names.get(part[1], '') if part else ''
+
+    def get_queryset(self, request):
+        # 목록의 캐릭터 이름. 줄마다 조회하지 않게 한 번에 읽어 둔다.
+        self._names = dict(Character.objects.values_list('pk', 'name'))
+        return super().get_queryset(request)
 
 
 admin.site.register(UserAchievement, UserAchievementAdmin)

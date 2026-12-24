@@ -7,7 +7,8 @@
 from card.models import Character
 
 from .achievements import (
-    MISSION, SLEEVE_KEYS, WIN, character_sleeve, characters_with_cosmetics, featured_choices, title_choices, unlocked_cosmetics,
+    MISSION, SLEEVE_KEYS, TUTOR, WIN, character_look_name, character_sleeve, characters_with_cosmetics, featured_choices,
+    title_choices, unlocked_cosmetics,
 )
 from .cosmetics import BOARDS, DEFAULT_BOARD, DEFAULT_FRAME, DEFAULT_PANEL, DEFAULT_SLEEVE, FRAMES, FREE_SLEEVES, PANELS, sleeve_for, user_data
 from .language import translated_character_field, ui_text
@@ -31,16 +32,21 @@ class CustomizationError(ValueError):
 def options(user, language):
     """고를 수 있는(열린) 꾸미기 ``{panels, frames, boards, sleeves}``."""
     unlocked = unlocked_cosmetics(user)
+    characters = characters_with_cosmetics()
+    known = {character.pk: character for character in characters}
+
+    def name(item):
+        character = known.get(getattr(item, 'character', 0))
+        return character_look_name(TUTOR, character, language) if character else ui_text(item.name, language)
+
     return {
         **{
-            f'{kind}s': [
-                {**item.payload(), 'name': ui_text(item.name, language)} for item in items.values() if item.key in unlocked[kind]
-            ]
+            f'{kind}s': [{**item.payload(), 'name': name(item)} for item in items.values() if item.key in unlocked[kind]]
             for kind, items, _ in PICTURE_FIELDS
         },
         'sleeves': [{**look, 'name': ui_text(look['name'], language)} for look in map(sleeve_for, FREE_SLEEVES)] + [
             character_sleeve(kind, character, language)
-            for character in characters_with_cosmetics() for kind in (WIN, MISSION)
+            for character in characters for kind in (WIN, MISSION, TUTOR)
             if SLEEVE_KEYS[kind](character.pk) in unlocked['sleeve']
         ],
     }
