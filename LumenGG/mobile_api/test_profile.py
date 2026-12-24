@@ -41,7 +41,7 @@ class MobileProfileTests(TestCase):
         # 열린 것만 고를 수 있고, 나머지는 업적의 보상으로만 보인다.
         self.assertEqual([row['key'] for row in data['panels']], ['default', 'blueprint', 'arena'])
         self.assertEqual([row['key'] for row in data['sleeves']], ['default', 'lumen'])
-        self.assertEqual([group['key'] for group in data['achievement_groups']], ['general', 'win'])
+        self.assertEqual([group['key'] for group in data['achievement_groups']], ['general', 'feat', 'win'])
         rows = {row['key']: row for group in data['achievement_groups'] for row in group['rows']}
         self.assertEqual(rows['tournament_win']['reward']['key'], 'champion')
         self.assertRegex(rows['first_deck']['earned_at'], r'^\d{4}-\d\d-\d\d$')

@@ -4,6 +4,7 @@
 - 달성 기록(``UserAchievement.key``)과 보상은 **단계**의 key로 잇는다. 단계가 하나면 업적의 key와 같다.
 - 일반 업적은 ``ACHIEVEMENTS``에 적는다. 캐릭터마다 저절로 생기는 업적도 둘 있다.
   숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승 → 단색 슬리브), 달인 ``mission-<캐릭터 id>``(플레이어 상대 50승 → 일러스트 슬리브)
+- 캐릭터 도전(``_feat``)은 캐릭터마다 하나씩 있는 업적이다. 게임마다 남는 기록은 ``battlelog.play_feats``가 센다.
 - ``hidden`` 업적은 이룬 사람에게만 보인다. 다른 사람의 프로필에서는 이름만 보이고 조건은 가린다.
 
 정의는 코드에, 달성 기록은 DB에 둔다. 한 번 이룬 것은 나중에 덱을 지우거나 해도 거두지 않는다.
@@ -57,6 +58,8 @@ class Achievement:
     limited: bool = False
     # 이루기 전에는 보이지 않는 업적
     hidden: bool = False
+    # 캐릭터 도전. ``stat`` 대신 이 업적의 key로 남은 게임 기록(battlelog.play_feats)을 센다.
+    feat: bool = False
 
 
 def _single(key, name, description, stat, goal=1, title='', **options):
@@ -66,6 +69,11 @@ def _single(key, name, description, stat, goal=1, title='', **options):
 def _staged(key, name, description, stat, *stages, **options):
     """``stages``: ``(목표, 칭호)``를 낮은 것부터. 단계의 key는 ``<key>_<목표>``라 목표를 바꾸면 새 단계가 된다."""
     return Achievement(key, name, description, stat, tuple(Tier(f'{key}_{goal}', goal, title) for goal, title in stages), **options)
+
+
+def _feat(key, name, description, goal=1):
+    """캐릭터 도전. 칭호는 업적의 이름과 같다. key와 캐릭터는 ``battlelog.play_feats.FEATS``와 맞춘다."""
+    return _single(key, name, description, '', goal, name, feat=True)
 
 
 ACHIEVEMENTS = {item.key: item for item in (
@@ -102,6 +110,25 @@ ACHIEVEMENTS = {item.key: item for item in (
     _single('flawless', '완벽한 승리', '데미지를 한 번도 받지 않고 상대의 체력을 0으로 만들어 이기기', 'flawless_wins', title='완벽주의자', hidden=True),
     _single('one_shot', '한 방', '콤보가 이어진 배틀 한 번에 4000 이상의 데미지 주기', 'best_combo', 4000, '한 방 승부사', hidden=True),
     _single('finale', '피날레', '얼티밋으로 상대의 체력을 0으로 만들어 이기기', 'ultimate_finishes', title='피날레', hidden=True),
+    _feat('over_max', '오버 맥스', '니아로 루멘 존에 니아 기술을 {count}장 이상 모으기', 10),
+    _feat('all_in_charge', '올 인 차지', '루트로 배틀에서 「스톰브링거」를 히트 또는 카운터시키기'),
+    _feat('teabagging', '티배깅', '델피로 한 턴에 「다운 스탠스」를 {count}번 발생시키거나 {count}번 해제하기', 3),
+    _feat('calling_cards', '예고장 수집가', '키스로 예고장 {count}종류를 한 번씩 루멘 존에 올리기. 여러 게임에 걸쳐 모아도 됩니다.', 6),
+    _feat('night_of_execution', '처형의 밤', '울프로 상대의 체력이 2500일 때 「처형의 밤」을 발동하고 그 턴에 이기기'),
+    _feat('endless_show', '끝나지 않는 공연', '비올라로 「엔드리스 발라레」를 이어 한 턴에 배틀 페이즈를 {count}번 연속으로 진행하기', 5),
+    _feat('charge_and_release', '-발- -동-', '타오로 배틀에서 「패왕포효권 -동-」을 히트 또는 카운터시키기'),
+    _feat('saint_recovery', '성녀의 회복력', '리타로 「빛의 루멘」이 루멘 존에 있는 동안 체력 {count} 이상이 되기', 3000),
+    _feat('blackout', '블랙아웃', '레브로 한 게임에서 상단·중단·하단 상쇄를 모두 일으키기', 3),
+    _feat('furnace', '용광로', '린으로 불씨 토큰을 {count}개 이상 보유하기', 30),
+    _feat('russian_roulette', '러시안 룰렛', '요한으로 「N.A.B.I」의 추측 {count}번을 모두 맞히기', 6),
+    _feat('spawning_pool', '스포닝 풀', '이제벨로 루멘 존에 거미 토큰을 {count}개 이상 보유하기', 30),
+    _feat('ten_longtails', '오목눈이 10마리', '이오몽으로 한 게임에서 데미지 보정을 {count}번 무시하기', 10),
+    _feat('dragon_balls', '드래곤볼 수집', '키메라로 브레이크 존에 서로 다른 캐릭터 마크를 {count}종류 모으기', 15),
+    _feat('oni_flash_spam', '귀섬 스팸', '무영으로 한 턴에 데미지를 {count}번 이상 주기', 6),
+    _feat('missile_drop', '미사일 투하', '핀프로 콤보 한 번에 데미지를 {count}번 이상 주기', 15),
+    _feat('sold_out', '앨범 매진!', 'CMYK로 「뉴 싱글」 토큰 10장을 모두 브레이크하고 이기기'),
+    _feat('so_high', 'HIGH한 기분이다', '미녕이로 「하이텐션」 상태를 {count}턴 연속으로 유지하기', 10),
+    _feat('frozen', '꽁꽁꽁꽁꽁', '부쿠키로 상대의 「서리」 상태를 {count}턴 동안 풀리지 않게 유지하기', 5),
 )}
 
 # 캐릭터 업적의 종류. 달성 기록의 key와 화면의 스타일(앱 1.8.0부터)이 이 이름을 쓰므로 바꾸지 않는다.
@@ -121,6 +148,7 @@ SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트'}
 # 업적 화면의 묶음 (종류, 제목, 설명). 웹과 앱이 함께 쓴다.
 GROUPS = (
     ('general', '업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
+    ('feat', '캐릭터 도전', '캐릭터마다 하나씩 있는 업적입니다. 그 캐릭터로 시뮬레이터 대전을 끝까지 마치면 셉니다. AI 대전도 되고, 이기라는 조건이 없으면 져도 됩니다.'),
     ('hidden', '히든 업적', '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
@@ -283,6 +311,22 @@ class PlayerStats:
         return sum(game['knockout'] and bool(game['facts'].get('ultimate')) for game in self._wins)
 
     @cached_property
+    def feats(self):
+        """캐릭터 도전의 기록 {업적 key: 수}. 한 게임의 최고 기록이고, 목록으로 남은 것(예고장)은 모든 게임의 것을 합쳐 센다."""
+        best, collected = Counter(), {}
+        for game in self._games:
+            for key, value in (game['facts'].get('feats') or {}).items():
+                if isinstance(value, list):
+                    collected.setdefault(key, set()).update(value)
+                else:
+                    best[key] = max(best[key], value)
+        return best | Counter({key: len(items) for key, items in collected.items()})
+
+    def count(self, item):
+        """업적 하나를 지금까지 센 수"""
+        return self.feats[item.key] if item.feat else getattr(self, item.stat)
+
+    @cached_property
     def character_wins(self):
         """캐릭터 업적의 종류 → {캐릭터 id: 이긴 판 수}.
 
@@ -344,7 +388,7 @@ def newly_earned(user, held):
     for item in ACHIEVEMENTS.values():
         waiting = [tier for tier in item.tiers if tier.key not in held]
         if waiting:
-            fresh += [tier.key for tier in waiting if getattr(stats, item.stat) >= tier.goal]
+            fresh += [tier.key for tier in waiting if stats.count(item) >= tier.goal]
     fresh += [
         character_key(kind, pk) for kind, goal in CHARACTER_WINS.items() for pk, wins in sorted(stats.character_wins[kind].items())
         if wins >= goal and has_sleeve(kind, pk) and character_key(kind, pk) not in held
@@ -412,7 +456,8 @@ def _spec(item, language):
             'key': tier.key, 'goal': tier.goal, 'rewards': rewards,
             'description': ui_text(item.description, language).format(count=tier.goal),
         })
-    return {'key': item.key, 'group': 'hidden' if item.hidden else 'general', 'name': ui_text(item.name, language), 'stages': stages}
+    group = 'hidden' if item.hidden else 'feat' if item.feat else 'general'
+    return {'key': item.key, 'group': group, 'name': ui_text(item.name, language), 'stages': stages}
 
 
 def _character_spec(kind, character, language):
@@ -541,7 +586,7 @@ def achievement_groups(user, language, *, progress, viewer):
             continue
         concealed = item.hidden and not any(tier.key in known for tier in item.tiers)
         spec = _spec(item, language)
-        value = (lambda: getattr(stats, item.stat)) if progress else None
+        value = (lambda: stats.count(item)) if progress else None
         rows[spec['group']].append(_row(spec, earned, ratios, language, value=value, concealed=concealed))
     characters = characters_with_cosmetics()
     for kind in CHARACTER_WINS:

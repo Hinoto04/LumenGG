@@ -31499,6 +31499,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.act(engine, 'p1', 'play_combo_pair')
         used = next(event for event in engine.events if event['type'] == 'combo_card_used')
         self.assertEqual(used['payload']['damage'], 500)
+        self.assertFalse(used['payload']['penalty_ignored'])
 
         repeated_card = attack('repeated', 'p1', code='CB02-AT-026', frame=6, damage=500)
         repeated_followup = attack('repeated-followup', 'p1', frame=7, damage=400)
@@ -31515,6 +31516,7 @@ class AutomaticEngineTests(SimpleTestCase):
         self.act(repeat_engine, 'p1', 'play_combo_pair')
         used = next(event for event in repeat_engine.events if event['type'] == 'combo_card_used')
         self.assertEqual(used['payload']['damage'], 500)
+        self.assertTrue(used['payload']['penalty_ignored'])
         self.assertEqual(validate_effect_definition(repeated, card_has_text=True), [])
 
     def test_named_multi_zone_acquisition_has_exact_break_condition(self):

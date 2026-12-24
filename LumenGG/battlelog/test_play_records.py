@@ -256,6 +256,15 @@ class PlayRecordTests(TestCase):
         self.assertIn('저장 1, 실패 0', out.getvalue())
         call_command('backfill_game_highlights', '--apply', stdout=out)
         self.assertIn('저장 0, 실패 0', out.getvalue())
+        # --again은 이미 채운 게임도 리플레이가 있으면 다시 뽑는다. 없는 게임은 예전 값을 둔다.
+        SimulatorGameRecord.objects.update(highlights={'p1': {'taken': 7}})
+        call_command('backfill_game_highlights', '--again', '--apply', stdout=out)
+        record.refresh_from_db()
+        self.assertEqual(record.highlights['p1']['taken'], 0)
+        SimulatorGameRecord.objects.update(highlights={'p1': {'taken': 7}}, replay=None)
+        call_command('backfill_game_highlights', '--again', '--apply', stdout=out)
+        record.refresh_from_db()
+        self.assertEqual(record.highlights['p1']['taken'], 7)
 
     def post(self, name, token, body=None):
         import json

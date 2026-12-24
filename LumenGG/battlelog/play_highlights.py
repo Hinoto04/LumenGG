@@ -9,7 +9,10 @@
 - ``low``: 상대보다 체력이 적었을 때의 가장 낮은 체력(0은 뺀다)
 - ``combo``: 콤보가 이어진 배틀 한 번에 상대에게 준 데미지의 최댓값(콤보를 연 공격과 도중의 효과 포함)
 - ``ultimate``: 마지막 데미지를 준 카드가 자신의 얼티밋이면 True
+- ``feats``: 캐릭터 도전의 기록 (``play_feats``). 이것만 그 자리에서 본 장면으로 센다.
 """
+
+from .play_feats import character_feats
 
 SIDES = ('p1', 'p2')
 
@@ -44,7 +47,9 @@ def _is_ultimate(views, instance_id):
     return False
 
 
-def game_highlights(frames):
+def game_highlights(frames, winner=''):
+    """``winner``: 이긴 자리(없으면 빈 문자열). 이겨야 이루는 캐릭터 도전에 쓴다."""
+    frames = list(frames)
     views = list(_views(frames))
     result = {side: {'taken': 0} for side in SIDES}
     if not views:
@@ -88,4 +93,8 @@ def game_highlights(frames):
     if last_hit and not hp[_other(last_hit[0])] and str(last_hit[1] or '').startswith(last_hit[0]):
         if _is_ultimate(views, last_hit[1]):
             result[last_hit[0]]['ultimate'] = True
+    for side in SIDES:
+        feats = character_feats(frames, side, winner)
+        if feats:
+            result[side]['feats'] = feats
     return result

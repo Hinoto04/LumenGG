@@ -4667,6 +4667,8 @@ class AutomaticGameEngine:
         self.emit('combo_card_used', role, {
             'card_instance_id': instance_id, 'damage': damage,
             # 재생 화면이 보정 무시(아리나 바트망 6콤보 이후 등)를 연출할 수 있게 알려 준다.
+            # 이오몽의 캐릭터 도전(play_feats.TenLongtails)도 이 값을 센다.
+            'penalty_ignored': applied_penalty < penalty,
         })
 
     def _record_combo_damage_adjustment(self, instance_id, adjustment):

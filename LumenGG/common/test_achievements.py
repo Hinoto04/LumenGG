@@ -18,6 +18,7 @@ from common.achievements import (
     ACHIEVEMENTS, PlayerStats, achievement_groups, evaluate, featured_row, ratio_text, unlocked_cosmetics,
 )
 from common.cosmetics import BOARDS, FRAMES, PANELS, PICTURES, Picture, player_card, player_card_view
+from common.language import ui_text
 from common.models import UserAchievement, UserData
 
 NOON = timezone.make_aware(datetime(2026, 12, 1, 12))
@@ -285,6 +286,30 @@ class CharacterSleeveChoiceTests(AchievementTestCase):
         page = self.client.post(reverse('common:customize'), {'sleeve': 'default', f'sleeve-{character.id}': 'lumen'}, follow=True)
         self.assertContains(page, '꾸미기를 저장했습니다.')
         self.assertEqual(UserData.objects.get(user=self.user).character_sleeves, {str(character.id): 'lumen'})
+
+
+class CharacterChallengeTests(AchievementTestCase):
+    def test_best_game_counts_and_collections_add_up(self):
+        self.game(won=False, feats={'over_max': 9, 'calling_cards': ['a', 'b', 'c']})
+        self.game(won=False, feats={'over_max': 7, 'calling_cards': ['c', 'd', 'e']})
+        self.assertEqual([self.row(key)['value'] for key in ('over_max', 'calling_cards', 'furnace')], [9, 5, 0])
+        self.assertFalse({'over_max', 'calling_cards'} & set(evaluate(self.user)))
+        self.game(won=False, feats={'over_max': 10, 'calling_cards': ['f']})
+        self.assertTrue({'over_max', 'calling_cards'} <= set(evaluate(self.user)))
+        self.assertIn('over_max', unlocked_cosmetics(self.user)['title'])
+        self.assertEqual(featured_row(self.user, 'over_max', 'ko', viewer=self.other)['description'], '니아로 루멘 존에 니아 기술을 10장 이상 모으기')
+
+    def test_they_have_a_group_of_their_own(self):
+        groups = {group['key']: group for group in achievement_groups(self.user, 'ko', progress=True, viewer=self.user)}
+        self.assertEqual(len(groups['feat']['rows']), 19)
+        self.assertFalse(any(row['key'] == 'over_max' for row in groups['general']['rows']))
+
+    def test_names_and_conditions_are_translated(self):
+        for item in ACHIEVEMENTS.values():
+            for text in (item.name, item.description, item.tiers[0].title) if item.feat else ():
+                for language in ('en', 'ja'):
+                    # N.A.B.I처럼 같은 이름을 빼면 번역문에 한글이 남지 않는다.
+                    self.assertNotRegex(ui_text(text, language), '[가-힣]', (item.key, language))
 
 
 class CommandTests(AchievementTestCase):

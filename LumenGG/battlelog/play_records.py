@@ -193,7 +193,7 @@ def _close(record, status, state=None):
         if frames:
             from .play_highlights import game_highlights
 
-            record.highlights = game_highlights(frames)
+            record.highlights = game_highlights(frames, record.winner)
     elif frames:
         last = next(iter(frames[-1].values()), {}) if frames[-1] else {}
         record.turns = int(((last.get('state') or {}).get('turn')) or 0)
