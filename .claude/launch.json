@@ -45,6 +45,46 @@
         "play"
       ],
       "port": 5175
+    },
+    {
+      "name": "play-vite-alt",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "play/node_modules/vite/bin/vite.js",
+        "--config",
+        "play/vite.config.ts",
+        "play",
+        "--port",
+        "5177"
+      ],
+      "port": 5177
+    },
+    {
+      "name": "play-vite-studio",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "play/node_modules/vite/bin/vite.js",
+        "--config",
+        "play/vite.config.ts",
+        "play",
+        "--port",
+        "5178",
+        "--strictPort"
+      ],
+      "port": 5178
+    },
+    {
+      "name": "play-dev-research",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-u",
+        "scripts/serve_play_dev.py",
+        "--port",
+        "8874",
+        "--db",
+        "research.sqlite"
+      ],
+      "port": 8874
     }
   ]
 }
