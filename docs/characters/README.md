@@ -116,6 +116,17 @@ Python은 루트 `.venv`. 모든 명령은 저장소 루트에서 실행한다. 
   (daphne·Pillow·mysqlclient는 PyPy에서 설치되지 않고 대전에는 필요 없다).
 - 같은 판 번호를 계속 쓰면 그 판들에 맞춘 규칙이 될 수 있다. 최종 확인은 `--first-game`을 바꿔 새 판으로 한 번 더 잰다.
 
+#### AI 옵션 비교를 iMac에서 돌리기
+
+`scripts/ai_research/mac_games.py`는 지금 작업 트리를 iMac의 `~/lumen-ab`에 복사해 대전을 돌린다. PC의 CPU를 쓰지 않는다.
+커밋하지 않은 코드도 그대로 시험할 수 있고, 리그(`~/Github`)와 폴더가 따로라 서로 건드리지 않는다. `SECRET_KEYS.py`는 보내지 않는다.
+
+```powershell
+.venv\Scripts\python.exe scripts\ai_research\mac_games.py run option_ab.py old,plan,netplan 482
+.venv\Scripts\python.exe scripts\ai_research\mac_games.py status
+.venv\Scripts\python.exe scripts\ai_research\mac_games.py stop
+```
+
 #### iMac과 판 나눠 두기(공유 폴더)
 
 공유 폴더(`F:\LumenShare`, 설정 `.temp\ai-research\remote.json`)에 원격 작업자가 살아 있으면 대전 한 건을 **나눠 갖기**로 둔다
