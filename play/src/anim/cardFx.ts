@@ -1,4 +1,6 @@
 import { useCatalog } from "../catalog";
+import { packTheme } from "../fx/loader";
+import { isRefinedFx, rgbToHex } from "../fx/style";
 import type { PlayEnvelope, Side, VisibleCard } from "../protocol";
 import { t } from "../i18n";
 import { comboEnd, later, showBanner, showCutIn, type CutInKind } from "./fx";
@@ -81,7 +83,12 @@ function isAttack(card: VisibleCard): boolean {
 const LANDED = new Set(["hit", "counter"]);
 
 function colorOf(envelope: PlayEnvelope, side: Side): string | undefined {
-  const color = envelope.state.players[side]?.character?.color;
+  const character = envelope.state.players[side]?.character;
+  if (isRefinedFx()) {
+    const theme = packTheme(character);
+    if (theme) return rgbToHex(theme);
+  }
+  const color = character?.color;
   return color ? String(color) : undefined;
 }
 

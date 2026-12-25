@@ -3,6 +3,8 @@ import { artColor, preloadArt, type Rgb } from "../anim/art";
 import { effectUrl } from "../anim/boardFx";
 import { hasPreset, registerPresets, setStudioPresets } from "../anim/particles";
 import { useCatalog } from "../catalog";
+import { isRefinedFx, REFINED_THEMES, styledArtUrl, useFxStyle } from "./style";
+import { refinedCardOverride } from "./refinedOverrides";
 import { cardSteps, type AttachFx, type BaseFx, type CardFx, type FxPack, type FxStep, type MoveRule, type StateFx } from "./types";
 
 /**
@@ -57,6 +59,15 @@ let lastNames = "";
 let version = 0;
 const listeners = new Set<() => void>();
 
+function preloadPackArts(pack: FxPack) {
+  for (const name of artsOf(pack)) preloadArt(styledArtUrl(name, effectUrl));
+}
+
+useFxStyle.subscribe((next, prev) => {
+  if (next.style === prev.style) return;
+  for (const pack of packs.values()) preloadPackArts(pack);
+});
+
 function install(slug: string, pack: FxPack) {
   if (packs.has(slug)) return;
   packs.set(slug, pack);
@@ -68,7 +79,7 @@ function install(slug: string, pack: FxPack) {
   for (const [key, steps] of Object.entries(pack.counters ?? {})) counterIndex.set(key, steps);
   moveRules.push(...(pack.moves ?? []));
   // 이 묶음이 쓰는 빛 그림을 미리 받아 둔다(처음 쓸 때 늦지 않게)
-  for (const name of artsOf(pack)) preloadArt(effectUrl(`fx_${name}`));
+  preloadPackArts(pack);
   version += 1;
   for (const listener of listeners) listener();
   if (import.meta.env.DEV) {
@@ -194,9 +205,14 @@ export function packBaseFx(character: { name?: unknown; id?: unknown } | null | 
   return packOfPlayer(character)?.base;
 }
 
-/** 캐릭터 테마 색 */
+/** 캐릭터 테마 색(신규 스타일은 보드 톤·카드 일러스트에 맞춘 색을 우선 쓴다) */
 export function packTheme(character: { name?: unknown; id?: unknown } | null | undefined): Rgb | undefined {
-  const theme = packOfPlayer(character)?.theme;
+  const pack = packOfPlayer(character);
+  if (pack && isRefinedFx()) {
+    const refined = REFINED_THEMES[pack.character];
+    if (refined) return refined.color;
+  }
+  const theme = pack?.theme;
   return theme ? (theme.color ?? artColor(theme.hue)) : undefined;
 }
 
@@ -207,7 +223,14 @@ export function loadAllFxPacks(): Promise<FxPack[]> {
 
 export function packCardFx(code: string): CardFx | undefined {
   if (!code) return undefined;
-  return studioCards?.get(code.toUpperCase()) ?? cardIndex.get(code.toUpperCase());
+  const key = code.toUpperCase();
+  const studio = studioCards?.get(key);
+  if (studio) return studio;
+  if (isRefinedFx()) {
+    const over = refinedCardOverride(key);
+    if (over) return over;
+  }
+  return cardIndex.get(key);
 }
 
 export function packStateFx(key: string): StateFx | undefined {

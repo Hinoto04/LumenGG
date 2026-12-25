@@ -1,5 +1,8 @@
 import { burst } from "./particles";
 import { handTarget, playDodgeWind, playScreen } from "./boardFx";
+import { buildStrikePlan, spawnGhost, spawnSyncedProp, strikeSpecOf, type StrikePlanResult } from "./strikeChoreo";
+import { timeWarp } from "./timeWarp";
+import { isRefinedFx } from "../fx/style";
 import type { Side } from "../protocol";
 import { playSound, type SoundName } from "../sound/sfx";
 
@@ -75,6 +78,21 @@ const IMPACT_SOUND: Record<ClashKind, SoundName> = {
 let running: Animation[] = [];
 let lifted: HTMLElement[] = [];
 let timers: ReturnType<typeof setTimeout>[] = [];
+let tempNodes: HTMLElement[] = [];
+let savedOrigins: [HTMLElement, string][] = [];
+
+function trackAnim(animation: Animation) {
+  running.push(animation);
+}
+
+function trackNode(node: HTMLElement | null) {
+  if (node) tempNodes.push(node);
+}
+
+function setTempOrigin(element: HTMLElement, origin: string) {
+  savedOrigins.push([element, element.style.transformOrigin]);
+  element.style.transformOrigin = origin;
+}
 
 function cardElement(instanceId: string | undefined): HTMLElement | null {
   if (!instanceId) return null;
@@ -191,9 +209,10 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
   }
 
   lift(attacker);
+  const refined = isRefinedFx();
   switch (plan.kind) {
     case "clash": {
-      // 두 카드가 가운데에서 만나 서로 튕겨 난다.
+      // 두 카드가 가운데에서 만나 서로 튕겨 난다(신규 스타일은 짧은 힘겨루기 떨림 추가).
       const meet = Math.max(0, 0.5 - (from.h * 0.28) / distance);
       for (const [element, sign] of [
         [attacker, 1],
@@ -202,18 +221,26 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
         if (!element) continue;
         lift(element);
         const go = (k: number) => px(dx * k * sign, dy * k * sign);
-        run(
-          element,
-          [
-            { translate: "0px 0px", rotate: "0deg", easing: rushEasing },
-            { translate: go(-0.06), offset: 0.12, easing: rushEasing },
-            { translate: go(meet), rotate: `${sign * 2}deg`, offset: 0.3, easing: "ease-out" },
-            { translate: go(meet - 0.18), rotate: `${-sign * 6}deg`, offset: 0.48, easing: "ease-in-out" },
-            { translate: go(0.03), rotate: `${sign * 1.5}deg`, offset: 0.75 },
-            { translate: "0px 0px", rotate: "0deg" },
-          ],
-          total,
-        );
+        const frames: Keyframe[] = refined
+          ? [
+              { translate: "0px 0px", rotate: "0deg", easing: rushEasing },
+              { translate: go(-0.07), offset: 0.12, easing: rushEasing },
+              { translate: go(meet), rotate: `${sign * 2.5}deg`, offset: 0.28, easing: "linear" },
+              { translate: px(dx * meet * sign + sign * 4, dy * meet * sign - 3), rotate: `${sign * 1}deg`, offset: 0.32, easing: "linear" },
+              { translate: px(dx * meet * sign - sign * 4, dy * meet * sign + 3), rotate: `${sign * 3.5}deg`, offset: 0.36, easing: "ease-out" },
+              { translate: go(meet - 0.22), rotate: `${-sign * 7}deg`, offset: 0.54, easing: "ease-in-out" },
+              { translate: go(0.03), rotate: `${sign * 1.5}deg`, offset: 0.78 },
+              { translate: "0px 0px", rotate: "0deg" },
+            ]
+          : [
+              { translate: "0px 0px", rotate: "0deg", easing: rushEasing },
+              { translate: go(-0.06), offset: 0.12, easing: rushEasing },
+              { translate: go(meet), rotate: `${sign * 2}deg`, offset: 0.3, easing: "ease-out" },
+              { translate: go(meet - 0.18), rotate: `${-sign * 6}deg`, offset: 0.48, easing: "ease-in-out" },
+              { translate: go(0.03), rotate: `${sign * 1.5}deg`, offset: 0.75 },
+              { translate: "0px 0px", rotate: "0deg" },
+            ];
+        run(element, frames, total);
         run(element, [{ filter: "brightness(1)" }, { filter: "brightness(2)", offset: 0.3 }, { filter: "brightness(1)", offset: 0.55 }], total);
       }
       return;
@@ -243,18 +270,23 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
       return;
     }
     case "double_dodge": {
-      // 서로 비켜 지나간다.
+      // 서로 비켜 지나간다(신규 스타일은 잔상 카드 2장 남김).
       for (const [element, sign] of [
         [attacker, 1],
         [target, -1],
       ] as const) {
         if (!element) continue;
-        playDodgeWind(element.getBoundingClientRect(), sign * from.h * 0.45, speed, CLASH_MS * 0.05);
+        const shift = sign * from.h * 0.45;
+        playDodgeWind(element.getBoundingClientRect(), shift, speed, CLASH_MS * 0.05);
+        if (refined) {
+          timers.push(setTimeout(() => trackNode(spawnGhost(element, shift * 0.25, 0, 340 / Math.max(speed, 1), trackAnim)), total * 0.08));
+          timers.push(setTimeout(() => trackNode(spawnGhost(element, shift * 0.6, 0, 340 / Math.max(speed, 1), trackAnim)), total * 0.18));
+        }
         run(
           element,
           [
             { translate: "0px 0px", opacity: 1 },
-            { translate: px(sign * from.h * 0.45, 0), opacity: 0.55, offset: 0.35 },
+            { translate: px(shift, 0), opacity: 0.55, offset: 0.35 },
             { translate: "0px 0px", opacity: 1 },
           ],
           total * 0.8,
@@ -306,15 +338,20 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
         total,
       );
       if (target) {
-        // 비켜 서는 순간 바람 줄기가 스친다
-        playDodgeWind(target.getBoundingClientRect(), from.h * 0.55, speed, CLASH_MS * 0.2);
+        // 비켜 서는 순간 바람 줄기가 스친다(신규 스타일은 잔상 카드 2장 남김)
+        const shift = from.h * 0.55;
+        playDodgeWind(target.getBoundingClientRect(), shift, speed, CLASH_MS * 0.2);
+        if (refined) {
+          timers.push(setTimeout(() => trackNode(spawnGhost(target, shift * 0.28, 0, 360 / Math.max(speed, 1), trackAnim)), total * 0.22));
+          timers.push(setTimeout(() => trackNode(spawnGhost(target, shift * 0.65, 0, 360 / Math.max(speed, 1), trackAnim)), total * 0.28));
+        }
         run(
           target,
           [
             { translate: "0px 0px", opacity: 1 },
             { translate: "0px 0px", opacity: 1, offset: 0.2 },
-            { translate: px(from.h * 0.55, 0), opacity: 0.45, offset: 0.36 },
-            { translate: px(from.h * 0.55, 0), opacity: 0.45, offset: 0.55 },
+            { translate: px(shift, 0), opacity: 0.45, offset: 0.36 },
+            { translate: px(shift, 0), opacity: 0.45, offset: 0.55 },
             { translate: "0px 0px", opacity: 1 },
           ],
           total,
@@ -326,6 +363,7 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
     default: {
       // hit·counter·grab: 돌진해 맞히고 돌아온다. 맞은 카드는 흑백으로 남는다.
       const strong = plan.kind === "counter";
+      if (refined && strong) timers.push(setTimeout(() => timeWarp(0.08, 50 / Math.max(speed, 1), 70 / Math.max(speed, 1)), impactAt));
       run(
         attacker,
         [
@@ -389,6 +427,10 @@ export function clearClash() {
   timers = [];
   running.forEach((animation) => animation.cancel());
   running = [];
+  for (const node of tempNodes) node.remove();
+  tempNodes = [];
+  for (const [node, origin] of savedOrigins) node.style.transformOrigin = origin;
+  savedOrigins = [];
   for (const node of lifted) node.style.zIndex = "";
   lifted = [];
 }
@@ -448,8 +490,27 @@ function battleTarget(side: Side, preferId?: string): HTMLElement | null {
   return cards[cards.length - 1] ?? (zone.getBoundingClientRect().width ? zone : null);
 }
 
-/** 맞은 손패: 하얗게 번쩍이며 흔들린다(배틀 카드와 달리 흑백으로 남지 않는다). strong이면 크게 */
-function handStruck(element: HTMLElement, duration: number, strong: boolean) {
+/** 맞은 손패: 하얗게 번쩍이며 흔들린다(배틀 카드와 달리 흑백으로 남지 않는다). push가 있으면 타격 방향·스쿼시 반영 */
+function handStruck(element: HTMLElement, duration: number, strong: boolean, push?: StrikePlanResult["hitPush"]) {
+  if (push) {
+    const frames: Keyframe[] = push.squash
+      ? [
+          { translate: "0px 0px", scale: "1 1", rotate: "0deg", filter: "brightness(1)" },
+          { translate: px(push.x, -push.y * 0.6), scale: "1.14 0.78", rotate: `${push.tilt}deg`, filter: "brightness(2.1)", offset: 0.14 },
+          { translate: px(-push.x * 0.35, push.y * 0.3), scale: "0.94 1.08", rotate: `${-push.tilt * 0.5}deg`, filter: "brightness(1.3)", offset: 0.38 },
+          { translate: px(push.x * 0.15, 0), scale: "1.03 0.97", rotate: `${push.tilt * 0.2}deg`, offset: 0.65 },
+          { translate: "0px 0px", scale: "1 1", rotate: "0deg", filter: "brightness(1)" },
+        ]
+      : [
+          { translate: "0px 0px", rotate: "0deg", filter: "brightness(1)" },
+          { translate: px(push.x, push.y), rotate: `${push.tilt}deg`, filter: "brightness(2.1)", offset: 0.14 },
+          { translate: px(-push.x * 0.4, -push.y * 0.3), rotate: `${-push.tilt * 0.45}deg`, filter: "brightness(1.35)", offset: 0.36 },
+          { translate: px(push.x * 0.2, push.y * 0.15), rotate: `${push.tilt * 0.2}deg`, offset: 0.62 },
+          { translate: "0px 0px", rotate: "0deg", filter: "brightness(1)" },
+        ];
+    run(element, frames, duration * (strong ? 0.62 : 0.48));
+    return;
+  }
   const amp = strong ? 12 : 6;
   run(
     element,
@@ -470,6 +531,11 @@ const FINAL_WINDUP_MS = 1000;
 const FINAL_APPROACH_MS = CLASH_MS * 0.18;
 const FINAL_RECOIL_MS = CLASH_MS * 0.7;
 
+/** 신규 연출 얼티밋 공격 타격: 탄력 있게 물러나며 화면을 살짝 확대했다가 강하게 내리꽂는다(×1, ms) */
+const ULT_WINDUP_MS = 780;
+const ULT_APPROACH_MS = CLASH_MS * 0.17;
+const ULT_RECOIL_MS = CLASH_MS * 0.72;
+
 /** 카드의 앞(내 쪽 카드는 위, 상대 쪽 카드는 아래)이 목표를 바라보게 돌릴 각도(도, 시계 방향) */
 function aimAngle(dx: number, dy: number): number {
   const angle = dy <= 0 ? Math.atan2(dx, -dy) : Math.atan2(-dx, dy);
@@ -487,7 +553,7 @@ export function playStrike(
   attackerId: string,
   targetSide: Side,
   speed: number,
-  options: { strong?: boolean; final?: boolean; quiet?: boolean } = {},
+  options: { strong?: boolean; final?: boolean; ultimate?: boolean; grapple?: boolean; quiet?: boolean; code?: string | null } = {},
 ): Strike | null {
   if (typeof document === "undefined") return null;
   const attacker = boardCard(attackerId);
@@ -496,7 +562,7 @@ export function playStrike(
   const target = hand ?? battleTarget(targetSide);
   if (!attacker) return null;
   const scale = 1 / Math.max(speed, 1);
-  const strong = !!options.strong || !!options.final;
+  const strong = !!options.strong || !!options.final || !!options.ultimate;
   const from = center(attacker);
   const to = target ? center(target) : { x: from.x, y: from.y + (from.y > window.innerHeight / 2 ? -1 : 1) * from.h * 1.4, h: from.h };
   const dx = to.x - from.x;
@@ -512,6 +578,8 @@ export function playStrike(
   let impact: number;
   let total: number;
   let frames: Keyframe[];
+  let choreo: StrikePlanResult | null = null;
+  const spec = !options.final && !options.ultimate ? strikeSpecOf(options.code) : null;
   if (options.final) {
     total = FINAL_WINDUP_MS + FINAL_APPROACH_MS + FINAL_RECOIL_MS;
     impact = FINAL_WINDUP_MS + FINAL_APPROACH_MS;
@@ -525,6 +593,41 @@ export function playStrike(
       { translate: toward(reach - 0.08), rotate: turn(0), scale: "1.04", offset: at(impact + FINAL_RECOIL_MS * 0.2), easing: "ease-in-out" },
       { translate: "0px 0px", rotate: "0deg", scale: "1" },
     ];
+  } else if (options.grapple) {
+    // 라스트 워드: 상대를 붙잡고 과부하 떨림 뒤 자폭한다(복귀하지 않고 폭심지에서 파편화)
+    total = 1360;
+    impact = 1040;
+    const at = (ms: number) => ms / total;
+    frames = [
+      { translate: "0px 0px", rotate: "0deg", scale: "1", easing: "cubic-bezier(.16,.84,.28,1)" },
+      { translate: back(0.22), rotate: turn(-8), scale: "1.2", offset: at(340), easing: "cubic-bezier(.62,0,.95,.42)" },
+      { translate: toward(reach), rotate: turn(4), scale: "1.18", offset: at(520), easing: "ease-out" },
+      { translate: px(dx * reach + 7, dy * reach - 5), rotate: turn(-3), scale: "1.24", offset: at(640), easing: "linear" },
+      { translate: px(dx * reach - 7, dy * reach + 5), rotate: turn(3), scale: "1.28", offset: at(760), easing: "linear" },
+      { translate: px(dx * reach + 9, dy * reach - 6), rotate: turn(-4), scale: "1.34", offset: at(900), easing: "linear" },
+      { translate: toward(reach), rotate: turn(0), scale: "1.42", offset: at(impact), easing: "ease-out" },
+      { translate: toward(reach), rotate: turn(0), scale: "1.5", offset: 1 },
+    ];
+  } else if (options.ultimate) {
+    total = ULT_WINDUP_MS + ULT_APPROACH_MS + ULT_RECOIL_MS;
+    impact = ULT_WINDUP_MS + ULT_APPROACH_MS;
+    const at = (ms: number) => ms / total;
+    frames = [
+      { translate: "0px 0px", rotate: "0deg", scale: "1", easing: "cubic-bezier(.16,.84,.28,1)" },
+      // 탄력 있는 예비 동작: 빠르게 튕겨 물러났다가 살짝 숨을 고르며 한 번 더 깊게 응축한다
+      { translate: back(0.2), rotate: turn(-7), scale: "1.18", offset: at(ULT_WINDUP_MS * 0.3), easing: "cubic-bezier(.45,.05,.55,.95)" },
+      { translate: back(0.15), rotate: turn(-4), scale: "1.22", offset: at(ULT_WINDUP_MS * 0.62), easing: "cubic-bezier(.45,.05,.55,.95)" },
+      { translate: back(0.24), rotate: turn(-9), scale: "1.28", offset: at(ULT_WINDUP_MS), easing: "cubic-bezier(.62,0,.95,.42)" },
+      // 침착하게 응축한 힘을 폭발시켜 단숨에 타격
+      { translate: toward(reach), rotate: turn(4), scale: "1.2", offset: at(impact), easing: "ease-out" },
+      { translate: toward(reach - 0.08), rotate: turn(0), scale: "1.08", offset: at(impact + ULT_RECOIL_MS * 0.22), easing: "ease-in-out" },
+      { translate: "0px 0px", rotate: "0deg", scale: "1" },
+    ];
+  } else if (spec) {
+    total = CLASH_MS;
+    impact = CLASH_MS * 0.3;
+    choreo = buildStrikePlan(spec, dx, dy, reach, aim, from.h);
+    frames = choreo.frames;
   } else {
     total = CLASH_MS;
     impact = CLASH_MS * 0.3;
@@ -539,16 +642,71 @@ export function playStrike(
   const realTotal = total * scale;
   const realImpact = impact * scale;
   lift(attacker);
+  // 얼티밋 공격은 준비 동안 카드를 중심으로 보드를 살짝 확대하고 가장자리를 조여 무게감을 준다
+  if ((options.ultimate || options.grapple) && !options.final) {
+    const zoomIn = options.grapple ? 340 : ULT_WINDUP_MS * 0.58;
+    const zoomHold = options.grapple ? 700 : ULT_WINDUP_MS * 0.42 + ULT_APPROACH_MS;
+    const zoomOut = options.grapple ? 380 : ULT_RECOIL_MS * 0.52;
+    playScreen(
+      {
+        effect: "zoom",
+        in: zoomIn,
+        ms: zoomHold,
+        out: zoomOut,
+        strength: options.grapple ? 0.42 : 0.36,
+        center: attacker.getBoundingClientRect(),
+        panTo: (hand ?? target)?.getBoundingClientRect() ?? null,
+      },
+      speed,
+    );
+    playScreen({ effect: "vignette", in: zoomIn * 0.8, ms: zoomHold, out: zoomOut * 0.85, strength: options.grapple ? 0.56 : 0.4 }, speed);
+  }
+  const originBefore = choreo ? attacker.style.transformOrigin : null;
+  if (choreo) setTempOrigin(attacker, choreo.transformOrigin);
   run(attacker, frames, realTotal);
+  if (spec?.prop && choreo) {
+    const sign = dy <= 0 ? 1 : -1;
+    const oriented = spec.prop.offset ? { ...spec.prop, offset: [spec.prop.offset[0] * sign, spec.prop.offset[1] * sign] as [number, number] } : spec.prop;
+    trackNode(spawnSyncedProp(attacker, oriented, choreo, realTotal, trackAnim));
+  }
+  if (choreo?.evadeAt) {
+    const first = choreo.evadeAt[0];
+    if (first) playDodgeWind(attacker.getBoundingClientRect(), first.dx * 2.2, speed, 0);
+    for (const ghost of choreo.evadeAt) {
+      timers.push(setTimeout(() => trackNode(spawnGhost(attacker, ghost.dx, ghost.dy, 320 * scale, trackAnim)), realTotal * ghost.offset));
+    }
+  }
+  if (choreo?.tugAt && (hand || target)) {
+    const grabbed = hand ?? target!;
+    timers.push(
+      setTimeout(
+        () =>
+          run(
+            grabbed,
+            [
+              { translate: "0px 0px" },
+              { translate: px(-dx * 0.09, -dy * 0.09), offset: 0.5 },
+              { translate: "0px 0px" },
+            ],
+            140 * scale,
+            { easing: "ease-in-out" },
+          ),
+        realTotal * choreo.tugAt,
+      ),
+    );
+  }
   if (!options.quiet) {
-    timers.push(setTimeout(() => playSound("rush"), options.final ? FINAL_WINDUP_MS * 0.85 * scale : 0));
-    timers.push(setTimeout(() => playSound(strong ? "counter" : "hit"), realImpact));
+    const rushAt = options.final ? FINAL_WINDUP_MS * 0.85 * scale : options.grapple ? 340 * scale : options.ultimate ? ULT_WINDUP_MS * 0.86 * scale : 0;
+    timers.push(setTimeout(() => playSound("rush"), rushAt));
+    if (options.grapple) timers.push(setTimeout(() => playSound("grab"), 520 * scale));
+    timers.push(setTimeout(() => playSound(strong || options.grapple ? "counter" : "hit"), realImpact));
   }
   const contactK = Math.max(0, 1 - (from.h * 0.32) / distance);
   const contact = { x: from.x + dx * contactK, y: from.y + dy * contactK };
   const sparkAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
   timers.push(
     setTimeout(() => {
+      if (choreo?.hitstop && !options.final) timeWarp(0.08, choreo.hitstop * scale, 80 * scale);
       burst("impact", contact.x, contact.y, {
         speed,
         scale: options.final ? 1.8 : strong ? 1.3 : 1,
@@ -556,16 +714,20 @@ export function playStrike(
         angle: sparkAngle,
         spread: 150,
       });
-      if (hand) handStruck(hand, CLASH_MS * scale, strong);
+      if (hand) handStruck(hand, CLASH_MS * scale, strong, choreo?.hitPush);
       else if (target && target.matches("[data-instance-id]")) struck(target, CLASH_MS * scale, strong);
       // 센 타격(500 이상)은 보드도 짧게 흔들린다. 마무리는 마무리 화면이 흔든다.
       if (strong && !options.final) playScreen({ effect: "shake", ms: 260, strength: 0.45 }, speed);
     }, realImpact),
   );
-  // 돌진이 끝나면 들어 올린 카드를 내려놓는다(맞은 카드의 흑백은 남는다).
+  // 돌진이 끝나면 들어 올린 카드와 회전축을 되돌린다(맞은 카드의 흑백은 남는다).
   const raised = [attacker, attacker.closest<HTMLElement>(".field")];
   timers.push(
     setTimeout(() => {
+      if (originBefore !== null) {
+        attacker.style.transformOrigin = originBefore;
+        savedOrigins = savedOrigins.filter(([node]) => node !== attacker);
+      }
       for (const node of raised) if (node) node.style.zIndex = "";
       lifted = lifted.filter((node) => !raised.includes(node));
     }, realTotal + 30),

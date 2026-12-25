@@ -23,7 +23,8 @@ import {
 } from "./cardFx";
 import { useExecutionNight } from "../backdrops";
 import { ensureFxPacks } from "../fx/loader";
-import { charAbility, charGuessed, charStrike, charCardAttached, charCardMoved, charComboOpened, charCounterSpent, charEffectMoved, charFpChanged, charTokenGone, charHpChanged, charJudged, armEffectMoves, clearActivations, settleActivations, judgedLead, judgedReplacesClashOf, type FxContext } from "./charFx";
+import { isRefinedFx } from "../fx/style";
+import { charAbility, charGuessed, charStrike, charCardAttached, charCardMoved, charComboOpened, charCounterSpent, charEffectMoved, charFpChanged, charTokenGone, charHpChanged, charJudged, armEffectMoves, clearActivations, isUltimateAttack, settleActivations, judgedLead, judgedReplacesClashOf, type FxContext } from "./charFx";
 import {
   BEAM_HIT_MS,
   BEAM_MS,
@@ -94,7 +95,14 @@ const deferredStrikes = new Set<string>();
 /** 미룬 타격이 부딪힐 때 낼 판정 연출·컷인(카드 id → 부딪히는 시각(ms ×1)을 받아 컷인 길이를 돌려준다) */
 const strikeHooks = new Map<string, (at: number) => number>();
 /** 카드 대신 기술 연출(빔·다트·가시·판정 연출)이 맞히는 카드. 데미지를 처리하는 순간에 쏘고(play), impact 뒤에 닿는다 */
-const techniques = new Map<string, { impact: number; total: number; play?: () => void }>();
+const techniques = new Map<string, { impact: number; total: number; hitDelay?: number; play?: () => void }>();
+
+/** refined 전용 원거리 기술의 도착 지연(ms ×1): 연출 시작 후 이 시간이 지난 순간 데미지·타격음이 터진다 */
+const REFINED_HIT_DELAYS: Record<string, { delay: number; tail: number }> = {
+  "CB01-AT-028": { delay: 880, tail: 740 }, // 별의 심판: 메테오 성장·낙하 도착
+  "LMI-AT-006": { delay: 360, tail: 680 },  // 스타라이트: 거대 성광 빔 도착
+  "CB02-AT-035": { delay: 560, tail: 600 }, // 슈팅스타: 마법진 곡선 광선 도착
+};
 /**
  * 히트·카운터로 얻은 FP처럼 그 카드의 타격과 함께 보일 변화(카드 id → 연출들).
  * 각 연출은 부딪히는 순간까지의 지연(실제 ms)을 받아 숫자가 닿는 시각(ms ×1)을 돌려준다.
@@ -1005,10 +1013,14 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
       const leftFrom = cardFx && !isPrivate && payload.card_instance_id != null ? cardSpot(String(payload.card_instance_id)) : null;
       if (toZone === "break" && fromZone !== "break" && !isPrivate && speed < 4) {
         const brokenId = payload.card_instance_id != null ? String(payload.card_instance_id) : undefined;
-        const spot = cardSpot(brokenId);
-        shattered = playCardShatter(brokenId, speed);
-        if (!shattered) playShatter(spot, speed);
-        if (cardFx && players[from].passive_state?.ember != null) playCinder(spot, from === me ? "me" : "opp", speed);
+        if (brokenId && lwSynced.has(brokenId)) {
+          shattered = true;
+        } else {
+          const spot = cardSpot(brokenId);
+          shattered = playCardShatter(brokenId, speed);
+          if (!shattered) playShatter(spot, speed);
+          if (cardFx && players[from].passive_state?.ember != null) playCinder(spot, from === me ? "me" : "opp", speed);
+        }
       }
       // 어느 카드가 어디로 갔는지 보이도록 영역 사이를 날아가 도착 영역 위에서 커졌다 작아진다(anim/moves.ts).
       // 4배속으로 밀린 이벤트를 따라잡을 때는 건너뛴다.
@@ -1184,7 +1196,16 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
         replaced.add(side);
         const id = ids[side];
         const lead = judgedLead(payload, side);
-        if (id && strikers.includes(id) && !techniques.has(id)) techniques.set(id, { impact: lead, total: lead + 500 });
+        const cardsMap = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string }>>;
+        const upper = String(cardsMap[side]?.card_code ?? "").toUpperCase();
+        const sigTiming = isRefinedFx() ? REFINED_HIT_DELAYS[upper] : undefined;
+        if (id && strikers.includes(id) && !techniques.has(id)) {
+          techniques.set(id, {
+            impact: lead,
+            total: lead + (sigTiming ? sigTiming.delay + sigTiming.tail : 500),
+            ...(sigTiming ? { hitDelay: sigTiming.delay } : {}),
+          });
+        }
       }
       // 손 판정 적중의 젤리 도장은 그 카드가 맞히는 순간 몸(명치)에 찍힌다. 막은 -발-의 젤리 두 손은 카드가 부딪히기 직전에 펼쳐진다.
       const paws = tao.filter((item) => item.kind === "paw");
@@ -1260,7 +1281,14 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
       // 카드 자체 데미지면 원인 카드가 지금 상대 배틀 존을 타격하고, 숫자는 맞은 자리에서 부딪히는 순간 나온다.
       const sourceId = String(payload.source_card_instance_id ?? "");
       const source = String(payload.source ?? "");
+      if (amount < 0 && sourceId && lwSynced.has(sourceId) && source !== "battle" && source !== "clash") {
+        // 라스트 워드 자해 1000 데미지는 1500 폭발 때 이미 동시에 띄웠으므로 상태만 갱신한다
+        lwSynced.delete(sourceId);
+        return { envelope, ms: 0 };
+      }
       let strike: ReturnType<typeof playStrike> = null;
+      let hitDelay = 0;
+      let isLastWordGrapple = false;
       if (amount < 0 && sourceId && STRIKE_SOURCES.has(source) && speed < 4 && (spread === 0 || finish)) {
         const battleSource = source === "battle" || source === "clash";
         if (!battleSource || deferredStrikes.has(sourceId)) {
@@ -1270,14 +1298,34 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
             ? { impact: BEAM_HIT_MS, total: BEAM_MS, play: () => playBeam(beam.own, bodyId(actor), actor === me ? "me" : "opp", speed) }
             : battleSource ? techniques.get(sourceId) : undefined;
           if (technique) {
-            const { impact, total, play } = technique;
+            const { impact, total, hitDelay: delay = 0, play } = technique;
+            hitDelay = delay;
             play?.();
             strike = { impact, total, rect: bodyRect(actor) };
-            later(dur(impact), () => {
+            later(dur(impact + hitDelay), () => {
               playSound("hit");
               if (lost >= STRONG_STRIKE && !finish) playScreen({ effect: "shake", ms: 260, strength: 0.45 }, speed);
             });
-          } else strike = playStrike(sourceId, actor, speed, { final: !!finish, strong: lost >= STRONG_STRIKE });
+          } else {
+            const attackerCard = Object.values(players)
+              .flatMap((player) => Object.values(player?.zones ?? {}).flat())
+              .find((card) => !card.hidden && card.instance_id === sourceId) as VisibleCard | undefined;
+            const upperCode = String(attackerCard?.code ?? "").toUpperCase();
+            const comboSig = isRefinedFx() && source === "combo" ? REFINED_HIT_DELAYS[upperCode] : undefined;
+            if (comboSig) {
+              // 원거리 시그니처 콤보(별의 심판·스타라이트·슈팅스타): 카드가 직접 때리지 않고 빔/메테오만 쏘며 도착 순간 데미지가 들어간다
+              strike = { impact: comboSig.delay, total: comboSig.delay + comboSig.tail, rect: bodyRect(actor) };
+            } else {
+              isLastWordGrapple = isRefinedFx() && !finish && upperCode === "RFS-AT-013";
+              strike = playStrike(sourceId, actor, speed, {
+                final: !!finish,
+                grapple: isLastWordGrapple,
+                ultimate: isRefinedFx() && !finish && !isLastWordGrapple && isUltimateAttack(attackerCard),
+                strong: lost >= STRONG_STRIKE,
+                code: attackerCard?.code,
+              });
+            }
+          }
         }
         techniques.delete(sourceId);
         deferredStrikes.delete(sourceId);
@@ -1296,7 +1344,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
         charStrike(fxContext, actor, payload, strike.impact);
       }
       // 히트·카운터로 얻은 FP도 이 타격이 부딪히는 순간 함께 오른다
-      const statMs = sourceId && amount < 0 ? runStrikeStats(sourceId, dur(strike ? strike.impact : hitFx.impact)) : 0;
+      const damageAt = strike ? strike.impact + hitDelay : hitFx.impact;
+      const statMs = sourceId && amount < 0 ? runStrikeStats(sourceId, dur(damageAt)) : 0;
       if (statMs) hookMs = Math.max(hookMs, statMs + 150);
       // 연타의 다음 대는 앞 타격이 부딪힌 점에서, 판정 연출이 이미 맞힌 데미지는 맞은 몸(명치) 자리에서 바로 숫자를 띄운다.
       if (strike) strikePoint = strike.rect;
@@ -1306,7 +1355,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
         (amount < 0 && (STRIKE_SOURCES.has(source) || source === "effect") && speed < 4
           ? (spread > 0 ? strikePoint : null) ?? bodyRect(actor)
           : null);
-      const impactDelay = dur(strike ? strike.impact : hitFx.impact);
+      const impactDelay = dur(damageAt);
       if (amount < 0 && speed < 4) later(impactDelay, () => playSound("damage"));
       // 효과로 크게 맞아도 카드가 때릴 때처럼 화면이 흔들린다
       if (!strike && !finish && source === "effect" && lost >= STRONG_STRIKE && speed < 4) later(impactDelay, () => playScreen({ effect: "shake", ms: 260, strength: 0.45 }, speed));
@@ -1314,10 +1363,10 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
         // 마무리: 숫자를 띄우지 않는다. 부딪히는 순간 체력이 0이 되고 화면이 바뀌며 글자가 나온다.
         // 타격 없이(효과 데미지) 끝나면 화면 가장자리가 어두워지며 잠깐 숨을 고른 뒤 나온다.
         const word = finishWord(finish.winner, me, envelope.role === "viewer");
-        const lead = strike ? strike.impact : Math.max(FINISH_LEAD_MS, hitFx.impact);
+        const lead = strike ? damageAt : Math.max(FINISH_LEAD_MS, hitFx.impact);
         if (strike) {
           // 슬로 모션 동안 위아래가 영화처럼 가려지고 가장자리가 어두워진다. 부딪히는 순간 걷힌다.
-          const hold = Math.max(0, strike.impact - 420);
+          const hold = Math.max(0, lead - 420);
           playScreen({ effect: "bars", in: 260, ms: hold, out: 160, strength: 0.7 }, speed);
           playScreen({ effect: "vignette", in: 300, ms: hold - 40, out: 120, strength: 0.85 }, speed);
         } else {
@@ -1340,6 +1389,36 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
         at: struckAt,
         delay: impactDelay,
       });
+      // 라스트 워드(1500 데미지로 끝나지 않았을 때): 폭발과 동시에 자신의 1000 자해·브레이크 파편을 터뜨린다
+      if (isLastWordGrapple && sourceId) {
+        const casterSide: Side = actor === "p1" ? "p2" : "p1";
+        const lwSelf = queue.slice(0, 20).find(
+          (ev) =>
+            ev.type === "hp_changed" &&
+            ev.actor === casterSide &&
+            Number(ev.payload?.amount ?? 0) < 0 &&
+            String(ev.payload?.source_card_instance_id ?? "") === sourceId,
+        );
+        if (lwSelf && players[casterSide]) {
+          lwSynced.add(sourceId);
+          const selfBefore = players[casterSide].hp;
+          const selfAfter = Number(lwSelf.payload?.after ?? Math.max(0, selfBefore + Number(lwSelf.payload?.amount ?? -1000)));
+          const arriveSelf = flyStat({
+            side: casterSide,
+            kind: "hp",
+            before: selfBefore,
+            after: selfAfter,
+            sourceId: null,
+            at: bodyRect(casterSide),
+            speed,
+            delay: impactDelay,
+          });
+          later(impactDelay, () => {
+            if (!playCardShatter(sourceId, speed)) playShatter(struckAt ?? bodyRect(actor), speed);
+          });
+          if (arriveSelf && speed < 4) playHeavyHit(casterSide, speed, arriveSelf * Math.max(speed, 1));
+        }
+      }
       // 숫자가 체력에 닿는 순간: 회복이면 게이지에서 빛이 피어오르고, 1000 이상(타격이면 500 이상) 한 방이면 초상에서 충격파
       if (speed < 4 && !repeat && spread === 0) {
         const delay = arrive * Math.max(speed, 1);
@@ -1428,6 +1507,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
     }
 
     case "effect_resolved": {
+      if (isRefinedFx() && String(payload.ability_id ?? "").toLowerCase() === "rfs-at-013-n2" && lwSynced.has(String(payload.card_instance_id ?? ""))) {
+        return { envelope, ms: 0 };
+      }
       // 이 효과가 카드를 옮길 때 낼 연출은 실제로 옮겨지는 이벤트까지 기다린다(charEffectMoved)
       if (cardFx && (actor === "p1" || actor === "p2")) armEffectMoves(fxContext, actor, payload);
       if (BALLARE_RIBBON_ENABLED && payload.ability_id === BALLARE_ABILITY) ballarePending = true;
@@ -1534,6 +1616,9 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
       return { envelope, ms: catchBanner(payload, actor === me, dur) };
 
     case "card_broken":
+      if (isRefinedFx() && lwSynced.has(String(payload.card_instance_id ?? ""))) {
+        return { envelope, ms: 0 };
+      }
       if (players[actor]) addFloat({ side: actor, text: t("브레이크"), tone: "info" });
       return { envelope, ms: 350 };
 

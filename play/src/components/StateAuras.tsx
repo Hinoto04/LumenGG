@@ -4,6 +4,8 @@ import { stateOn } from "../backdrops";
 import { fxPacksVersion, packStateFx, subscribeFxPacks } from "../fx/loader";
 import { condContext, type FxCondContext } from "../fx/conditions";
 import { battleOf, runSteps } from "../fx/recipe";
+import { isRefinedFx } from "../fx/style";
+import { showCutIn } from "../anim/fx";
 import { perspective, usePlay } from "../store";
 import type { AuraEmitter, StateFx } from "../fx/types";
 import type { PlayerState } from "../protocol";
@@ -116,8 +118,18 @@ export function StateAuras({ player, mine, dim, box }: { player: PlayerState; mi
     if (!before || dim) return;
     for (const key of now) {
       if (before.has(key)) continue;
+      if (key === "down_stance" && isRefinedFx()) {
+        const envelope = usePlay.getState().envelope;
+        const side = envelope ? (mine ? perspective(envelope).me : perspective(envelope).opp) : mine ? "p1" : "p2";
+        showCutIn({ side, kind: "custom", mine, title: "", word: "@sig:down_stance_on" }, 920);
+      }
       const onset = packStateFx(key)?.onset;
       if (onset) runSteps(onset, { field, cond: onsetCond(player, mine) }, 0, 1, (ms) => ms);
+    }
+    if (isRefinedFx() && before.has("down_stance") && !now.has("down_stance")) {
+      const envelope = usePlay.getState().envelope;
+      const side = envelope ? (mine ? perspective(envelope).me : perspective(envelope).opp) : mine ? "p1" : "p2";
+      showCutIn({ side, kind: "custom", mine, title: "", word: "@sig:down_stance_off" }, 860);
     }
     // dim은 일부러 의존성에서 뺀다(풀릴 때 다시 터지지 않게)
     // eslint-disable-next-line react-hooks/exhaustive-deps

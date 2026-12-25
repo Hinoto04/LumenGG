@@ -2,7 +2,7 @@ import { panelStyle, profileOf } from "../profile";
 import { opponentName, viewerName } from "../viewerName";
 import { AnimatePresence, animate as animateValue, motion, useAnimate } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
-import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type ProfilePanel, ProfilePicture, type Side, type ZoneName } from "../protocol";
+import { isStateCounterToken, type BoardCard, type LegalAction, type PlayEnvelope, type PlayerState, type ProfilePanel, ProfilePicture, type Side, type VisibleCard, type ZoneName } from "../protocol";
 import { PHASE_LABELS, PHASE_ORDER, PILE_ZONES, SINGLE_ZONES, ZONE_LABELS } from "../labels";
 import { cardActions, indexActions, perspective, refKey, showCardInfo, usePlay, type ActionIndex } from "../store";
 import { useFx } from "../anim/fx";
@@ -12,6 +12,7 @@ import { dragPlan, insideSource, targetAt } from "../dragMoves";
 import { isManual, submitAction, useLive } from "../net/live";
 import { ClockBadge } from "./Clock";
 import { CharmSmoke } from "./CharmSmoke";
+import { useFxStyle } from "../fx/style";
 import { ManualDock, manualStatusText } from "./Manual";
 import { PracticeDock } from "./Practice";
 import { useCompact } from "./Selection";
@@ -577,6 +578,16 @@ function Piles({
         const movable = !!envelope && pileMovable(envelope, side, zone);
         const pinned = movable && pinnedPiles.includes(`${side}:${zone}`);
         // 얼티밋·패시브는 1장뿐이라 장 수 대신 카드 자체를 앞면으로 보여 주고, 바로 끌어 쓰거나 볼 수 있게 한다.
+        // 신규 연출: 별빛의 아이(DFR-AT-027)에 세트된 카드 수만큼 별똥별이 카드 주변을 맴돈다.
+        const starlightHost =
+          zone === "ultimate"
+            ? (cards.find((card) => !card.hidden && String(card.code ?? "").toUpperCase() === "DFR-AT-027") as VisibleCard | undefined)
+            : undefined;
+        const starlightOrbitCount = starlightHost
+          ? Object.values(player.zones)
+              .flat()
+              .filter((card) => !card.hidden && card.attached_to === starlightHost.instance_id).length
+          : 0;
         if ((zone === "ultimate" || zone === "passive") && shown.length === 1) {
           const index = cards.indexOf(shown[0]);
           const handlers = zone === "ultimate" ? ultimateHandlers : passiveHandlers;
@@ -588,6 +599,7 @@ function Piles({
               data-drop-zone={zone}
             >
               <Card card={shown[0]} size="mini" {...handlers(shown[0], index)} />
+              {starlightOrbitCount > 0 && <StarlightOrbit count={starlightOrbitCount} />}
               {/* 매혹: 서로의 특성이 무효인 동안 카드는 흑백, 위로 하트 연기가 피어오른다 */}
               {zone === "passive" && negated && cardFx && (
                 <CharmSmoke />
@@ -615,6 +627,7 @@ function Piles({
                 </span>
               )}
             </span>
+            {starlightOrbitCount > 0 && <StarlightOrbit count={starlightOrbitCount} />}
             <span className="pile-label">{ZONE_LABELS[zone]}</span>
           </button>
         );
@@ -789,5 +802,25 @@ function ActionDock({
         <span className="btn-primary is-waiting">{playing ? t("진행 중…") : t("상대 차례")}</span>
       )}
     </div>
+  );
+}
+
+/** 신규 연출: 별빛의 아이에 세트된 카드 수만큼 별똥별이 카드 주변을 궤도 회전한다 */
+function StarlightOrbit({ count }: { count: number }) {
+  const fxStyle = useFxStyle((s) => s.style);
+  if (fxStyle !== "refined" || count <= 0) return null;
+  const total = Math.min(8, count);
+  return (
+    <span className="starlight-orbit" aria-hidden>
+      {Array.from({ length: total }, (_, i) => (
+        <span
+          key={i}
+          className="starlight-orbit-track"
+          style={{ animationDelay: `${-(i / total) * 3.4}s` }}
+        >
+          <i className="starlight-comet" />
+        </span>
+      ))}
+    </span>
   );
 }

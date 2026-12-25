@@ -6,6 +6,7 @@ import { LogPanel } from "./LogPanel";
 import { setLogOpen, usePanels } from "./PanelToggle";
 import { SoundSettings } from "./SoundSettings";
 import { useBackdropSettings } from "../backdrops";
+import { useFxStyle, type FxStyle } from "../fx/style";
 import { FINISH_REASONS } from "../labels";
 import { currentTarget, useLive } from "../net/live";
 import { watchRandomGame } from "../net/watch";
@@ -27,6 +28,11 @@ const STATUS_TEXT = {
 const SPEEDS: { value: PlaybackSpeed; label: string }[] = [
   { value: 1, label: "×1" },
   { value: 2, label: "×2" },
+];
+
+const FX_STYLES: { value: FxStyle; label: string }[] = [
+  { value: "classic", label: "기존" },
+  { value: "refined", label: "신규" },
 ];
 
 /**
@@ -310,6 +316,8 @@ function ScreenSection({
           </div>
         </div>
         <CardFxToggle />
+        <FxStyleSelector />
+        <FlashSettings />
         <BackdropToggle />
         <SoundSettings />
       </section>
@@ -326,6 +334,57 @@ function CardFxToggle() {
       <span>{t("카드 효과 연출")}</span>
       <input type="checkbox" checked={cardFx} onChange={(event) => setCardFx(event.target.checked)} />
     </label>
+  );
+}
+
+/** 연출 스타일: 기존(기본값)과 원작 카드 톤에 맞춰 절제한 신규 스타일을 바꿔 본다. */
+function FxStyleSelector() {
+  const style = useFxStyle((s) => s.style);
+  const setStyle = useFxStyle((s) => s.setStyle);
+  return (
+    <div className="menu-row menu-toggle is-static">
+      <span>{t("연출 스타일")}</span>
+      <div className="segmented menu-speed" role="radiogroup" aria-label={t("연출 스타일")}>
+        {FX_STYLES.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            role="radio"
+            aria-checked={style === item.value}
+            className={style === item.value ? "is-active" : ""}
+            onClick={() => setStyle(item.value)}
+          >
+            {t(item.label)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 화면 전체 섬광(플래티나·스타라이트·라이트닝 차지 등)의 세기 조절. 0%로 내리면 완전히 끈다. */
+function FlashSettings() {
+  const flash = useFxStyle((s) => s.flash);
+  const setFlash = useFxStyle((s) => s.setFlash);
+  const percent = Math.round(flash * 100);
+  return (
+    <div className="menu-sound">
+      <div className="menu-row menu-toggle is-static">
+        <span>{t("섬광 세기")}</span>
+        <span className="muted">{percent <= 0 ? t("끔") : `${percent}%`}</span>
+      </div>
+      <div className="sound-row">
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={10}
+          value={percent}
+          aria-label={t("섬광 세기")}
+          onChange={(event) => setFlash(Number(event.target.value) / 100)}
+        />
+      </div>
+    </div>
   );
 }
 

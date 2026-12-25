@@ -7,6 +7,9 @@ import { cometOf, lookOf } from "../anim/looks";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
 import type { Side, VisibleCard } from "../protocol";
 import { condMet, type FxCondContext } from "./conditions";
+import { hasSyncedProp } from "../anim/strikeChoreo";
+import { consumeNabiRound } from "../components/UltimateFx";
+import { isRefinedFx, refinedArtAdjust, refinedCardTint, rgbToHex, styledArtUrl } from "./style";
 import type { ArtStep, FxAnchor, FxStep, FxText, Range } from "./types";
 
 /**
@@ -206,11 +209,16 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
   const c = centerOf(rect);
   // 효과 발동으로 떠 있는 카드는 판 위 카드보다 훨씬 커서, 배율을 그대로 쓰면 화면을 덮는다
   const unit = rect.height * (popup ? 0.66 : 1);
+  const refined = isRefinedFx();
+  // 신규 스타일 타격 안무가 카드에 묶어 직접 그리는 소품(예: 프라이팬)은 중복 정지 그림을 생략한다
+  if (refined && !step.to && step.at === "target" && hasSyncedProp(place.cond?.selfCard?.code, step.name)) return true;
   const hue = place.hue ?? step.hue;
-  const color = step.color ?? (hue != null ? artColor(hue) : (place.theme ?? DEFAULT_ART));
+  const rawColor = step.color ?? (hue != null ? artColor(hue) : (place.theme ?? DEFAULT_ART));
+  const color = refined && step.color ? refinedCardTint(place.cond?.selfCard?.code, rawColor) : rawColor;
+  const adjust = refined ? refinedArtAdjust(step.name, !!step.to) : { size: 1, alpha: 1 };
   const common = {
     name: step.name,
-    url: effectUrl(`fx_${step.name}`),
+    url: styledArtUrl(step.name, effectUrl),
     wipe: step.wipe,
     reveal: step.reveal,
     fade: step.fade,
@@ -219,7 +227,7 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
     core: step.core,
     solid: step.solid,
     // 떠 있는 카드의 그림을 가리지 않게 옅게
-    alpha: (step.alpha ?? 1) * (popup ? 0.62 : 1),
+    alpha: (step.alpha ?? 1) * (popup ? 0.62 : 1) * adjust.alpha,
     flip: step.flip,
     grow: step.grow,
     spin: step.spin,
@@ -281,7 +289,7 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
     const spread = n > 1 && step.fan ? step.fan * (i / (n - 1) - 0.5) : 0;
     const [ox, oy] = turn((step.x ?? 0) + (n > 1 ? (Math.random() - 0.5) * sx : 0), (step.y ?? 0) + (n > 1 ? (Math.random() - 0.5) * sy : 0));
     const [dx, dy] = step.drift ? turn(step.drift[0], step.drift[1]) : [0, 0];
-    const height = unit * (step.size ?? 1.8);
+    const height = unit * (step.size ?? 1.8) * adjust.size;
     const look = lookOf(step.name);
     // 화면 위 끝에 붙은 자리(상대 손패)로 떨어지는 그림은 화면 밖에서 끝나지 않게 내려 앉힌다
     const sink = step.aim === false && step.drift ? Math.max(0, height * 0.38 - (c.y + oy + dy)) : 0;
@@ -303,7 +311,7 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
     // 그림에서 떨어져 나가는 불티·조각·빛가루. 여럿을 한꺼번에 그리면 나눠 가진다
     const scale = Math.max(0.55, Math.min(1.25, height / (vmin() * 20))) * (popup ? 0.8 : 1);
     if (look.pop) burst(look.pop[0], art.x, art.y, { color, scale: scale * look.pop[1], speed, delay: art.delay, amount: 1 / Math.sqrt(n) });
-    if (look.shed && !step.solid) {
+    if (look.shed && !step.solid && !(refined && (look.solid ?? 0) >= 0.7)) {
       const [preset, count] = look.shed;
       for (const spot of spotsOn(art, Math.ceil((count * (step.alpha ?? 1)) / Math.sqrt(n)))) burst(preset, spot.x, spot.y, { color, scale, speed, delay: spot.at, angle: spot.out, spread: 110 });
     }
@@ -481,7 +489,18 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
       const card = info?.selfCard;
       const picture = step.picture === "@character" ? (self?.character?.img ?? undefined) : step.picture ? effectUrl(step.picture) : undefined;
       const ms = Math.max(400, step.ms ?? 1400);
+      if (step.word?.startsWith("@sig:") && !isRefinedFx()) return hold;
+      if (step.word === "@sig:nabi_bang_rival" || step.word === "@sig:nabi_bang_self") consumeNabiRound();
       const hue = place.hue ?? step.hue;
+      const cutColor = isRefinedFx()
+        ? hue != null
+          ? rgbToHex(artColor(hue))
+          : place.theme
+            ? rgbToHex(place.theme)
+            : (self?.character?.color ?? undefined) || undefined
+        : hue != null
+          ? `hsl(${hue} 80% 60%)`
+          : (self?.character?.color ?? undefined) || undefined;
       showCutIn(
         {
           side: (card?.owner ?? "p1") as "p1" | "p2",
@@ -492,11 +511,11 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
           word: step.word,
           picture: picture || undefined,
           card: picture ? undefined : card,
-          color: hue != null ? `hsl(${hue} 80% 60%)` : (self?.character?.color ?? undefined) || undefined,
+          color: cutColor,
         },
         ms / Math.max(speed, 0.05),
       );
-      return Math.max(hold, ms);
+      return step.word?.startsWith("@sig:") ? hold : Math.max(hold, ms);
     }
     case "card": {
       const id = step.at === "self" ? place.source : place.target;

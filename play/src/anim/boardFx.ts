@@ -7,6 +7,7 @@
  * 길이는 ×1 기준(ms)이고, 부르는 쪽이 배속(speed)을 넘긴다.
  */
 
+import { getFxFlash } from "../fx/style";
 import { playFxSound } from "../sound/sfx";
 import { clearArt } from "./art";
 import { along, burst, stream, clearParticles, missile } from "./particles";
@@ -1227,6 +1228,8 @@ export interface ScreenOptions {
   hue?: number | null;
   /** spotlight·zoom 중심 */
   center?: DOMRect | null;
+  /** zoom 도중 카메라가 부드럽게 이동할 대상(상대) */
+  panTo?: DOMRect | null;
   radius?: number;
   count?: number;
   gap?: number;
@@ -1313,9 +1316,12 @@ export function playScreen(options: ScreenOptions, speed: number): number {
     case "dim":
       overlay(false, { background: dark(strength) });
       return total;
-    case "flash":
-      overlay(true, { background: light(strength) });
+    case "flash": {
+      const flash = getFxFlash();
+      if (flash <= 0) return total;
+      overlay(true, { background: light(strength * flash) });
       return total;
+    }
     case "tint":
       overlay(true, { background: hue == null ? `rgba(255,60,60,${strength * 0.6})` : `hsla(${hue},90%,55%,${strength * 0.6})` });
       return total;
@@ -1378,8 +1384,24 @@ export function playScreen(options: ScreenOptions, speed: number): number {
     case "zoom": {
       if (reducedMotion()) return 0;
       const c = centerPoint();
-      const origin = `${c.x}px ${c.y}px`;
       const peak = `${1 + strength * 0.25}`;
+      if (options.panTo) {
+        const toX = options.panTo.left + options.panTo.width / 2;
+        const toY = options.panTo.top + options.panTo.height / 2;
+        const midX = c.x + (toX - c.x) * 0.56;
+        const midY = c.y + (toY - c.y) * 0.56;
+        const startOffset = Math.max(0.08, Math.min(0.48, fadeIn / Math.max(1, total)));
+        const endHoldOffset = Math.max(startOffset + 0.14, Math.min(0.84, (fadeIn + hold) / Math.max(1, total)));
+        const frames: Keyframe[] = [
+          { scale: "1", transformOrigin: `${c.x.toFixed(1)}px ${c.y.toFixed(1)}px`, easing: "cubic-bezier(.22,.78,.28,1)" },
+          { scale: peak, transformOrigin: `${c.x.toFixed(1)}px ${c.y.toFixed(1)}px`, offset: startOffset, easing: "cubic-bezier(.45,.05,.55,.95)" },
+          { scale: peak, transformOrigin: `${midX.toFixed(1)}px ${midY.toFixed(1)}px`, offset: endHoldOffset, easing: "cubic-bezier(.22,.78,.28,1)" },
+          { scale: "1", transformOrigin: `${midX.toFixed(1)}px ${midY.toFixed(1)}px` },
+        ];
+        for (const node of stageNodes()) track(node.animate(frames, { duration: total * k }));
+        return total;
+      }
+      const origin = `${c.x}px ${c.y}px`;
       const frames = envelope(peak, "scale", "1").map((frame) => ({ ...frame, transformOrigin: origin, easing: "cubic-bezier(.3,0,.2,1)" }));
       for (const node of stageNodes()) track(node.animate(frames, { duration: total * k }));
       return total;
@@ -1421,10 +1443,13 @@ export function playCardMotion(instanceId: string | undefined, effect: string, s
       frames = [0, a, -a, a * 0.7, -a * 0.6, a * 0.3, 0].map((x, i) => ({ translate: `${x}px ${i % 2 ? -a * 0.25 : 0}px` }));
       break;
     }
-    case "flash":
+    case "flash": {
+      const flash = getFxFlash();
+      if (flash <= 0) return true;
       add = false;
-      frames = [{ filter: "brightness(1)" }, { filter: `brightness(${1 + 2.4 * s})`, offset: 0.25 }, { filter: "brightness(1)" }];
+      frames = [{ filter: "brightness(1)" }, { filter: `brightness(${1 + 2.4 * s * flash})`, offset: 0.25 }, { filter: "brightness(1)" }];
       break;
+    }
     case "dark":
       add = false;
       frames = [{ filter: "brightness(1)" }, { filter: `brightness(${Math.max(0.1, 1 - 0.7 * s)})`, offset: 0.3 }, { filter: `brightness(${Math.max(0.1, 1 - 0.7 * s)})`, offset: 0.7 }, { filter: "brightness(1)" }];

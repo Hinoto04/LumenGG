@@ -112,7 +112,7 @@ export function wolfState(player: PlayerState, side: Side, turn: number, nights:
   const execution = nights[side] === turn;
   return {
     howling: howling ? Math.max(0, Math.min(5, countOf(howling))) : 0,
-    night: execution ? "red" : ON.has(intimidation?.value) ? "blue" : null,
+    night: ON.has(intimidation?.value) ? (execution ? "red" : "blue") : null,
   };
 }
 

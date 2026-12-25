@@ -9,6 +9,7 @@
  * 길이는 ×1 기준(ms)이고, 부르는 쪽이 배속(speed)을 넘긴다. 역경직·슬로 모션(timeWarp)도 함께 받는다.
  */
 
+import { isRefinedFx } from "../fx/style";
 import { lookOf, type Look } from "./looks";
 
 export type Rgb = [number, number, number];
@@ -88,7 +89,7 @@ precision mediump float;
 varying vec2 uv;
 uniform sampler2D tex;
 uniform vec3 color, core;
-uniform float wipe, reveal, tail, fade, alpha, solid, seed, time, warp, blur;
+uniform float wipe, reveal, tail, fade, alpha, solid, seed, time, warp, blur, refined;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + seed) * 4375.5453); }
 float value(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -133,11 +134,22 @@ void main() {
   float keep = grain * .62 + light * .5;
   light *= smoothstep(fade * 1.25 - .18, fade * 1.25, keep + .02);
   light *= alpha;
-  // 옅은 곳은 짙은 색, 밝은 곳은 흰 심: 색이 타오르는 것처럼 보인다
-  vec3 deep = color * color * 1.05;
-  vec3 tone = mix(mix(deep, color, smoothstep(.04, .42, light)), core, smoothstep(.6, 1.04, light));
-  vec3 rgb = tone * min(1., light * 1.3);
-  gl_FragColor = vec4(rgb, light * mix(.32, 1., solid));
+  vec3 rgb;
+  float outAlpha;
+  if (refined > .5) {
+    // 신규 스타일: 낮은 밝기가 탁하게 타지 않게 색조를 유지하고, 중심부만 흰 심으로 남긴다
+    vec3 deep = color * mix(vec3(.45), color, .4);
+    vec3 tone = mix(mix(deep, color, smoothstep(.05, .48, light)), core, smoothstep(.78, 1.08, light));
+    rgb = tone * min(1., light * 1.08);
+    outAlpha = min(1., light * mix(.44, 1., solid));
+  } else {
+    // 기존 스타일: 옅은 곳은 짙은 색, 밝은 곳은 흰 심: 색이 타오르는 것처럼 보인다
+    vec3 deep = color * color * 1.05;
+    vec3 tone = mix(mix(deep, color, smoothstep(.04, .42, light)), core, smoothstep(.6, 1.04, light));
+    rgb = tone * min(1., light * 1.3);
+    outAlpha = light * mix(.32, 1., solid);
+  }
+  gl_FragColor = vec4(rgb, outAlpha);
 }`;
 
 /** 빛 알갱이: 그림의 밝은 점마다 하나. 자리는 모두 여기(GPU)서 계산하므로 수백 개를 띄워도 가볍다 */
@@ -193,8 +205,9 @@ void main() {
   gl_FragColor = vec4(rgb * glow * alpha, (core * .3 + halo * .06) * glow * alpha);
 }`;
 
-/** 그림마다 뽑아 두는 점의 수 */
+/** 그림마다 뽑아 두는 점의 수(신규 스타일은 그릴 때 320으로 줄인다) */
 const DUST = 760;
+const REFINED_DUST = 320;
 
 let canvas: HTMLCanvasElement | null = null;
 let gl: WebGLRenderingContext | null = null;
@@ -398,7 +411,7 @@ function surface(): WebGLRenderingContext | null {
   context.enable(context.BLEND);
   context.blendFunc(context.ONE, context.ONE_MINUS_SRC_ALPHA);
   uniforms = {};
-  for (const name of ["view", "at", "half_", "turn", "flip", "color", "core", "wipe", "reveal", "tail", "fade", "alpha", "solid", "seed", "time", "warp", "blur"]) {
+  for (const name of ["view", "at", "half_", "turn", "flip", "color", "core", "wipe", "reveal", "tail", "fade", "alpha", "solid", "seed", "time", "warp", "blur", "refined"]) {
     uniforms[name] = context.getUniformLocation(program, name);
   }
   // 앱이 뒤로 갔다 오면 그리기 맥락을 잃을 수 있다: 다음에 새로 만든다
@@ -464,8 +477,10 @@ function tick(now: number) {
   last = now;
   context.clearColor(0, 0, 0, 0);
   context.clear(context.COLOR_BUFFER_BIT);
+  const refined = isRefinedFx();
   context.useProgram(paint);
   context.uniform2f(uniforms.view, window.innerWidth, window.innerHeight);
+  context.uniform1f(uniforms.refined, refined ? 1 : 0);
   context.bindBuffer(context.ARRAY_BUFFER, quad);
   context.vertexAttribPointer(0, 2, context.FLOAT, false, 0, 0);
   /** 그림을 다 그린 뒤 그 위에 얹을 알갱이 */
@@ -508,15 +523,16 @@ function tick(now: number) {
       context.uniform1f(uniforms.warp, look.warp);
       context.uniform1f(uniforms.blur, look.blur);
       context.uniform1f(uniforms.alpha, (item.alpha ?? 1) * look.ink * (item.wipe && item.wipe !== "none" ? 1 : Math.min(1, t / 0.06 + 0.25)));
-      context.uniform1f(uniforms.solid, item.solid ?? 0);
+      const solid = item.solid ?? (refined ? look.solid ?? 0 : 0);
+      context.uniform1f(uniforms.solid, solid);
       context.uniform1f(uniforms.seed, item.seed);
       context.drawArrays(context.TRIANGLE_STRIP, 0, 4);
-      if (dust && look.dust > 0 && !item.solid) {
+      if (dust && look.dust > 0 && (refined ? solid < 0.7 : !item.solid)) {
         const x = item.x + (item.dx ?? 0) * move;
         const y = item.y + (item.dy ?? 0) * move;
         const cos = Math.cos(rad);
         const sin = Math.sin(rad);
-        specks.push(() => sprinkle(context, item, picture, { t, x, y, w, h, cos, sin, reveal: item.reveal ?? 0.3 }));
+        specks.push(() => sprinkle(context, item, picture, { t, x, y, w, h, cos, sin, reveal: item.reveal ?? 0.3 }, refined));
       }
     } else if (item.age > 220) {
       // 아직 못 받은 그림은 때를 놓치면 그리지 않는다
@@ -537,7 +553,7 @@ function tick(now: number) {
 }
 
 /** 그림 하나의 빛 알갱이를 그린다 */
-function sprinkle(context: WebGLRenderingContext, item: Item, picture: Picture, at: { t: number; x: number; y: number; w: number; h: number; cos: number; sin: number; reveal: number }) {
+function sprinkle(context: WebGLRenderingContext, item: Item, picture: Picture, at: { t: number; x: number; y: number; w: number; h: number; cos: number; sin: number; reveal: number }, refined: boolean) {
   if (!dust) return;
   if (picture.buffer === undefined) {
     const points = pointsOf(picture);
@@ -574,7 +590,8 @@ function sprinkle(context: WebGLRenderingContext, item: Item, picture: Picture, 
   context.uniform1f(u.alpha, Math.min(1, (item.alpha ?? 1) * 1.05));
   // 화면에서 차지하는 넓이만큼만 뿌린다
   const area = (at.w * at.h) / (small * small);
-  context.drawArrays(context.POINTS, 0, Math.min(DUST, Math.round((90 + area * 5) * look.dust)));
+  const count = refined ? Math.min(REFINED_DUST, Math.round((50 + area * 2.6) * look.dust)) : Math.min(DUST, Math.round((90 + area * 5) * look.dust));
+  context.drawArrays(context.POINTS, 0, count);
 }
 
 /** WebGL 없이: 흑백 그림을 screen 합성으로 얹는다(색은 filter로 어림) */
@@ -646,11 +663,12 @@ export function clearArt() {
   }
 }
 
-/** 색상각 → 연출 색(밝고 선명하게) */
+/** 색상각 → 연출 색(신규 스타일은 보드 톤에 맞게 채도를 절제) */
 export function artColor(hue: number): Rgb {
   const h = ((hue % 360) + 360) % 360;
-  const s = 0.95;
-  const l = 0.56;
+  const refined = isRefinedFx();
+  const s = refined ? 0.74 : 0.95;
+  const l = refined ? 0.58 : 0.56;
   const k = (n: number) => (n + h / 30) % 12;
   const a = s * Math.min(l, 1 - l);
   const f = (n: number) => Math.round((l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))) * 255);

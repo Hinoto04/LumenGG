@@ -116,6 +116,15 @@ function baseJudged(ctx: FxContext, side: Side, card: VisibleCard | undefined, r
 /** 지금 조건에 맞는 단계(확률은 여기서 한 번만 굴린다) */
 const passing = (steps: FxStep[], cond: FxCondContext): FxStep[] => steps.filter((step) => condMet(step.if, cond)).map((step) => (step.if ? { ...step, if: undefined } : step));
 
+/** 공격 얼티밋 판별(0 데미지 제자리 장전인 N.A.B.I는 제외) */
+export function isUltimateAttack(card: VisibleCard | undefined): boolean {
+  if (!card) return false;
+  const meta = card.card_id == null ? undefined : useCatalog.getState().cards[String(card.card_id)];
+  if (!meta?.ultimate) return false;
+  if ((card.type || meta.type) !== "공격") return false;
+  return codeOf(card).toUpperCase() !== "DFR-AT-033";
+}
+
 /** 배틀 판정: 부딪히는 순간(impact, ms ×1)에 낼 연출을 예약한다. 돌진 대신 이 연출로 맞히면 true */
 export function charJudged(ctx: FxContext, payload: Record<string, unknown>, impact: number, onlySide?: Side): boolean {
   let staged = false;
@@ -127,6 +136,7 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     const special = packCardFx(String(cards[side]?.card_code ?? ""))?.judged;
     const judged = special && (special.when !== "landed" || LANDED.has(outcome)) ? special : undefined;
     const source = cards[side]?.card_instance_id;
+    const selfCard = findCard(ctx.envelope, source)?.card;
     const rivalCard = cards[other(side)]?.card_instance_id;
     // 상대에게 들어간 판정(히트·카운터)의 연출은 상대 배틀 카드가 아니라 상대 몸(손패 쪽, 명치)을 친다.
     // 방어·회피 같은 다른 판정은 상대 카드를 겨눈다.
@@ -134,7 +144,7 @@ export function charJudged(ctx: FxContext, payload: Record<string, unknown>, imp
     const cond = condContext(ctx.envelope, side, ctx.me, { selfId: source, rivalId: rivalCard, result: outcome, ...damageAhead(ctx, other(side)) });
     // 조건에 맞는 전용 단계가 하나도 없으면(예: 회피했을 때만 있는 카드가 맞혔다) 공통 연출이 채운다
     let steps = judged ? passing(judged.steps, cond) : [];
-    if (!steps.length && !judged?.replaceClash) steps = baseJudged(ctx, side, findCard(ctx.envelope, source)?.card, outcome);
+    if (!steps.length && !judged?.replaceClash) steps = baseJudged(ctx, side, selfCard, outcome);
     if (judged?.replaceClash) staged = true;
     if (!steps.length) continue;
     runSteps(steps, { field: fieldOf(ctx, side), source, target, cond, theme: themeOf(ctx, side) }, impact, ctx.speed, ctx.dur);

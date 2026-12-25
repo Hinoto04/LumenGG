@@ -2,7 +2,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { useFx, type ComboMeter, type CutIn } from "../anim/fx";
 import { backdropUrl } from "../backdrops";
+import { useCatalog } from "../catalog";
+import { useFxStyle } from "../fx/style";
 import { Card } from "./Card";
+import { hasSignatureUltimate, isSignatureCue, SignatureCue, SignatureUltimate } from "./UltimateFx";
 
 /** 화면 전체 카드 연출(얼티밋 컷인·밤의 장막·이단처형·라스트 워드)과 콤보 미터 */
 export function CardFxLayer() {
@@ -17,6 +20,15 @@ export function CardFxLayer() {
 }
 
 function CutInView({ cutin }: { cutin: CutIn }) {
+  const fxStyle = useFxStyle((s) => s.style);
+  if (fxStyle === "refined") {
+    if (cutin.kind === "custom" && isSignatureCue(cutin.word)) return <SignatureCue cutin={cutin} />;
+    if (cutin.kind === "night_veil") return <SignatureUltimate cutin={cutin} code="DFR-AT-021" />;
+    if (cutin.kind === "last_word") return <SignatureUltimate cutin={cutin} code="RFS-AT-013" />;
+    if (cutin.kind === "execution" && cutin.image === "wolf_night_red") return <SignatureCue cutin={{ ...cutin, word: "@sig:execution_finale" }} />;
+    const code = cutin.card?.code || (cutin.card?.card_id != null ? useCatalog.getState().cards[String(cutin.card.card_id)]?.code : undefined);
+    if (cutin.kind === "ultimate" && hasSignatureUltimate(code)) return <SignatureUltimate cutin={cutin} code={code!} />;
+  }
   const style = { "--cut-color": cutin.color || (cutin.mine ? "#e0b45b" : "#d96969") } as CSSProperties;
   const className = `fx-cutin kind-${cutin.kind} ${cutin.mine ? "is-mine" : "is-theirs"}`;
   return (
@@ -83,6 +95,7 @@ function BandTitle({ cutin, delay = 0.12 }: { cutin: CutIn; delay?: number }) {
       transition={{ delay, type: "spring", stiffness: 380, damping: 28 }}
     >
       <strong>{cutin.title}</strong>
+      <i className="fx-band-diamond" aria-hidden />
       {cutin.sub && <span>{cutin.sub}</span>}
     </motion.div>
   );

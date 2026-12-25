@@ -98,6 +98,16 @@ function momentsOf(card: FxCard): Moment[] {
     list.push({ key: "hit", label: "히트" }, { key: "counter", label: "카운터" }, ...special, { key: "guarded", label: "막힘" }, { key: "opponent_dodge", label: "빗나감" }, { key: "combo", label: "콤보" });
   } else if (card.type === "수비") list.push(...(special.length ? special : [{ key: "dodge", label: "회피" }]));
   else list.push({ key: "place", label: "루멘에 놓임" });
+  const upper = card.code.toUpperCase();
+  if (upper === "DFR-AT-027") {
+    list.push({ key: "persist:3", label: "지속 모습 (세트 3장)" }, { key: "persist:5", label: "지속 모습 (세트 5장)" });
+  } else if (upper === "CB01-AT-020") {
+    list.push({ key: "persist:lumen", label: "루멘 지속 모습 (배경·은연)" });
+  } else if (upper === "AWL-SP-003") {
+    list.push({ key: "persist:lumen", label: "루멘 지속 모습 (특성 무효·연기)" });
+  } else if (upper === "CB03-AT-002") {
+    list.push({ key: "persist:lumen", label: "상대 루멘 지속 모습" });
+  }
   for (const { key, label, moves, spends, hits } of card.effects) {
     const number = /^n([1-9])$/.exec(key);
     list.push({ key: `fx:${key}`, label: `${number ? "①②③④⑤⑥⑦⑧⑨"[Number(number[1]) - 1] : `[${key}]`} ${plainMarkup(label)}`, effect: true, moves: effectRoutes(card.code, key, moves).length > 0, spends: !!spends?.length, hits: !!hits?.length });

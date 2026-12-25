@@ -16,6 +16,7 @@ import type { BoardCard, GameEvent, PlayEnvelope, Side } from "../protocol";
 
 const CHARM = "AWL-SP-003";
 const FEMME = "CB01-AT-020";
+const STARLIGHT = "DFR-AT-027";
 
 function fakeCard(code: string, name: string, type = "특수"): BoardCard {
   return { instance_id: `preview-${code}`, code, name, card_id: null, face_up: true, hidden: false, type } as unknown as BoardCard;
@@ -141,6 +142,35 @@ function ScenePreview() {
     const bond = player.passive_state?.hidden_bond as { count?: number } | undefined;
     const count = Math.max(0, Number(bond?.count ?? 3) - 1);
     player.passive_state = { ...(player.passive_state ?? {}), hidden_bond: { count, value: count } } as typeof player.passive_state;
+    usePlay.getState().setEnvelope(next);
+  };
+
+  /** 별빛의 아이(DFR-AT-027)를 얼티밋 존에 올리고 세트된 카드 수를 순환(0→3→5→8→0)한다 */
+  const starHost = envelope.state.players[me]?.zones.ultimate?.find((card) => !card.hidden && String(card.code ?? "").toUpperCase() === STARLIGHT);
+  const starCount = starHost
+    ? Object.values(envelope.state.players[me]!.zones)
+        .flat()
+        .filter((card) => !card.hidden && card.attached_to === starHost.instance_id).length
+    : 0;
+  const cycleStarlight = () => {
+    const nextCount = starCount === 0 ? 3 : starCount === 3 ? 5 : starCount === 5 ? 8 : 0;
+    const next = structuredClone(envelope);
+    const player = next.state.players[me]!;
+    const lumenZone = (player.zones.lumen ?? []).filter((card) => !String(card.instance_id ?? "").startsWith("preview-star-set-"));
+    if (nextCount === 0) {
+      player.zones.ultimate = (player.zones.ultimate ?? []).filter((card) => String(card.code ?? "").toUpperCase() !== STARLIGHT);
+      player.zones.lumen = lumenZone;
+    } else {
+      const host = { ...fakeCard(STARLIGHT, "별빛의 아이"), zone: "ultimate" } as unknown as BoardCard;
+      player.zones.ultimate = [host];
+      const sets = Array.from({ length: nextCount }, (_, i) => ({
+        ...fakeCard(`PREVIEW-SET-${i}`, `세트 ${i + 1}`),
+        instance_id: `preview-star-set-${i}`,
+        zone: "lumen",
+        attached_to: host.instance_id,
+      })) as unknown as typeof lumenZone;
+      player.zones.lumen = [...lumenZone, ...sets];
+    }
     usePlay.getState().setEnvelope(next);
   };
 
@@ -378,6 +408,9 @@ function ScenePreview() {
       </button>
       <button type="button" onClick={spendBond}>
         은연 1개 쓰기
+      </button>
+      <button type="button" className={starCount > 0 ? "is-on" : ""} onClick={cycleStarlight}>
+        별빛의 아이 세트 {starCount > 0 ? `(${starCount}장)` : "켜기"}
       </button>
       <b className="fx-preview-group">타오</b>
       <button type="button" className={taoNow ? "is-on" : ""} onClick={cycleTao}>

@@ -123,6 +123,55 @@ export function playShot(base: PlayEnvelope, shot: Shot) {
     const card = player.zones.battle!.pop()!;
     player.zones.side = [{ ...card, zone: "side" } as never];
   }
+  if (shot.moment.startsWith("persist:")) {
+    // 루멘/얼티밋 존에 놓여 지속적으로 효과를 내는 모습을 그대로 판에 배치한다.
+    const spec = shot.moment.slice(8);
+    const card = player.zones.battle!.pop()!;
+    const upper = code.toUpperCase();
+    if (upper === "DFR-AT-027") {
+      const count = Math.max(1, Number(spec) || 3);
+      player.zones.ultimate = [{ ...card, zone: "ultimate" } as never];
+      const baseAttached = card as unknown as Record<string, unknown>;
+      const attached = Array.from({ length: count }, (_, i) => ({
+        ...baseAttached,
+        instance_id: `shot-star-set-${i}`,
+        zone: "lumen",
+        hidden: true,
+        face_up: false,
+        attached_to: id,
+      }));
+      // Board.tsx는 !card.hidden && attached_to === host.instance_id를 세므로 앞면으로 둔다
+      player.zones.lumen = [
+        ...(player.zones.lumen ?? []).filter((c) => !String(c.instance_id ?? "").startsWith("shot-star-set-")),
+        ...attached.map((c) => ({ ...c, hidden: false, face_up: true })),
+      ] as never;
+    } else if (upper === "CB01-AT-020") {
+      player.zones.lumen = [...(player.zones.lumen ?? []).filter((c) => String(c.code ?? "").toUpperCase() !== upper), { ...card, zone: "lumen" } as never];
+      player.passive_state = { ...(player.passive_state ?? {}), hidden_bond: { count: 3, value: 3 } } as typeof player.passive_state;
+      for (const side of ["p1", "p2"] as const) {
+        const target = envelope.state.players[side];
+        if (target && !target.zones.passive?.length) {
+          target.zones.passive = [{ ...card, instance_id: `shot-passive-${side}`, code: `PS-${side}`, name: "패시브", type: "패시브", zone: "passive" } as never];
+        }
+      }
+    } else if (upper === "AWL-SP-003") {
+      player.zones.lumen = [...(player.zones.lumen ?? []).filter((c) => String(c.code ?? "").toUpperCase() !== upper), { ...card, zone: "lumen" } as never];
+      for (const side of ["p1", "p2"] as const) {
+        const target = envelope.state.players[side];
+        if (target && !target.zones.passive?.length) {
+          target.zones.passive = [{ ...card, instance_id: `shot-passive-${side}`, code: `PS-${side}`, name: "패시브", type: "패시브", zone: "passive" } as never];
+        }
+      }
+    } else if (upper === "CB03-AT-002") {
+      const rival = envelope.state.players[foe]!;
+      rival.zones.lumen = [...(rival.zones.lumen ?? []).filter((c) => String(c.code ?? "").toUpperCase() !== upper), { ...card, zone: "lumen", owner: foe } as never];
+    } else {
+      player.zones.lumen = [...(player.zones.lumen ?? []).filter((c) => c.instance_id !== id), { ...card, zone: "lumen" } as never];
+    }
+    resetPlayback(envelope);
+    ensureFxPacks(envelope);
+    return;
+  }
   resetPlayback(envelope);
   if (shot.moment === "none") return;
   ensureFxPacks(envelope);
