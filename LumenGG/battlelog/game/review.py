@@ -63981,7 +63981,7 @@ def _run_dfr_at_020_combo_end_scenario(
         engine._continue()
     all_cards = [
         source, owner_list, owner_battle, owner_protected,
-        owner_special, opponent_list,
+        owner_special, opponent_list, _opposing,
     ]
     return {
         'trace': trace, 'owner_options': owner_options,
@@ -63997,6 +63997,7 @@ def _run_dfr_at_020_combo_end_scenario(
             'owner_protected': owner_protected['instance_id'],
             'owner_special': owner_special['instance_id'],
             'opponent_list': opponent_list['instance_id'],
+            'opponent_ready': _opposing['instance_id'],
         },
         'phase': engine.state.get('phase'),
         'step': engine.engine_state.get('step'),
@@ -64062,14 +64063,6 @@ def _review_dfr_at_020_definition(definition, card_snapshot, extra_root):
                 'op': 'move_card', 'selection_key': owner_key,
                 'to_zone': 'hand',
             }],
-        },
-        {
-            'op': 'move_card',
-            'selector': {
-                'kind': 'card', 'player': 'any', 'zones': ['battle'],
-                'all': True, 'where': {'is_technique': True},
-            },
-            'to_zone': 'list',
         },
         {
             'op': 'request_choice', 'player': {'opponent': True},
@@ -64282,6 +64275,11 @@ def _review_dfr_at_020_definition(definition, card_snapshot, extra_root):
                 and moves_ok
                 and ids['owner_protected'] not in first['owner_options']
                 and ids['owner_special'] not in first['owner_options']
+                # 상대가 레디한 기술은 획득 후보가 아니고, 레디를 다시 진행할 때 패로 돌아간다.
+                and ids['opponent_ready'] not in first['opponent_options']
+                and first['locations'][ids['opponent_ready']] == (
+                    'hand' if restarted else 'battle'
+                )
                 and (
                     not kwargs.get('protect_owner_after_choice')
                     or first['move_ignored']

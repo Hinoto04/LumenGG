@@ -7082,6 +7082,11 @@ class AutomaticGameEngine:
                 'opponent_card_instance_id': pipeline['card_instance_id'],
                 'catch': True, 'opponent_catch': True,
                 'source_battle_card_only': True,
+                # "세트된 카드"(잼 데이 ③)는 맞은 쪽이 이번 배틀에 사용한 기술에 세트된 카드다.
+                'event_host_instance_id': (
+                    ((self.engine_state.get('battle') or {}).get(opponent(role)) or {})
+                    .get('instance_id')
+                ),
             })
             return not self.is_waiting
         if stage == 'combo_judgment':
@@ -10964,6 +10969,12 @@ class AutomaticGameEngine:
             attached_target = source_id
         elif selector.get('attached_to_event'):
             attached_target = context.get('event_card_instance_id')
+        if attached_target is None and (
+            selector.get('attached_to_source') or selector.get('attached_to_event')
+        ):
+            # 세트한 기술이 없는 이벤트에서 "세트된 카드"는 없다. 필터를 건너뛰면 세트되지 않은
+            # 카드까지 모두 고르게 된다(잼 데이 ③이 레디한 기술을 리스트로 보내던 문제).
+            return []
         options = []
         for side in sides:
             if side not in PLAYER_SIDES:

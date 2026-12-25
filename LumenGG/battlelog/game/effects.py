@@ -399,6 +399,30 @@ def _defense_judgment_operand(operand, state, context):
     return _is_defense_card(card)
 
 
+SPEED_COMPARISON_OPS = {'equals', 'not_equals', 'gt', 'gte', 'lt', 'lte', 'in'}
+
+
+def _reads_opponent_speed(operand):
+    if isinstance(operand, dict):
+        return any(_reads_opponent_speed(value) for value in operand.values())
+    if isinstance(operand, list):
+        return any(_reads_opponent_speed(value) for value in operand)
+    return operand == 'context.opponent_speed'
+
+
+def _compares_missing_speed(condition, context):
+    """속도가 없는 상대 기술(수비 기술, Q&A 112)의 속도를 비교하는 조건인가.
+
+    엔진은 판정 계산을 위해 속도가 없는 기술을 1속도로 다룬다. 그 값으로 비교하면 비셔스 바이트
+    "상대 기술이 <5속도 이하>일 경우"가 수비 기술에도 맞게 된다.
+    """
+    opposing = context.get('opponent_card')
+    return (
+        _is_defense_card(opposing) and opposing.get('frame') in (None, '')
+        and any(_reads_opponent_speed(condition.get(side)) for side in ('left', 'right'))
+    )
+
+
 def condition_matches(condition, state, context):
     if condition in (None, True):
         return True
@@ -416,6 +440,8 @@ def condition_matches(condition, state, context):
         _defense_judgment_operand(condition.get(side), state, context)
         for side in ('left', 'right')
     ):
+        return False
+    if op in SPEED_COMPARISON_OPS and _compares_missing_speed(condition, context):
         return False
     left = (
         resolve_value(left_operand, state, context)
@@ -844,7 +870,10 @@ class EffectResolver:
         event_context = fast_deepcopy(event_context or {})
         event_card = fast_deepcopy(event_context.get('source_card'))
         event_printed_card = self.engine._printed_card_snapshot(event_card)
-        event_card_instance_id = event_context.get('source_card_instance_id')
+        event_card_instance_id = (
+            event_context.get('source_card_instance_id')
+            or event_context.get('event_host_instance_id')
+        )
         excluded_controllers = set(event_context.get('excluded_controllers') or [])
         collected = []
         deduplicated_triggers = set()

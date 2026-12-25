@@ -15312,15 +15312,8 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                             'to_zone': 'hand',
                         }],
                     },
-                    {
-                        # 효과 처리 전에 남은 배틀 존 기술을 리스트로 정리한다(패로 고른 카드는 이미 패에 있다).
-                        'op': 'move_card',
-                        'selector': {
-                            'kind': 'card', 'player': 'any', 'zones': ['battle'],
-                            'all': True, 'where': {'is_technique': True},
-                        },
-                        'to_zone': 'list',
-                    },
+                    # 남은 배틀 존 기술은 여기서 옮기지 않는다. 레디를 다시 진행할 때의 공통 정리로
+                    # 레디한 기술은 패, 콤보·캐치에 쓴 기술은 리스트로 간다(Q-AUTO-039).
                     {
                         'op': 'request_choice',
                         'player': {'opponent': True},

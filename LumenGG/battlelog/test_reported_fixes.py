@@ -6389,3 +6389,200 @@ class DivertissementReusesLaterComboTechniqueTests(SimpleTestCase):
         )
         migration.backwards(apps, None)
         self.assertEqual(card.effect_definition, legacy)
+
+
+class JamDayOpponentCatchHitTests(SimpleTestCase):
+    """잼 데이 ③은 상대가 캐치로 히트해도 세트된 카드만 리스트로 보낸다.
+
+    리플레이 GmAN…: 상대가 캐치한 기술에 맞으면 "사용한 기술"이 정해지지 않아 레디한 기술까지
+    리스트로 갔고, 리스트의 모든 카드가 배틀 페이즈 동안 패로 갈 수 없게 되었다.
+    """
+
+    def catch_hit(self, *, attached):
+        from .game.drafts import build_effect_draft
+
+        passive = attack('jam-day', 'p1', code='DFR-PS-001')
+        passive['type'] = '패시브'
+        host = attack('host', 'p1', code='HOST', frame=8)
+        staged = attack('staged', 'p1', code='STAGED', frame=6)
+        listed = attack('listed', 'p1', code='LISTED', frame=6)
+        used = defense('used', 'p2')
+        caught = attack('caught', 'p2', code='CAUGHT', frame=5, damage=300, hit='2')
+        for card in (host, staged, listed):
+            card['character_key'] = 'cmyk'
+        if attached:
+            staged.update({
+                'attached_to': 'host', 'attachment_expires': 'battle',
+                'return_to_hand_on_attachment_expiry': True,
+            })
+        state = base_state([], [caught])
+        state['phase'] = 'battle'
+        state['players']['p1']['zones'].update({
+            'passive': [passive], 'list': [listed],
+            'battle': [host, staged] if attached else [host],
+        })
+        state['players']['p2']['zones']['battle'] = [used]
+        release = ruleset(passive, host, staged, listed, used, caught)
+        release['cards']['DFR-PS-001']['effect_definition'] = build_effect_draft(
+            'DFR-PS-001', MutualHitOpponentHitTests.JAM_DAY_TEXT, qna_ids=[696, 697],
+        )
+        engine = AutomaticGameEngine(state, release, seed='jam-day-catch')
+        engine.engine_state.update({
+            'step': 'catch',
+            'battle': {
+                'p1': {'card': copy.deepcopy(host), 'instance_id': 'host'},
+                'p2': {'card': copy.deepcopy(used), 'instance_id': 'used'},
+            },
+            'catch': {'owner': 'p2', 'source': 'fp', 'allow_zones': ['hand'], 'max_speed': 8},
+        })
+        engine._play_catch('p2', 'caught')
+        engine._continue()
+        self.assertEqual(engine.state['players']['p1']['hp'], 4700)
+        moved = [
+            event['payload']['card_instance_id'] for event in engine.events
+            if event['type'] == 'card_moved' and event['payload'].get('reason') == 'effect'
+        ]
+        return engine, moved
+
+    def test_readied_technique_returns_to_hand_after_catch(self):
+        engine, moved = self.catch_hit(attached=False)
+
+        self.assertEqual(moved, [])
+        self.assertIsNotNone(engine._find_card('host', owner='p1', zone='hand'))
+        self.assertFalse(engine._find_card('listed').get('move_to_hand_blocked_until'))
+
+    def test_only_set_card_goes_to_list(self):
+        engine, moved = self.catch_hit(attached=True)
+
+        self.assertEqual(moved, ['staged'])
+        self.assertIsNotNone(engine._find_card('staged', owner='p1', zone='list'))
+        self.assertIsNotNone(engine._find_card('host', owner='p1', zone='hand'))
+
+    def test_attached_selector_without_host_selects_nothing(self):
+        engine, _moved = self.catch_hit(attached=False)
+        for key in ('attached_to_event', 'attached_to_source'):
+            self.assertEqual(engine.selector_options(
+                {'kind': 'card', 'player': {'controller': True}, 'zones': ['hand', 'list'], key: True},
+                {'controller': 'p1'},
+            ), [])
+
+
+class ViciousBiteAgainstDefenseTests(SimpleTestCase):
+    """제보 #68: 수비 기술은 속도가 없으므로(Q&A 112) 비셔스 바이트 ①의 "5속도 이하"가 아니다."""
+
+    TEXT = (
+        '이 기술은 <7속도 이하> 기술만 회피한다. \n'
+        '①판정 전, 상대 기술이 <5속도 이하>일 경우 이 기술의 특수 판정을 <중단 회피>로 변경한다. \n'
+        '②카운터 시, 상대 기술에 <손>판정이 있을 경우 이 기술의 데미지+200'
+    )
+
+    def special_after_battle_start(self, opposing):
+        from .game.drafts import build_effect_draft
+
+        bite = attack('bite', 'p1', code='CB03-AT-035', frame=10, damage=400)
+        bite['special'] = '상단 회피'
+        rules = ruleset(bite, opposing)
+        rules['cards']['CB03-AT-035']['effect_definition'] = build_effect_draft('CB03-AT-035', self.TEXT)
+        engine = AutomaticGameEngine.initialize(
+            base_state([bite], [opposing]), rules, seed='vicious-bite', run_startup=False,
+        )
+        for role in ('p1', 'p2'):
+            action = next(a for a in engine.legal_actions(role) if a['type'] == 'pass_phase')
+            engine.submit_action(role, action['action_id'])
+        for role, card_id in (('p1', 'bite'), ('p2', opposing['instance_id'])):
+            action = next(
+                a for a in engine.legal_actions(role)
+                if a['type'] == 'ready_card' and a['payload'].get('card_instance_id') == card_id
+            )
+            engine.submit_action(role, action['action_id'])
+        return [
+            event['payload']['after'] for event in engine.events
+            if event['type'] == 'judgment_modified' and event['payload'].get('field') == 'special'
+        ]
+
+    def test_defense_technique_keeps_printed_judgment(self):
+        self.assertEqual(self.special_after_battle_start(defense('guard', 'p2')), [])
+
+    def test_five_speed_attack_still_changes_judgment(self):
+        self.assertEqual(
+            self.special_after_battle_start(attack('fast', 'p2', frame=5)), ['중단 회피'],
+        )
+
+
+class EndlessBallareReturnsReadyCardsTests(SimpleTestCase):
+    """엔드리스 발라레 ②로 레디를 다시 진행하면 레디한 기술은 패, 콤보에 쓴 기술은 리스트로 간다.
+
+    제보 #64·#67: 상대가 레디한 수비 기술이 리스트로 내려가 획득 후보가 되었다(Q-AUTO-039).
+    """
+
+    def play(self):
+        from .game.drafts import build_effect_draft
+
+        endless = attack('endless', 'p1', code='DFR-AT-020', frame=9, damage=100, hit='콤보')
+        endless['name'] = '엔드리스 발라레'
+        second = attack('second', 'p1', code='SECOND', frame=5, damage=400)
+        third = attack('third', 'p1', code='THIRD', frame=6, damage=400)
+        guard = defense('guard', 'p2', top=None, mid=None, bottom=None)
+        listed = attack('listed', 'p2', code='LISTED')
+        state = base_state([endless, second, third], [guard])
+        state['players']['p1']['hp'] = 3000
+        state['players']['p2']['zones']['list'] = [listed]
+        release = ruleset(endless, second, third, guard, listed)
+        release['cards']['DFR-AT-020']['effect_definition'] = build_effect_draft(
+            'DFR-AT-020', ENDLESS_BALLARE_TEXT,
+        )
+        engine = AutomaticGameEngine.initialize(state, release, seed='ballare-ready', run_startup=False)
+
+        def act(role, kind, card_id=None):
+            action = next(
+                item for item in engine.legal_actions(role)
+                if item['type'] == kind and (
+                    card_id is None or item['payload'].get('card_instance_id') == card_id
+                )
+            )
+            engine.submit_action(role, action['action_id'])
+
+        act('p1', 'pass_phase')
+        act('p2', 'pass_phase')
+        act('p1', 'ready_card', 'endless')
+        act('p2', 'ready_card', 'guard')
+        act('p1', 'select_combo_first', 'second')
+        act('p1', 'select_combo_followup', 'third')
+        if engine.engine_state.get('combo'):
+            act('p1', 'end_combo')
+        options = {}
+        while engine.engine_state.get('pending_decision'):
+            decision = engine.engine_state['pending_decision']
+            options[decision['owner']] = [option['id'] for option in decision['options']]
+            engine._submit_decision(decision['owner'], decision['id'], [])
+            engine._continue()
+        return engine, options
+
+    def test_readied_defense_returns_to_hand_and_can_be_readied_again(self):
+        engine, options = self.play()
+
+        self.assertEqual(options['p2'], ['listed'])
+        self.assertEqual(engine.state['phase'], 'ready')
+        self.assertIsNotNone(engine._find_card('guard', owner='p2', zone='hand'))
+        self.assertIn('guard', [
+            item['payload'].get('card_instance_id') for item in engine.legal_actions('p2')
+            if item['type'] == 'ready_card'
+        ])
+        for used in ('endless', 'second', 'third'):
+            self.assertIsNotNone(engine._find_card(used, owner='p1', zone='list'), used)
+
+    def test_migration_removes_and_restores_the_list_step(self):
+        import importlib
+
+        from .game.drafts import build_effect_draft
+
+        migration = importlib.import_module('card.migrations.0078_endless_ballare_keeps_battle_cards')
+        definition = build_effect_draft('DFR-AT-020', ENDLESS_BALLARE_TEXT)
+        effects = next(
+            ability for ability in definition['abilities'] if ability['id'] == 'dfr-at-020-n2'
+        )['effects']
+        legacy = migration.with_clear(effects)
+        self.assertEqual(len(legacy), len(effects) + 1)
+        self.assertEqual(legacy[1], migration.CLEAR_BATTLE)
+        self.assertEqual(migration.without_clear(legacy), effects)
+        self.assertEqual(migration.without_clear(effects), effects)
