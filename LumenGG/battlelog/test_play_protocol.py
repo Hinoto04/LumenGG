@@ -415,7 +415,10 @@ class PlayClockBroadcastTests(TransactionTestCase):
         self.version = session.version
 
     def test_settling_a_timer_on_connect_notifies_spectators(self):
-        async_to_sync(self._exercise)()
+        # 두 접속이 스레드 둘에서 접속 표시를 함께 쓰면 메모리 SQLite가 가끔 'table is locked'를 낸다.
+        # 여기서 보려는 것은 타이머 정산 알림이므로 접속 표시는 기록하지 않는다.
+        with patch('battlelog.consumers.register_presence'), patch('battlelog.consumers.unregister_presence'):
+            async_to_sync(self._exercise)()
 
     async def _exercise(self):
         app = URLRouter(websocket_urlpatterns)

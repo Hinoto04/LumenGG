@@ -7,10 +7,11 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from battlelog.models import BattleSession
 from battlelog.services import battle_session_queryset
 from battlelog.realtime import battle_session_group
+from battlelog.server_shutdown import FinishHandlerMixin
 from .calculators import mobile_state, perform_mobile_action, StaleCalculator
 
 
-class MobileCalculatorConsumer(JsonWebsocketConsumer):
+class MobileCalculatorConsumer(FinishHandlerMixin, JsonWebsocketConsumer):
     def connect(self):
         self.view_token = self.scope['url_route']['kwargs']['view_token']
         self.control_token = ''

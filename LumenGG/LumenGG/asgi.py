@@ -18,7 +18,10 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'LumenGG.settings')
 django_asgi_app = get_asgi_application()
 
 from battlelog.routing import websocket_urlpatterns
+from battlelog.server_shutdown import install as install_shutdown
 
+
+install_shutdown()
 
 application = ProtocolTypeRouter({
     'http': django_asgi_app,

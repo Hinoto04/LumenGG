@@ -37,6 +37,7 @@ from .realtime import (
     simulator_session_group,
     tournament_battle_group,
 )
+from .server_shutdown import FinishHandlerMixin
 from .services import (
     battle_session_queryset,
     can_control_session,
@@ -120,7 +121,7 @@ class ThreadPoolDispatchMixin:
         handler(message)
 
 
-class BattleSessionConsumer(RequestRateWarningMixin, JsonWebsocketConsumer):
+class BattleSessionConsumer(FinishHandlerMixin, RequestRateWarningMixin, JsonWebsocketConsumer):
     def connect(self):
         self.view_token = self.scope['url_route']['kwargs']['view_token']
         self.control_token = _query_value(self.scope, 'control_token')
@@ -226,7 +227,7 @@ class BattleSessionConsumer(RequestRateWarningMixin, JsonWebsocketConsumer):
         })
 
 
-class TournamentBattleStateConsumer(JsonWebsocketConsumer):
+class TournamentBattleStateConsumer(FinishHandlerMixin, JsonWebsocketConsumer):
     def connect(self):
         self.tournament_id = self.scope['url_route']['kwargs']['tournament_id']
         self.group_name = tournament_battle_group(self.tournament_id)
@@ -258,7 +259,7 @@ class TournamentBattleStateConsumer(JsonWebsocketConsumer):
         })
 
 
-class LumenSimulatorConsumer(ThreadPoolDispatchMixin, RequestRateWarningMixin, JsonWebsocketConsumer):
+class LumenSimulatorConsumer(FinishHandlerMixin, ThreadPoolDispatchMixin, RequestRateWarningMixin, JsonWebsocketConsumer):
     def connect(self):
         self.view_token = self.scope['url_route']['kwargs']['view_token']
         self.seat = _query_value(self.scope, 'seat')

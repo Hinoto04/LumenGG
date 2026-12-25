@@ -24,7 +24,7 @@ Settings
 import multiprocessing
 import os
 import threading
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import CancelledError, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 from django.conf import settings
@@ -35,6 +35,7 @@ SHED_QUEUE_FACTOR = 2
 _pool = None
 _pool_guard = threading.Lock()
 _pending = 0
+_stopping = False
 
 
 class AIComputeStopping(Exception):
@@ -62,6 +63,8 @@ def _get_pool():
     # 띄워 워커마다 자기 연결을 쓰게 한다.
     global _pool
     with _pool_guard:
+        if _stopping:
+            raise AIComputeStopping('server is shutting down')
         if _pool is None:
             _pool = ProcessPoolExecutor(
                 max_workers=worker_count(),
@@ -79,6 +82,25 @@ def _discard_pool(pool):
             _pool = None
 
 
+def stop_workers():
+    """서버가 꺼진다. 하던 계산을 버리고 작업 프로세스를 바로 끝내며, 새 풀은 만들지 않는다.
+
+    종료 신호 뒤에 재시도가 띄운 워커는 신호를 받은 적이 없어, 두면 계산이 끝날 때까지
+    서버가 끝나지 않는다. 기다리던 ``choose_ai_decision``은 ``AIComputeStopping``을 낸다.
+    """
+    global _pool, _stopping
+    with _pool_guard:
+        _stopping = True
+        pool, _pool = _pool, None
+    if pool is None:
+        return
+    processes = pool._processes  # shutdown()이 풀에서 지우므로 먼저 잡아 둔다.
+    # 먼저 닫아야 이 뒤에 들어온 submit이 워커를 새로 띄우지 못한다.
+    pool.shutdown(wait=False, cancel_futures=True)
+    for process in list((processes or {}).values()):
+        process.kill()
+
+
 def _compute_in_pool(job):
     """작업 프로세스에서 계산한다.
 
@@ -91,8 +113,12 @@ def _compute_in_pool(job):
             return pool.submit(compute_decision, job).result()
         except BrokenProcessPool:
             _discard_pool(pool)
+            if _stopping:
+                raise AIComputeStopping('server is shutting down') from None
             if attempt:
                 raise
+        except CancelledError as exc:
+            raise AIComputeStopping('server is shutting down') from exc
         except RuntimeError as exc:
             message = str(exc)
             if 'cannot schedule new futures' in message or 'interpreter shutdown' in message:
