@@ -9,7 +9,7 @@ import { ClockBadge } from "./Clock";
 import { setDecisionHidden, usePanels } from "./PanelToggle";
 import { t } from "../i18n";
 
-export type SubmitAction = (action: LegalAction, selections?: { selected?: string[]; reason?: string }) => void;
+export type SubmitAction = (action: LegalAction, selections?: { selected?: string[]; reason?: string; mute_turn?: boolean }) => void;
 
 /**
  * 카드를 옮기는 선택(손패 제한 버리기, 효과로 카드 이동 …): 모든 선택지가 카드이고 도착 존을 알면
@@ -372,6 +372,21 @@ export function DecisionPanel({
     </button>
   );
 
+  // 임의 효과를 고른 상태면 그 효과를 이번 턴 동안 묻지 않게 할 수 있다(그 카드의 그 효과만).
+  // 튜토리얼은 각본대로 진행하므로 내지 않는다.
+  const picked = selected.length === 1 ? shownOptions.find((option) => option.id === selected[0]) : undefined;
+  const muteButton = picked && effectMode(kind, picked) === "optional" && !envelope.tutorial && (
+    <button
+      type="button"
+      className="btn-ghost decision-mute"
+      disabled={busy}
+      title={t("이 카드의 이 효과는 이번 턴에 다시 유발되어도 발동하지 않고 묻지 않습니다")}
+      onClick={() => onSubmit(action, { selected, mute_turn: true })}
+    >
+      {t("이번 턴 발동하지 않기")}
+    </button>
+  );
+
   // 자동 발동을 보내기 전·보내는 중에는 선택 창을 띄우지 않는다. 보내기에 실패해 같은 선택이
   // 남아 있으면(보낸 뒤 busy가 풀림) 창을 띄워 직접 고르게 한다.
   if ((autoChoice || autoSelection) && (autoSent.current !== decisionId || busy)) return null;
@@ -418,6 +433,7 @@ export function DecisionPanel({
                 {t("모두 되돌리기")}
               </button>
             )}
+            {muteButton}
             {declineButton}
             <button type="button" className="btn-ghost" onClick={() => setCollapsed(false)}>
               {t("목록으로 보기")}
@@ -547,6 +563,7 @@ export function DecisionPanel({
               <button type="button" className="btn-ghost" onClick={() => setCollapsed(true)}>
                 {options.some((option) => option.ui?.card) ? t("보드에서 고르기") : t("보드 보기")}
               </button>
+              {muteButton}
               {declineButton}
               <button
                 type="button"

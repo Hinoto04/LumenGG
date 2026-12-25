@@ -615,8 +615,9 @@ export interface PlayCommand {
   command_id: string;
   action_id: string;
   expected_version: number;
-  /** submit_decision은 selected, pause_clock은 reason, 귀섬 연속 캐치(play_catch_card)는 catch_chain */
-  selections?: { selected?: string[]; reason?: string; catch_chain?: { count: number; auto: string[] } };
+  /** submit_decision은 selected, pause_clock은 reason, 귀섬 연속 캐치(play_catch_card)는 catch_chain.
+   * mute_turn: 고른 임의 효과(selected)를 발동하지 않고, 이번 턴에는 다시 묻지 않는다 */
+  selections?: { selected?: string[]; reason?: string; mute_turn?: boolean; catch_chain?: { count: number; auto: string[] } };
   seat?: Side;
   seat_token?: string;
   /** 훈련장: 이 자리의 행동으로 낸다(LegalAction.seat) */

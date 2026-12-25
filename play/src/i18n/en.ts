@@ -653,6 +653,8 @@ export const EN: Record<string, string> = {
   "발동하지 않아도 됨": "may be skipped",
   "반드시 해결": "always resolves",
   "발동하지 않기": "Don't activate",
+  "이번 턴 발동하지 않기": "Not this turn",
+  "이 카드의 이 효과는 이번 턴에 다시 유발되어도 발동하지 않고 묻지 않습니다": "Even if this card's effect triggers again this turn, it won't activate and you won't be asked",
   "발동하지 않음": "Not activated",
   "{card} 발동": "Activate {card}",
   "유발 타이밍": "Trigger",

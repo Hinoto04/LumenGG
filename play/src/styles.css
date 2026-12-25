@@ -6390,8 +6390,21 @@ a.record-row:focus-visible {
   color: var(--muted);
 }
 
+.decision footer {
+  flex-wrap: wrap;
+}
+
 .decision footer .decision-decline {
   margin-left: auto;
+}
+
+/* 이번 턴 발동하지 않기: 임의 효과를 고르면 발동하지 않기 옆에 나온다 */
+.decision footer .decision-mute {
+  margin-left: auto;
+}
+
+.decision footer .decision-mute + .decision-decline {
+  margin-left: 0;
 }
 
 /* 임의 효과 하나(발동/발동하지 않기): 효과를 가진 카드를 크게 보여 준다. */

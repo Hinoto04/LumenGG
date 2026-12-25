@@ -1357,6 +1357,11 @@ class EffectResolver:
                     engine_state.get('resolution_order_groups') or {}
                 ).get(group_id) or {}
                 candidates = group.get('items') or []
+                # 이번 턴 발동하지 않기로 한 임의 효과는 선택지에서 뺀다.
+                candidates[:] = [
+                    candidate for candidate in candidates
+                    if not self.engine.effect_muted(candidate)
+                ]
                 if not candidates:
                     (engine_state.get('resolution_order_groups') or {}).pop(
                         group_id, None,
@@ -1440,6 +1445,8 @@ class EffectResolver:
                 continue
             mode = ability.get('mode')
             if mode == 'optional' and not item.get('activation_preapproved'):
+                if self.engine.effect_muted(item):
+                    continue
                 self.engine.create_decision(
                     owner=item['controller'],
                     kind='optional_effect',
@@ -1501,6 +1508,16 @@ class EffectResolver:
         if not items:
             groups.pop(str(group_id or ''), None)
         self.state['engine'].setdefault('resolution_queue', []).insert(0, chosen)
+        return self.drain()
+
+    def reoffer_effect_order(self, group_id):
+        """아무것도 고르지 않은 순서 선택을 되돌려, 남은 효과로 다시 진행한다."""
+        group = (self.state['engine'].get('resolution_order_groups') or {}).get(str(group_id or ''))
+        if group:
+            self.state['engine'].setdefault('resolution_queue', []).insert(0, {
+                'kind': 'effect_order_slot', 'group_id': str(group_id),
+                'controller': group.get('controller'),
+            })
         return self.drain()
 
     def continue_optional(self, item, accepted):

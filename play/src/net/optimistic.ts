@@ -138,7 +138,7 @@ export function predictCommand(
   return (draft) => {
     if (action.ui.kind === "decision") {
       // 고른 카드에 도착 존 힌트가 있으면 옮겨 놓고, 선택 창은 닫는다.
-      for (const option of action.options ?? []) {
+      for (const option of selections?.mute_turn ? [] : (action.options ?? [])) {
         if (!selections?.selected?.includes(option.id) || !option.ui.card || !option.ui.to_zone) continue;
         moveCard(draft, { ref: option.ui.card, instanceId: option.ui.card.instance_id }, { owner: option.ui.card.owner, zone: option.ui.to_zone });
       }

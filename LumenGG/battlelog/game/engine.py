@@ -1116,6 +1116,9 @@ class AutomaticGameEngine:
             if any(item in hidden_ids for item in selected):
                 # 뒷면 카드는 화면에 보인 익명 선택지로만 고를 수 있다.
                 raise IllegalAction('유효하지 않은 선택 대상입니다.')
+            if selections.get('mute_turn'):
+                self._mute_effect_for_turn(role, payload['decision_id'], selected)
+                return
             self._submit_decision(
                 role, payload['decision_id'], self._decision_real_ids(decision, selected),
             )
@@ -8105,6 +8108,53 @@ class AutomaticGameEngine:
         self._note_convenience_decline(decision, selected)
         self._resolve_decision(decision, selected, timed_out=False)
 
+    def effect_muted(self, item):
+        """컨트롤러가 이번 턴 발동하지 않기로 한 임의 효과인지(그 카드의 그 효과만)."""
+        muted = (self.engine_state.get('turn_muted_effects') or {}).get(item.get('controller'))
+        ability = item.get('ability') or {}
+        return bool(
+            muted and muted.get('turn') == self.state.get('turn')
+            and ability.get('mode') == 'optional'
+            and not item.get('activation_preapproved')
+            and [item.get('card_instance_id'), ability.get('id')] in muted['effects']
+        )
+
+    def _mute_effect_for_turn(self, role, decision_id, selected):
+        """고른 임의 효과를 이번 턴 발동하지 않는다. 이번 턴에 다시 유발되어도 묻지 않는다.
+
+        발동 여부 선택이면 발동하지 않은 것으로 끝난다. 순서 선택이면 그 효과만 빼고 진행한다:
+        남은 것이 강제 효과 하나면 그대로 해결하고, 고를 것이 남으면 다시 묻는다.
+        """
+        decision = self.engine_state.get('pending_decision') or {}
+        if decision.get('id') != decision_id or decision.get('owner') != role:
+            raise IllegalAction('현재 선택 요청과 일치하지 않습니다.')
+        continuation = decision.get('continuation') or {}
+        kind = continuation.get('type')
+        item = None
+        if len(selected) == 1 and kind == 'optional_effect' and selected[0] == 'accept':
+            item = continuation.get('item')
+        elif len(selected) == 1 and kind == 'effect_order':
+            group = (self.engine_state.get('resolution_order_groups') or {}).get(
+                str(continuation.get('group_id') or ''),
+            ) or {}
+            item = next((
+                entry for entry in group.get('items') or []
+                if str(entry.get('resolution_order_id') or '') == selected[0]
+            ), None)
+        ability = (item or {}).get('ability') or {}
+        if ability.get('mode') != 'optional':
+            raise IllegalAction('이번 턴 발동하지 않을 임의 효과를 선택해야 합니다.')
+        turn = self.state.get('turn')
+        muted = self.engine_state.setdefault('turn_muted_effects', {})
+        entry = muted.get(role)
+        if not entry or entry.get('turn') != turn:
+            entry = muted[role] = {'turn': turn, 'effects': []}
+        entry['effects'].append([item.get('card_instance_id'), ability.get('id')])
+        self._resolve_decision(
+            decision, ['decline'] if kind == 'optional_effect' else [],
+            timed_out=False, reoffer=True,
+        )
+
     def _note_convenience_decline(self, decision, selected):
         """편의성 힌트대로 세이프티 디스턴스를 발동하지 않았으면 그 턴을 기억한다."""
         if (
@@ -8156,7 +8206,7 @@ class AutomaticGameEngine:
                     distinct_values.add(distinct_value)
         self._resolve_decision(decision, selected, timed_out=True)
 
-    def _resolve_decision(self, decision, selected, *, timed_out):
+    def _resolve_decision(self, decision, selected, *, timed_out, reoffer=False):
         self.engine_state['pending_decision'] = None
         self._clear_clock()
         options_by_id = {
@@ -8205,6 +8255,8 @@ class AutomaticGameEngine:
         continuation = decision.get('continuation') or {}
         if continuation.get('type') == 'optional_effect':
             self.resolver.continue_optional(continuation.get('item') or {}, 'accept' in selected)
+        elif continuation.get('type') == 'effect_order' and reoffer:
+            self.resolver.reoffer_effect_order(continuation.get('group_id'))
         elif continuation.get('type') == 'effect_order':
             self.resolver.continue_effect_order(
                 continuation.get('group_id'), selected[0] if selected else None,
