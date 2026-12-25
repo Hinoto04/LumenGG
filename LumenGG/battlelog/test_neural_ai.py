@@ -185,6 +185,7 @@ class NeuralDecisionTests(SimpleTestCase):
             self.assertEqual(spy.called, level == 'hard')
             look = decision.details['look']
             self.assertAlmostEqual(sum(look['rival'].values()), 1.0, delta=0.01)
+            self.assertEqual(set(look['usual']), {'P2-FAST', 'P2-GUARD'})          # 버릇은 보통과 싸운 판에서도 센다(ai_habits)
             seen.setdefault(level, []).append(look['rival'])
 
         self.assertEqual(*seen['hard'])

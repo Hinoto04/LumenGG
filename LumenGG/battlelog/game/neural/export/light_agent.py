@@ -665,7 +665,7 @@ class LightweightLumenAgent:
             return None
         detail = {'win': {c: round(float(v), 3) for c, v in zip(codes, values) if v == v},
                   'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2), 'cols': int(info['done'].sum()), 'cells': int(info['cells']),
-                  **({'usual': {str(c['code']): round(float(p), 4) for c, p in zip(rivals, usual)}} if self.look_mind and len(rivals) > 1 else {})}
+                  **({'usual': {str(c['code']): round(float(p), 4) for c, p in zip(rivals, usual)}} if self.rival_model is not None and len(rivals) > 1 else {})}
         return scores, detail
 
     def select_action(
