@@ -10986,6 +10986,12 @@ class AutomaticGameEngine:
             target = modifier.get('player') or modifier.get('controller')
             if target and target != controller:
                 continue
+            if modifier.get('duration') == 'combo' and not condition_matches(
+                {'op': 'in_own_combo_time', 'player': controller}, self.state, {},
+            ):
+                # "콤보 타임 중" 보너스(클라이막스! ②)는 콤보 타임 밖에서 쓴 기술에 붙지 않는다.
+                # 캐치는 콤보 판정으로 콤보 타임을 여는 기술만 받는다(Q-AUTO-040).
+                continue
             if self._card_ignores_effect(
                 card, modifier.get('controller'), modifier.get('source'),
                 effect_source_code=modifier.get('source_code'),

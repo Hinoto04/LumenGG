@@ -676,6 +676,9 @@ def _card_matches(card, where, state=None, context=None):
         elif key == 'instance_id_not':
             if str(card.get('instance_id') or '') == str(expected):
                 return False
+        elif key == 'is_attached':
+            if bool(card.get('attached_to')) != bool(expected):
+                return False
         elif key == 'keyword_any':
             keywords = {item.strip() for item in str(card.get('keyword') or '').split('/') if item.strip()}
             if not any(str(item) in keywords for item in expected):
@@ -2684,9 +2687,11 @@ class EffectResolver:
                     'attached_to': context.get('source_card_instance_id'),
                 }
             if resolved_effect.pop('where_event_attached', False) and context.get('event_card_instance_id'):
+                # 잼 데이 ② "세트된 기술만 콤보에 사용할 수 있다". 레디한 기술에 세트된 카드뿐 아니라
+                # 슬랩&크래시 ③으로 배틀 존의 다른 기술에 세트한 카드도 세트된 기술이다.
                 resolved_effect['where'] = {
                     **fast_deepcopy(resolved_effect.get('where') or {}),
-                    'attached_to': context.get('event_card_instance_id'),
+                    'is_attached': True,
                 }
             self.engine.add_modifier({
                 **resolved_effect, 'controller': controller,
@@ -2715,9 +2720,9 @@ class EffectResolver:
                 host_id = context.get('event_card_instance_id')
                 if host_id:
                     attached_condition = {
-                        'op': 'not_equals',
+                        'op': 'equals',
                         'left': 'context.source_card.attached_to',
-                        'right': host_id,
+                        'right': None,
                     }
                     if resolved_effect.get('condition'):
                         attached_condition = {

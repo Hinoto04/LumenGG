@@ -71910,6 +71910,9 @@ def _run_dfr_at_001_after_use_scenario(
     })
     live_cmyk = engine._find_card(cmyk['instance_id'])
     live_unrelated = engine._find_card(unrelated['instance_id'])
+    # 콤보 판정으로 콤보 타임이 시작된 상태에서 잰다. 보너스는 콤보 타임 중에만 적용된다.
+    engine.engine_state['combo_time'] = True
+    engine.engine_state['combo_time_sides'] = [owner]
     cmyk_damage_active = engine.card_stat(live_cmyk, 'damage', owner)
     unrelated_damage_active = engine.card_stat(
         live_unrelated, 'damage', owner,

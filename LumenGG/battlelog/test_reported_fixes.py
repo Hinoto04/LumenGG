@@ -6745,3 +6745,118 @@ class ClimaxComboBonusExpiryTests(SimpleTestCase):
             'select_combo_first', 'select_combo_followup',
         ))
         self.assertEqual(self.bonuses(engine), [])
+
+
+class SetTechniqueComboTests(SimpleTestCase):
+    """잼 데이 ② "세트된 기술만 콤보에 사용할 수 있다": 슬랩&크래시 ③으로 레디한 기술이 아닌 배틀 존의
+    CMYK 기술에 세트한 카드로도 콤보를 잇는다. 세트되지 않은 카드는 전과 같이 쓸 수 없다."""
+
+    def play(self, *, host_pick, order, climax=False, new_card_frame=11):
+        """3장을 세트한 기술로 콤보를 열고, 콤보에 쓴 슬랩&크래시로 리스트의 카드를 ``host_pick``에 세트한다.
+
+        ``order``대로 콤보를 잇는다. (콤보에 쓴 카드, 한 번이라도 고를 수 있던 카드)를 돌려준다.
+        """
+        from .game.drafts import build_effect_draft
+
+        code = 'DFR-AT-001' if climax else 'HOST'
+        host = attack('host', 'p1', code=code, frame=8, damage=500, hit='콤보', counter='콤보')
+        early = attack('early', 'p1', frame=9)
+        slap = attack('slap', 'p1', code='CB03-AT-032', frame=10)
+        waiting = attack('waiting', 'p1', frame=12)
+        listed = attack('listed', 'p1', frame=new_card_frame)
+        spare = attack('spare', 'p1', frame=11)
+        foe = attack('foe', 'p2', frame=12)
+        passive = {**attack('jam-day', 'p1', code='DFR-PS-001'), 'type': '패시브'}
+        cards = [host, early, slap, waiting, listed, spare]
+        for position, card in enumerate(cards):
+            # 데미지 보정(콤보마다 -100)으로 0이 되면 이을 수 없으므로 넉넉히 준다.
+            card.update({'character_key': 'cmyk', 'damage': 700})
+            if card in (early, slap, waiting):
+                card.update({
+                    'attached_to': 'host', 'attachment_expires': 'battle', 'set_order': position,
+                    'return_to_hand_on_attachment_expiry': True, 'face_up': True,
+                })
+        host['face_up'] = foe['face_up'] = True
+        rules = ruleset(*cards, foe, passive)
+        for card in cards:
+            rules['cards'][card['code']]['character_key'] = 'cmyk'
+        rules['cards']['DFR-PS-001']['effect_definition'] = build_effect_draft(
+            'DFR-PS-001', MutualHitOpponentHitTests.JAM_DAY_TEXT, qna_ids=[696, 697],
+        )
+        rules['cards']['CB03-AT-032']['effect_definition'] = build_effect_draft(
+            'CB03-AT-032', SlapAndCrashJamDaySetHostTests.TEXT,
+        )
+        if climax:
+            rules['cards'][code]['effect_definition'] = build_effect_draft(code, ClimaxComboBonusExpiryTests.TEXT)
+        state = base_state([spare], [])
+        state['phase'] = 'ready'
+        state['players']['p1']['hp'] = 2000
+        state['players']['p1']['zones'].update({
+            'battle': [host, early, slap, waiting], 'list': [listed], 'passive': [passive],
+        })
+        state['players']['p2']['zones']['battle'] = [foe]
+        engine = AutomaticGameEngine(state, rules, seed='set-combo')
+        engine.engine_state['ready_cards'] = {'p1': 'host', 'p2': 'foe'}
+        engine._advance_phase('battle')
+        engine._continue()
+        picks = {'세트 대상': host_pick, '세트할 패': 'listed'}
+        remaining = list(order)
+        offered = set()
+        for _ in range(60):
+            decision = engine.engine_state.get('pending_decision')
+            if decision:
+                options = [str(option['id']) for option in decision['options']]
+                chosen = next((
+                    card_id for text, card_id in picks.items() if decision['prompt'].startswith(text)
+                ), 'accept' if 'accept' in options else options[0])
+                engine._submit_decision(decision['owner'], decision['id'], [chosen])
+                engine._continue()
+                continue
+            legal = {
+                action['payload'].get('card_instance_id'): action for action in engine.legal_actions('p1')
+                if action['type'] in {'select_combo_first', 'select_combo_followup', 'play_combo_card'}
+            }
+            offered.update(legal)
+            if not remaining or remaining[0] not in legal:
+                break
+            engine.submit_action('p1', legal[remaining.pop(0)]['action_id'])
+        return [
+            event['payload']['card_instance_id'] for event in engine.events if event['type'] == 'combo_card_used'
+        ], offered
+
+    def test_set_card_continues_the_combo_on_any_host(self):
+        order = ['early', 'slap', 'listed', 'waiting']
+        for host_pick in ('host', 'slap', 'waiting'):
+            with self.subTest(host=host_pick):
+                used, offered = self.play(host_pick=host_pick, order=order)
+                self.assertEqual(used, order)
+                self.assertNotIn('spare', offered)  # 패에 있는, 세트되지 않은 카드
+
+    def test_set_card_continues_the_combo_while_ignoring_speed(self):
+        order = ['early', 'slap', 'waiting', 'listed', 'spare']
+        for host_pick in ('host', 'slap', 'waiting'):
+            with self.subTest(host=host_pick):
+                used, _offered = self.play(host_pick=host_pick, order=order, climax=True, new_card_frame=5)
+                self.assertEqual(used, order)
+
+
+class ClimaxCatchBonusTests(SimpleTestCase):
+    """Q-AUTO-040: 클라이막스! ②의 +100은 콤보 판정으로 콤보 타임을 여는 캐치에만 붙는다."""
+
+    def caught_damage(self, catch_hit):
+        helper = ClimaxComboBonusExpiryTests()
+        engine = helper.make_engine(hit='7')
+        for card in (engine._find_card('second'), engine.ruleset['cards']['SECOND']):
+            card['hit'] = catch_hit
+        helper.use_climax(engine, 'slow-0')
+        helper.advance(engine, lambda e: any(a['type'] == 'play_catch_card' for a in e.legal_actions('p1')))
+        self.assertEqual(len(helper.bonuses(engine)), 1)
+        _act(engine, 'p1', 'play_catch_card', 'second')
+        return next(
+            event['payload']['amount'] for event in engine.events
+            if event['type'] == 'damage_dealt' and event['payload'].get('source') == 'catch'
+        )
+
+    def test_bonus_needs_a_combo_judgment(self):
+        self.assertEqual(self.caught_damage('3'), 300)
+        self.assertEqual(self.caught_damage('콤보'), 400)

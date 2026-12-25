@@ -29250,7 +29250,11 @@ class AutomaticEngineTests(SimpleTestCase):
             'controller': 'p1', 'source_card': source,
             'source_card_instance_id': source['instance_id'],
         })
+        # +100은 콤보 타임 중에만 적용된다(Q-AUTO-040).
+        self.assertEqual(engine.card_stat(combo_card, 'damage', 'p1'), 400)
+        engine.engine_state['combo'] = combo
         self.assertEqual(engine.card_stat(combo_card, 'damage', 'p1'), 500)
+        engine.engine_state['combo'] = None
         self.assertEqual(len(engine.engine_state['scheduled']), 1)
         engine._fire('combo_end', {
             'controller': 'p1', 'combo_owner': 'p1',
