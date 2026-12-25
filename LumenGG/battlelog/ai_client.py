@@ -40,8 +40,9 @@ SLOW_MS_PER_BATTLE = 150
 SLOW_ANSWERS = 2
 # 둬 본 배틀이 이보다 적은 답은 준비 시간이 더 커서 빠르기를 재지 않는다.
 MIN_BATTLES = 6
-# 브라우저의 답에서 읽을 선택지 수의 상한.
+# 브라우저의 답에서 읽을 선택지 수와 상대 카드 수의 상한.
 MAX_SELECTED = 8
+MAX_ODDS = 16
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +146,7 @@ def answer(channel, content):
         'action_id': str(decision.get('action_id') or '')[:64],
         'selected': [str(item)[:64] for item in chosen[:MAX_SELECTED]] if isinstance(chosen, list) else [],
         'ms': _count(spent, 99999), 'cols': _count(decision.get('cols'), 20), 'cells': _count(decision.get('cells'), 999),
-        'workers': _count(content.get('workers'), 9), 'thought': clean_thought(decision.get('thought')),
+        'workers': _count(content.get('workers'), 9), 'thought': clean_thought(decision.get('thought')), 'usual': _odds(decision.get('usual')),
     }
     ask.answered.set()
 
@@ -153,6 +154,12 @@ def answer(channel, content):
 def _count(value, most):
     """브라우저가 적어 보낸 수(기록용). 수가 아니면 0."""
     return max(0, min(most, int(value))) if isinstance(value, (int, float)) and value == value else 0
+
+
+def _odds(value):
+    """브라우저가 적어 보낸 카드마다의 확률(상대의 버릇을 셀 때 쓴다). 정해진 크기와 0~1의 수만 남긴다."""
+    items = list(value.items())[:MAX_ODDS] if isinstance(value, dict) else []
+    return {str(code)[:40]: round(float(p), 4) for code, p in items if isinstance(p, (int, float)) and not isinstance(p, bool) and 0 <= p <= 1}
 
 
 def reject(session_id):
@@ -208,6 +215,6 @@ def _ask(session, job, seconds, kind):
             _tell_slow(host.channel)
     return AIDecision(
         action={'action_id': answer['action_id'], 'type': kind}, score=0.0,
-        details={'client_ms': answer['ms'], **{key: answer[key] for key in ('cols', 'cells', 'workers') if answer[key]}},
+        details={'client_ms': answer['ms'], **{key: answer[key] for key in ('cols', 'cells', 'workers', 'usual') if answer[key]}},
         selections={'selected': answer['selected']} if answer['selected'] else {}, thought=answer['thought'],
     )

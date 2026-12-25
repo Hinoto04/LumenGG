@@ -662,6 +662,23 @@ class SimulatorPlayerSettings(models.Model):
         return f'{self.user} 시뮬레이터 설정'
 
 
+class SimulatorRivalHabits(models.Model):
+    """AI가 기억하는 플레이어의 버릇(``ai_habits.py``). 카드와 종류마다 낸 횟수와 예상 횟수를 센 숫자뿐이고, 어떤 판이었는지는 남기지 않는다."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='rival_habits')
+    # {"ST1-001": [[FP 구간마다 낸 횟수], [구간마다 예상 횟수]], "#0": …}
+    habits = models.JSONField(default=dict, blank=True)
+    games = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'AI가 기억하는 버릇'
+        verbose_name_plural = 'AI가 기억하는 버릇'
+
+    def __str__(self):
+        return f'{self.user}의 버릇({self.games}판)'
+
+
 class SimulatorGameRecord(models.Model):
     """자동 판정 대전 한 게임의 전적과 리플레이(``play_records.py``).
 

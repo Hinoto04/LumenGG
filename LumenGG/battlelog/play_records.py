@@ -26,7 +26,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import play_thoughts
+from . import ai_habits, play_thoughts
 
 logger = logging.getLogger(__name__)
 
@@ -187,6 +187,8 @@ def _capture(session):
                 last.save(update_fields=['data'])
         if finished:
             _close(record, SimulatorGameRecord.STATUS_FINISHED, document.get('state'))
+    if finished:
+        ai_habits.learn(session, document.get('state') or {})
 
 
 def _taken_thoughts(session):

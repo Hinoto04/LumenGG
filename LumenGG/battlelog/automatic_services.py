@@ -38,7 +38,7 @@ from .game.deck_rules import (
 from .game.effects import card_matches
 from .game.spec import EFFECT_SCHEMA_VERSION, PHASES, RULEBOOK_SHA256
 from .game.engine import AutomaticGameEngine, EngineError, IllegalAction, StaleState
-from . import play_thoughts, tutorial
+from . import ai_habits, play_thoughts, tutorial
 from .models import (
     AutomaticIssueComment,
     AutomaticIssueReport,
@@ -1192,6 +1192,8 @@ def _ai_decision_job(session, role, weights, profile):
         'seed': f'session:{session.id}:version:{session.version}',
         'engine_eval': True,
         'difficulty': (session.document or {}).get('ai_difficulty'),
+        # 상대의 버릇(ai_habits). 레디를 고를 때만 쓴다.
+        'habits': ai_habits.known(session, role) if _awaiting_ready((session.document or {}).get('state') or {}, role) else None,
     }
 
 
@@ -1406,6 +1408,9 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                     return LumenSimulatorSession.objects.select_related('ai_policy').get(pk=session.pk)
                 continue
             ready_picks.clear()
+            if decision.action.get('type') == 'ready_card':
+                details = getattr(decision, 'details', None) or {}
+                ai_habits.note(session, role, state, details.get('usual') or (details.get('look') or {}).get('usual'))
             # 리플레이에 남길 선택지와 확률(play_thoughts). DB의 문서에는 넣지 않고 장면을 남기는 곳(play_records.capture)에만 건넨다.
             thought = play_thoughts.of_decision(decision, role, state.get('turn'))
             session.ai_thoughts = thoughts = [*thoughts, *([thought] if thought else [])]

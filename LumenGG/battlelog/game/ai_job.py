@@ -41,7 +41,7 @@ def decide_job(job, ruleset):
     return decide_action(
         engine, observation, role, weights=job['weights'], seed=job['seed'], profile=job['profile'],
         difficulty=job.get('difficulty'), ready_mode=mode, engine_cells=engine_cells,
-        value_net=load_get_bonus(value_get), busy=not job['engine_eval'],
+        value_net=load_get_bonus(value_get), busy=not job['engine_eval'], habits=job.get('habits'),
     )
 
 
@@ -118,4 +118,5 @@ def _answer(decision):
         'selections': decision.selections, 'score': float(decision.score),
         **({'cols': look['cols'], 'cells': look.get('cells') or 0} if look.get('cols') else {}),     # 붙여 본 상대 카드 수와 둬 본 배틀 수(기기의 빠르기)
         **({'thought': decision.thought} if decision.thought else {}),       # 리플레이에 남길 선택지와 확률
+        **({'usual': look['usual']} if look.get('usual') else {}),           # 사람들이 흔히 낼 확률(상대의 버릇을 셀 때 쓴다, battlelog.ai_habits)
     }, ensure_ascii=False)

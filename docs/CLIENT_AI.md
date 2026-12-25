@@ -133,6 +133,7 @@ node play\node_modules\vite\bin\vite.js --config play\vite.pyodide.config.ts
 | 파일 | 역할 |
 |---|---|
 | `battlelog/game/ai_job.py` | 국면 → 결정. 서버 작업 프로세스와 브라우저가 함께 쓰는 입구 |
+| `battlelog/ai_habits.py` | 상대의 버릇. 작업의 `habits`로 보내고, 답의 `usual`(사람들이 흔히 낼 확률)로 다음 버릇을 센다 |
 | `battlelog/ai_client.py` | 맡길 대전 정하기, 준비된 브라우저 기억하기, 맡기고 기다리기 |
 | `battlelog/ai_client_files.py` | 브라우저가 받을 파일 묶기 |
 | `battlelog/automatic_services.py` `advance_ai_session` | AI 차례를 진행하며 레디·겟·버리기를 맡긴다. 고른 레디는 한 번만 계산한다 |

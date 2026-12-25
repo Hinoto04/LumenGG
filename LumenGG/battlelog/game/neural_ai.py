@@ -153,6 +153,15 @@ def _with_bonus(base):
         def look_pull(self, value):
             pass
 
+        @property
+        def look_known(self):
+            """이번 상대의 버릇(``battlelog.ai_habits``). 대전마다 달라서 판단마다 받는다."""
+            return getattr(self.local, 'habits', None)
+
+        @look_known.setter
+        def look_known(self, value):
+            pass
+
     return BonusAgent
 
 
@@ -241,12 +250,13 @@ def _thought(agent, trace, observation, legal, decision):
     )
 
 
-def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None, weights=None, busy=False):
+def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None, weights=None, busy=False, habits=None):
     """``ai.AIDecision``을 돌려준다. 고르지 못하면 ``None``(부르는 쪽이 TOML AI로 고른다).
 
     겟 페이즈에는 규칙 AI와 같은 안전 거름(``ai.close_holes``)을 먼저 거친다: 상대가 다음 레디에 반드시
     이기는 카드가 남는 겟은 후보에서 빼고 신경망이 나머지 중에서 고른다. 패 한도 버리기도 신경망이 고른
     카드가 구멍을 열면 규칙 AI의 버리기로 바꾼다. ``busy``면 수읽기(``neural['look']``)를 건너뛴다. ``bonus``(행동 → 가산)는 정책 점수에 더한다. ``profile``의 ``safety.close_holes``로 끌 수 있다.
+    ``habits``는 상대의 버릇(``rival_mind.remember``)이다. 심리를 읽는 구성(``neural['mind']``)만 쓴다.
     """
     from .ai import AIDecision, close_holes
 
@@ -260,7 +270,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         observation = {**observation, 'legal_actions': safe}
     local = getattr(agent, 'local', None)
     if local is not None:
-        local.bonus, local.weights, local.spread, local.mind = bonus, weights, neural.get('spread'), neural.get('mind')
+        local.bonus, local.weights, local.spread, local.mind, local.habits = bonus, weights, neural.get('spread'), neural.get('mind'), habits
         local.look_seconds = 0.0 if busy else LOOK_SECONDS
         # 정책으로 고르는 구성만 남긴다. 탐색(search)은 점수를 다른 곳에서 정한다.
         local.trace = None if neural.get('search', True) else {}
@@ -274,7 +284,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         return None
     finally:
         if local is not None:
-            local.bonus = local.spread = local.mind = local.trace = None
+            local.bonus = local.spread = local.mind = local.habits = local.trace = None
     if decision is None:
         return None
     legal_ids = {a.get('action_id') for a in observation.get('legal_actions') or []}

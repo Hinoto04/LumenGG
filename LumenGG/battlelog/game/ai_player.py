@@ -40,9 +40,10 @@ def without_worn_readies(engine, observation, role):
 def decide_action(
     engine, observation, role, *, weights, seed, profile=None, difficulty=None,
     ready_mode='table', engine_cells=False, ready_value_net=None, value_net=None,
-    busy=False,
+    busy=False, habits=None,
 ):
-    """``busy``(서버 대기열이 길다)면 엔진을 많이 쓰는 계산을 줄인다: 콤보 계획 시간을 짧게, 콤보 기대 데미지는 생략."""
+    """``busy``(서버 대기열이 길다)면 엔진을 많이 쓰는 계산을 줄인다: 콤보 계획 시간을 짧게, 콤보 기대 데미지는 생략.
+    ``habits``는 상대의 버릇이다(``battlelog.ai_habits``)."""
     from .ai import choose_action
     from .ai_combo import choose_combo_action
     from .ai_combo_estimate import policy_bonus
@@ -58,7 +59,7 @@ def decide_action(
         neural = neural_choice(power, profile)
         if neural:
             decision = choose_neural_action(engine, observation, role, neural, seed=seed, profile=profile,
-                                            bonus=policy_bonus(engine, role, power['neural_combo']), weights=weights, busy=busy)
+                                            bonus=policy_bonus(engine, role, power['neural_combo']), weights=weights, busy=busy, habits=habits)
             if decision is not None:
                 return decision
         evaluator = build_ready_evaluator(
