@@ -6660,3 +6660,88 @@ class ContinuousJudgmentLogTests(SimpleTestCase):
             self.assertEqual(entry['card']['hit'], '+2' if active else '3')
             logged.append(len(self.changes(engine)))
         self.assertEqual(logged, [2, 2, 2, 2, 4, 4])
+
+
+class ClimaxComboBonusExpiryTests(SimpleTestCase):
+    """클라이막스! ②의 "이번 턴 콤보 타임 중" 데미지+100은 콤보 타임이 없었어도 그 배틀과 함께 끝난다."""
+
+    TEXT = (
+        '이 기술은 자신의 체력이 2500 이하일 경우에만 사용할 수 있다.\n'
+        '상대는 이 기술을 회피할 수 없다.\n'
+        '①히트 및 카운터 시, 패에서 <[[character:cmyk]]> 기술 1장을 이 기술에 세트할 수 있다.\n'
+        '그 경우, 이번 턴 콤보 타임 중 속도를 무시하고 기술을 사용할 수 있다.\n'
+        '②사용 후, 이번 턴 콤보 타임 중 사용하는 <[[character:cmyk]]> 기술 데미지+100 '
+        '그 후, 콤보 타임 종료 시 이 기술을 브레이크한다.'
+    )
+
+    def make_engine(self, *, hit):
+        from .game.drafts import build_effect_draft
+
+        climax = attack('climax', 'p1', code='DFR-AT-001', frame=5, damage=500, hit=hit, counter=hit)
+        cards = [climax] + [attack(name, 'p1', frame=frame, damage=300) for name, frame in (('second', 6), ('third', 7))]
+        for card in cards:
+            card['character_key'] = 'cmyk'
+        foes = [attack(f'slow-{number}', 'p2', frame=11) for number in range(3)]
+        rules = ruleset(*cards, *foes)
+        for card in cards:
+            rules['cards'][card['code']]['character_key'] = 'cmyk'
+        rules['cards']['DFR-AT-001']['effect_definition'] = build_effect_draft('DFR-AT-001', self.TEXT)
+        state = base_state(cards, foes)
+        state['players']['p1']['hp'] = 2000
+        return AutomaticGameEngine.initialize(state, rules, seed='climax-bonus', run_startup=False)
+
+    def advance(self, engine, stop, *, prefer=()):
+        """``stop``이 참이 될 때까지 고를 것은 거절하고 넘긴다. ``prefer``의 행동은 있으면 먼저 한다."""
+        for _ in range(60):
+            if stop(engine):
+                return
+            decision = engine.engine_state.get('pending_decision')
+            if decision:
+                options = [option['id'] for option in decision.get('options') or []]
+                picked = ['decline'] if 'decline' in options else options[:decision.get('min', 0) or 0]
+                engine._submit_decision(decision['owner'], decision['id'], picked)
+                engine._continue()
+                continue
+            for role, kinds in [(role, kinds) for kinds in (prefer, (
+                'end_combo', 'decline_catch', 'pass_phase', 'skip_get', 'select_get_card',
+            )) for role in ('p1', 'p2')]:
+                action = next((a for a in engine.legal_actions(role) if a['type'] in kinds), None)
+                if action:
+                    engine.submit_action(role, action['action_id'])
+                    break
+            else:
+                self.fail((engine.state['phase'], [a['type'] for r in ('p1', 'p2') for a in engine.legal_actions(r)]))
+        self.fail('끝나지 않았습니다.')
+
+    def bonuses(self, engine):
+        return [item for item in engine.engine_state['modifiers'] if item.get('source_code') == 'DFR-AT-001'
+                and item.get('stat') == 'damage']
+
+    def use_climax(self, engine, foe):
+        self.advance(engine, lambda e: e.state['phase'] == 'ready')
+        _act(engine, 'p1', 'ready_card', 'climax')
+        _act(engine, 'p2', 'ready_card', foe)
+
+    def test_bonus_without_combo_time_does_not_reach_the_next_turn(self):
+        engine = self.make_engine(hit='5')
+        for number in range(3):
+            self.use_climax(engine, f'slow-{number}')
+            self.advance(engine, lambda e: e.state['phase'] not in {'ready', 'battle'})
+            self.assertEqual(self.bonuses(engine), [])
+
+        self.assertEqual([
+            event['payload']['amount'] for event in engine.events
+            if event['type'] == 'damage_dealt' and event['payload'].get('source') == 'battle'
+        ], [500, 500, 500])
+
+    def test_bonus_still_applies_during_combo_time(self):
+        engine = self.make_engine(hit='콤보')
+        self.use_climax(engine, 'slow-0')
+        self.advance(engine, lambda e: any(a['type'] == 'select_combo_first' for a in e.legal_actions('p1')))
+
+        self.assertEqual(len(self.bonuses(engine)), 1)
+        self.assertEqual(engine.card_stat(engine._find_card('second'), 'damage', 'p1'), 400)
+        self.advance(engine, lambda e: e.state['phase'] not in {'ready', 'battle'}, prefer=(
+            'select_combo_first', 'select_combo_followup',
+        ))
+        self.assertEqual(self.bonuses(engine), [])

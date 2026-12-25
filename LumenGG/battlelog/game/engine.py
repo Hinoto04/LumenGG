@@ -7611,6 +7611,9 @@ class AutomaticGameEngine:
                             card.pop('set_order', None)
                         if card.get('move_to_hand_blocked_until') == 'battle':
                             card.pop('move_to_hand_blocked_until', None)
+            # 콤보 타임이 열리지 않은 배틀에서는 콤보 종료 정리가 없다. "콤보 타임 중" 효과(클라이막스! ②)가
+            # 다음 턴까지 남아 쌓이지 않게 여기서도 끝낸다.
+            self._expire_modifiers('combo')
             self._expire_modifiers('battle')
             self.engine_state['ready_cards'] = {}
             self.engine_state['granted_catches'] = []
