@@ -14,6 +14,9 @@
 게임 바깥(``practice.outside``): 그 캐릭터가 덱에 넣을 수 있는 카드(규칙 릴리스에 있는 기술·얼티밋)를
 같은 이름 제한 장수만큼 미리 만들어 둔 영역이다. 배치 중에 ``take_outside_card``로 꺼내 원하는 영역에
 놓고, ``put_back_outside_card``로 되돌린다. 엔진의 영역이 아니라 훈련장 문서에 두므로 판정에는 끼지 않는다.
+
+세트(``set_practice_card``): 판정은 배틀 페이즈부터 시작하므로 잼 데이의 배치(루멘 페이즈)·세트(레디)를 거치지
+않는다. CMYK 기술을 배치에서 미리 세트해 두면 레디까지 마친 상태와 같게 판정을 시작한다.
 """
 
 import copy
@@ -34,6 +37,12 @@ SEAT_ONLY_ACTIONS = frozenset({
 })
 # 게임 바깥에서 꺼낸 카드를 놓을 수 있는 영역(캐릭터·패시브 존 제외)
 OUTSIDE_TAKE_ZONES = ('hand', 'battle', 'side', 'list', 'lumen', 'break', 'ultimate')
+
+# 잼 데이: 레디한 기술에 CMYK 기술을 3장까지 세트한다.
+SET_LIMIT = 3
+SET_FIELDS = ('attached_to', 'attachment_expires', 'return_to_hand_on_attachment_expiry', 'set_order')
+# 배틀 존에 세트할 기술이 아직 없을 때의 attached_to. 판정을 시작할 때 그 자리의 기술로 바꾼다.
+PENDING_HOST = 'practice-set'
 
 
 def practice_enabled(document):
@@ -239,13 +248,116 @@ def put_back_outside_card(session, seat, token, *, card_instance_id):
                 if index is None:
                     continue
                 card = cards.pop(index)
-                for key in ('attached_to', 'attachments'):
+                for key in (*SET_FIELDS, 'attachments'):
                     card.pop(key, None)
                 card['face_up'] = True
                 owner = card.get('owner') if card.get('owner') in PRACTICE_SIDES else side
                 outside.setdefault(owner, []).append(card)
                 return _save_arrangement(locked, document)
         raise ValueError('되돌릴 카드를 찾을 수 없습니다.')
+
+
+# ---------------------------------------------------------------------------
+# 세트(CMYK 잼 데이)
+
+
+def can_set_card(state, side, card):
+    """그 자리가 배치에서 세트할 수 있는 카드인가(CMYK가 가진 CMYK 기술)."""
+    from .simulator_services import _card_character_id, _is_technique_card
+
+    character = (((state or {}).get('players') or {}).get(side) or {}).get('character') or {}
+    return (
+        str(character.get('name') or '').casefold() == 'cmyk'
+        and bool(character.get('id'))
+        and card.get('kind') != 'character'
+        and not card.get('ultimate')
+        and _is_technique_card(card)
+        and _card_character_id(card) == character['id']
+    )
+
+
+def _set_cards(state, side):
+    """배틀 존의 세트 카드. 세트한 순서대로."""
+    zones = (((state or {}).get('players') or {}).get(side) or {}).get('zones') or {}
+    return sorted(
+        (card for card in zones.get('battle') or [] if card.get('attached_to')),
+        key=lambda card: int(card.get('set_order') or 0),
+    )
+
+
+def _attach_for_battle(card, host_id, order):
+    # 레디 때 잼 데이가 붙이는 값과 같다(engine.attach_card). 배틀이 끝나면 패로 돌아간다.
+    card.update(
+        attached_to=host_id, attachment_expires='battle',
+        return_to_hand_on_attachment_expiry=True, set_order=order, face_up=False,
+    )
+
+
+def _host_set_cards(state):
+    """세트 카드를 지금 배틀 존에 있는 기술에 붙인다.
+
+    세트한 뒤에 기술을 바꿨거나 기술보다 세트를 먼저 했어도 판정에서는 그 기술에 세트된다. 배틀 도중에
+    배치로 돌아오면서 리스트 등에 남은 지난 배틀의 세트는 지운다.
+    """
+    for side in PRACTICE_SIDES:
+        if str((state['players'][side].get('character') or {}).get('name') or '').casefold() != 'cmyk':
+            continue
+        for zone, cards in state['players'][side]['zones'].items():
+            for card in cards:
+                if zone != 'battle' and card.get('attachment_expires') == 'battle':
+                    for key in SET_FIELDS:
+                        card.pop(key, None)
+        host = battle_candidates(state, side)[0]
+        for order, card in enumerate(_set_cards(state, side), start=1):
+            _attach_for_battle(card, host['instance_id'], order)
+
+
+def set_practice_card(session, seat, token, *, card_instance_id, attached=True):
+    """카드를 그 주인의 배틀 존 기술에 세트하거나(``attached``), 세트를 풀어 배틀 존에 그대로 둔다.
+
+    어느 영역에 있든(게임 바깥 포함) 배틀 존으로 옮기면서 세트한다.
+    """
+    with transaction.atomic():
+        locked, document, outside = _locked_arrangement(session, seat, token)
+        state = document['state']
+        for side in PRACTICE_SIDES:
+            zones = state['players'][side]['zones']
+            sources = [zones.get(zone) or [] for zone in OUTSIDE_TAKE_ZONES] + [outside.get(side) or []]
+            for cards in sources:
+                card = next((item for item in cards if item.get('instance_id') == card_instance_id), None)
+                if card is None:
+                    continue
+                if not attached:
+                    for key in SET_FIELDS:
+                        card.pop(key, None)
+                    return _save_arrangement(locked, document)
+                if not can_set_card(state, side, card) or card.get('owner', side) != side:
+                    raise ValueError('CMYK의 기술만 세트할 수 있습니다.')
+                already = [item for item in _set_cards(state, side) if item is not card]
+                if len(already) >= SET_LIMIT:
+                    raise ValueError(f'기술은 {SET_LIMIT}장까지만 세트할 수 있습니다.')
+                cards.remove(card)
+                hosts = battle_candidates(state, side)
+                order = max([int(item.get('set_order') or 0) for item in already] or [0]) + 1
+                _attach_for_battle(card, hosts[0]['instance_id'] if hosts else PENDING_HOST, order)
+                card['hidden'] = False
+                zones.setdefault('battle', []).append(card)
+                return _save_arrangement(locked, document)
+        raise ValueError('세트할 카드를 찾을 수 없습니다.')
+
+
+def _settable_ids(state, outside):
+    """화면이 "세트"를 보여 줄 카드(게임 바깥은 묶음마다 다음에 꺼낼 카드)."""
+    return [
+        card['instance_id']
+        for side in PRACTICE_SIDES
+        for cards in [
+            *(state['players'][side]['zones'].get(zone) or [] for zone in OUTSIDE_TAKE_ZONES),
+            outside_groups(outside.get(side)),
+        ]
+        for card in cards
+        if card.get('instance_id') and card.get('owner', side) == side and can_set_card(state, side, card)
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -291,6 +403,11 @@ def practice_view(session, document, role):
         'outside': (
             {side: outside_groups(cards) for side, cards in practice['outside'].items()}
             if isinstance(practice.get('outside'), dict) else None
+        ),
+        # 배치에서 세트할 수 있는 카드의 instance_id(CMYK 기술).
+        'settable': (
+            _settable_ids(document['state'], practice['outside'])
+            if stage == STAGE_ARRANGE and isinstance(practice.get('outside'), dict) else []
         ),
     }
 
@@ -380,6 +497,7 @@ def start_practice_battle(session, seat, token, *, priority_player='p1'):
         if issues:
             raise ValueError(' '.join(issues))
         arrangement = _manual_state(state)
+        _host_set_cards(state)
         initialized = initialize_automatic_scenario_document(
             state, locked.ruleset_release,
             seed=f'practice:{locked.view_token}:{locked.version}',

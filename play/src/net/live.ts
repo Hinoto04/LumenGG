@@ -120,7 +120,8 @@ export function sendPractice(
     | { type: "practice_start"; priority_player: Side }
     | { type: "practice_arrange"; restore: boolean }
     | { type: "practice_take"; card_instance_id: string; to_zone: ZoneName }
-    | { type: "practice_put_back"; card_instance_id: string },
+    | { type: "practice_put_back"; card_instance_id: string }
+    | { type: "practice_set"; card_instance_id: string; attached: boolean },
 ): void {
   current?.practice(message);
 }
@@ -294,6 +295,7 @@ export function connectLive(target: LiveTarget): () => void {
       case "practice_arrange_ack":
       case "practice_take_ack":
       case "practice_put_back_ack":
+      case "practice_set_ack":
         // 새 상태는 곧 state_dirty로 온다.
         return;
       case "error": {
@@ -398,6 +400,8 @@ export function connectLive(target: LiveTarget): () => void {
         send({ type: "practice_take", request_id: uid(), payload: { card_instance_id: message.card_instance_id, to_zone: message.to_zone } });
       } else if (message.type === "practice_put_back") {
         send({ type: "practice_put_back", request_id: uid(), payload: { card_instance_id: message.card_instance_id } });
+      } else if (message.type === "practice_set") {
+        send({ type: "practice_set", request_id: uid(), payload: { card_instance_id: message.card_instance_id, attached: message.attached } });
       } else {
         send({ type: "practice_arrange", request_id: uid(), payload: { restore: message.restore } });
       }

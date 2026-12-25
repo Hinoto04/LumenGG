@@ -335,7 +335,9 @@ class LumenSimulatorConsumer(FinishHandlerMixin, ThreadPoolDispatchMixin, Reques
             ai_client.answer(self.channel_name, content)
             return
 
-        if message_type in {'practice_start', 'practice_arrange', 'practice_take', 'practice_put_back'}:
+        if message_type in {
+            'practice_start', 'practice_arrange', 'practice_take', 'practice_put_back', 'practice_set',
+        }:
             self.handle_practice(message_type, content, request_id)
             return
 
@@ -406,9 +408,9 @@ class LumenSimulatorConsumer(FinishHandlerMixin, ThreadPoolDispatchMixin, Reques
 
     def handle_practice(self, message_type, content, request_id):
         """훈련장: 배치에서 자동 판정 시작(practice_start), 판정에서 배치로 돌아가기(practice_arrange),
-        게임 바깥에서 카드 꺼내기(practice_take)·되돌리기(practice_put_back)."""
+        게임 바깥에서 카드 꺼내기(practice_take)·되돌리기(practice_put_back), 세트하기·풀기(practice_set)."""
         from .play_practice import (
-            put_back_outside_card, return_to_arrangement, start_practice_battle, take_outside_card,
+            put_back_outside_card, return_to_arrangement, set_practice_card, start_practice_battle, take_outside_card,
         )
 
         body = dict(content.get('payload') or {})
@@ -429,6 +431,12 @@ class LumenSimulatorConsumer(FinishHandlerMixin, ThreadPoolDispatchMixin, Reques
                 session = put_back_outside_card(
                     session, self.seat, self.seat_token,
                     card_instance_id=str(body.get('card_instance_id') or ''),
+                )
+            elif message_type == 'practice_set':
+                session = set_practice_card(
+                    session, self.seat, self.seat_token,
+                    card_instance_id=str(body.get('card_instance_id') or ''),
+                    attached=bool(body.get('attached', True)),
                 )
             else:
                 session = return_to_arrangement(

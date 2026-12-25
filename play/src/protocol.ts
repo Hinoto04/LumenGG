@@ -572,6 +572,8 @@ export interface PracticeView {
   has_arrangement: boolean;
   /** 게임 바깥: 그 캐릭터가 쓸 수 있는 카드를 같은 카드끼리 묶은 목록(count장 남음). 예전 훈련장은 null */
   outside?: Record<Side, OutsideCard[]> | null;
+  /** 배치에서 배틀 존의 기술에 세트할 수 있는 카드의 instance_id(CMYK 기술) */
+  settable?: string[];
 }
 
 /** 게임 바깥의 카드 묶음. instance_id는 다음에 꺼낼 카드 */
@@ -659,7 +661,9 @@ export type ClientMessage =
   /** 훈련장 배치: 게임 바깥의 카드를 영역에 꺼낸다 */
   | { type: "practice_take"; request_id?: string; payload: { card_instance_id: string; to_zone: ZoneName } }
   /** 훈련장 배치: 영역의 카드를 게임 바깥으로 되돌린다 */
-  | { type: "practice_put_back"; request_id?: string; payload: { card_instance_id: string } };
+  | { type: "practice_put_back"; request_id?: string; payload: { card_instance_id: string } }
+  /** 훈련장 배치: 카드를 배틀 존의 기술에 세트한다(attached: false면 세트를 푼다) */
+  | { type: "practice_set"; request_id?: string; payload: { card_instance_id: string; attached: boolean } };
 
 export type ErrorCode = "stale_state" | "illegal_action" | "automatic_fallback";
 
@@ -676,7 +680,7 @@ export type ServerMessage =
   | { type: "log_events"; events: GameEvent[]; event_count: number; reset?: boolean; [extra: string]: unknown }
   | { type: "command_ack"; request_id?: string; ok: true }
   | { type: "action_ack"; request_id?: string; ok: true }
-  | { type: "practice_start_ack" | "practice_arrange_ack" | "practice_take_ack" | "practice_put_back_ack"; request_id?: string; ok: true }
+  | { type: "practice_start_ack" | "practice_arrange_ack" | "practice_take_ack" | "practice_put_back_ack" | "practice_set_ack"; request_id?: string; ok: true }
   | {
       type: "error";
       request_id?: string | null;

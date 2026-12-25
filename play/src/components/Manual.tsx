@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { PHASE_LABELS, PHASE_ORDER, ZONE_LABELS } from "../labels";
-import { currentTarget, sendManual } from "../net/live";
+import { currentTarget, sendManual, sendPractice } from "../net/live";
 import type { BoardCard, PlayEnvelope, PlayerState, Side, VisibleCard, ZoneName } from "../protocol";
 import { useCardView } from "../catalog";
 import { perspective, usePlay } from "../store";
@@ -112,12 +112,15 @@ function SpecialCardActions({
   const blackout = card.face_up && /블랙아웃|blackout|ブラックアウト/i.test(name);
   const isCmyk = String(envelope.state.players[me].character?.name ?? "") === "CMYK";
   const hosts =
-    isCmyk && envelope.state.phase === "ready" && zone === "battle" && !card.attached_to
+    isCmyk && !envelope.practice?.enabled && envelope.state.phase === "ready" && zone === "battle" && !card.attached_to
       ? (envelope.state.players[me].zones.battle.filter(
           (other) => !other.hidden && other.instance_id !== card.instance_id && !other.attached_to,
         ) as VisibleCard[])
       : [];
-  if (!blackout && !hosts.length) return null;
+  // 훈련장 배치: 어느 쪽 카드든 어느 영역에서든 배틀 존의 기술에 세트하거나 푼다.
+  const settable = !!envelope.practice?.settable?.includes(String(card.instance_id));
+  const isSet = zone === "battle" && !!card.attached_to;
+  if (!blackout && !hosts.length && !settable) return null;
   return (
     <div className="menu-buttons">
       {blackout && (
@@ -130,6 +133,18 @@ function SpecialCardActions({
           }}
         >
           {t("암전 · 상대 리스트 무작위 1장")}
+        </button>
+      )}
+      {settable && (
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            sendPractice({ type: "practice_set", card_instance_id: String(card.instance_id), attached: !isSet });
+            onDone();
+          }}
+        >
+          {isSet ? t("세트 풀기") : t("배틀 존의 기술에 세트")}
         </button>
       )}
       {hosts.map((host) => (

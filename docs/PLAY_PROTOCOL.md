@@ -684,6 +684,11 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
   `{type: "practice_put_back", payload: {card_instance_id}}`로 영역의 카드(덱에 있던 카드 포함)를 게임 바깥에 되돌린다(`*_ack`).
   수동 모드 상태는 `initial_state`에 이벤트를 다시 적용한 결과이므로, 이때 지금 상태를 새 기준점으로 삼는다(그 전 수동 행동은 되돌릴 수 없다).
   판정 직전 배치로 돌아가면 게임 바깥도 그때(`practice.arrangement_outside`)로 돌아간다.
+- 세트(CMYK): 판정은 배틀 페이즈부터라 잼 데이의 배치·세트를 거치지 않으므로 배치에서 미리 세트한다. 배치 중에
+  `{type: "practice_set", payload: {card_instance_id, attached}}` → `practice_set_ack`. `attached: true`는 카드를(어느 영역이든, 게임 바깥
+  포함) 그 주인의 배틀 존으로 옮겨 세트하고, `false`는 세트만 풀어 배틀 존에 둔다. 한쪽에 3장까지이고 CMYK가 가진 CMYK 기술만 된다.
+  envelope `practice.settable`이 세트할 수 있는 카드의 `instance_id` 목록이다. 기술보다 먼저 세트하거나 세트한 뒤 기술을 바꿔도 되고,
+  판정을 시작할 때 배틀 존의 기술에 붙인다. 이후는 레디에서 세트한 것과 같다(배틀이 끝나면 패로 돌아온다).
 
 ## 픽스처
 

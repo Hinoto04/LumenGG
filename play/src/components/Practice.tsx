@@ -20,6 +20,8 @@ import { ComboResearchSheet } from "./ComboResearch";
 const ARRANGE_ZONES: ZoneName[] = ["hand", "battle", "side", "list", "lumen", "break", "ultimate"];
 /** 영역 선택 상자에서 게임 바깥을 뜻하는 값 */
 const OUTSIDE = "outside";
+/** 영역 선택 상자에서 배틀 존의 기술에 세트하는 값(CMYK, 서버 practice.settable) */
+const SET = "set";
 
 function sideName(envelope: PlayEnvelope, side: Side): string {
   const { me } = perspective(envelope);
@@ -129,6 +131,9 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
             {envelope.practice?.outside && (
               <p className="muted">{t("게임 바깥에는 그 캐릭터가 쓸 수 있는 카드가 넣을 수 있는 장수만큼 있습니다. 게임 바깥을 눌러 펼치고 찾은 카드의 영역을 고르면 한 장을 꺼냅니다.")}</p>
             )}
+            {!!envelope.practice?.settable?.length && (
+              <p className="muted">{t("CMYK의 기술은 배틀 존의 기술에 3장까지 세트해 둘 수 있습니다. 레디까지 마친 상태로 판정을 시작합니다.")}</p>
+            )}
             <div className="practice-columns">
               {[me, opp].map((side) => (
                 <section key={side} className="practice-side" aria-label={sideName(envelope, side)}>
@@ -147,12 +152,15 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
                             side={side}
                             zone={zone}
                             outside={!!envelope.practice?.outside}
+                            settable={!card.hidden && !!envelope.practice?.settable?.includes(String(card.instance_id))}
                           />
                         ))}
                       </div>
                     );
                   })}
-                  {envelope.practice?.outside && <OutsideZone cards={envelope.practice.outside[side] ?? []} side={side} />}
+                  {envelope.practice?.outside && (
+                    <OutsideZone cards={envelope.practice.outside[side] ?? []} side={side} settable={envelope.practice.settable ?? []} />
+                  )}
                 </section>
               ))}
             </div>
@@ -182,7 +190,7 @@ function sortOutside(cards: OutsideCard[], names: (card: OutsideCard) => string)
  * 게임 바깥: 같은 카드끼리 묶어 남은 장수를 보이고, 영역을 고르면 한 장을 꺼낸다.
  * 제목을 누르면 펼쳐지고, 입력란으로 카드명·종류·카드 번호를 찾는다.
  */
-function OutsideZone({ cards, side }: { cards: OutsideCard[]; side: Side }) {
+function OutsideZone({ cards, side, settable }: { cards: OutsideCard[]; side: Side; settable: string[] }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const catalog = useCatalog((state) => state.cards);
@@ -215,7 +223,7 @@ function OutsideZone({ cards, side }: { cards: OutsideCard[]; side: Side }) {
             onChange={(event) => setQuery(event.target.value)}
           />
           {shown.map((card) => (
-            <OutsideRow key={String(card.card_id ?? card.instance_id)} card={card} side={side} />
+            <OutsideRow key={String(card.card_id ?? card.instance_id)} card={card} side={side} settable={settable.includes(String(card.instance_id))} />
           ))}
           {shown.length === 0 && <p className="muted">{t("찾는 카드가 없습니다.")}</p>}
         </>
@@ -224,7 +232,7 @@ function OutsideZone({ cards, side }: { cards: OutsideCard[]; side: Side }) {
   );
 }
 
-function OutsideRow({ card, side }: { card: OutsideCard; side: Side }) {
+function OutsideRow({ card, side, settable }: { card: OutsideCard; side: Side; settable: boolean }) {
   const view = useCardView(card);
   const name = String(view?.name ?? card.name ?? card.instance_id);
   const type = view?.type ? String(view.type) : "";
@@ -244,12 +252,15 @@ function OutsideRow({ card, side }: { card: OutsideCard; side: Side }) {
         aria-label={t("{card} 꺼내기", { card: name })}
         value={OUTSIDE}
         onChange={(event) =>
-          sendPractice({ type: "practice_take", card_instance_id: String(card.instance_id), to_zone: event.target.value as ZoneName })
+          event.target.value === SET
+            ? sendPractice({ type: "practice_set", card_instance_id: String(card.instance_id), attached: true })
+            : sendPractice({ type: "practice_take", card_instance_id: String(card.instance_id), to_zone: event.target.value as ZoneName })
         }
       >
         <option value={OUTSIDE} disabled>
           {t("꺼낼 영역")}
         </option>
+        {settable && <option value={SET}>{t("세트")}</option>}
         {ARRANGE_ZONES.map((target) => (
           <option key={target} value={target}>
             {ZONE_LABELS[target]}
@@ -260,12 +271,33 @@ function OutsideRow({ card, side }: { card: OutsideCard; side: Side }) {
   );
 }
 
-function ArrangeRow({ card, side, zone, outside }: { card: BoardCard; side: Side; zone: ZoneName; outside: boolean }) {
+function ArrangeRow({
+  card,
+  side,
+  zone,
+  outside,
+  settable,
+}: {
+  card: BoardCard;
+  side: Side;
+  zone: ZoneName;
+  outside: boolean;
+  settable: boolean;
+}) {
   const view = useCardView(card);
   if (card.hidden) return null;
   const visible = card as VisibleCard;
   const name = String(view?.name ?? visible.name ?? visible.instance_id);
   const type = view?.type ? String(view.type) : "";
+  const isSet = settable && zone === "battle" && !!visible.attached_to;
+  const place = (value: string) => {
+    const id = String(visible.instance_id);
+    if (value === OUTSIDE) sendPractice({ type: "practice_put_back", card_instance_id: id });
+    else if (value === SET) sendPractice({ type: "practice_set", card_instance_id: id, attached: true });
+    // 세트를 풀어도 카드는 배틀 존에 그대로 있다.
+    else if (value === "battle" && isSet) sendPractice({ type: "practice_set", card_instance_id: id, attached: false });
+    else sendManual("move_card", { card_instance_id: id, to_zone: value, to_player: side });
+  };
   return (
     <div className="practice-row">
       <button
@@ -279,18 +311,15 @@ function ArrangeRow({ card, side, zone, outside }: { card: BoardCard; side: Side
       </button>
       <select
         aria-label={t("{card} 영역", { card: name })}
-        value={zone}
-        onChange={(event) =>
-          event.target.value === OUTSIDE
-            ? sendPractice({ type: "practice_put_back", card_instance_id: String(visible.instance_id) })
-            : sendManual("move_card", { card_instance_id: visible.instance_id, to_zone: event.target.value, to_player: side })
-        }
+        value={isSet ? SET : zone}
+        onChange={(event) => place(event.target.value)}
       >
         {ARRANGE_ZONES.map((target) => (
           <option key={target} value={target}>
             {ZONE_LABELS[target]}
           </option>
         ))}
+        {settable && <option value={SET}>{t("세트")}</option>}
         {outside && <option value={OUTSIDE}>{t("게임 바깥")}</option>}
       </select>
     </div>

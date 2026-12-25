@@ -11,6 +11,7 @@ from .game.catalog import _json_hash
 from .automatic_services import _cached_ruleset, perform_automatic_command
 from .models import LumenSimulatorSession, RulesetRelease
 from .play_practice import (
+    PENDING_HOST, set_practice_card,
     put_back_outside_card, return_to_arrangement, start_practice_battle, take_outside_card,
 )
 from .play_protocol import validate_play_envelope
@@ -345,3 +346,112 @@ class PracticeTests(TestCase):
         self.assertEqual(session.document['state']['players']['p1']['hp'], hp_before - 200 - 210)
         self.assertIn('practice-optional-damage', json.dumps(session.document['events'], ensure_ascii=False))
         self.assertEqual(session.document['command_log'][-1]['actor'], 'p2')
+
+    def create_cmyk(self):
+        """캐릭터 이름을 CMYK로 바꾸고, AIH-001은 사용 시 (세트된 기술 수 × 100)만큼 상대 HP를 줄이게 한다."""
+        self.character.name = 'CMYK'
+        self.character.save()
+        snapshot = self.release.snapshot
+        for released in (snapshot.get('characters') or {}).values():
+            if released.get('id') == self.character.id:
+                released['name'] = 'CMYK'
+        snapshot['cards']['AIH-001']['effect_definition'] = {
+            'schema_version': 1, 'reviewed': True,
+            'abilities': [{
+                'id': f'practice-set-{count}', 'kind': 'effect', 'mode': 'mandatory', 'visibility': 'public',
+                'trigger': {'event': 'use'}, 'timing': 'use', 'source_refs': {'rulebook_pages': [36]},
+                'condition': {
+                    'op': 'equals', 'right': count,
+                    'left': {
+                        'op': 'attached_count', 'player': {'controller': True},
+                        'host': {'path': 'context.source_card_instance_id'},
+                    },
+                },
+                'effects': [{'op': 'change_hp', 'player': {'opponent': True}, 'amount': -100 * count}],
+            } for count in (1, 2, 3)],
+        }
+        RulesetRelease.objects.filter(pk=self.release.pk).update(snapshot=snapshot, content_hash=_json_hash(snapshot))
+        _cached_ruleset.cache_clear()
+        return self.create()[0]
+
+    def zone(self, session, side, zone):
+        return session.document['state']['players'][side]['zones'][zone]
+
+    def hand_card(self, session, side, code):
+        card_id = next(card.id for card in self.cards if card.code == code)
+        return next(card['instance_id'] for card in self.zone(session, side, 'hand') if card['card_id'] == card_id)
+
+    def set_card(self, session, instance_id, attached=True):
+        return set_practice_card(
+            session, 'p1', session.player1_token, card_instance_id=instance_id, attached=attached,
+        )
+
+    def set_damage(self, session):
+        """세트 효과(practice-set-*)가 준 데미지. 기술 데미지는 210·220이라 100의 배수가 아니다."""
+        return [
+            event['payload'].get('amount') for event in session.document['events']
+            if event['type'] == 'hp_changed' and event['payload']['amount'] % 100 == 0
+        ]
+
+    def test_cmyk_starts_the_battle_with_techniques_already_set(self):
+        session = self.create_cmyk()
+        host = self.hand_card(session, 'p1', 'AIH-001')
+        first = self.hand_card(session, 'p1', 'AIH-002')
+        second = self.hand_card(session, 'p1', 'AIH-003')
+        outside = session.document['practice']['outside']['p1'][0]['instance_id']
+        settable = self.envelope(session)['practice']['settable']
+        self.assertTrue({host, first, second, outside} <= set(settable))
+
+        # 기술보다 먼저 세트해도 되고, 게임 바깥에서 바로 세트할 수도 있다.
+        session = self.set_card(session, first)
+        self.assertEqual(self.zone(session, 'p1', 'battle')[0]['attached_to'], PENDING_HOST)
+        self.move(session, host, 'battle')
+        session.refresh_from_db()
+        session = self.set_card(session, second)
+        session = self.set_card(session, outside)
+        with self.assertRaisesMessage(ValueError, '3장까지만'):
+            self.set_card(session, self.hand_card(session, 'p1', 'AIH-004'))
+        self.move(session, self.hand_card(session, 'p2', 'AIH-002'), 'battle')
+        session.refresh_from_db()
+        self.assertTrue(self.envelope(session)['practice']['can_start'])
+
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        self.assertEqual(self.set_damage(session), [-300])
+
+        # 배틀이 끝나면 레디에서 세트한 것처럼 패로 돌아온다.
+        self.play_until_both_sides_act(session)
+        session.refresh_from_db()
+        hand = {card['instance_id']: card for card in self.zone(session, 'p1', 'hand')}
+        for instance_id in (first, second, outside):
+            self.assertIn(instance_id, hand)
+            self.assertNotIn('attached_to', hand[instance_id])
+
+    def test_set_follows_the_technique_in_the_battle_zone_and_can_be_removed(self):
+        session = self.create_cmyk()
+        old, new, card = (self.hand_card(session, 'p1', f'AIH-00{index}') for index in (2, 1, 3))
+        self.move(session, old, 'battle')
+        session.refresh_from_db()
+        session = self.set_card(session, card)
+        self.move(session, old, 'hand')
+        self.move(session, new, 'battle')
+        self.move(session, self.hand_card(session, 'p2', 'AIH-002'), 'battle')
+        session.refresh_from_db()
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        self.assertEqual(self.set_damage(session), [-100])
+        # 판정 전 배치로 돌아가면 세트도 그대로다.
+        session = return_to_arrangement(session, 'p1', session.player1_token, restore=True)
+        self.assertEqual(
+            [item['instance_id'] for item in self.zone(session, 'p1', 'battle') if item.get('attached_to')], [card],
+        )
+        # 세트를 풀면 배틀 존의 기술이 2장이 되어 시작할 수 없다.
+        session = self.set_card(session, card, attached=False)
+        self.assertFalse(self.envelope(session)['practice']['can_start'])
+
+    def test_only_cmyk_techniques_can_be_set(self):
+        session, _ = self.create()
+        card = self.hand_card(session, 'p1', 'AIH-001')
+        self.assertEqual(self.envelope(session)['practice']['settable'], [])
+        with self.assertRaisesMessage(ValueError, 'CMYK의 기술만'):
+            self.set_card(session, card)
+        with self.assertRaises(PermissionDenied):
+            set_practice_card(session, 'p1', 'wrong', card_instance_id=card)
