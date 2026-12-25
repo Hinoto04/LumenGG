@@ -52,6 +52,11 @@ LOOK_HABIT = 0.7
 # (아무렇게나 섞을 때가 14%쯤이다).
 LOOK_VARY = 0.5
 LOOK_SPREAD = 0.02
+# 심리 읽기(``neural['mind']``, "어려움"만): 사람은 AI가 자주 냈거나 흔히들 낼 카드를 떠올리고, 그 카드에 덜 맞는 카드를 더 낸다. 그만큼을 상대 카드 예측에
+# 넣는다(``play_ai/rival_mind``). 섞을 때는 ``LOOK_WORST`` 대신, 상대가 내 확률을 알아챈 만큼 세기 ``LOOK_PULL``로 조금씩 옮겨 오고(실제 레디로 잰 세기는
+# 1~4다) ``LOOK_FEAR``만큼은 가장 아픈 카드로 받아친다고 본다. 근거는 docs/AI_DECK_PROFILE.md 「심리 읽기」.
+LOOK_PULL = 1.0
+LOOK_FEAR = 0.1
 # 겟과 패 한도 버리기(다음 턴까지), 배틀 중의 효과 선택(배틀 끝까지)을 둬 보고 고르는 세기: 정책 점수에 승률 차를 이만큼 곱해 더한다.
 # 자가대국으로 배운 겟은 "아무거나"와 같았고, 버리기는 그보다 나빴다.
 LOOK_GET = 200.0
@@ -131,6 +136,23 @@ def _with_bonus(base):
         def look_spread(self, value):
             self.own_spread = value
 
+        @property
+        def look_mind(self):
+            """상대의 심리를 읽을지. 난이도마다 달라서 판단마다 받는다."""
+            return bool(getattr(self.local, 'mind', False))
+
+        @look_mind.setter
+        def look_mind(self, value):
+            pass
+
+        @property
+        def look_pull(self):
+            return LOOK_PULL if self.look_mind else 0.0
+
+        @look_pull.setter
+        def look_pull(self, value):
+            pass
+
     return BonusAgent
 
 
@@ -148,6 +170,7 @@ def _agent(model, search, look=0.0):
                 **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_size': LOOK_SIZE, 'look_seconds': LOOK_SECONDS,
                 'look_worst': LOOK_WORST, 'look_habit': LOOK_HABIT, 'look_get': LOOK_GET if look else 0.0,
                 'look_effect': LOOK_EFFECT if look else 0.0, 'look_outside': True, 'look_vary': LOOK_VARY, 'look_spread': LOOK_SPREAD,
+                'look_fear': LOOK_FEAR,
             }
             agent = _with_bonus(LightweightLumenAgent)(MODELS_DIR / model, name=f'neural:{model}', **options)
         except Exception:
@@ -237,7 +260,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         observation = {**observation, 'legal_actions': safe}
     local = getattr(agent, 'local', None)
     if local is not None:
-        local.bonus, local.weights, local.spread = bonus, weights, neural.get('spread')
+        local.bonus, local.weights, local.spread, local.mind = bonus, weights, neural.get('spread'), neural.get('mind')
         local.look_seconds = 0.0 if busy else LOOK_SECONDS
         # 정책으로 고르는 구성만 남긴다. 탐색(search)은 점수를 다른 곳에서 정한다.
         local.trace = None if neural.get('search', True) else {}
@@ -251,7 +274,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         return None
     finally:
         if local is not None:
-            local.bonus = local.spread = local.trace = None
+            local.bonus = local.spread = local.mind = local.trace = None
     if decision is None:
         return None
     legal_ids = {a.get('action_id') for a in observation.get('legal_actions') or []}

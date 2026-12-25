@@ -33,6 +33,7 @@ from battlelog.game.neural.play_ai.ready_lookahead import (
     own_habit, plan_values, ready_values, rival_distribution, rival_pool, seat_distribution,
 )
 from battlelog.game.neural.play_ai.ready_solver import ReadySolver
+from battlelog.game.neural.play_ai.rival_mind import reread
 from battlelog.game.neural.play_ai.tactical_search import (
     COMBO_ACTION_TYPES,
     choose_catch_via_value,
@@ -449,6 +450,10 @@ class LightweightLumenAgent:
         look_vary: float = 0.0,
         look_spread: float = 0.0,
         look_outside: bool = False,
+        look_whole: float = 0.0,
+        look_mind: bool = False,
+        look_pull: float = 0.0,
+        look_fear: float = 0.0,
     ) -> None:
         self.name = name
         self.model, self.catalog, self.meta = NumpyLumenNet.load(export_dir)
@@ -478,6 +483,9 @@ class LightweightLumenAgent:
         self.look_prior, self.look_habit = look_prior, look_habit
         # 0보다 크면 겟과 패 한도 버리기를 다음 턴 수읽기로 고른다(정책 점수에 승률 차를 이만큼 곱해 더한다). ready_look과 사람 모방 정책이 있어야 한다.
         self.look_get = look_get
+        # 겟에서 "가져온 카드를 바로 냈을 때"가 아니라 "그 카드가 든 손패 전체"의 값(평가 신경망)을 보는 비중. 0보다 크면 버리기도 그 값으로 고른다.
+        # 선택지끼리의 차이가 승률 1%p 안팎이라 look_get을 3000쯤으로 크게 줘야 정책이 덮어쓰지 않는다.
+        self.look_whole = look_whole
         # 겟과 버리기 하나에 쓸 시간. 넘길 것 같으면 상대 카드를 두 장까지만 본다(라이브 기록으로 채점하면 세 장과 결과가 거의 같다).
         self.look_hand_seconds = look_hand_seconds
         # 0보다 크면 배틀 중의 효과 선택을 배틀 끝까지 둬 보고 고른다(정책 점수에 승률 차를 이만큼 곱해 더한다).
@@ -487,6 +495,11 @@ class LightweightLumenAgent:
         self.look_vary, self.look_spread = look_vary, look_spread
         # 0보다 크면 레디를 세기와 정책 점수로 고르지 않고, 상대가 이만큼은 내 확률을 읽고 받아친다고 보고 고른다(guarded_mix).
         self.look_worst = look_worst
+        # True면 상대가 내 카드를 예상하고 받아치는 심리를 예측에 넣는다(play_ai/rival_mind). look_pull이 0보다 크면 레디를 look_worst 대신, 상대가 내 확률을
+        # 알아챈 만큼 이 세기로 매끄럽게 옮겨 온다고 보고 섞는다(foreseen_mix). look_fear는 그래도 가장 아픈 카드로 받아치는 상대의 몫이다.
+        self.look_mind, self.look_pull, self.look_fear = look_mind, look_pull, look_fear
+        # 상대의 버릇(``rival_mind.remember``). 대전마다 다르므로 판단할 때 넣어 준다. 모르면 ``None``.
+        self.look_known: dict[str, Any] | None = None
         self.critic = NumpyLumenNet.load_helper(export_dir, 'critic') if self.ready_look > 0 else None
         self.rival_model = NumpyLumenNet.load_helper(export_dir, 'rival') if self.critic is not None else None
 
@@ -580,16 +593,23 @@ class LightweightLumenAgent:
         """사람 모방 정책의 점수."""
         return LightweightLumenAgent._score_candidates(self, observation, seat, candidates, engine=engine, model=self.rival_model)[0]
 
-    def _rival_odds(
-        self, engine: Any, observation: dict[str, Any], side: str, rivals: list[dict[str, Any]], opp_logits: np.ndarray | None = None,
+    def _usual_odds(
+        self, engine: Any, side: str, rivals: list[dict[str, Any]], opp_logits: np.ndarray | None = None,
     ) -> np.ndarray:
-        """상대가 ``rivals``의 각 카드를 낼 확률: 사람 모방 정책을 상대 자리에 앉혀 예측하고, 이번 대전에서 본 버릇 쪽으로 옮긴다."""
+        """사람들이 이 국면에서 ``rivals``의 각 카드를 흔히 낼 확률: 사람 모방 정책을 상대 자리에 앉혀 예측한다."""
         q = None
         if self.rival_model is not None and len(rivals) > 1:
             q = seat_distribution(engine, side, rivals, self._human_scores)
         if q is None:        # 자가대국으로 배운 예측은 실제 사람에게 "아무거나"보다 나빴다. 모방 정책이 없을 때만 쓴다
             q = np.full(len(rivals), 1.0 / len(rivals)) if opp_logits is None else rival_distribution(
                 rivals, opp_logits, lambda code: self.catalog.encode_code(code)[0])
+        return q
+
+    def _rival_odds(
+        self, engine: Any, observation: dict[str, Any], side: str, rivals: list[dict[str, Any]], opp_logits: np.ndarray | None = None, usual: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """상대가 ``rivals``의 각 카드를 낼 확률: 흔히 낼 확률(``usual``)을 이번 대전에서 본 버릇 쪽으로 옮긴 것."""
+        q = self._usual_odds(engine, side, rivals, opp_logits) if usual is None else usual
         history = (observation.get('memory') or {}).get('battle_history') or []
         return habit_distribution(q, [str(c['code']) for c in rivals], history, fp_lead(observation, side), self.look_habit)
 
@@ -598,7 +618,7 @@ class LightweightLumenAgent:
         found = (discard_values if discard else get_values)(
             engine, side, candidates, logits, lambda ahead, obs, rivals: self._rival_odds(ahead, obs, side, rivals), self._human_scores,
             lambda items: self._state_values(engine, side, items), weights=self._rule_weights(), seconds=min(self._look_seconds(), self.look_hand_seconds),
-            **({'worst': self.look_worst or 0.5} if discard else {}),
+            whole=self.look_whole, **({'worst': self.look_worst or 0.5} if discard else {}),
         )
         if found is None:
             return None
@@ -618,7 +638,8 @@ class LightweightLumenAgent:
         rows = look_rows(logits, [c.action.get('type') == 'ready_card' for c in candidates])
         if len(rows) < 2:
             return None
-        q = self._rival_odds(engine, observation, side, rivals, opp_logits)
+        usual = self._usual_odds(engine, side, rivals, opp_logits)
+        q = self._rival_odds(engine, observation, side, rivals, usual=usual)
         ids = [str((candidates[i].action.get('payload') or {}).get('card_instance_id')) for i in rows]
         values, info = ready_values(
             engine, observation, side, ids, rivals, q, lambda items: self._state_values(engine, side, items),
@@ -627,13 +648,24 @@ class LightweightLumenAgent:
         )
         codes = [(candidates[i].card_codes or ('',))[0] for i in rows]
         history = (observation.get('memory') or {}).get('battle_history') or []
-        fade = self.look_vary * own_habit(codes, history, -fp_lead(observation, side)) if self.look_vary else None
-        scores = guard_scores(len(logits), rows, values, info, self.look_worst, spread=self.look_spread, fade=fade) if self.look_worst > 0 else look_scores(
+        habit = own_habit(codes, history, -fp_lead(observation, side))
+        if self.look_mind and self.rival_model is not None:
+            players, foe = observation['state']['players'], 'p2' if side == 'p1' else 'p1'
+            people = self._human_scores(observation, side, [candidates[i] for i in rows], engine)
+            values, info = reread(
+                values, info, hp=tuple(float(players[s].get('hp') or 0) for s in (foe, side)), fp=tuple(float(players[s].get('fp') or 0) for s in (foe, side)),
+                cards=engine.ruleset.get('cards') or {}, beliefs={'정책': _softmax(logits[rows]), '흔한 사람': _softmax(people), '버릇': habit}, history=history,
+                habits=self.look_known,
+            )
+        fade = self.look_vary * habit if self.look_vary else None
+        scores = guard_scores(len(logits), rows, values, info, self.look_fear if self.look_pull > 0 else self.look_worst, spread=self.look_spread, fade=fade,
+                              pull=self.look_pull) if self.look_worst > 0 else look_scores(
             logits, rows, values, self.ready_look, self.look_prior)
         if scores is None:
             return None
         detail = {'win': {c: round(float(v), 3) for c, v in zip(codes, values) if v == v},
-                  'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2), 'cols': int(info['done'].sum()), 'cells': int(info['cells'])}
+                  'rival': {c: round(float(p), 3) for c, p in zip(info['rivals'], info['q'])}, 'sec': round(info['sec'], 2), 'cols': int(info['done'].sum()), 'cells': int(info['cells']),
+                  **({'usual': {str(c['code']): round(float(p), 4) for c, p in zip(rivals, usual)}} if self.look_mind and len(rivals) > 1 else {})}
         return scores, detail
 
     def select_action(

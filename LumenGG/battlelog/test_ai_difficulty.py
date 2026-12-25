@@ -56,9 +56,11 @@ class NeuralChoiceTests(SimpleTestCase):
     def test_normal_is_the_hard_ai_that_mixes_more(self):
         normal = self.choice('normal', self.OLD)
 
-        self.assertEqual({**normal, 'spread': None}, {**d.HARD_NEURAL, 'spread': None})
+        self.assertEqual({**normal, 'spread': None, 'mind': None}, {**d.HARD_NEURAL, 'spread': None, 'mind': None})
         self.assertEqual(normal['spread'], d.NORMAL_SPREAD)
         self.assertNotIn('spread', d.HARD_NEURAL)
+        self.assertTrue(d.HARD_NEURAL['mind'])          # 심리 읽기는 어려움만 한다. 보통은 사람과 반반에 맞춰 둔 그대로다
+        self.assertFalse(normal['mind'])
 
     def test_a_deck_can_still_turn_the_network_off(self):
         for level in ('hard', 'normal'):

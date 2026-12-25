@@ -97,11 +97,12 @@ def decision_knobs(difficulty):
 
 # 신경망 + 레디·겟 수읽기(look이 0보다 크면 켜진다. 고르는 방식은 neural_ai의 LOOK_ 상수. look 값은 LOOK_WORST가 0일 때만 세기로 쓰인다).
 # 수읽기 없는 구성으로 되돌리려면 {'enabled': True, 'model': 'gen21', 'search': False}.
-HARD_NEURAL = {'enabled': True, 'model': 'look3', 'search': False, 'look': 120}
+# mind: 상대가 내 카드를 예상하고 받아치는 심리까지 읽는다(``neural_ai.LOOK_PULL``).
+HARD_NEURAL = {'enabled': True, 'model': 'look3', 'search': False, 'look': 120, 'mind': True}
 # 보통: 사람과 반반쯤 되게 레디를 더 고르게 섞는다(``neural_ai.LOOK_SPREAD`` 대신 쓰는 값). 승률이 몇 %p 다른 카드끼리도 섞고, 크게 나쁜 카드는 내지 않는다.
 # 2026-12-24까지 보통이던 규칙 AI는 사람에게 26%(856판)만 이겼다. 크게 하면 약해진다. 근거는 docs/AI_DECK_PROFILE.md 「보통 구성」.
 NORMAL_SPREAD = 0.15
-NORMAL_NEURAL = {**HARD_NEURAL, 'spread': NORMAL_SPREAD}
+NORMAL_NEURAL = {**HARD_NEURAL, 'spread': NORMAL_SPREAD, 'mind': False}
 
 # 단계별 추가 판단(``ai_player``). 난이도가 없는 대전(예전 세션, AI 도구)은 콤보 계획만 켠 규칙 AI가 둔다.
 # 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 적은 신경망은 난이도에 신경망이 없을 때만 쓴다(``neural_choice``).

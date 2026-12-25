@@ -24,13 +24,17 @@ IDLE_TYPES = frozenset({'concede', 'pause_clock', 'resume_clock', 'request_rewin
 
 def rival_pool(observation: dict[str, Any], role: str | None = None) -> list[dict[str, Any]]:
     """상대가 냈거나 낼 수 있는 카드. 공개한 채 레디했으면 그 카드 하나다."""
+    memory, open_hand = observation.get('memory') or {}, []
     if role:
         rival = ((observation.get('state') or {}).get('players') or {}).get('p2' if role == 'p1' else 'p1') or {}
-        shown = [c for c in (rival.get('zones') or {}).get('battle') or [] if isinstance(c, dict) and c.get('code') and c.get('instance_id') and not c.get('hidden')]
+        zones = rival.get('zones') or {}
+        visible = lambda name: [c for c in zones.get(name) or [] if isinstance(c, dict) and c.get('code') and c.get('instance_id') and not c.get('hidden')]
+        shown = visible('battle')
         if len(shown) == 1:
             return shown
-    memory = observation.get('memory') or {}
-    cards = memory.get('rival_ready_pool') or memory.get('rival_hand') or []
+        # 손에 든 채 앞면으로 공개된 카드는 기억(뒷면 카드만 담는다)에 없다. 이미 뒷면으로 레디했다면 아직 손에 보이는 카드는 낸 카드가 아니다
+        open_hand = [] if memory.get('rival_ready_pool') else [c for c in visible('hand') if any(k in str(c.get('type') or '') for k in ('공격', '수비'))]
+    cards = [*(memory.get('rival_ready_pool') or memory.get('rival_hand') or []), *open_hand]
     out: dict[str, dict[str, Any]] = {}
     for c in cards:          # 같은 카드 여러 장은 한 번만 센다(예측 확률이 카드 이름마다 하나다)
         if isinstance(c, dict) and c.get('code') and c.get('instance_id') and '특성' not in str(c.get('type') or ''):
@@ -220,18 +224,48 @@ def guarded_mix(grid: np.ndarray, q: np.ndarray, worst: float, rounds: int = 200
     return mix / mix.sum()
 
 
+def foreseen_mix(grid: np.ndarray, q: np.ndarray, pull: float, fear: float = 0.0, spread: float = 0.0, rounds: int = 250) -> np.ndarray:
+    """상대가 내 확률을 어느 만큼 알아채고, 내 승률이 낮은 카드 쪽으로 매끄럽게 옮겨 온다고 볼 때 가장 나은 카드 확률.
+
+    ``guarded_mix``는 상대의 일부가 가장 아픈 카드 하나로 옮겨 온다고 본다. 실제 사람은 대개 승률 차이만큼 조금씩 옮겨 온다: 내가 ``y``로 섞으면 각 카드를
+    ``q × exp(-pull × 그 카드에 대한 내 승률)``에 비례해 낸다. 사람 레디 기록에서 잰 세기는 1~4다. ``fear``는 그래도 가장 아픈 카드로 받아치는
+    상대의 몫이다. 거울 오르기를 여러 곳에서 시작해 가장 나은 것을 쓴다.
+    """
+    m = len(grid)
+    base = np.log(np.asarray(q, float) + 1e-12)
+    top = np.argsort(-(grid @ q))[:3]
+    y = np.vstack([np.full(m, 1.0 / m), 0.9 * np.eye(m)[top] + 0.1 / m, *([guarded_mix(grid, q, 0.35, spread=spread)] if fear > 0 else [])])
+    best, out = -np.inf, y[0]
+    for step in range(rounds):
+        v = y @ grid
+        z = base - pull * v
+        r = np.exp(z - z.max(1, keepdims=True))
+        r /= r.sum(1, keepdims=True)
+        mean = (r * v).sum(1, keepdims=True)
+        worth = (1.0 - fear) * mean[:, 0] + fear * v.min(1) - spread * (y * y).sum(1)
+        n = int(worth.argmax())
+        if worth[n] > best:          # 승률이 0과 1로 갈리는 막판에는 걸음이 넘쳐 흔들린다. 지나온 것 가운데 가장 나은 것을 쓴다
+            best, out = worth[n], y[n]
+        g = (1.0 - fear) * ((r - pull * r * (v - mean)) @ grid.T) + fear * grid[:, v.argmin(1)].T - 2.0 * spread * y
+        y = y * np.exp(8.0 / (1.0 + step / 20.0) * (g - g.max(1, keepdims=True)))
+        y = y / y.sum(1, keepdims=True)
+    return out
+
+
 def guard_scores(
-    count: int, rows: list[int], values: np.ndarray, info: dict[str, Any], worst: float, *, spread: float = 0.0, fade: np.ndarray | None = None,
+    count: int, rows: list[int], values: np.ndarray, info: dict[str, Any], worst: float, *, spread: float = 0.0, fade: np.ndarray | None = None, pull: float = 0.0,
 ) -> np.ndarray | None:
     """``guarded_mix``의 확률을 ``look_scores``와 같은 꼴(softmax하면 확률)로. ``values``·``info``는 ``ready_values``의 결과다.
 
     ``fade``(``rows``의 카드마다 0 이상)만큼 확률을 exp(-fade)배로 낮춘다. 섞어 낼 만한 카드가 하나뿐이면 그대로 낸다.
+    ``pull``을 주면 ``foreseen_mix``로 섞는다(``worst``는 그때 가장 아픈 카드로 받아치는 상대의 몫이다).
     """
     good, done = ~np.isnan(values), info['done']
     if not good.any():
         return None
     q = info['q'][done]
-    mix = guarded_mix(info['grid'][good][:, done], q / q.sum(), worst, spread=spread)
+    grid = info['grid'][good][:, done]
+    mix = foreseen_mix(grid, q / q.sum(), pull, worst, spread) if pull > 0 else guarded_mix(grid, q / q.sum(), worst, spread=spread)
     if fade is not None:
         mix = mix * np.exp(-fade[good])
         mix = mix / mix.sum()
@@ -397,21 +431,26 @@ def split_look(how: tuple | None) -> Iterator[None]:
         _split = before
 
 
-def _join(tables: list[dict[str, Any]], ids: list[str], rivals: list[str], full: int) -> tuple[np.ndarray, list[int]] | None:
-    """나눠 만든 표들 → (합친 표, 견줄 내 카드들). 같은 국면의 것이 아니거나 비었으면 ``None``."""
+def _join(tables: list[dict[str, Any]], ids: list[str], rivals: list[str], full: int) -> tuple[np.ndarray, list[int], np.ndarray] | None:
+    """나눠 만든 표들 → (합친 표, 견줄 내 카드들, 배틀 뒤에 남은 것). 같은 국면의 것이 아니거나 비었으면 ``None``."""
     grid, done = np.full((len(ids), len(rivals)), np.nan), []
+    after = np.full((*grid.shape, len(LEFT)), np.nan)
     for t in tables:
         if not isinstance(t, dict) or t.get('ids') != ids or t.get('rivals') != rivals:
             return None
         if t['rows']:
             grid[t['rows']] = np.array(t['grid'], dtype=np.float64)       # 빈칸(None)은 nan이 된다
+            for a, line in zip(t['rows'], t.get('after') or ()):
+                for b, cell in enumerate(line):
+                    if cell:
+                        after[a, b] = cell
             done.append(int(t['cols']))
     cols = min(done, default=0)            # 어느 몫이든 시간이 모자라 못 본 상대 카드는 모두 빼야 내 카드끼리 견줄 수 있다
     if not cols:
         return None
     grid[:, cols:] = np.nan
     seen = ~np.isnan(grid)
-    return grid, [a for a in range(len(ids)) if seen[a, full:].any() or (cols <= full and seen[a].any())]
+    return grid, [a for a in range(len(ids)) if seen[a, full:].any() or (cols <= full and seen[a].any())], after
 
 
 def rows_to_keep(rows: int, left: int, room: float, low: int) -> int:
@@ -426,6 +465,17 @@ def rows_to_keep(rows: int, left: int, room: float, low: int) -> int:
             if sum(max(last, round(top + (last - top) * i / max(1, left - 1))) for i in range(left)) <= room:
                 return top
     return min(rows, low)
+
+
+# 배틀 뒤에 남은 것(``ready_values``의 ``info['after']``)
+LEFT = ('내 체력', '내 FP', '상대 체력', '상대 FP', '내 패', '상대 패')
+
+
+def left_over(observation: dict[str, Any], role: str) -> tuple[float, ...]:
+    players = (observation.get('state') or {}).get('players') or {}
+    me, foe = players.get(role) or {}, players.get('p2' if role == 'p1' else 'p1') or {}
+    hand = lambda p: float(len((p.get('zones') or {}).get('hand') or []))
+    return (float(me.get('hp') or 0), float(me.get('fp') or 0), float(foe.get('hp') or 0), float(foe.get('fp') or 0), hand(me), hand(foe))
 
 
 def ready_values(
@@ -448,6 +498,7 @@ def ready_values(
     bases = [] if joined else [_evaluator(e, role, weights) for e in engines] if engines else [_evaluator(engine, role, weights)] * len(card_ids)
     t0 = time.monotonic()
     grid = np.full((len(card_ids), len(keep)), np.nan)
+    after = np.full((*grid.shape, len(LEFT)), np.nan)          # 배틀 뒤에 남은 것. 그 배틀에서 게임이 끝난 칸은 비워 둔다
     rows = list(range(len(card_ids)))
     if how[0] == 'part':
         rows = rows[how[1]::how[2]]
@@ -462,8 +513,8 @@ def ready_values(
 
     def settle() -> None:
         if waiting:
-            for (a, b), v in zip(cells, value(waiting)):
-                grid[a, b] = float(v)
+            for (a, b), v, seen in zip(cells, value(waiting), waiting):
+                grid[a, b], after[a, b] = float(v), left_over(seen, role)
             waiting.clear()
             cells.clear()
 
@@ -508,9 +559,10 @@ def ready_values(
     settle()
     if how[0] == 'part':
         raise PartDone({'ids': names[0], 'rivals': names[1], 'rows': mine, 'cols': max(cols, int(not np.isnan(grid[mine]).all())), 'cut': cut, 'cells': tried,
-                        'grid': [[None if np.isnan(v) else float(v) for v in grid[a]] for a in mine]})
+                        'grid': [[None if np.isnan(v) else float(v) for v in grid[a]] for a in mine],
+                        'after': [[None if np.isnan(c[0]) else [float(v) for v in c] for c in after[a]] for a in mine]})
     if joined:
-        (grid, rows), cut, tried = joined, any(t['cut'] for t in how[1]), sum(int(t.get('cells') or 0) for t in how[1])
+        (grid, rows, after), cut, tried = joined, any(t['cut'] for t in how[1]), sum(int(t.get('cells') or 0) for t in how[1])
     # 낼 수 없는 상대 카드(열이 빈 것)와 못 낸 내 카드(칸이 빈 것)를 뺀다
     done = ~np.isnan(grid[rows]).all(axis=0)
     rows = [a for a in rows if not np.isnan(grid[a, done]).any()]
@@ -518,7 +570,7 @@ def ready_values(
     out = np.full(len(card_ids), np.nan)
     if rows and done.any():
         out[rows] = grid[np.ix_(rows, np.flatnonzero(done))] @ (w[done] / w[done].sum())
-    return out, {'grid': grid, 'rivals': [rivals[j]['code'] for j in keep], 'q': w, 'done': done, 'cut': cut, 'hurried': hurried, 'cells': tried,
+    return out, {'grid': grid, 'after': after, 'rivals': [rivals[j]['code'] for j in keep], 'q': w, 'done': done, 'cut': cut, 'hurried': hurried, 'cells': tried,
                  'sec': time.monotonic() - t0}
 
 
@@ -597,15 +649,16 @@ def _swap_in(engine: Any, role: str, out_id: str, in_id: str) -> Any:
 def get_values(
     engine: Any, role: str, cands: list[Any], logits: np.ndarray, predict: Callable[[Any, dict[str, Any], list[dict[str, Any]]], np.ndarray],
     score: Callable[[dict[str, Any], str, list[Any], Any], np.ndarray], value: Callable[[list[dict[str, Any]]], np.ndarray], *,
-    weights: Any = None, max_rivals: int = 3, narrow: int = 4, seconds: float = 6.0,
+    weights: Any = None, max_rivals: int = 3, narrow: int = 4, seconds: float = 6.0, whole: float = 0.0,
 ) -> tuple[np.ndarray, dict[str, Any]] | None:
-    """후보마다, 가져온 카드를 다음 턴에 냈을 때의 기대 승률. 하나도 재지 못하면 ``None``.
+    """후보마다, 가져온 카드를 다음 턴에 냈을 때의 기대 승률과 그 카드가 든 손패 전체의 값을 섞은 것. 하나도 재지 못하면 ``None``.
 
     정책의 1순위를 가져왔다고 보고 다음 레디까지 한 번만 진행한 뒤, 나머지 후보는 그 카드와 바꿔 끼워 잰다.
     ``predict(엔진, 관측, 상대 카드들)``은 그때 상대가 낼 카드의 확률이다.
 
-    라이브의 겟 80번을 실제 다음 턴 상대 카드로 채점하니 자가대국으로 배운 겟은 "아무거나"와 같았고, 이렇게 고르면 턴당 체력 차가
-    약 130 나았다. 원래 손패까지 함께 재서 "손패가 얼마나 좋아지나"로 골라도 결과가 같아 후보만 잰다.
+    라이브의 겟 80번을 실제 다음 턴 상대 카드로 채점하니 자가대국으로 배운 겟은 "아무거나"와 같았고, 바로 냈을 때의 값으로 고르면 턴당 체력 차가
+    약 130 나았다. 그래도 바로 내지 않을 카드의 값은 놓친다: 후보마다 손패 전체로 다음 레디를 끝까지 푼 승률에 견주면 한 번에 0.7~1.0%p씩 손해였다
+    (AI끼리의 겟 128번). 평가 신경망이 본 그 손패의 값을 ``whole``만큼(0.9) 섞으면 배틀을 더 두지 않고도 손해가 절반으로 준다.
     """
     ident = lambda c: str((c.action.get('payload') or {}).get('card_instance_id') or '')
     gets = [i for i, c in enumerate(cands) if c.action.get('type') in GET_TYPES and ident(c)]
@@ -633,6 +686,11 @@ def get_values(
             values[i] = grid[k, seen] @ w[seen] / w[seen].sum()
     if np.isnan(values).all():
         return None
+    if whole:
+        held = value([{**worlds[i].observe(role, include_memory=True), 'get_skipped': ()} for i in gets])
+        low = np.nanmin(values)
+        for i, v in zip(gets, held):            # 다음 턴에 레디할 수 없는 카드도 손패에 든 값은 안다
+            values[i] = (1.0 - whole) * (low if np.isnan(values[i]) else values[i]) + whole * float(v)
     middle, worst = np.nanmean(values), np.nanmin(values)
     for i, c in enumerate(cands):
         if np.isnan(values[i]):        # 레디할 수 없는 카드는 가운데 값(정책이 정한다), 겟을 넘기는 것은 가장 나쁜 겟보다 조금 아래
@@ -654,13 +712,17 @@ def guarded_value(grid: np.ndarray, q: np.ndarray, worst: float) -> float:
 def discard_values(
     engine: Any, role: str, cands: list[Any], logits: np.ndarray, predict: Callable[[Any, dict[str, Any], list[dict[str, Any]]], np.ndarray],
     score: Callable[[dict[str, Any], str, list[Any], Any], np.ndarray], value: Callable[[list[dict[str, Any]]], np.ndarray], *,
-    weights: Any = None, worst: float = 0.5, max_rivals: int = 3, seconds: float = 6.0,
+    weights: Any = None, worst: float = 0.5, max_rivals: int = 3, seconds: float = 6.0, whole: float = 0.0,
 ) -> tuple[np.ndarray, dict[str, Any]] | None:
     """패 한도로 한 장을 버릴 때, 후보마다 그 카드를 버린 손패로 다음 턴에 레디하는 값. 두 장 이상 버리거나 재지 못하면 ``None``.
 
     겟은 다음 턴을 보고 고르는데 버리기는 자가대국 정책이 골라서, 절반은 방금 골라 온 카드를 바로 버렸다(버린 카드가 손패 평균보다 쓸모
     있었고, 아무거나 버리는 것보다도 나빴다). 같은 기준으로 고르면 버릴 때마다 다음 턴 손패의 값이 승률 1.3%p쯤 오른다.
+
+    ``whole``을 주면 배틀을 두지 않고, 그 카드를 버린 손패가 든 다음 레디 국면을 평가 신경망이 본 값으로 고른다. 선택지마다 다음 레디를 끝까지 푼
+    승률에 견주면 다음 턴만 보고 버릴 때는 한 번에 1.3%p, 이렇게 버리면 0.4%p 손해다(AI끼리의 버리기 50번).
     """
+    t0 = time.monotonic()
     picks = [[str(x) for x in (c.selections or {}).get('selected') or []] for c in cands]
     if len(cands) < 2 or any(len(p) != 1 for p in picks):
         return None
@@ -670,6 +732,14 @@ def discard_values(
     if ahead is None:
         return None
     observation = ahead.observe(role, include_memory=True)
+    if whole:
+        worlds = [ahead if i == first else _swap_in(ahead, role, card, ids[first]) for i, card in enumerate(ids)]
+        good = [i for i, w in enumerate(worlds) if w is not None]
+        if len(good) < 2:
+            return None
+        out = np.full(len(ids), -1.0)
+        out[good] = value([{**worlds[i].observe(role, include_memory=True), 'get_skipped': ()} for i in good])
+        return out, {'rivals': [], 'q': np.zeros(0), 'done': np.zeros(0, bool), 'cells': 0, 'sec': time.monotonic() - t0}
     rivals = rival_pool(observation, role)
     if not rivals:
         return None

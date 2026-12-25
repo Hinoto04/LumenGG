@@ -173,6 +173,23 @@ class NeuralDecisionTests(SimpleTestCase):
         self.assertIn('look', decision.details)
         json.dumps(decision.details)      # 판단 기록은 JSON으로 저장된다
 
+    def test_only_hard_reads_the_mind_of_the_rival(self):
+        # 상대가 내 카드를 예상하고 받아치는 정도를 예측에 넣는 것은 어려움만 한다. 모델은 난이도끼리 함께 쓰므로 설정이 다음 판단에 남지 않아야 한다.
+        from .game.neural.play_ai.rival_mind import reread
+
+        seen = {}
+        for level in ('hard', 'normal', 'hard'):
+            engine = ready_engine()
+            with patch('battlelog.game.neural.export.light_agent.reread', wraps=reread) as spy:
+                decision = decide_action(engine, observe(engine), 'p1', weights=None, seed='mind', difficulty={'level': level, 'strength': 1.0})
+            self.assertEqual(spy.called, level == 'hard')
+            look = decision.details['look']
+            self.assertAlmostEqual(sum(look['rival'].values()), 1.0, delta=0.01)
+            seen.setdefault(level, []).append(look['rival'])
+
+        self.assertEqual(*seen['hard'])
+        self.assertNotEqual(seen['hard'][0], seen['normal'][0])
+
     def test_the_ready_is_mixed_so_that_being_read_costs_little(self):
         # 가위바위보: 상대가 바위를 자주 낸다고 예측해도 보자기만 내면, 그것을 읽은 상대의 가위에 매번 진다.
         import numpy as np
