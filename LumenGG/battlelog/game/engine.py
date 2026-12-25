@@ -7598,6 +7598,7 @@ class AutomaticGameEngine:
             self.engine_state.pop('catch_damage_bonus', None)
             self.engine_state.pop('counter_spend_exemptions', None)
             self.engine_state.pop('continuous_judgments', None)
+            self.engine_state.pop('announced_judgments', None)
             # 이번 배틀에서 남은 "배틀 페이즈 종료" 요청은 다음 배틀로 넘기지 않는다.
             self.engine_state.pop('end_battle_requested', None)
             for side in PLAYER_SIDES:
@@ -10336,6 +10337,7 @@ class AutomaticGameEngine:
     def modify_judgment(
         self, side, field, value, *, source=None, mode='replace',
         effect_controller=None, duration='battle', event_card_instance_id=None,
+        announced=None,
     ):
         if side not in PLAYER_SIDES or field not in {
             'hit', 'counter', 'guard', 'pos', 'special',
@@ -10409,11 +10411,29 @@ class AutomaticGameEngine:
             if not battle['combo_judged']:
                 self.engine_state.pop('combo_time', None)
                 self.engine_state.pop('combo_time_sides', None)
-        self.emit('judgment_modified', side, {
+        self._emit_judgment_modified(side, {
             'card_instance_id': instance_id, 'field': field,
             'before': before, 'after': value, 'source': source, 'mode': mode,
-        })
+        }, announced=announced)
         return True
+
+    def _emit_judgment_modified(self, side, payload, *, announced=None):
+        """판정이 바뀌었다고 기록한다. 빈 판정을 비우는 것처럼 달라지지 않은 것은 적지 않는다.
+
+        지속 효과는 상태가 바뀔 때마다 원래 판정으로 되돌렸다가 다시 적용한다. ``announced``는 직전
+        갱신에서 적용해 둔 변경 목록으로, 그대로 이어지는 변경을 갱신마다 새로 적지 않게 한다.
+        """
+        before, after = payload['before'], payload['after']
+        if before in (None, '') and after in (None, ''):
+            return
+        if announced is not None:
+            change = [
+                payload['source'], payload['card_instance_id'], payload['field'], before, after,
+            ]
+            self.engine_state.setdefault('announced_judgments', []).append(change)
+            if change in announced:
+                return
+        self.emit('judgment_modified', side, payload)
 
     def _track_temporary_judgment(
         self, instance_id, field, before, after, duration,
@@ -10746,6 +10766,7 @@ class AutomaticGameEngine:
 
     def _refresh_continuous_rules(self):
         self._refresh_continuous_state_grants()
+        announced = self.engine_state.pop('announced_judgments', [])
         previous_judgments = self.engine_state.pop('continuous_judgments', {})
         battle = self.engine_state.get('battle') or {}
         for side, fields in previous_judgments.items():
@@ -10915,12 +10936,12 @@ class AutomaticGameEngine:
                             value = ' · '.join(values)
                         if before != value:
                             current_pipeline_card[field] = value
-                            self.emit('judgment_modified', target, {
+                            self._emit_judgment_modified(target, {
                                 'card_instance_id': source_id,
                                 'field': field, 'before': before,
                                 'after': value, 'source': source_id,
                                 'mode': mode,
-                            })
+                            }, announced=announced)
                         tracked = self.engine_state.setdefault(
                             'continuous_pipeline_judgments', {},
                         ).setdefault(source_id, {})
@@ -10940,7 +10961,7 @@ class AutomaticGameEngine:
                             target, str(effect.get('field') or ''), str(effect.get('value') or ''),
                             source=item.get('card_instance_id'), mode=effect.get('mode') or 'replace',
                             effect_controller=item['controller'],
-                            duration=None,
+                            duration=None, announced=announced,
                         )
                         field = str(effect.get('field') or '')
                         tracked = self.engine_state.setdefault(

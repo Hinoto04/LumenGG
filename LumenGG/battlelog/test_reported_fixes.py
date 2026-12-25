@@ -6586,3 +6586,77 @@ class EndlessBallareReturnsReadyCardsTests(SimpleTestCase):
         self.assertEqual(legacy[1], migration.CLEAR_BATTLE)
         self.assertEqual(migration.without_clear(legacy), effects)
         self.assertEqual(migration.without_clear(effects), effects)
+
+
+class ContinuousJudgmentLogTests(SimpleTestCase):
+    """지속 효과가 바꾼 판정은 상태가 바뀔 때마다 다시 적용되지만, 기록은 바뀐 때 한 번만 남긴다."""
+
+    FUNKY = '①[[state:down_stance]]: 이 기술의 속도가 2 빨라지고 히트 판정 및 카운터 판정이 〈+2〉로 변경된다.'
+
+    def ready_funky(self, *, opposing=None, passive=None):
+        from .game.drafts import build_effect_draft
+
+        funky = attack('funky', 'p1', code='CRS-AT-026', frame=5, hit='3', counter='4')
+        opposing = opposing or attack('slow', 'p2', frame=9)
+        rules = ruleset(funky, opposing, *([passive] if passive else []))
+        rules['cards']['CRS-AT-026']['effect_definition'] = build_effect_draft('CRS-AT-026', self.FUNKY)
+        state = base_state([funky], [opposing])
+        state['players']['p1']['passive_state']['down_stance'] = {'value': True}
+        if passive:
+            rules['cards'][passive['code']]['effect_definition'] = {'schema_version': 1, 'abilities': [{
+                'id': 'remove-special', 'kind': 'effect', 'mode': 'continuous', 'timing': 'function',
+                'active_zones': ['passive'],
+                'effects': [{
+                    'op': 'modify_judgment', 'player': {'opponent': True}, 'field': 'special',
+                    'value': '', 'mode': 'clear', 'duration': 'continuous', 'scope': 'all_zones',
+                }],
+            }]}
+            state['players']['p1']['zones']['passive'] = [passive]
+        engine = AutomaticGameEngine.initialize(state, rules, seed='judgment-log', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'funky')
+        _act(engine, 'p2', 'ready_card', opposing['instance_id'])
+        return engine
+
+    def changes(self, engine):
+        return [
+            (event['payload']['card_instance_id'], event['payload']['field'], event['payload']['after'])
+            for event in engine.events if event['type'] == 'judgment_modified'
+        ]
+
+    def test_each_change_is_logged_once_through_the_battle(self):
+        engine = self.ready_funky()
+
+        self.assertNotEqual(engine.state['phase'], 'ready')
+        self.assertEqual(self.changes(engine), [('funky', 'hit', '+2'), ('funky', 'counter', '+2')])
+        self.assertEqual([
+            event['payload']['amount'] for event in engine.events
+            if event['type'] == 'fp_changed' and event['payload'].get('source') == 'judgment' and event['actor'] == 'p1'
+        ], [2])
+
+    def test_clearing_an_empty_judgment_is_not_logged(self):
+        passive = {**attack('curtain', 'p1'), 'type': '특성'}
+        for special, expected in ((None, []), ('상단 회피', [('slow', 'special', '')])):
+            with self.subTest(special=special):
+                engine = self.ready_funky(opposing=attack('slow', 'p2', frame=9, special=special), passive=passive)
+                self.assertEqual([item for item in self.changes(engine) if item[1] == 'special'], expected)
+
+    def test_change_is_logged_again_after_it_ended(self):
+        engine = self.ready_funky()
+        funky = engine._find_card('funky') or attack('funky', 'p1', code='CRS-AT-026', hit='3', counter='4')
+        funky.update({'hit': '3', 'counter': '4'})
+        engine.move_card('funky', 'battle', to_player='p1', reason='test')
+        state = engine.state['players']['p1']['passive_state']
+        entry = {'instance_id': 'funky', 'card': copy.deepcopy(engine._find_card('funky'))}
+        engine.engine_state['battle'] = {'p1': entry}
+        engine.engine_state.pop('announced_judgments', None)
+        engine.events.clear()
+
+        logged = []
+        for active in (True, True, False, False, True, True):
+            state['down_stance'] = {'value': active}
+            engine._refresh_continuous_rules()
+            self.assertEqual(entry['card']['hit'], '+2' if active else '3')
+            logged.append(len(self.changes(engine)))
+        self.assertEqual(logged, [2, 2, 2, 2, 4, 4])
