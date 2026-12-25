@@ -8108,13 +8108,64 @@ a.record-row:focus-visible {
 .fx-muyoung-wash {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% var(--muyoung-y, 34%), rgba(36, 98, 168, 0.3), rgba(4, 9, 20, 0.8) 76%);
+  background: radial-gradient(circle at 50% var(--muyoung-y, 34%), rgba(36, 98, 168, 0.34), rgba(4, 9, 20, 0.88) 76%);
+}
+
+.fx-muyoung-shatter {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.fx-muyoung-shard {
+  fill: rgba(118, 198, 255, 0.14);
+  stroke: none;
+  filter: drop-shadow(0 0 10px rgba(92, 190, 255, 0.28));
+}
+
+.fx-muyoung-crack {
+  fill: none;
+  stroke: rgba(226, 248, 255, 0.94);
+  stroke-width: 2.2;
+  filter: drop-shadow(0 0 8px rgba(92, 190, 255, 0.95));
+}
+
+.fx-muyoung-cut-anchor {
+  position: absolute;
+  width: 240vmax;
+  height: 0;
+  pointer-events: none;
+}
+
+.fx-muyoung-multicut {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  translate: 0 -50%;
+  transform-origin: center center;
+  background: linear-gradient(90deg, #58b8ff 0%, #c8eeff 14%, #ffffff 50%, #c8eeff 86%, #58b8ff 100%);
+  box-shadow: 0 0 12px rgba(108, 206, 255, 0.95), 0 0 28px rgba(56, 148, 255, 0.68);
+}
+
+.fx-muyoung-sheath {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(14vmin, 96px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #c8ecff 42%, transparent 76%);
+  box-shadow: 0 0 38px rgba(164, 228, 255, 0.96);
 }
 
 .fx-muyoung-flash {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, transparent 22%, rgba(210, 240, 255, 0.45) 50%, transparent 78%);
+  background: radial-gradient(circle at 50% var(--muyoung-y, 34%), rgba(240, 250, 255, 0.95), rgba(132, 212, 255, 0.56) 44%, transparent 84%);
 }
 
 .fx-muyoung-mark {
@@ -9471,12 +9522,20 @@ a.record-row:focus-visible {
   position: absolute;
   left: var(--beam-start-x, 50%);
   top: var(--beam-start-y, 62%);
-  width: min(28vmin, 200px);
+  width: min(26vmin, 192px);
   aspect-ratio: 1;
   translate: -50% -50%;
   border-radius: 50%;
-  border: 5px solid rgba(255, 224, 128, 0.95);
-  box-shadow: 0 0 36px rgba(255, 208, 92, 0.86), inset 0 0 28px rgba(255, 152, 218, 0.78);
+  border: 4px solid rgba(255, 224, 132, 0.96);
+  box-shadow: 0 0 38px rgba(255, 208, 92, 0.9), inset 0 0 28px rgba(255, 152, 218, 0.85);
+}
+
+.fx-starbeam-muzzle::after {
+  content: "";
+  position: absolute;
+  inset: 16%;
+  border-radius: 50%;
+  border: 2.5px dashed rgba(255, 255, 255, 0.92);
 }
 
 .fx-starbeam-muzzle-core {
@@ -9510,17 +9569,24 @@ a.record-row:focus-visible {
 .fx-starbeam-ribbon {
   fill: none;
   stroke-linecap: round;
-  stroke-width: 24;
+  stroke-width: 12;
+  stroke-dasharray: 46 18;
+  animation: fx-sbeam-ribbon-flow 0.34s linear infinite;
 }
 
 .fx-starbeam-ribbon.is-blue {
-  stroke: rgba(132, 224, 255, 0.92);
-  filter: drop-shadow(0 0 18px rgba(102, 206, 255, 0.95));
+  stroke: rgba(132, 232, 255, 0.96);
+  filter: drop-shadow(0 0 12px rgba(96, 214, 255, 0.96));
 }
 
 .fx-starbeam-ribbon.is-pink {
-  stroke: rgba(255, 150, 218, 0.92);
-  filter: drop-shadow(0 0 18px rgba(255, 118, 204, 0.95));
+  stroke: rgba(255, 152, 222, 0.96);
+  filter: drop-shadow(0 0 12px rgba(255, 114, 206, 0.96));
+}
+
+@keyframes fx-sbeam-ribbon-flow {
+  from { stroke-dashoffset: 64; }
+  to { stroke-dashoffset: 0; }
 }
 
 .fx-starbeam-core {
@@ -9596,26 +9662,35 @@ a.record-row:focus-visible {
 
 .fx-shoot-beam-glow {
   fill: none;
-  stroke: rgba(126, 216, 255, 0.78);
-  stroke-width: 28;
+  stroke: rgba(108, 214, 255, 0.84);
+  stroke-width: 26;
   stroke-linecap: round;
   filter: blur(5px);
 }
 
 .fx-shoot-beam-pink {
   fill: none;
-  stroke: rgba(255, 154, 220, 0.76);
-  stroke-width: 18;
+  stroke: rgba(255, 146, 218, 0.88);
+  stroke-width: 14;
   stroke-linecap: round;
-  filter: blur(2px);
+  filter: blur(1.5px);
+}
+
+.fx-shoot-beam-stream {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-dasharray: 34 22;
+  animation: fx-sbeam-ribbon-flow 0.24s linear infinite;
 }
 
 .fx-shoot-beam-core {
   fill: none;
   stroke: #ffffff;
-  stroke-width: 10;
+  stroke-width: 6;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 10px rgba(146, 228, 255, 0.95));
+  filter: drop-shadow(0 0 10px rgba(146, 232, 255, 0.98));
 }
 
 .fx-shoot-impact {
@@ -9670,6 +9745,461 @@ a.record-row:focus-visible {
 :root[data-fx-flash="off"] .fx-starbeam-wash,
 :root[data-fx-flash="off"] .fx-shootvolley-wash {
   display: none !important;
+}
+
+/* 니아 · 라이!/레피! 로봇 팔 공용 연출 */
+.fx-sig-rairefi {
+  position: absolute;
+  inset: 0;
+}
+
+.fx-rai-arm {
+  position: fixed;
+  translate: -50% -50%;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.56)) drop-shadow(0 0 18px rgba(85, 201, 138, 0.45));
+}
+
+.fx-rai-flip {
+  display: block;
+}
+
+.fx-rai-sprite {
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fx-rai-sprite.is-spin {
+  animation: fx-rai-drill-spin 0.09s linear infinite;
+}
+
+@keyframes fx-rai-drill-spin {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(0.92); }
+}
+
+.fx-rai-muzzle {
+  position: fixed;
+  width: 74px;
+  height: 74px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 18%, #ffe178 48%, rgba(255, 118, 34, 0.62) 74%, transparent);
+  box-shadow: 0 0 36px rgba(255, 168, 48, 0.95);
+  pointer-events: none;
+}
+
+.fx-rai-tracer {
+  position: fixed;
+  width: 7px;
+  height: 44px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffbe0, #ffbe48 56%, rgba(255, 92, 24, 0));
+  box-shadow: 0 0 14px rgba(255, 186, 62, 0.95);
+}
+
+.fx-rai-thruster {
+  position: absolute;
+  left: 50%;
+  bottom: -44px;
+  width: 48px;
+  height: 68px;
+  translate: -50% 0;
+  border-radius: 50% 50% 80% 80%;
+  background: radial-gradient(circle at 50% 20%, #fffbe6, #ff9d34 52%, rgba(255, 58, 18, 0));
+  filter: blur(2px);
+}
+
+.fx-rai-beam-glow {
+  fill: none;
+  stroke: rgba(85, 228, 255, 0.72);
+  stroke-width: 44;
+  stroke-linecap: round;
+  filter: blur(6px);
+}
+
+.fx-rai-beam-core {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 18;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 16px rgba(102, 232, 255, 0.96));
+}
+
+.fx-rai-impact {
+  position: fixed;
+  width: min(28vmin, 198px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 22%, rgba(102, 232, 255, 0.72) 52%, rgba(85, 201, 138, 0.28) 76%, transparent 94%);
+  box-shadow: 0 0 42px rgba(85, 228, 255, 0.88);
+}
+
+.fx-rai-impact.is-fire {
+  background: radial-gradient(circle, #fffbe2 20%, rgba(255, 178, 56, 0.78) 50%, rgba(255, 76, 22, 0.34) 76%, transparent 94%);
+  box-shadow: 0 0 48px rgba(255, 132, 34, 0.94);
+}
+
+.fx-rai-emitter {
+  position: fixed;
+  width: 34px;
+  height: 34px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 22%, #ffe47a 52%, rgba(96, 232, 255, 0.65) 78%, transparent);
+  box-shadow: 0 0 22px rgba(255, 228, 122, 0.95), 0 0 38px rgba(96, 232, 255, 0.72);
+  pointer-events: none;
+}
+
+.fx-rai-laser-glow {
+  fill: none;
+  stroke: rgba(255, 224, 96, 0.78);
+  stroke-width: 24;
+  stroke-linecap: round;
+  filter: blur(4px);
+}
+
+.fx-rai-laser-core {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 9;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 10px rgba(102, 236, 255, 0.96));
+}
+
+.fx-rai-fire-rail {
+  fill: none;
+  stroke: rgba(168, 240, 255, 0.92);
+  stroke-width: 38;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 18px rgba(255, 162, 56, 0.95)) drop-shadow(0 0 30px rgba(85, 228, 255, 0.8));
+}
+
+/* 공용 고출력 빔 (SuperBeam: 1:1 픽셀, 흐르는 플라즈마, 코어 펄스, 십자광, 방사 스파크) */
+.fx-sbeam {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  --sb-halo: rgba(82, 218, 255, 0.65);
+  --sb-edge: #36c6ff;
+  --sb-mid: #a8f2ff;
+  --sb-ring: rgba(210, 248, 255, 0.96);
+}
+
+.fx-sbeam.is-starlight {
+  --sb-halo: rgba(255, 128, 214, 0.62);
+  --sb-edge: #ff7ad2;
+  --sb-mid: #90e2ff;
+  --sb-ring: rgba(255, 232, 248, 0.98);
+}
+
+.fx-sbeam.is-gold {
+  --sb-halo: rgba(255, 206, 72, 0.68);
+  --sb-edge: #ffbe3b;
+  --sb-mid: #96f0ff;
+  --sb-ring: rgba(255, 248, 204, 0.98);
+}
+
+.fx-sbeam-shaft {
+  position: fixed;
+  translate: 0 -50%;
+  transform-origin: 0% 50%;
+  pointer-events: none;
+}
+
+.fx-sbeam-bloom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -72%;
+  bottom: -72%;
+  border-radius: 999px;
+  transform-origin: 0% 50%;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--sb-halo) 28%,
+    var(--sb-edge) 50%,
+    var(--sb-halo) 72%,
+    transparent 100%
+  );
+  filter: blur(12px);
+  mix-blend-mode: screen;
+}
+
+.fx-sbeam-body {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -12%;
+  bottom: -12%;
+  border-radius: 999px;
+  transform-origin: 0% 50%;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--sb-edge) 16%,
+    var(--sb-mid) 36%,
+    #ffffff 50%,
+    var(--sb-mid) 64%,
+    var(--sb-edge) 84%,
+    transparent 100%
+  );
+  box-shadow: 0 0 26px var(--sb-edge);
+  mix-blend-mode: screen;
+}
+
+.fx-sbeam-stream {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4%;
+  bottom: 4%;
+  border-radius: 999px;
+  transform-origin: 0% 50%;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 26px,
+    rgba(255, 255, 255, 0.82) 48px,
+    rgba(255, 255, 255, 0) 76px
+  );
+  background-size: 102px 100%;
+  animation: fx-sbeam-flow 0.16s linear infinite;
+  mix-blend-mode: overlay;
+}
+
+.fx-sbeam-core {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26%;
+  bottom: 26%;
+  border-radius: 999px;
+  transform-origin: 0% 50%;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.25) 0%,
+    #ffffff 32%,
+    #ffffff 68%,
+    rgba(255, 255, 255, 0.25) 100%
+  );
+  box-shadow: 0 0 18px #ffffff, 0 0 34px var(--sb-mid);
+}
+
+@keyframes fx-sbeam-flow {
+  from { background-position: 0 0; }
+  to { background-position: 102px 0; }
+}
+
+.fx-sbeam-ring {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 22px;
+  height: calc(var(--beam-h, 54px) * 1.9);
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 3.5px solid var(--sb-ring);
+  box-shadow: 0 0 16px var(--sb-edge), inset 0 0 10px var(--sb-mid);
+  pointer-events: none;
+}
+
+.fx-sbeam-impact-core {
+  position: fixed;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 18%, var(--sb-mid) 46%, var(--sb-halo) 70%, transparent 94%);
+  box-shadow: 0 0 46px var(--sb-edge), 0 0 74px var(--sb-halo);
+  mix-blend-mode: screen;
+}
+
+.fx-sbeam-shockring {
+  position: fixed;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 3.5px solid var(--sb-ring);
+  box-shadow: 0 0 24px var(--sb-edge);
+}
+
+.fx-sbeam-star {
+  position: fixed;
+  translate: -50% -50%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 50% 8% at 50% 50%, #ffffff 0%, var(--sb-mid) 56%, transparent 92%),
+    radial-gradient(ellipse 8% 50% at 50% 50%, #ffffff 0%, var(--sb-mid) 56%, transparent 92%);
+  filter: drop-shadow(0 0 12px var(--sb-edge));
+  mix-blend-mode: screen;
+}
+
+.fx-sbeam-star.is-starlight {
+  --sb-edge: #ff7ad2;
+  --sb-mid: #90e2ff;
+}
+
+.fx-sbeam-spark {
+  position: fixed;
+  height: 5px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.2), #ffffff 68%, var(--sb-mid));
+  box-shadow: 0 0 12px var(--sb-edge);
+  pointer-events: none;
+}
+
+.fx-sbeam-spark.is-starlight {
+  --sb-edge: #ff7ad2;
+  --sb-mid: #90e2ff;
+}
+
+/* 비올라 · 투사체/충격파/가시/무대 춤 공용 연출 */
+.fx-sig-viola {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.fx-viola-dart {
+  position: fixed;
+  width: 66px;
+  height: 16px;
+  translate: -50% -50%;
+  border-radius: 999px 999px 999px 40%;
+  background: linear-gradient(90deg, transparent 0%, rgba(168, 72, 238, 0.72) 38%, #f0baff 82%, #ffffff 100%);
+  box-shadow: 0 0 18px rgba(186, 82, 255, 0.95), 0 0 32px rgba(72, 16, 118, 0.85);
+}
+
+.fx-viola-arrow {
+  position: fixed;
+  width: 140px;
+  height: 14px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(214, 166, 255, 0.82) 40%, #ffffff 100%);
+  box-shadow: 0 0 22px rgba(226, 198, 255, 0.96), 0 0 38px rgba(176, 98, 255, 0.8);
+}
+
+.fx-viola-ring {
+  position: fixed;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border: 4px solid rgba(208, 132, 255, 0.95);
+  box-shadow: 0 0 26px rgba(172, 76, 248, 0.85), inset 0 0 18px rgba(255, 168, 232, 0.55);
+}
+
+.fx-viola-ring.is-silver {
+  border-color: rgba(242, 236, 255, 0.96);
+  box-shadow: 0 0 26px rgba(210, 178, 255, 0.92), inset 0 0 18px rgba(255, 255, 255, 0.5);
+}
+
+.fx-viola-ring.is-pink {
+  border-color: rgba(255, 154, 224, 0.96);
+  box-shadow: 0 0 26px rgba(255, 96, 204, 0.88), inset 0 0 16px rgba(255, 212, 242, 0.5);
+}
+
+.fx-viola-burst {
+  position: fixed;
+  width: min(26vmin, 186px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 18%, rgba(226, 148, 255, 0.72) 48%, rgba(124, 38, 188, 0.28) 76%, transparent 94%);
+  box-shadow: 0 0 42px rgba(188, 86, 255, 0.85);
+}
+
+.fx-viola-spike {
+  position: fixed;
+  width: 30px;
+  translate: -50% -100%;
+  transform-origin: 50% 100%;
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+  background: linear-gradient(180deg, #ffffff 0%, #e0a0ff 28%, #8f36d4 72%, #2a0d45 100%);
+  filter: drop-shadow(0 0 12px rgba(186, 78, 255, 0.9));
+}
+
+.fx-viola-bar {
+  position: fixed;
+  width: 22px;
+  height: 220px;
+  translate: -50% -50%;
+  transform-origin: 50% 50%;
+  clip-path: polygon(50% 0%, 92% 48%, 50% 100%, 8% 48%);
+  background: linear-gradient(180deg, #f6e6ff 0%, #862ec2 46%, #1f0a34 100%);
+  filter: drop-shadow(0 0 14px rgba(154, 52, 232, 0.92));
+}
+
+.fx-viola-beam-strip {
+  position: fixed;
+  width: 26px;
+  height: 320px;
+  translate: -50% -50%;
+  background: linear-gradient(180deg, transparent 0%, rgba(238, 208, 255, 0.56) 24%, rgba(255, 255, 255, 0.72) 50%, rgba(164, 82, 224, 0.44) 76%, transparent 100%);
+  filter: blur(2px);
+}
+
+.fx-viola-slash {
+  position: fixed;
+  width: 250px;
+  height: 18px;
+  translate: -50% -50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, #a63ce8 22%, #ffffff 50%, #e494ff 78%, transparent 100%);
+  box-shadow: 0 0 22px rgba(196, 86, 255, 0.95);
+}
+
+.fx-viola-slash.is-pink {
+  background: linear-gradient(90deg, transparent 0%, #ff5cc6 22%, #ffffff 50%, #ffb0e6 78%, transparent 100%);
+  box-shadow: 0 0 22px rgba(255, 102, 208, 0.95);
+}
+
+.fx-viola-crescent {
+  position: fixed;
+  width: 210px;
+  height: 210px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  border-top: 14px solid #e4a8ff;
+  border-right: 6px solid rgba(255, 255, 255, 0.9);
+  border-bottom: 0 solid transparent;
+  border-left: 0 solid transparent;
+  filter: drop-shadow(0 0 18px rgba(188, 86, 255, 0.95));
+}
+
+.fx-viola-crescent.is-pink {
+  border-top-color: #ff98de;
+  filter: drop-shadow(0 0 18px rgba(255, 98, 204, 0.95));
+}
+
+.fx-viola-crescent.is-silver {
+  border-top-color: #f4eeff;
+  filter: drop-shadow(0 0 18px rgba(224, 206, 255, 0.95));
+}
+
+.fx-viola-shard {
+  position: fixed;
+  width: 22px;
+  height: 44px;
+  translate: -50% -50%;
+  clip-path: polygon(50% 0%, 100% 62%, 38% 100%, 0% 34%);
+  background: linear-gradient(160deg, #ffffff 0%, #e4d4ff 52%, rgba(164, 96, 232, 0.72) 100%);
+  filter: drop-shadow(0 0 8px rgba(224, 198, 255, 0.85));
+}
+
+.fx-viola-spotlight {
+  position: fixed;
+  width: 220px;
+  height: 220px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 248, 255, 0.82) 0%, rgba(206, 134, 255, 0.36) 48%, transparent 76%);
+}
+
+.fx-viola-spotlight.is-silver {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.86) 0%, rgba(228, 214, 255, 0.42) 50%, transparent 76%);
 }
 
 @media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
@@ -9849,6 +10379,11 @@ a.record-row:focus-visible {
 }
 
 /* 위압·처형의 밤: 하늘 두 장(파랑·빨강)을 겹쳐 색만 교차하고, 달이 오른쪽에 뜬다 */
+.passive-backdrop:has(.wolf-night) {
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 10%, #000 90%, transparent);
+}
+
 .wolf-night {
   position: absolute;
   inset: 0;
@@ -9879,13 +10414,11 @@ a.record-row:focus-visible {
 
 .wolf-moon-rise {
   position: absolute;
-  top: 4%;
-  bottom: 4%;
+  top: 8%;
+  bottom: 8%;
   left: 70%;
   aspect-ratio: 1;
   translate: -50% 0;
-  /* 달 그림의 검은 바탕이 뒤의 구름을 가리지 않게 하늘과도 screen으로 섞는다 */
-  mix-blend-mode: screen;
 }
 
 .wolf-moon {
@@ -9893,18 +10426,7 @@ a.record-row:focus-visible {
   display: block;
   width: 100%;
   height: 100%;
-  opacity: 0.62;
-  isolation: isolate;
-}
-
-/* 흰 달에 색을 곱한다(검은 바탕은 검은 채로). sepia 필터는 밝은 부분이 노랗게 남아 쓰지 않는다 */
-.wolf-moon::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--moon-tint, #fff);
-  mix-blend-mode: multiply;
-  transition: background-color 1.4s ease;
+  opacity: 0.9;
 }
 
 .wolf-moon img,
@@ -9913,15 +10435,16 @@ a.record-row:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  transition: filter 1.4s ease;
 }
 
-/* 달 그림은 흰색: 위압은 푸르게, 처형의 밤은 붉게 물들인다 */
-.wolf-night.is-blue .wolf-moon::after {
-  background-color: #9cc8ff;
+/* wolf_moon.webp는 투명 배경 흰 달이므로, multiply 사각형 대신 filter로만 색과 광채를 입힌다 */
+.wolf-night.is-blue .wolf-moon img {
+  filter: sepia(0.55) hue-rotate(176deg) saturate(1.9) brightness(1.06) drop-shadow(0 0 22px rgba(140, 200, 255, 0.85));
 }
 
-.wolf-night.is-red .wolf-moon::after {
-  background-color: #e8303c;
+.wolf-night.is-red .wolf-moon img {
+  filter: sepia(1) hue-rotate(-52deg) saturate(3.4) brightness(0.95) drop-shadow(0 0 26px rgba(242, 48, 72, 0.92));
 }
 
 .wolf-moon-disc {
@@ -9932,6 +10455,22 @@ a.record-row:focus-visible {
     radial-gradient(circle at 60% 62%, rgba(0, 0, 0, 0.16) 0 10%, transparent 11%),
     radial-gradient(circle at 42% 40%, #e6e6e6, #b4b4b4 50%, #8a8a8a 75%, #6a6a6a);
   box-shadow: 0 0 24px 4px rgba(255, 255, 255, 0.3), 0 0 70px 20px rgba(255, 255, 255, 0.12);
+}
+
+.wolf-night.is-blue .wolf-moon-disc {
+  background:
+    radial-gradient(circle at 34% 38%, rgba(0, 0, 0, 0.18) 0 7%, transparent 8%),
+    radial-gradient(circle at 60% 62%, rgba(0, 0, 0, 0.16) 0 10%, transparent 11%),
+    radial-gradient(circle at 42% 40%, #e8f4ff, #9cc8ff 52%, #5f9be8 82%);
+  box-shadow: 0 0 28px 6px rgba(140, 200, 255, 0.55), 0 0 70px 20px rgba(95, 155, 232, 0.28);
+}
+
+.wolf-night.is-red .wolf-moon-disc {
+  background:
+    radial-gradient(circle at 34% 38%, rgba(0, 0, 0, 0.18) 0 7%, transparent 8%),
+    radial-gradient(circle at 60% 62%, rgba(0, 0, 0, 0.16) 0 10%, transparent 11%),
+    radial-gradient(circle at 42% 40%, #ffd0d4, #e8303c 54%, #9c1420 84%);
+  box-shadow: 0 0 30px 6px rgba(232, 48, 60, 0.65), 0 0 74px 22px rgba(180, 24, 36, 0.34);
 }
 
 /* 처형의 밤 특수 승리: 달이 크게 타오른다 */

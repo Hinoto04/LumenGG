@@ -190,7 +190,7 @@ function WolfScene({ wolf, side, dim }: { wolf: WolfState; side: Side; dim: bool
   return (
     <div className={`wolf-scene ${dim ? "is-dim" : ""}`}>
       <AnimatePresence>{!wolf.night && <WolfScars key="scars" count={wolf.howling} />}</AnimatePresence>
-      <AnimatePresence>{wolf.night && <WolfNight key="night" tone={wolf.night} finale={finale} />}</AnimatePresence>
+      <AnimatePresence>{wolf.night && <WolfNight key="night" tone={wolf.night} moon={wolf.moon} finale={finale} />}</AnimatePresence>
     </div>
   );
 }
@@ -223,7 +223,7 @@ function WolfScars({ count }: { count: number }) {
   );
 }
 
-function WolfNight({ tone, finale }: { tone: "blue" | "red"; finale: boolean }) {
+function WolfNight({ tone, moon, finale }: { tone: "blue" | "red"; moon: boolean; finale: boolean }) {
   return (
     <motion.div
       className={`wolf-night is-${tone}`}
@@ -235,17 +235,22 @@ function WolfNight({ tone, finale }: { tone: "blue" | "red"; finale: boolean }) 
     >
       <SkyImage slug="wolf_night_blue" tone="blue" visible={tone === "blue"} />
       <SkyImage slug="wolf_night_red" tone="red" visible={tone === "red"} />
-      <motion.div
-        className="wolf-moon-rise"
-        initial={{ y: "75%", opacity: 0 }}
-        animate={{ y: "0%", opacity: 1 }}
-        exit={{ y: "75%", opacity: 0 }}
-        transition={{ duration: 1.8, ease: [0.2, 0.7, 0.3, 1], delay: 0.3 }}
-      >
-        <span className={`wolf-moon ${finale ? "is-finale" : ""}`}>
-          <FxImage name="wolf_moon" fallback="wolf-moon-disc" />
-        </span>
-      </motion.div>
+      <AnimatePresence>
+        {moon && (
+          <motion.div
+            key="moon"
+            className="wolf-moon-rise"
+            initial={{ y: "75%", opacity: 0 }}
+            animate={{ y: "0%", opacity: 1 }}
+            exit={{ y: "75%", opacity: 0 }}
+            transition={{ duration: 1.8, ease: [0.2, 0.7, 0.3, 1], delay: 0.3 }}
+          >
+            <span className={`wolf-moon ${finale ? "is-finale" : ""}`}>
+              <FxImage name="wolf_moon" fallback="wolf-moon-disc" />
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

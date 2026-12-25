@@ -54,6 +54,19 @@ export const FX_SOUND_NAMES = [
   "viola_needle_pierce", // 니들 스파이크: 상대 카드를 뚫음
   "viola_charm", // 매혹: 하트 연기가 피어오름
   "viola_bond_out", // 은연 등불 하나가 꺼짐
+  "muyoung_jce_slashes", // 극검 -무영참-: 고속 다중 칼날 절단
+  "muyoung_jce_sheath", // 극검 -무영참-: 납도 금속 클릭
+  "muyoung_jce_shatter", // 극검 -무영참-: 공간 복귀 유리 파쇄
+  "wpn_slash", // 검·단검·발톱 베기
+  "wpn_heavy_slash", // 강한 베기
+  "wpn_punch", // 주먹·발 타격
+  "wpn_pierce", // 창·찌르기·화살
+  "wpn_clash", // 금속 충돌·방어
+  "wpn_fire", // 화염
+  "wpn_lightning", // 전격·낙뢰
+  "wpn_ice", // 얼음·유리 파쇄
+  "wpn_magic", // 마법·성광·인장
+  "wpn_pan", // 프라이팬 맑은 깡! 타격음
 ] as const;
 
 export type FxSoundName = (typeof FX_SOUND_NAMES)[number];
@@ -933,13 +946,26 @@ const SIG_RECIPES: Record<SigSoundName, (s: Synth) => void> = {
     s.fm(440, 660, 140, { at: 0.08, attack: 0.04, decay: 0.96, level: 0.1, wet: 0.72, pan: -0.25 });
     s.fm(659, 988, 90, { at: 0.16, attack: 0.05, decay: 0.92, level: 0.085, wet: 0.72, pan: 0.25 });
   },
-  // 극검 -무영참-: 칼집 발도(샤링!) + 청염 검기
+  // 극검 -무영참-: 다중 공간 절단 → 유리 균열 정지 → 납도 "철컥"(0.88s) → 복귀 대파쇄(1.06s)
   sig_muyoung: (s) => {
-    s.fm(2680, 4420, 1400, { attack: 0.004, decay: 0.28, to: 1850, level: 0.18, wet: 0.52 });
-    s.wind(6200, 1200, { at: 0.02, attack: 0.015, decay: 0.28, q: 1.5, level: 0.42, wet: 0.38 });
-    s.crack({ at: 0.09, decay: 0.03, level: 0.58 });
-    s.sub(190, 40, { at: 0.09, decay: 0.34, level: 0.76 });
-    s.noise("bandpass", 1400, 420, { at: 0.12, decay: 0.42, q: 1.0, level: 0.28, wet: 0.48 });
+    // 1) 10연 고속 공간 절단 (0.06~0.51s)
+    [0.06, 0.11, 0.16, 0.21, 0.26, 0.31, 0.36, 0.41, 0.46, 0.51].forEach((at, i) => {
+      const f = 2200 + (i % 4) * 320;
+      s.fm(f, f * 1.62, 780, { at, decay: 0.11, to: f * 0.72, level: 0.085, wet: 0.36, pan: (i % 2 ? 1 : -1) * 0.58 });
+      s.wind(5800, 1400, { at, attack: 0.008, decay: 0.1, q: 1.8, level: 0.22, wet: 0.28, pan: (i % 2 ? 1 : -1) * 0.52 });
+    });
+    // 2) 유리 균열 삐걱임 (0.50s)
+    s.fm(3400, 4950, 920, { at: 0.5, decay: 0.24, level: 0.065, wet: 0.52 });
+    // 3) 납도 "철컥!" (0.88s)
+    s.crack({ at: 0.88, decay: 0.025, level: 0.62 });
+    s.fm(3280, 5240, 1100, { at: 0.88, decay: 0.12, level: 0.14, wet: 0.4 });
+    // 4) 일순 복귀 + 유리 파쇄 대충격 (1.06s)
+    s.crack({ at: 1.06, decay: 0.07, level: 0.94 });
+    s.sub(220, 28, { at: 1.06, decay: 0.64, level: 0.98 });
+    s.noise("highpass", 4200, 1800, { at: 1.06, decay: 0.46, level: 0.54, wet: 0.52 });
+    [2640, 3520, 4400, 5280].forEach((f, i) => {
+      s.fm(f, f * 1.47, 260, { at: 1.07 + i * 0.025, decay: 0.38, level: 0.06, wet: 0.62, pan: (i - 1.5) * 0.45 });
+    });
   },
   // 밤의 장막: 무거운 장막 하강 + 까마귀 날갯짓 + 자정의 종
   sig_night_veil: (s) => {

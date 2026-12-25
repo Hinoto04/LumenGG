@@ -1,10 +1,10 @@
 import { burst } from "./particles";
 import { handTarget, playDodgeWind, playScreen } from "./boardFx";
-import { buildStrikePlan, spawnGhost, spawnSyncedProp, strikeSpecOf, type StrikePlanResult } from "./strikeChoreo";
+import { buildStrikePlan, isPanCard, isSlashCard, spawnGhost, spawnSyncedProp, strikeSpecOf, type StrikePlanResult } from "./strikeChoreo";
 import { timeWarp } from "./timeWarp";
 import { isRefinedFx } from "../fx/style";
 import type { Side } from "../protocol";
-import { playSound, type SoundName } from "../sound/sfx";
+import { playFxSound, playSound, type SoundName } from "../sound/sfx";
 
 /**
  * 배틀 판정 연출: 배틀존의 두 카드가 서로에게 돌진한다.
@@ -158,7 +158,7 @@ function struck(element: HTMLElement, duration: number, strong: boolean, gray = 
  * 연출을 시작한다. ids: side → 배틀 카드 instance_id. speed: 재생 배속.
  * 카드가 화면에 없으면(좁은 화면에서 접힘 등) 소리만 낸다.
  */
-export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, speed: number, quiet = false, still = false) {
+export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, speed: number, quiet = false, still = false, codes?: Partial<Record<Side, string | undefined>>) {
   const scale = 1 / Math.max(speed, 1);
   const total = CLASH_MS * scale;
   const attackerSide = plan.attacker;
@@ -170,7 +170,13 @@ export function playClash(plan: ClashPlan, ids: Partial<Record<Side, string>>, s
     if (!quiet) timers.push(setTimeout(() => playSound(name), ms));
   };
   soundTimer(0, "rush");
-  soundTimer(impactAt, IMPACT_SOUND[plan.kind]);
+  const panGuard = isRefinedFx() && plan.kind === "guarded" && isPanCard(codes?.[targetSide]);
+  const panStrike = isRefinedFx() && (plan.kind === "hit" || plan.kind === "counter" || plan.kind === "grab") && isPanCard(codes?.[attackerSide]);
+  if (!quiet && (panGuard || panStrike)) {
+    timers.push(setTimeout(() => playFxSound("wpn_pan", { gain: 0.92 }), impactAt));
+  } else {
+    soundTimer(impactAt, IMPACT_SOUND[plan.kind]);
+  }
   if (!attacker) return;
   if (still) {
     settleStill(plan, attacker, target, total, impactAt);
@@ -666,7 +672,13 @@ export function playStrike(
   run(attacker, frames, realTotal);
   if (spec?.prop && choreo) {
     const sign = dy <= 0 ? 1 : -1;
-    const oriented = spec.prop.offset ? { ...spec.prop, offset: [spec.prop.offset[0] * sign, spec.prop.offset[1] * sign] as [number, number] } : spec.prop;
+    const oriented = spec.prop.offset
+      ? {
+          ...spec.prop,
+          offset: [spec.prop.offset[0] * sign, spec.prop.offset[1] * sign] as [number, number],
+          ...(spec.prop.raw && sign < 0 ? { angle: (spec.prop.angle ?? 0) + 180 } : {}),
+        }
+      : spec.prop;
     trackNode(spawnSyncedProp(attacker, oriented, choreo, realTotal, trackAnim));
   }
   if (choreo?.evadeAt) {
@@ -697,9 +709,14 @@ export function playStrike(
   }
   if (!options.quiet) {
     const rushAt = options.final ? FINAL_WINDUP_MS * 0.85 * scale : options.grapple ? 340 * scale : options.ultimate ? ULT_WINDUP_MS * 0.86 * scale : 0;
+    const slashOnly = isRefinedFx() && isSlashCard(options.code);
+    const panHit = isRefinedFx() && isPanCard(options.code);
     timers.push(setTimeout(() => playSound("rush"), rushAt));
     if (options.grapple) timers.push(setTimeout(() => playSound("grab"), 520 * scale));
-    timers.push(setTimeout(() => playSound(strong || options.grapple ? "counter" : "hit"), realImpact));
+    // 프라이팬 기술은 둔탁한 타격음 대신 맑고 청아한 깡!(wpn_pan) 소리만 재생한다
+    if (panHit) timers.push(setTimeout(() => playFxSound("wpn_pan", { gain: 0.92 }), realImpact));
+    // 베기 기술은 둔탁한 부딪힘 소리(hit/counter) 대신 실제 베기 효과음(wpn_slash)만 남긴다
+    else if (!slashOnly) timers.push(setTimeout(() => playSound(strong || options.grapple ? "counter" : "hit"), realImpact));
   }
   const contactK = Math.max(0, 1 - (from.h * 0.32) / distance);
   const contact = { x: from.x + dx * contactK, y: from.y + dy * contactK };

@@ -125,6 +125,103 @@ SOUNDS = {
         ],
         'fade_out': 0.2,
     },
+    # 극검 -무영참- (refined): 고속 다중 칼날 절단
+    'muyoung_jce_slashes': {
+        'layers': [
+            ('Epic Stock Media - Tower Defense Game/DSGNStngr_Action Deploy Units Sword Slice Special Move Layered Swish 04_ESM_TDG.wav', 0.18, 0.72, 0.0, 0.9),
+            ('David Dumais Audio - Melee Weapons Sound Effects Pack 2/METLFric_SWING SCRAPE Swift Melee Weapon Swing With A Long Blade 14_DDUMAIS_MWP2.wav', 0.0, 0.38, 0.08, 0.85),
+            ('344 Audio - Historical Weapons Vol. 2/WEAPSwrd_Sword Slide Cuts, Metallic, Impact CM4 2_344 Audio_Medieval Weapons Vol 2.wav', 2.2, 0.38, 0.22, 0.9),
+            ('344 Audio - Historical Weapons Vol. 2/WEAPSwrd_Sword Slide Cuts, Metallic, Impact CM4 2_344 Audio_Medieval Weapons Vol 2.wav', 4.3, 0.38, 0.34, 0.95),
+            ('344 Audio - Historical Weapons Vol. 2/WEAPSwrd_Sword Slide Cuts, Metallic, Impact CM4 2_344 Audio_Medieval Weapons Vol 2.wav', 8.4, 0.42, 0.46, 1.0),
+        ],
+        'fade_out': 0.16,
+        'peak': -10.5,
+    },
+    # 극검 -무영참- (refined): 납도 금속 클릭
+    'muyoung_jce_sheath': {
+        'layers': [
+            ('344 Audio - Historical Weapons Vol. 2/WEAPSwrd_Sword Slide Cuts, Metallic, Impact CM4 2_344 Audio_Medieval Weapons Vol 2.wav', 0.1, 0.26, 0.0, 1.0),
+        ],
+        'fade_out': 0.06,
+        'peak': -11.5,
+    },
+    # 극검 -무영참- (refined): 공간 복귀 유리 파쇄 대충격
+    'muyoung_jce_shatter': {
+        'layers': [
+            ('Epic Stock Media - Tower Defense Game/ICEBrk_Skill Freeze Whoosh Break Impact Layered Movement Shatter 03_ESM_TDG.wav', 0.12, 0.82, 0.0, 1.0),
+            ('Epic Stock Media - Elemental Mutation Whooshes and Impacts/GLASMvmt_Whoosh Glass Crystal Fragments Sharp Shards Dry 05_ESM_EMWI.wav', 1.15, 0.72, 0.02, 0.92),
+            ('344 Audio - Historical Weapons Vol. 2/WEAPSwrd_Sword Slide Cuts, Metallic, Impact CM4 2_344 Audio_Medieval Weapons Vol 2.wav', 10.8, 0.46, 0.0, 0.78),
+        ],
+        'fade_out': 0.24,
+        'peak': -9.5,
+    },
+    # ---------------------------------------------------------------- 무기·속성별 공용 효과음 (refined)
+    'wpn_slash': {
+        'layers': [
+            ('David Dumais Audio - Melee Weapons Sound Effects Pack 2/METLFric_SWING SCRAPE Swift Melee Weapon Swing With A Long Blade 14_DDUMAIS_MWP2.wav', 0.0, 0.36, 0.0, 0.95),
+            ('344 Audio - Historical Weapons Vol. 2/WEAPSwrd_Sword Slide Cuts, Metallic, Impact CM4 2_344 Audio_Medieval Weapons Vol 2.wav', 2.2, 0.34, 0.02, 0.65),
+        ],
+        'fade_out': 0.1,
+        'peak': -10.5,
+    },
+    'wpn_heavy_slash': {
+        'layers': [
+            ('Epic Stock Media - Tower Defense Game/DSGNStngr_Action Deploy Units Sword Slice Special Move Layered Swish 04_ESM_TDG.wav', 0.18, 0.68, 0.0, 1.0),
+        ],
+        'fade_out': 0.18,
+        'peak': -9.5,
+    },
+    'wpn_punch': {
+        'layers': [
+            ('344 Audio - Cinematic Fight Vol. 1/FGHTImpt_4 x Punch, Body 02_344 Audio_Cinematic Fight Vol 1.wav', 2.16, 0.28, 0.0, 1.0),
+        ],
+        'fade_out': 0.08,
+        'peak': -10.0,
+    },
+    'wpn_pierce': {
+        'layers': [
+            ('344 Audio - Historical Weapons Vol. 2/WEAPBlnt_Spear And Stick Impact, Wooden MKH 2_344 Audio_Medieval Weapons Vol 2.wav', 2.52, 0.24, 0.0, 0.95),
+            ('David Dumais Audio - Melee Weapons Sound Effects Pack 2/METLFric_SWING SCRAPE Swift Melee Weapon Swing With A Long Blade 14_DDUMAIS_MWP2.wav', 0.0, 0.22, 0.0, 0.45),
+        ],
+        'fade_out': 0.08,
+        'peak': -10.5,
+    },
+    'wpn_clash': {
+        'layers': [
+            ('David Dumais Audio - Melee Weapons Sound Effects Pack 2/METLImpt_METAL SWING HIT Weapon Swing To Metallic Body Impact And Resonant Tail 01_DDUMAIS_MWP2.wav', 0.28, 0.68, 0.0, 1.0),
+        ],
+        'fade_out': 0.22,
+        'peak': -10.5,
+    },
+    'wpn_fire': {
+        'layers': [
+            ('Epic Stock Media - Elemental Mutation Whooshes and Impacts/FIREWhsh_Whoosh Fire Deep Growl Monster Saturated Crisp 03_ESM_EMWI.wav', 0.3, 0.78, 0.0, 1.0),
+        ],
+        'fade_out': 0.22,
+        'peak': -10.0,
+    },
+    'wpn_lightning': {
+        'layers': [
+            ('Epic Stock Media - Elemental Mutation Whooshes and Impacts/ELECMisc_Impact Electric Tonal Deep Movement Motion Hiss Glitch 01_ESM_EMWI.wav', 0.0, 0.72, 0.0, 1.0),
+        ],
+        'fade_out': 0.22,
+        'peak': -10.0,
+    },
+    'wpn_ice': {
+        'layers': [
+            ('Epic Stock Media - Tower Defense Game/ICEBrk_Skill Freeze Whoosh Break Impact Layered Movement Shatter 03_ESM_TDG.wav', 0.12, 0.68, 0.0, 1.0),
+        ],
+        'fade_out': 0.2,
+        'peak': -10.0,
+    },
+    'wpn_magic': {
+        'layers': [
+            ('Alexander Kopeikin - Emotion and Magic/magic, energy flow, astonishment-001.wav', 14.5, 0.85, 0.0, 1.0),
+        ],
+        'fade_in': 0.06,
+        'fade_out': 0.28,
+        'peak': -11.0,
+    },
 }
 
 PEAK_DB = -2.0

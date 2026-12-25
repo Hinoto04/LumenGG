@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { bodyRect, cardRectAnywhere, effectUrl } from "../anim/boardFx";
 import type { CutIn } from "../anim/fx";
-import { playSigSound, type SigSoundName } from "../sound/sfx";
+import { playFxSound, playSigSound, type SigSoundName } from "../sound/sfx";
 import { usePlay } from "../store";
 
 /**
@@ -82,6 +82,38 @@ const SIGNATURE_CUES = new Set([
   "@sig:infinite_flame",
   "@sig:starlight_beam",
   "@sig:shooting_star",
+  "@sig:nia_gatling",
+  "@sig:nia_cannon",
+  "@sig:nia_rush",
+  "@sig:nia_screw",
+  "@sig:nia_drill",
+  "@sig:nia_chop",
+  "@sig:nia_rocket",
+  "@sig:nia_catch",
+  "@sig:nia_bounce",
+  "@sig:nia_nyang",
+  "@sig:nia_bomber",
+  "@sig:nia_blast",
+  "@sig:nia_sorry",
+  "@sig:nia_burst_ray",
+  "@sig:nia_fire",
+  "@sig:viola_dart",
+  "@sig:viola_prelude",
+  "@sig:viola_fortissimo",
+  "@sig:viola_adagio",
+  "@sig:viola_accent",
+  "@sig:viola_needles",
+  "@sig:viola_prison",
+  "@sig:viola_arabesque",
+  "@sig:viola_shadow_cut",
+  "@sig:viola_crescent",
+  "@sig:viola_mirror_kick",
+  "@sig:viola_divertissement",
+  "@sig:viola_pirouette",
+  "@sig:viola_battement",
+  "@sig:viola_bad_catch",
+  "@sig:viola_prep",
+  "@sig:viola_nocturne",
 ]);
 
 const ULTIMATE_SOUNDS: Record<string, SigSoundName> = {
@@ -92,7 +124,6 @@ const ULTIMATE_SOUNDS: Record<string, SigSoundName> = {
   "CB01-AT-009": "sig_lightning",
   "CB01-AT-036": "sig_blood_mary",
   "CB01-AT-025": "sig_yinyang",
-  "RFS-AT-001": "sig_muyoung",
   "DFR-AT-021": "sig_night_veil",
   "CB04-AT-001": "sig_snow_country",
   "CB01-AT-031": "sig_rakshasa",
@@ -283,6 +314,22 @@ export function SignatureCue({ cutin }: { cutin: CutIn }) {
       {cue === "@sig:infinite_flame" && <InfiniteFlameScene />}
       {cue === "@sig:starlight_beam" && <StarlightBeamCue cutin={cutin} />}
       {cue === "@sig:shooting_star" && <ShootingStarVolleyCue cutin={cutin} />}
+      {cue === "@sig:nia_gatling" && <RaiRefiCue cutin={cutin} mode="gatling" />}
+      {cue === "@sig:nia_cannon" && <RaiRefiCue cutin={cutin} mode="cannon" />}
+      {cue === "@sig:nia_rush" && <RaiRefiCue cutin={cutin} mode="rush" />}
+      {cue === "@sig:nia_screw" && <RaiRefiCue cutin={cutin} mode="screw" />}
+      {cue === "@sig:nia_drill" && <RaiRefiCue cutin={cutin} mode="drill" />}
+      {cue === "@sig:nia_chop" && <RaiRefiCue cutin={cutin} mode="chop" />}
+      {cue === "@sig:nia_rocket" && <RaiRefiCue cutin={cutin} mode="rocket" />}
+      {cue === "@sig:nia_catch" && <RaiRefiCue cutin={cutin} mode="catch" />}
+      {cue === "@sig:nia_bounce" && <RaiRefiCue cutin={cutin} mode="bounce" />}
+      {cue === "@sig:nia_nyang" && <RaiRefiCue cutin={cutin} mode="nyang" />}
+      {cue === "@sig:nia_bomber" && <RaiRefiCue cutin={cutin} mode="bomber" />}
+      {cue === "@sig:nia_blast" && <RaiRefiCue cutin={cutin} mode="blast" />}
+      {cue === "@sig:nia_sorry" && <RaiRefiCue cutin={cutin} mode="sorry" />}
+      {cue === "@sig:nia_burst_ray" && <RaiRefiCue cutin={cutin} mode="burst_ray" />}
+      {cue === "@sig:nia_fire" && <RaiRefiCue cutin={cutin} mode="fire_rail" />}
+      {cue.startsWith("@sig:viola_") && <ViolaCue cutin={cutin} mode={cue.slice(11) as ViolaMode} />}
     </motion.div>
   );
 }
@@ -1159,59 +1206,175 @@ function YinYangCycleCue() {
 // ------------------------------------------------------------------ 9. 극검 -무영참- (청염 발도 + 갓까마귀 마크 + 횡참격)
 
 const MUYOUNG_FEATHERS = [
-  { x: 16, y: 36, dx: 26, dy: -14, r: -28, d: 0.12 },
-  { x: 84, y: 42, dx: -24, dy: 16, r: 32, d: 0.16 },
-  { x: 28, y: 64, dx: 22, dy: 14, r: -16, d: 0.2 },
-  { x: 72, y: 30, dx: -20, dy: -12, r: 45, d: 0.24 },
-  { x: 52, y: 54, dx: 28, dy: -18, r: 12, d: 0.28 },
-  { x: 46, y: 40, dx: -26, dy: 18, r: -42, d: 0.32 },
+  { x: 18, y: 24, dx: 26, dy: 24, r: -28, d: 1.06 },
+  { x: 78, y: 22, dx: -24, dy: 28, r: 34, d: 1.08 },
+  { x: 26, y: 74, dx: 28, dy: -22, r: -16, d: 1.07 },
+  { x: 74, y: 72, dx: -26, dy: -24, r: 42, d: 1.1 },
+  { x: 48, y: 18, dx: 12, dy: 30, r: 14, d: 1.09 },
+  { x: 52, y: 78, dx: -14, dy: -28, r: -36, d: 1.11 },
+] as const;
+
+/** 극검 -무영참- 공간 절단 10연 참격선 (0.06~0.58s 고속 교차 → 0.88s 납도 정지 → 1.06s 복귀 폭발) */
+const MUYOUNG_SLASHES = [
+  { x: 50, y: 22, rot: -12, d: 0.06, w: 4 },
+  { x: 46, y: 58, rot: 32, d: 0.11, w: 3 },
+  { x: 56, y: 36, rot: -46, d: 0.16, w: 5 },
+  { x: 42, y: 44, rot: 14, d: 0.21, w: 3 },
+  { x: 58, y: 68, rot: -26, d: 0.26, w: 4 },
+  { x: 44, y: 28, rot: 54, d: 0.31, w: 3 },
+  { x: 54, y: 50, rot: -62, d: 0.36, w: 4 },
+  { x: 48, y: 74, rot: 8, d: 0.41, w: 3 },
+  { x: 52, y: 40, rot: 38, d: 0.46, w: 5 },
+  { x: 50, y: 50, rot: -6, d: 0.51, w: 6 },
+] as const;
+
+/** 깨진 유리 파편 폴리곤 (각 파편이 미세하게 어긋났다가 1.06s에 일순 복귀·파쇄된다) */
+const MUYOUNG_SHARDS = [
+  { pts: "0,0 320,0 260,210 0,160", ox: -14, oy: -10, rot: -1.4 },
+  { pts: "320,0 640,0 590,260 260,210", ox: 12, oy: -14, rot: 1.2 },
+  { pts: "640,0 1000,0 1000,240 590,260", ox: 16, oy: -8, rot: -1.1 },
+  { pts: "0,160 260,210 340,510 0,460", ox: -18, oy: 6, rot: 1.5 },
+  { pts: "260,210 590,260 470,560 340,510", ox: -8, oy: 12, rot: -1.8 },
+  { pts: "590,260 1000,240 1000,580 470,560", ox: 18, oy: 10, rot: 1.6 },
+  { pts: "0,460 340,510 290,1000 0,1000", ox: -14, oy: 16, rot: -1.3 },
+  { pts: "340,510 470,560 680,1000 290,1000", ox: 8, oy: 18, rot: 1.2 },
+  { pts: "470,560 1000,580 1000,1000 680,1000", ox: 16, oy: 14, rot: -1.5 },
+] as const;
+
+const MUYOUNG_WARPS = [
+  { dx: -16, dy: -8, rot: -3.2, skew: -4 },
+  { dx: 18, dy: -10, rot: 2.8, skew: 3.5 },
+  { dx: -12, dy: 12, rot: 3.6, skew: -3 },
+  { dx: 14, dy: 9, rot: -2.6, skew: 4.5 },
+  { dx: 8, dy: -14, rot: 2.2, skew: -2.5 },
 ] as const;
 
 function MuyoungSlashScene({ mine }: { mine: boolean }) {
   const crowUrl = effectUrl("refined/cut_muyoung");
   const slashY = mine ? "34%" : "66%";
+  useEffect(() => {
+    // 1) 실제 녹음된 Sonniss 음원 3단계 재생 (다중 절단 → 납도 → 유리 파쇄)
+    const timers: number[] = [
+      window.setTimeout(() => playFxSound("muyoung_jce_slashes"), 20),
+      window.setTimeout(() => playFxSound("muyoung_jce_sheath"), 860),
+      window.setTimeout(() => playFxSound("muyoung_jce_shatter"), 1040),
+    ];
+    // 2) 유리 파편이 어긋나 멈춘 동안(0.36~1.04s) 보드 위 실제 카드들도 미세하게 겹치고 뒤틀렸다가 1.06s에 일순 복귀
+    const cards = [...document.querySelectorAll<HTMLElement>(".board .card")];
+    const anims: Animation[] = cards.map((el, i) => {
+      const w = MUYOUNG_WARPS[i % MUYOUNG_WARPS.length]!;
+      return el.animate(
+        [
+          { transform: "translate(0px, 0px) rotate(0deg) skewX(0deg) scale(1)", filter: "none", offset: 0 },
+          { transform: "translate(0px, 0px) rotate(0deg) skewX(0deg) scale(1)", filter: "none", offset: 0.2 },
+          {
+            transform: `translate(${w.dx}px, ${w.dy}px) rotate(${w.rot}deg) skewX(${w.skew}deg) scale(1.04)`,
+            filter: "drop-shadow(-4px 0 0 rgba(88, 206, 255, 0.58)) drop-shadow(4px 0 0 rgba(255, 92, 168, 0.44))",
+            offset: 0.34,
+          },
+          {
+            transform: `translate(${w.dx * 1.12}px, ${w.dy * 1.12}px) rotate(${w.rot * 1.1}deg) skewX(${w.skew * 1.1}deg) scale(1.05)`,
+            filter: "drop-shadow(-5px 0 0 rgba(88, 206, 255, 0.65)) drop-shadow(5px 0 0 rgba(255, 92, 168, 0.5))",
+            offset: 0.88,
+          },
+          { transform: "translate(0px, 0px) rotate(0deg) skewX(0deg) scale(1)", filter: "brightness(1.35)", offset: 0.94 },
+          { transform: "translate(0px, 0px) rotate(0deg) skewX(0deg) scale(1)", filter: "none", offset: 1 },
+        ],
+        { duration: 1180, easing: "cubic-bezier(0.22, 0.72, 0.24, 1)", fill: "none" },
+      );
+    });
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      anims.forEach((a) => a.cancel());
+    };
+  }, []);
   return (
     <div className="fx-sig-muyoung" style={{ "--muyoung-y": slashY } as CSSProperties}>
+      {/* 공간 암전 (0~1.06s 유지 → 복귀 순간 해제) */}
       <motion.div
         className="fx-muyoung-wash"
         initial={{ opacity: 0 }}
-        animate={{ opacity: [0, 0.9, 0.72, 0] }}
-        transition={{ duration: 1.15, times: [0, 0.14, 0.65, 1] }}
+        animate={{ opacity: [0, 0.94, 0.96, 0.3, 0] }}
+        transition={{ duration: 1.48, times: [0, 0.08, 0.72, 0.78, 1] }}
       />
-      <motion.span
-        className="fx-muyoung-flash"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: [0, 0.85, 0] }}
-        transition={{ delay: 0.08, duration: 0.26, times: [0, 0.2, 1] }}
-      />
+      {/* 갓까마귀 문장 (공간 정지 동안 희미하게 잔존 → 1.06s에 번쩍임) */}
       <motion.img
         src={crowUrl}
         alt=""
         className="fx-muyoung-mark"
-        initial={{ opacity: 0, scale: 0.72, x: -30 }}
-        animate={{ opacity: [0, 0.86, 0.65, 0], scale: [0.72, 1.02, 1.08, 1.18], x: [-30, 0, 12, 26] }}
-        transition={{ duration: 1.08, times: [0, 0.22, 0.62, 1], ease: "easeOut" }}
+        initial={{ opacity: 0, scale: 0.76 }}
+        animate={{ opacity: [0, 0.48, 0.42, 0.95, 0], scale: [0.76, 0.98, 1.02, 1.24, 1.38] }}
+        transition={{ duration: 1.46, times: [0, 0.14, 0.68, 0.75, 1], ease: "easeOut" }}
+      />
+      {/* 유리 파편 시프트 & 균열 (0.48~1.06s 깨진 공간 정지 → 1.06s 복귀하며 파쇄) */}
+      <svg className="fx-muyoung-shatter" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+        {MUYOUNG_SHARDS.map((shard, i) => (
+          <motion.polygon
+            key={`shard-${i}`}
+            points={shard.pts}
+            className="fx-muyoung-shard"
+            style={{ transformOrigin: "500px 500px" }}
+            initial={{ opacity: 0, x: 0, y: 0, rotate: 0, scale: 1 }}
+            animate={{
+              opacity: [0, 0, 0.85, 0.92, 0.55, 0],
+              x: [0, 0, shard.ox, shard.ox * 1.15, 0, shard.ox * 3.8],
+              y: [0, 0, shard.oy, shard.oy * 1.15, 0, shard.oy * 3.8],
+              rotate: [0, 0, shard.rot, shard.rot * 1.2, 0, shard.rot * 4.2],
+              scale: [1, 1, 1, 1, 0.98, 1.08],
+            }}
+            transition={{ duration: 1.48, times: [0, 0.28, 0.42, 0.68, 0.74, 1], ease: [0.22, 0.75, 0.24, 1] }}
+          />
+        ))}
+      </svg>
+      {/* 고속 10연 교차 참격선: 각도 고정 래퍼 안에 넣어 회전 없이 폭발(1.06s) 순간까지 선명하게 유지 */}
+      {MUYOUNG_SLASHES.map((s, i) => {
+        const endAt = 1.14;
+        const dur = Math.max(0.4, endAt - s.d);
+        const flashAt = Math.min(0.12, 0.05 / dur);
+        const thinAt = Math.min(0.28, 0.13 / dur);
+        const holdAt = Math.min(0.95, Math.max(thinAt + 0.1, (1.05 - s.d) / dur));
+        return (
+          <span
+            key={`cut-${i}`}
+            className="fx-muyoung-cut-anchor"
+            style={{ left: `${s.x}%`, top: `${s.y}%`, transform: `translate(-50%, -50%) rotate(${s.rot}deg)` }}
+          >
+            <motion.span
+              className="fx-muyoung-multicut"
+              style={{ height: `${s.w}px` }}
+              initial={{ scaleX: 0, scaleY: 0.2, opacity: 0 }}
+              animate={{
+                scaleX: [0, 1, 1, 1, 1],
+                scaleY: [0.2, 2.6, 0.34, 0.32, 0.1],
+                opacity: [0, 1, 0.88, 0.85, 0],
+              }}
+              transition={{ delay: s.d, duration: dur, times: [0, flashAt, thinAt, holdAt, 1], ease: [0.14, 0.9, 0.22, 1] }}
+            />
+          </span>
+        );
+      })}
+      {/* 0.88s 납도 섬광("철컥") → 1.06s 공간 복귀 섬광(섬광 세기 설정 연동) */}
+      <motion.span
+        className="fx-muyoung-sheath"
+        initial={{ scale: 0.12, opacity: 0 }}
+        animate={{ scale: [0.12, 1.35, 0.2], opacity: [0, 0.98, 0] }}
+        transition={{ delay: 0.86, duration: 0.22, times: [0, 0.36, 1], ease: "easeOut" }}
       />
       <motion.span
-        className="fx-muyoung-slash is-glow"
-        initial={{ scaleX: 0, opacity: 0 }}
-        animate={{ scaleX: [0, 1.25, 1.3], opacity: [0, 0.95, 0] }}
-        transition={{ delay: 0.1, duration: 0.56, times: [0, 0.22, 1], ease: [0.14, 0.9, 0.22, 1] }}
+        className="fx-muyoung-flash"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: [0, 0.98, 0] }}
+        transition={{ delay: 1.04, duration: 0.36, times: [0, 0.18, 1] }}
       />
-      <motion.span
-        className="fx-muyoung-slash is-core"
-        initial={{ scaleX: 0, opacity: 0 }}
-        animate={{ scaleX: [0, 1.22, 1.28], opacity: [0, 1, 0] }}
-        transition={{ delay: 0.11, duration: 0.44, times: [0, 0.2, 1], ease: [0.14, 0.9, 0.22, 1] }}
-      />
+      {/* 1.06s 공간 복귀와 함께 폭발하는 깃털 */}
       {MUYOUNG_FEATHERS.map((f, i) => (
         <motion.span
           key={i}
           className="fx-muyoung-feather"
           style={{ left: `${f.x}%`, top: `${f.y}%` }}
           initial={{ x: 0, y: 0, rotate: f.r, opacity: 0, scale: 0.6 }}
-          animate={{ x: `${f.dx}vmin`, y: `${f.dy}vmin`, rotate: f.r + (i % 2 ? 95 : -95), opacity: [0, 0.9, 0], scale: [0.6, 1.08, 0.7] }}
-          transition={{ delay: f.d, duration: 0.8, times: [0, 0.25, 1], ease: "easeOut" }}
+          animate={{ x: `${f.dx}vmin`, y: `${f.dy}vmin`, rotate: f.r + (i % 2 ? 120 : -120), opacity: [0, 0.95, 0], scale: [0.6, 1.16, 0.7] }}
+          transition={{ delay: f.d, duration: 0.42, times: [0, 0.28, 1], ease: "easeOut" }}
         />
       ))}
     </div>
@@ -2614,6 +2777,175 @@ function InfiniteFlameScene() {
   );
 }
 
+// ------------------------------------------------------------------ 공용 고출력 빔 컴포넌트 (1:1 실제 픽셀, 흐르는 플라즈마, 코어 펄스, 충격 링, 십자 폭발)
+
+type BeamTone = "starlight" | "cyan" | "gold";
+
+const BEAM_SPARK_ANGLES = [-150, -112, -70, -28, 22, 68, 114, 152] as const;
+
+function SuperBeam({
+  x1,
+  y1,
+  x2,
+  y2,
+  thickness = 58,
+  delay = 0.2,
+  arrive = 0.16,
+  hold = 0.3,
+  fade = 0.24,
+  tone = "cyan",
+  rings = true,
+  muzzleStar = true,
+  impactStar = true,
+}: {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  thickness?: number;
+  delay?: number;
+  arrive?: number;
+  hold?: number;
+  fade?: number;
+  tone?: BeamTone;
+  rings?: boolean;
+  muzzleStar?: boolean;
+  impactStar?: boolean;
+}) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.max(12, Math.hypot(dx, dy));
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const total = arrive + hold + fade;
+  const tArr = arrive / total;
+  const tHold = (arrive + hold) / total;
+  const tMid = (arrive + hold * 0.48) / total;
+  const hitDelay = delay + arrive;
+
+  return (
+    <div className={`fx-sbeam is-${tone}`}>
+      {/* 1:1 픽셀 회전 빔 샤프트 (화면 비율 왜곡 제로!) */}
+      <div
+        className="fx-sbeam-shaft"
+        style={
+          {
+            left: x1,
+            top: y1,
+            width: len,
+            height: thickness,
+            rotate: `${deg}deg`,
+            "--beam-len": `${len}px`,
+            "--beam-h": `${thickness}px`,
+          } as CSSProperties
+        }
+      >
+        <motion.span
+          className="fx-sbeam-bloom"
+          initial={{ scaleX: 0, scaleY: 0.45, opacity: 0 }}
+          animate={{
+            scaleX: [0, 1, 1, 1],
+            scaleY: [0.45, 1.38, 1.06, 0.08],
+            opacity: [0, 0.95, 0.85, 0],
+          }}
+          transition={{ delay, duration: total, times: [0, tArr, tHold, 1], ease: [0.12, 0.92, 0.22, 1] }}
+        />
+        <motion.span
+          className="fx-sbeam-body"
+          initial={{ scaleX: 0, scaleY: 0.35, opacity: 0 }}
+          animate={{
+            scaleX: [0, 1, 1, 1],
+            scaleY: [0.35, 1.24, 0.9, 1.12, 0.06],
+            opacity: [0, 1, 0.96, 0.88, 0],
+          }}
+          transition={{ delay, duration: total, times: [0, tArr, tMid, tHold, 1], ease: [0.12, 0.92, 0.22, 1] }}
+        />
+        <motion.span
+          className="fx-sbeam-stream"
+          initial={{ scaleX: 0, opacity: 0 }}
+          animate={{
+            scaleX: [0, 1, 1, 1],
+            opacity: [0, 0.92, 0.84, 0],
+          }}
+          transition={{ delay, duration: total, times: [0, tArr, tHold, 1], ease: [0.12, 0.92, 0.22, 1] }}
+        />
+        <motion.span
+          className="fx-sbeam-core"
+          initial={{ scaleX: 0, scaleY: 0.4, opacity: 0 }}
+          animate={{
+            scaleX: [0, 1, 1, 1],
+            scaleY: [0.4, 1.4, 0.82, 1.22, 0.04],
+            opacity: [0, 1, 1, 0.94, 0],
+          }}
+          transition={{ delay, duration: total, times: [0, tArr, tMid, tHold, 1], ease: [0.12, 0.92, 0.22, 1] }}
+        />
+        {/* 발사구 → 피격 지점으로 훑고 나가는 수직 충격파 링 */}
+        {rings &&
+          [0, 0.09].map((rd, i) => (
+            <motion.span
+              key={i}
+              className="fx-sbeam-ring"
+              initial={{ x: 10, scaleY: 0.42, opacity: 0 }}
+              animate={{ x: len * 0.96, scaleY: [0.42, 1.48, 1.85], opacity: [0, 0.98, 0] }}
+              transition={{ delay: delay + rd, duration: arrive + 0.22, ease: [0.22, 0.78, 0.36, 1] }}
+            />
+          ))}
+      </div>
+
+      {/* 발사구 십자 광휘 */}
+      {muzzleStar && (
+        <motion.span
+          className="fx-sbeam-star is-muzzle"
+          style={{ left: x1, top: y1, width: thickness * 2.5, height: thickness * 2.5 }}
+          initial={{ scale: 0.2, rotate: -18, opacity: 0 }}
+          animate={{ scale: [0.2, 1.32, 0.92, 0.28], rotate: [-18, 12, 24, 38], opacity: [0, 1, 0.86, 0] }}
+          transition={{ delay: Math.max(0, delay - 0.06), duration: total + 0.06, times: [0, 0.22, 0.68, 1], ease: "easeOut" }}
+        />
+      )}
+
+      {/* 착탄 지점: 십자 폭발 + 충격 링 + 방사 스파크 */}
+      {impactStar && (
+        <>
+          <motion.span
+            className="fx-sbeam-impact-core"
+            style={{ left: x2, top: y2, width: thickness * 2.4, height: thickness * 2.4 }}
+            initial={{ scale: 0.16, opacity: 0 }}
+            animate={{ scale: [0.16, 1.38, 1.85], opacity: [0, 1, 0] }}
+            transition={{ delay: hitDelay, duration: hold + fade + 0.06, times: [0, 0.2, 1], ease: "easeOut" }}
+          />
+          <motion.span
+            className="fx-sbeam-star is-impact"
+            style={{ left: x2, top: y2, width: thickness * 3.2, height: thickness * 3.2 }}
+            initial={{ scale: 0.2, rotate: 14, opacity: 0 }}
+            animate={{ scale: [0.2, 1.4, 0.72], rotate: [14, 4, -12], opacity: [0, 1, 0] }}
+            transition={{ delay: hitDelay, duration: hold + fade, times: [0, 0.24, 1], ease: "easeOut" }}
+          />
+          <motion.span
+            className="fx-sbeam-shockring"
+            style={{ left: x2, top: y2, width: thickness * 2.6, height: thickness * 2.6 }}
+            initial={{ scale: 0.22, opacity: 0 }}
+            animate={{ scale: [0.22, 1.48, 2.2], opacity: [0, 0.96, 0] }}
+            transition={{ delay: hitDelay, duration: hold + fade + 0.04, times: [0, 0.24, 1], ease: "easeOut" }}
+          />
+          {BEAM_SPARK_ANGLES.map((ang, i) => {
+            const rad = (ang * Math.PI) / 180;
+            const dist = thickness * (1.7 + (i % 2) * 0.75);
+            return (
+              <motion.span
+                key={i}
+                className="fx-sbeam-spark"
+                style={{ left: x2, top: y2, rotate: `${ang}deg`, width: Math.max(18, thickness * 0.56) }}
+                initial={{ x: 0, y: 0, scaleX: 0.4, opacity: 0 }}
+                animate={{ x: Math.cos(rad) * dist, y: Math.sin(rad) * dist, scaleX: [0.4, 1.35, 0.2], opacity: [0, 1, 0] }}
+                transition={{ delay: hitDelay + (i % 3) * 0.02, duration: 0.34, ease: "easeOut" }}
+              />
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ 리타 일반 기술: 스타라이트 (거대 백·청·분홍 성광 빔)
 
 /** 실제 보드 위 시전 카드 중심 → 상대 명치(bodyRect) 중심의 화면 비율 좌표(0~1)를 측정한다. */
@@ -2638,21 +2970,22 @@ function useBeamEndpoints(cutin: CutIn) {
 
 function StarlightBeamCue({ cutin }: { cutin: CutIn }) {
   const { sx, sy, tx, ty } = useBeamEndpoints(cutin);
-  const x1 = sx * 1000;
-  const y1 = sy * 1000;
-  const x2 = tx * 1000;
-  const y2 = ty * 1000;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const x1 = sx * vw;
+  const y1 = sy * vh;
+  const x2 = tx * vw;
+  const y2 = ty * vh;
   const dx = x2 - x1;
   const dy = y2 - y1;
   const len = Math.hypot(dx, dy) || 1;
-  // 진행 방향의 수직 법선으로 나선형 청·분홍 리본을 어떤 각도에서도 자연스럽게 감는다
+  // 1:1 실제 픽셀 법선 벡터로 나선형 청·분홍 리본을 왜곡 없이 매끄럽게 감는다
   const nx = -dy / len;
   const ny = dx / len;
-  const amp = 62;
+  const amp = Math.min(82, Math.max(46, len * 0.14));
   const pt = (t: number, off: number) => `${(x1 + dx * t + nx * off).toFixed(1)} ${(y1 + dy * t + ny * off).toFixed(1)}`;
-  const corePath = `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  const blueRibbon = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${pt(0.24, -amp)}, ${pt(0.48, amp)}, ${pt(0.72, -amp * 0.62)} S ${pt(0.92, amp * 0.32)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  const pinkRibbon = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${pt(0.24, amp)}, ${pt(0.48, -amp)}, ${pt(0.72, amp * 0.62)} S ${pt(0.92, -amp * 0.32)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  const blueRibbon = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${pt(0.22, -amp)}, ${pt(0.48, amp)}, ${pt(0.72, -amp * 0.66)} S ${pt(0.92, amp * 0.28)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  const pinkRibbon = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${pt(0.22, amp)}, ${pt(0.48, -amp)}, ${pt(0.72, amp * 0.66)} S ${pt(0.92, -amp * 0.28)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
   return (
     <div
       className="fx-sig-starbeam"
@@ -2668,66 +3001,55 @@ function StarlightBeamCue({ cutin }: { cutin: CutIn }) {
       <motion.div
         className="fx-starbeam-wash"
         initial={{ opacity: 0 }}
-        animate={{ opacity: [0, 0.56, 0.42, 0] }}
+        animate={{ opacity: [0, 0.68, 0.5, 0] }}
         transition={{ duration: 0.98, times: [0, 0.24, 0.68, 1] }}
       />
-      {/* 금빛 고리 마법진 포구(실제 카드 중심에서 충전 → 발사) */}
+      {/* 회전하는 이중 금빛·분홍 마법진 포구(응축 → 발사) */}
       <motion.span
         className="fx-starbeam-muzzle"
-        initial={{ scale: 0.3, opacity: 0 }}
-        animate={{ scale: [0.3, 1.18, 1.36, 0.9], opacity: [0, 0.98, 0.9, 0] }}
-        transition={{ duration: 0.92, times: [0, 0.24, 0.66, 1], ease: "easeOut" }}
+        initial={{ scale: 1.5, rotate: -40, opacity: 0 }}
+        animate={{ scale: [1.5, 0.88, 1.38, 1.05], rotate: [-40, 28, 72, 120], opacity: [0, 1, 0.92, 0] }}
+        transition={{ duration: 0.92, times: [0, 0.22, 0.54, 1], ease: "easeOut" }}
       />
       <motion.span
         className="fx-starbeam-muzzle-core"
         initial={{ scale: 0.16, opacity: 0 }}
-        animate={{ scale: [0.16, 1.4, 1.1, 0.2], opacity: [0, 1, 0.94, 0] }}
-        transition={{ duration: 0.9, times: [0, 0.24, 0.62, 1], ease: "easeOut" }}
+        animate={{ scale: [0.16, 1.48, 1.12, 0.2], opacity: [0, 1, 0.94, 0] }}
+        transition={{ duration: 0.9, times: [0, 0.22, 0.62, 1], ease: "easeOut" }}
       />
-      {/* 거대 백·청·분홍 성광 빔 (0.22s 발사 → 0.36s 상대 명치 도착) */}
-      <svg className="fx-starbeam-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-        <motion.path
-          d={corePath}
-          className="fx-starbeam-aura"
-          initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: [0, 0, 1, 1], opacity: [0, 0, 0.92, 0] }}
-          transition={{ duration: 0.94, times: [0, 0.22, 0.38, 1], ease: [0.12, 0.9, 0.22, 1] }}
-        />
+      {/* 메인 고출력 성광 빔 (1:1 픽셀, 0.20s 발사 → 0.36s 착탄) */}
+      <SuperBeam
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        thickness={Math.min(82, Math.max(54, Math.min(vw, vh) * 0.095))}
+        delay={0.2}
+        arrive={0.16}
+        hold={0.3}
+        fade={0.26}
+        tone="starlight"
+        rings
+        muzzleStar
+        impactStar
+      />
+      {/* 1:1 실제 픽셀 나선형 청·분홍 리본 */}
+      <svg className="fx-starbeam-svg" viewBox={`0 0 ${vw} ${vh}`}>
         <motion.path
           d={blueRibbon}
           className="fx-starbeam-ribbon is-blue"
           initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: [0, 0, 1, 1], opacity: [0, 0, 0.92, 0] }}
-          transition={{ duration: 0.96, times: [0, 0.24, 0.4, 1], ease: [0.12, 0.9, 0.22, 1] }}
+          animate={{ pathLength: [0, 0, 1, 1], opacity: [0, 0, 0.96, 0] }}
+          transition={{ duration: 0.96, times: [0, 0.22, 0.4, 1], ease: [0.12, 0.9, 0.22, 1] }}
         />
         <motion.path
           d={pinkRibbon}
           className="fx-starbeam-ribbon is-pink"
           initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: [0, 0, 1, 1], opacity: [0, 0, 0.94, 0] }}
-          transition={{ duration: 0.96, times: [0, 0.24, 0.4, 1], ease: [0.12, 0.9, 0.22, 1] }}
-        />
-        <motion.path
-          d={corePath}
-          className="fx-starbeam-core"
-          initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: [0, 0, 1, 1], opacity: [0, 0, 1, 0] }}
-          transition={{ duration: 0.9, times: [0, 0.22, 0.36, 1], ease: [0.12, 0.9, 0.22, 1] }}
+          animate={{ pathLength: [0, 0, 1, 1], opacity: [0, 0, 0.96, 0] }}
+          transition={{ duration: 0.96, times: [0, 0.22, 0.4, 1], ease: [0.12, 0.9, 0.22, 1] }}
         />
       </svg>
-      {/* 0.36s 상대 명치 도착 지점 폭발 */}
-      <motion.span
-        className="fx-starbeam-impact"
-        initial={{ scale: 0.16, opacity: 0 }}
-        animate={{ scale: [0.16, 1.85, 2.7], opacity: [0, 1, 0] }}
-        transition={{ delay: 0.36, duration: 0.56, times: [0, 0.2, 1], ease: "easeOut" }}
-      />
-      <motion.span
-        className="fx-starbeam-ring"
-        initial={{ scale: 0.18, opacity: 0 }}
-        animate={{ scale: [0.18, 1.65, 2.55], opacity: [0, 0.96, 0] }}
-        transition={{ delay: 0.36, duration: 0.54, times: [0, 0.24, 1], ease: "easeOut" }}
-      />
     </div>
   );
 }
@@ -2735,23 +3057,25 @@ function StarlightBeamCue({ cutin }: { cutin: CutIn }) {
 // ------------------------------------------------------------------ 리타 일반 기술: 슈팅스타 (다중 마법진 + 곡선 광선 일제 사출)
 
 const SHOOT_CIRCLES = [
-  { dx: -280, dy: -20, bend: -130, d: 0.18 },
-  { dx: -210, dy: -115, bend: -95, d: 0.22 },
-  { dx: -135, dy: 55, bend: -80, d: 0.26 },
-  { dx: 280, dy: -20, bend: 130, d: 0.2 },
-  { dx: 210, dy: -115, bend: 95, d: 0.24 },
-  { dx: 135, dy: 55, bend: 80, d: 0.28 },
+  { dx: -0.28, dy: -0.02, bend: -0.14, d: 0.16 },
+  { dx: -0.21, dy: -0.12, bend: -0.1, d: 0.2 },
+  { dx: -0.135, dy: 0.055, bend: -0.08, d: 0.24 },
+  { dx: 0.28, dy: -0.02, bend: 0.14, d: 0.18 },
+  { dx: 0.21, dy: -0.12, bend: 0.1, d: 0.22 },
+  { dx: 0.135, dy: 0.055, bend: 0.08, d: 0.26 },
 ] as const;
 
 function ShootingStarVolleyCue({ cutin }: { cutin: CutIn }) {
   const { sx, sy, tx, ty } = useBeamEndpoints(cutin);
-  const baseX = sx * 1000;
-  const baseY = sy * 1000;
-  const endX = tx * 1000;
-  const endY = ty * 1000;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const baseX = sx * vw;
+  const baseY = sy * vh;
+  const endX = tx * vw;
+  const endY = ty * vh;
   const dir = cutin.mine ? -1 : 1;
-  const clampedX = (v: number) => Math.max(70, Math.min(930, v));
-  const clampedY = (v: number) => Math.max(100, Math.min(900, v));
+  const clampedX = (v: number) => Math.max(vw * 0.06, Math.min(vw * 0.94, v));
+  const clampedY = (v: number) => Math.max(vh * 0.08, Math.min(vh * 0.92, v));
   return (
     <div
       className="fx-sig-shootvolley"
@@ -2760,72 +3084,876 @@ function ShootingStarVolleyCue({ cutin }: { cutin: CutIn }) {
       <motion.div
         className="fx-shootvolley-wash"
         initial={{ opacity: 0 }}
-        animate={{ opacity: [0, 0.5, 0.38, 0] }}
+        animate={{ opacity: [0, 0.56, 0.42, 0] }}
         transition={{ duration: 1.04, times: [0, 0.22, 0.68, 1] }}
       />
       {/* 공중 마법진 6개 (실제 카드 주변에 배치, 비율 왜곡 없는 정원 HTML 레이어) */}
       {SHOOT_CIRCLES.map((c, i) => {
-        const cx = clampedX(baseX + c.dx);
-        const cy = clampedY(baseY - dir * c.dy);
+        const cx = clampedX(baseX + c.dx * vw);
+        const cy = clampedY(baseY - dir * c.dy * vh);
         return (
           <motion.span
             key={`circle-${i}`}
             className="fx-shoot-circle-disc"
-            style={{ left: `${cx / 10}%`, top: `${cy / 10}%` }}
+            style={{ left: cx, top: cy }}
             initial={{ scale: 0.2, rotate: -40, opacity: 0 }}
-            animate={{ scale: [0.2, 1.08, 1, 0.72], rotate: [-40, 20, 60, 90], opacity: [0, 0.96, 0.88, 0] }}
+            animate={{ scale: [0.2, 1.18, 1, 0.68], rotate: [-40, 28, 72, 110], opacity: [0, 0.98, 0.9, 0] }}
             transition={{ delay: i * 0.025, duration: 0.86, times: [0, 0.24, 0.72, 1], ease: "easeOut" }}
           />
         );
       })}
-      <svg className="fx-shootvolley-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+      {/* 1:1 실제 픽셀 곡선 광선 (왜곡 없는 둥근 끝 + 흐르는 플라즈마 대시) */}
+      <svg className="fx-shootvolley-svg" viewBox={`0 0 ${vw} ${vh}`}>
         {SHOOT_CIRCLES.map((c, i) => {
-          const cx = clampedX(baseX + c.dx);
-          const cy = clampedY(baseY - dir * c.dy);
-          const ctrlX = cx + c.bend * 0.55;
+          const cx = clampedX(baseX + c.dx * vw);
+          const cy = clampedY(baseY - dir * c.dy * vh);
+          const ctrlX = cx + c.bend * vw * 0.58;
           const ctrlY = cy + (endY - cy) * 0.48;
           const beamD = `M ${cx.toFixed(1)} ${cy.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
+          const totalDur = 0.56 - c.d + 0.34;
+          const arrFrac = (0.56 - c.d) / totalDur;
           return (
             <g key={i}>
-              {/* 곡선 광선 발사 (0.56s 상대 명치 수렴 착탄) */}
               <motion.path
                 d={beamD}
                 className="fx-shoot-beam-glow"
                 initial={{ pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: [0, 1, 1], opacity: [0, 0.9, 0] }}
-                transition={{ delay: c.d, duration: 0.56 - c.d + 0.34, times: [0, (0.56 - c.d) / (0.56 - c.d + 0.34), 1], ease: [0.22, 0.65, 0.35, 1] }}
+                animate={{ pathLength: [0, 1, 1], opacity: [0, 0.95, 0] }}
+                transition={{ delay: c.d, duration: totalDur, times: [0, arrFrac, 1], ease: [0.2, 0.72, 0.32, 1] }}
               />
               <motion.path
                 d={beamD}
                 className="fx-shoot-beam-pink"
                 initial={{ pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: [0, 1, 1], opacity: [0, 0.78, 0] }}
-                transition={{ delay: c.d + 0.015, duration: 0.56 - c.d + 0.3, times: [0, (0.54 - c.d) / (0.56 - c.d + 0.3), 1], ease: [0.22, 0.65, 0.35, 1] }}
+                animate={{ pathLength: [0, 1, 1], opacity: [0, 0.84, 0] }}
+                transition={{ delay: c.d + 0.015, duration: totalDur - 0.04, times: [0, arrFrac, 1], ease: [0.2, 0.72, 0.32, 1] }}
+              />
+              <motion.path
+                d={beamD}
+                className="fx-shoot-beam-stream"
+                initial={{ pathLength: 0, opacity: 0 }}
+                animate={{ pathLength: [0, 1, 1], opacity: [0, 0.96, 0] }}
+                transition={{ delay: c.d, duration: totalDur - 0.04, times: [0, arrFrac, 1], ease: [0.2, 0.72, 0.32, 1] }}
               />
               <motion.path
                 d={beamD}
                 className="fx-shoot-beam-core"
                 initial={{ pathLength: 0, opacity: 0 }}
                 animate={{ pathLength: [0, 1, 1], opacity: [0, 1, 0] }}
-                transition={{ delay: c.d, duration: 0.56 - c.d + 0.28, times: [0, (0.56 - c.d) / (0.56 - c.d + 0.28), 1], ease: [0.22, 0.65, 0.35, 1] }}
+                transition={{ delay: c.d, duration: totalDur - 0.06, times: [0, arrFrac, 1], ease: [0.2, 0.72, 0.32, 1] }}
               />
             </g>
           );
         })}
       </svg>
-      {/* 0.56s 상대 명치 착탄 플래시 & 링 */}
+      {/* 0.56s 상대 명치 착탄 십자광 + 충격파 링 + 방사 스파크 */}
       <motion.span
         className="fx-shoot-impact"
         initial={{ scale: 0.16, opacity: 0 }}
-        animate={{ scale: [0.16, 1.55, 2.3], opacity: [0, 0.98, 0] }}
+        animate={{ scale: [0.16, 1.65, 2.4], opacity: [0, 1, 0] }}
         transition={{ delay: 0.56, duration: 0.5, times: [0, 0.22, 1], ease: "easeOut" }}
+      />
+      <motion.span
+        className="fx-sbeam-star is-impact is-starlight"
+        style={{ left: endX, top: endY, width: 176, height: 176 }}
+        initial={{ scale: 0.2, rotate: 18, opacity: 0 }}
+        animate={{ scale: [0.2, 1.38, 0.68], rotate: [18, 0, -18], opacity: [0, 1, 0] }}
+        transition={{ delay: 0.56, duration: 0.48, times: [0, 0.24, 1], ease: "easeOut" }}
       />
       <motion.span
         className="fx-shoot-ring"
         initial={{ scale: 0.2, opacity: 0 }}
-        animate={{ scale: [0.2, 1.48, 2.25], opacity: [0, 0.94, 0] }}
+        animate={{ scale: [0.2, 1.55, 2.35], opacity: [0, 0.96, 0] }}
         transition={{ delay: 0.56, duration: 0.52, times: [0, 0.24, 1], ease: "easeOut" }}
       />
+      {BEAM_SPARK_ANGLES.map((ang, i) => {
+        const rad = (ang * Math.PI) / 180;
+        const dist = 104 + (i % 2) * 44;
+        return (
+          <motion.span
+            key={`sspark-${i}`}
+            className="fx-sbeam-spark is-starlight"
+            style={{ left: endX, top: endY, rotate: `${ang}deg`, width: 34 }}
+            initial={{ x: 0, y: 0, scaleX: 0.4, opacity: 0 }}
+            animate={{ x: Math.cos(rad) * dist, y: Math.sin(rad) * dist, scaleX: [0.4, 1.35, 0.2], opacity: [0, 1, 0] }}
+            transition={{ delay: 0.56 + (i % 3) * 0.02, duration: 0.34, ease: "easeOut" }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 니아 전용: 라이! & 레피! 로봇 팔 연출 (오프라인 3D 셀셰이딩 렌더링 스프라이트)
+
+type RaiRefiMode = "gatling" | "cannon" | "rush" | "screw" | "drill" | "chop" | "rocket" | "catch" | "bounce" | "nyang" | "bomber" | "blast" | "sorry" | "burst_ray" | "fire_rail";
+type RaiRefiPose = "fist" | "screw" | "shield" | "cannon" | "blast" | "chop" | "grab" | "drill";
+
+/** 오프라인 3D 셀셰이딩 스튜디오(scripts/nia_3d_studio.html)에서 추출한 투명 WebP 스프라이트 */
+function RaiSprite({ pose, size = 148, flip = false, spin = false }: { pose: RaiRefiPose; size?: number; flip?: boolean; spin?: boolean }) {
+  return (
+    <span className="fx-rai-flip" style={flip ? { transform: "scaleX(-1)" } : undefined}>
+      <img
+        src={effectUrl(`refined/cut_nia_${pose}`)}
+        alt=""
+        className={`fx-rai-sprite ${spin ? "is-spin" : ""}`}
+        width={size}
+        height={size}
+        draggable={false}
+      />
+    </span>
+  );
+}
+
+function RaiRefiCue({ cutin, mode }: { cutin: CutIn; mode: RaiRefiMode }) {
+  const { sx, sy, tx, ty } = useBeamEndpoints(cutin);
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const startX = sx * vw;
+  const startY = sy * vh;
+  const endX = tx * vw;
+  const endY = ty * vh;
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+
+  useEffect(() => {
+    const timers: number[] = [];
+    if (mode === "gatling") {
+      [80, 170, 260, 350, 440].forEach((ms) => timers.push(window.setTimeout(() => playFxSound("wpn_pierce", { gain: 0.42 }), ms)));
+      timers.push(window.setTimeout(() => playFxSound("wpn_punch", { gain: 0.6 }), 500));
+    } else if (mode === "cannon") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_magic", { gain: 0.62 }), 60));
+      timers.push(window.setTimeout(() => playFxSound("wpn_fire", { gain: 0.66 }), 300));
+    } else if (mode === "rush") {
+      [140, 290, 440].forEach((ms) => timers.push(window.setTimeout(() => playFxSound("wpn_punch", { gain: 0.64 }), ms)));
+    } else if (mode === "drill" || mode === "screw") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_clash", { gain: 0.56 }), 80));
+      timers.push(window.setTimeout(() => playFxSound("wpn_punch", { gain: 0.66 }), mode === "drill" ? 400 : 360));
+    } else if (mode === "rocket") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_fire", { gain: 0.68 }), 80));
+      timers.push(window.setTimeout(() => playFxSound("wpn_punch", { gain: 0.72 }), 460));
+    } else if (mode === "chop") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_heavy_slash", { gain: 0.62 }), 160));
+    } else if (mode === "catch") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_clash", { gain: 0.68 }), 360));
+    } else if (mode === "bounce") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_punch", { gain: 0.68 }), 340));
+    } else if (mode === "nyang") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_clash", { gain: 0.56 }), 80));
+    } else if (mode === "bomber") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_punch", { gain: 0.62 }), 220));
+      timers.push(window.setTimeout(() => playFxSound("wpn_fire", { gain: 0.72 }), 360));
+    } else if (mode === "blast") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_magic", { gain: 0.58 }), 60));
+      timers.push(window.setTimeout(() => playFxSound("wpn_fire", { gain: 0.64 }), 320));
+    } else if (mode === "sorry") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_clash", { gain: 0.42 }), 60));
+    } else if (mode === "burst_ray") {
+      [40, 110, 180].forEach((ms) => timers.push(window.setTimeout(() => playFxSound("wpn_magic", { gain: 0.44 }), ms)));
+      timers.push(window.setTimeout(() => playFxSound("wpn_fire", { gain: 0.54 }), 380));
+    } else if (mode === "fire_rail") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_fire", { gain: 0.62 }), 60));
+    }
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, [mode]);
+
+  return (
+    <div className="fx-sig-rairefi">
+      {/* 1) 라이! 개틀링!: 포구 그래픽 없이 총구 섬광과 7연사 탄환만 발사 (카드는 제자리에) */}
+      {mode === "gatling" && (
+        <>
+          <motion.span
+            className="fx-rai-muzzle"
+            style={{ left: startX, top: startY }}
+            initial={{ scale: 0.3, opacity: 0 }}
+            animate={{ scale: [0.3, 1.35, 0.6, 1.4, 0.7, 1.35, 0], opacity: [0, 1, 0.5, 1, 0.5, 1, 0] }}
+            transition={{ delay: 0.08, duration: 0.54 }}
+          />
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => {
+            const ox = (i % 3 - 1) * 26;
+            const d = 0.09 + i * 0.06;
+            return (
+              <motion.span
+                key={`bullet-${i}`}
+                className="fx-rai-tracer"
+                style={{ left: startX, top: startY, rotate: `${angle}deg` }}
+                initial={{ x: ox * 0.3, y: 0, opacity: 0, scaleY: 0.5 }}
+                animate={{ x: dx + ox, y: dy, opacity: [0, 1, 1, 0], scaleY: [0.5, 1.5, 1.2, 0.4] }}
+                transition={{ delay: d, duration: 0.18, ease: "easeIn" }}
+              />
+            );
+          })}
+          <motion.span
+            className="fx-rai-impact is-fire"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.55, 2.2], opacity: [0, 0.96, 0] }}
+            transition={{ delay: 0.48, duration: 0.4, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 2) 라이! 레피! 캐논!: 쌍둥이 오픈 팜에서 고출력 시안 쌍광선 발사 */}
+      {mode === "cannon" && (
+        <>
+          {[-68, 68].map((ox, i) => (
+            <motion.div
+              key={`can-${i}`}
+              className="fx-rai-arm"
+              style={{ left: startX + ox, top: startY, rotate: `${angle}deg` }}
+              initial={{ scale: 0.52, opacity: 0 }}
+              animate={{ scale: [0.52, 1.08, 1, 0.85], opacity: [0, 1, 1, 0] }}
+              transition={{ duration: 0.92, times: [0, 0.2, 0.72, 1] }}
+            >
+              <RaiSprite pose="cannon" size={142} flip={i === 1} />
+            </motion.div>
+          ))}
+          {[-68, 68].map((ox, i) => (
+            <SuperBeam
+              key={`cbeam-${i}`}
+              x1={startX + ox}
+              y1={startY}
+              x2={endX}
+              y2={endY}
+              thickness={42}
+              delay={0.26}
+              arrive={0.18}
+              hold={0.26}
+              fade={0.22}
+              tone="cyan"
+              rings
+              muzzleStar
+              impactStar={i === 0}
+            />
+          ))}
+        </>
+      )}
+
+      {/* 3) 라이! 레피! 러시!: 좌우 사선 펀치 후 중앙 피니시 3연타 돌진 */}
+      {mode === "rush" &&
+        [
+          { ox: -56, d: 0.04, flip: false, pose: "screw" as const, size: 154 },
+          { ox: 56, d: 0.17, flip: true, pose: "screw" as const, size: 154 },
+          { ox: 0, d: 0.3, flip: false, pose: "fist" as const, size: 192 },
+        ].map((fist, i) => (
+          <motion.div
+            key={`rush-${i}`}
+            className="fx-rai-arm"
+            style={{ left: startX + fist.ox, top: startY, rotate: `${angle}deg` }}
+            initial={{ x: 0, y: 0, scale: 0.65, opacity: 0 }}
+            animate={{ x: dx - fist.ox * 0.65, y: dy, scale: [0.65, 1.12, 1.24, 0.95], opacity: [0, 1, 1, 0] }}
+            transition={{ delay: fist.d, duration: 0.28, ease: [0.22, 0.86, 0.28, 1] }}
+          >
+            <RaiSprite pose={fist.pose} size={fist.size} flip={fist.flip} />
+          </motion.div>
+        ))}
+
+      {/* 4) 레피! 스크류! / 라이! 레피! 로켓!: 거대 로봇 팔 돌진 + 회전/화염 꼬리 */}
+      {(mode === "screw" || mode === "rocket") && (
+        <>
+          {(mode === "rocket" ? [-52, 52] : [0]).map((ox, i) => (
+            <motion.div
+              key={`arm-${i}`}
+              className="fx-rai-arm"
+              style={{ left: startX + ox, top: startY, rotate: `${angle}deg` }}
+              initial={{ x: 0, y: 0, scale: 0.6, opacity: 0 }}
+              animate={{ x: dx - ox * 0.5, y: dy, scale: [0.6, 1.2, 1.38, 1.05], opacity: [0, 1, 1, 0] }}
+              transition={{ delay: i * 0.05, duration: mode === "rocket" ? 0.54 : 0.48, ease: [0.24, 0.82, 0.26, 1] }}
+            >
+              {mode === "rocket" && <span className="fx-rai-thruster" />}
+              <RaiSprite pose={mode === "rocket" ? "fist" : "screw"} size={mode === "rocket" ? 164 : 186} flip={i === 1} />
+            </motion.div>
+          ))}
+          <motion.span
+            className={`fx-rai-impact ${mode === "rocket" ? "is-fire" : ""}`}
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.85, 2.6], opacity: [0, 1, 0] }}
+            transition={{ delay: mode === "rocket" ? 0.44 : 0.36, duration: 0.46, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 5) 레피! 드릴!: 초대형 은백색 나선 드릴 돌진 */}
+      {mode === "drill" && (
+        <>
+          <motion.div
+            className="fx-rai-arm"
+            style={{ left: startX, top: startY, rotate: `${angle}deg` }}
+            initial={{ x: 0, y: 0, scale: 0.58, opacity: 0 }}
+            animate={{ x: dx, y: dy, scale: [0.58, 1.24, 1.34, 1.05], opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 0.52, ease: [0.2, 0.84, 0.26, 1] }}
+          >
+            <RaiSprite pose="drill" size={184} spin />
+          </motion.div>
+          <motion.span
+            className="fx-rai-impact"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.7, 2.4], opacity: [0, 0.98, 0] }}
+            transition={{ delay: 0.4, duration: 0.44, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 6) 라이! 촙!: 내 카드 쪽에서 출발해 상대를 내리치는 수도 */}
+      {mode === "chop" && (
+        <>
+          <motion.div
+            className="fx-rai-arm"
+            style={{ left: startX, top: startY, rotate: `${angle}deg` }}
+            initial={{ x: 0, y: 0, scale: 0.72, opacity: 0 }}
+            animate={{ x: dx, y: dy, scale: [0.72, 1.24, 1.32, 1.04], opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 0.46, ease: [0.18, 0.92, 0.26, 1] }}
+          >
+            <RaiSprite pose="chop" size={196} />
+          </motion.div>
+          <motion.span
+            className="fx-rai-impact"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.55, 2.2], opacity: [0, 0.96, 0] }}
+            transition={{ delay: 0.3, duration: 0.4, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 7) 라이! 레피! 캐치!: 내 카드 좌우에서 동시에 뻗어 나와 상대를 붙잡는 협공 클램프 */}
+      {mode === "catch" && (
+        <>
+          {[-1, 1].map((side) => (
+            <motion.div
+              key={side}
+              className="fx-rai-arm"
+              style={{ left: startX + side * 66, top: startY, rotate: `${angle + side * 22}deg` }}
+              initial={{ x: 0, y: 0, opacity: 0, scale: 0.68 }}
+              animate={{
+                x: [0, side * 120, dx - side * 18],
+                y: [0, dy * 0.45, dy],
+                opacity: [0, 1, 1, 0],
+                scale: [0.68, 1.08, 1.24, 0.98],
+              }}
+              transition={{ duration: 0.56, times: [0, 0.42, 0.72, 1], ease: [0.2, 0.88, 0.28, 1] }}
+            >
+              <RaiSprite pose="grab" size={178} flip={side > 0} />
+            </motion.div>
+          ))}
+          <motion.span
+            className="fx-rai-impact"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.6, 2.3], opacity: [0, 0.96, 0] }}
+            transition={{ delay: 0.36, duration: 0.42, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 8) 라이! 바운스! (ST1-003): 화이트 손등 코어가 보이는 거대 주먹 내리찍기 */}
+      {mode === "bounce" && (
+        <>
+          <motion.div
+            className="fx-rai-arm"
+            style={{ left: startX, top: startY, rotate: `${angle + 18}deg` }}
+            initial={{ x: -24, y: -40, scale: 0.66, opacity: 0 }}
+            animate={{ x: dx, y: dy, scale: [0.66, 1.24, 1.38, 1.06], opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 0.46, ease: [0.18, 0.88, 0.24, 1] }}
+          >
+            <RaiSprite pose="fist" size={196} />
+          </motion.div>
+          <motion.span
+            className="fx-rai-impact"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.75, 2.45], opacity: [0, 0.98, 0] }}
+            transition={{ delay: 0.34, duration: 0.44, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 9) 니야아앙 (ST1-010): 거대 손등 방패벽 (트윈 하늘색 8자 코어 정면 전개) */}
+      {mode === "nyang" && (
+        <>
+          <motion.div
+            className="fx-rai-arm"
+            style={{ left: startX, top: startY + (cutin.mine ? -28 : 28) }}
+            initial={{ y: cutin.mine ? 70 : -70, scale: 0.68, opacity: 0 }}
+            animate={{ y: [cutin.mine ? 70 : -70, 0, 0], scale: [0.68, 1.12, 1.06, 0.96], opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 0.82, times: [0, 0.22, 0.72, 1], ease: [0.18, 0.88, 0.28, 1] }}
+          >
+            <RaiSprite pose="shield" size={236} />
+          </motion.div>
+          <motion.span
+            className="fx-rai-impact"
+            style={{ left: startX, top: startY + (cutin.mine ? -28 : 28) }}
+            initial={{ scale: 0.35, opacity: 0 }}
+            animate={{ scale: [0.35, 1.4, 1.9], opacity: [0, 0.72, 0] }}
+            transition={{ delay: 0.14, duration: 0.52, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 10) 라이! 레피! 봄버! (ST1-007): 주먹 충돌 직후 초대형 화염 폭발 */}
+      {mode === "bomber" && (
+        <>
+          <motion.div
+            className="fx-rai-arm"
+            style={{ left: startX, top: startY, rotate: `${angle}deg` }}
+            initial={{ x: 0, y: 0, scale: 0.6, opacity: 0 }}
+            animate={{ x: dx, y: dy, scale: [0.6, 1.24, 1.38, 1.08], opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 0.44, ease: [0.22, 0.86, 0.26, 1] }}
+          >
+            <RaiSprite pose="fist" size={188} />
+          </motion.div>
+          <motion.span
+            className="fx-rai-impact is-fire"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.22, opacity: 0 }}
+            animate={{ scale: [0.22, 2.35, 3.2], opacity: [0, 1, 0] }}
+            transition={{ delay: 0.32, duration: 0.58, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 11) 라이! 레피! 블래스트! (PMP-AT-013): 손가락 5개 끝 포구에서 고출력 시안 5연사 빔 */}
+      {mode === "blast" && (
+        <>
+          <motion.div
+            className="fx-rai-arm"
+            style={{ left: startX, top: startY, rotate: `${angle}deg` }}
+            initial={{ scale: 0.56, opacity: 0 }}
+            animate={{ scale: [0.56, 1.12, 1.06, 0.88], opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 0.96, times: [0, 0.2, 0.72, 1] }}
+          >
+            <RaiSprite pose="blast" size={186} />
+          </motion.div>
+          {[-78, -36, 0, 36, 78].map((ox, i) => (
+            <SuperBeam
+              key={`bbeam-${i}`}
+              x1={startX + ox}
+              y1={startY}
+              x2={endX + ox * 0.22}
+              y2={endY}
+              thickness={22}
+              delay={0.22 + i * 0.025}
+              arrive={0.16}
+              hold={0.22}
+              fade={0.22}
+              tone="cyan"
+              rings={i === 2}
+              muzzleStar
+              impactStar={i === 2}
+            />
+          ))}
+        </>
+      )}
+
+      {/* 12) 죄송합니다아아아앗! (UNC-AT-013): 회피 시 등 뒤에서 펼쳐지는 쌍둥이 오픈 팜 */}
+      {mode === "sorry" &&
+        [-1, 1].map((side) => (
+          <motion.div
+            key={`sorry-${side}`}
+            className="fx-rai-arm"
+            style={{ left: startX + side * 96, top: startY, rotate: `${side * -20}deg` }}
+            initial={{ y: 24, scale: 0.54, opacity: 0 }}
+            animate={{ y: [24, -10, -18], scale: [0.54, 1.02, 0.9], opacity: [0, 0.92, 0] }}
+            transition={{ duration: 0.58, times: [0, 0.28, 1], ease: "easeOut" }}
+          >
+            <RaiSprite pose="grab" size={146} flip={side > 0} />
+          </motion.div>
+        ))}
+
+      {/* 13) 버스트 레이 (ST1-006): 카드 주변 여러 광원에서 상대에게 일제 발사하는 황금·시안 고출력 레이저 */}
+      {mode === "burst_ray" && (() => {
+        const emitters = [
+          { ox: -155, oy: -40, d: 0.04 },
+          { ox: -95, oy: -115, d: 0.08 },
+          { ox: 0, oy: -140, d: 0.12 },
+          { ox: 95, oy: -115, d: 0.09 },
+          { ox: 155, oy: -40, d: 0.05 },
+        ];
+        const dir = cutin.mine ? 1 : -1;
+        return (
+          <>
+            {emitters.map((em, i) => (
+              <motion.span
+                key={`em-${i}`}
+                className="fx-rai-emitter"
+                style={{ left: startX + em.ox, top: startY + em.oy * dir }}
+                initial={{ scale: 0.2, opacity: 0 }}
+                animate={{ scale: [0.2, 1.28, 1.05, 0.36], opacity: [0, 1, 0.96, 0] }}
+                transition={{ delay: em.d, duration: 0.74, times: [0, 0.22, 0.72, 1], ease: "easeOut" }}
+              />
+            ))}
+            {emitters.map((em, i) => (
+              <SuperBeam
+                key={`bray-${i}`}
+                x1={startX + em.ox}
+                y1={startY + em.oy * dir}
+                x2={endX}
+                y2={endY}
+                thickness={24}
+                delay={0.18 + em.d}
+                arrive={0.16}
+                hold={0.2}
+                fade={0.22}
+                tone="gold"
+                rings={i === 2}
+                muzzleStar
+                impactStar={i === 2}
+              />
+            ))}
+          </>
+        );
+      })()}
+
+      {/* 14) 레피! 파이어! (ST1-008): 카드 아래를 가로지르는 화이트-시안 팔 레일 + 추진 화염 궤적 */}
+      {mode === "fire_rail" && (
+        <>
+          <svg className="fx-shootvolley-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+            <motion.path
+              d={`M ${((startX / vw) * 1000).toFixed(1)} ${((startY / vh) * 1000).toFixed(1)} L ${((endX / vw) * 1000).toFixed(1)} ${((endY / vh) * 1000).toFixed(1)}`}
+              className="fx-rai-fire-rail"
+              initial={{ pathLength: 0, opacity: 0 }}
+              animate={{ pathLength: [0, 1, 1], opacity: [0, 0.94, 0] }}
+              transition={{ duration: 0.62, times: [0, 0.36, 1], ease: "easeOut" }}
+            />
+          </svg>
+          <motion.span
+            className="fx-rai-impact is-fire"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.24, opacity: 0 }}
+            animate={{ scale: [0.24, 1.95, 2.8], opacity: [0, 1, 0] }}
+            transition={{ delay: 0.16, duration: 0.48, ease: "easeOut" }}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 비올라 전용: 일러스트 기반 투사체·충격파·가시·무대 춤 연출
+
+type ViolaMode =
+  | "dart"
+  | "prelude"
+  | "fortissimo"
+  | "adagio"
+  | "accent"
+  | "needles"
+  | "prison"
+  | "arabesque"
+  | "shadow_cut"
+  | "crescent"
+  | "mirror_kick"
+  | "divertissement"
+  | "pirouette"
+  | "battement"
+  | "bad_catch"
+  | "prep"
+  | "nocturne";
+
+const VIOLA_SHARDS = [
+  { dx: -118, dy: -66, rot: -32, s: 1.1 },
+  { dx: 124, dy: -52, rot: 26, s: 1.25 },
+  { dx: -96, dy: 72, rot: 48, s: 0.95 },
+  { dx: 108, dy: 64, rot: -38, s: 1.05 },
+  { dx: -14, dy: -108, rot: 14, s: 0.9 },
+  { dx: 26, dy: 96, rot: -20, s: 1.0 },
+] as const;
+
+function ViolaCue({ cutin, mode }: { cutin: CutIn; mode: ViolaMode }) {
+  const { sx, sy, tx, ty } = useBeamEndpoints(cutin);
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const startX = sx * vw;
+  const startY = sy * vh;
+  const endX = tx * vw;
+  const endY = ty * vh;
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const selfSpot = mode === "prep" || mode === "nocturne";
+  const cx = selfSpot ? startX : endX;
+  const cy = selfSpot ? startY : endY;
+
+  useEffect(() => {
+    const timers: number[] = [];
+    if (mode === "dart") {
+      [40, 110, 180].forEach((ms) => timers.push(window.setTimeout(() => playFxSound("wpn_pierce", { gain: 0.44 }), ms)));
+    } else if (mode === "prelude") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_magic", { gain: 0.56 }), 50));
+      timers.push(window.setTimeout(() => playFxSound("wpn_pierce", { gain: 0.52 }), 280));
+    } else if (mode === "fortissimo" || mode === "adagio") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_magic", { gain: 0.58 }), 60));
+      timers.push(window.setTimeout(() => playFxSound("wpn_clash", { gain: 0.52 }), 140));
+    } else if (mode === "needles" || mode === "prison") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_pierce", { gain: 0.58 }), 160));
+      timers.push(window.setTimeout(() => playFxSound("wpn_clash", { gain: 0.56 }), 340));
+    } else if (mode === "shadow_cut" || mode === "crescent") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_slash", { gain: 0.56 }), 60));
+    } else if (mode === "bad_catch") {
+      timers.push(window.setTimeout(() => playFxSound("wpn_clash", { gain: 0.56 }), 140));
+    }
+    return () => timers.forEach((id) => window.clearTimeout(id));
+  }, [mode]);
+
+  return (
+    <div className="fx-sig-viola">
+      {/* 1) 블랙 다트 (ST6-004): 암자색 오브/다트 3발 비행 투사체 */}
+      {mode === "dart" && (
+        <>
+          {[-42, 0, 42].map((ox, i) => (
+            <motion.span
+              key={`dart-${i}`}
+              className="fx-viola-dart"
+              style={{ left: startX, top: startY, rotate: `${angle}deg` }}
+              initial={{ x: ox * 0.4, y: 0, scale: 0.5, opacity: 0 }}
+              animate={{
+                x: [ox * 0.4, dx * 0.52 + ox * 1.4, dx],
+                y: [0, dy * 0.48 - ox * 0.28, dy],
+                scale: [0.5, 1.28, 0.72],
+                opacity: [0, 1, 1, 0],
+              }}
+              transition={{ delay: i * 0.06, duration: 0.34, times: [0, 0.48, 0.9, 1], ease: [0.22, 0.78, 0.3, 1] }}
+            />
+          ))}
+          <motion.span
+            className="fx-viola-burst"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.45, 2.05], opacity: [0, 0.95, 0] }}
+            transition={{ delay: 0.34, duration: 0.42, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 2) 프렐류드 (RFS-AT-035): 손끝에서 뻗는 은자색 음파 링 + 화살 투사체 */}
+      {mode === "prelude" && (
+        <>
+          <motion.span
+            className="fx-viola-ring is-silver"
+            style={{ left: startX, top: startY, width: 108, height: 108 }}
+            initial={{ scale: 0.28, opacity: 0 }}
+            animate={{ scale: [0.28, 1.15, 1.6], opacity: [0, 0.96, 0] }}
+            transition={{ duration: 0.54, ease: "easeOut" }}
+          />
+          <motion.span
+            className="fx-viola-arrow"
+            style={{ left: startX, top: startY, rotate: `${angle}deg` }}
+            initial={{ x: 0, y: 0, scaleX: 0.4, opacity: 0 }}
+            animate={{ x: dx, y: dy, scaleX: [0.4, 1.35, 0.9], opacity: [0, 1, 1, 0] }}
+            transition={{ delay: 0.14, duration: 0.28, ease: [0.16, 0.88, 0.28, 1] }}
+          />
+          <motion.span
+            className="fx-viola-ring is-silver"
+            style={{ left: endX, top: endY, width: 164, height: 164 }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.4, 2.05], opacity: [0, 0.98, 0] }}
+            transition={{ delay: 0.38, duration: 0.46, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 3) 포르티시모 (AWL-AT-043) / 블랑 아다지오 (LMI-AT-032) / 퀵 악센트 (UNC-AT-038): 동심원 음파·충격파 */}
+      {(mode === "fortissimo" || mode === "adagio" || mode === "accent") && (
+        <>
+          {(mode === "accent" ? [0, 0.08] : [0, 0.09, 0.18]).map((d, i) => (
+            <motion.span
+              key={`sw-${i}`}
+              className={`fx-viola-ring ${mode === "adagio" ? "is-silver" : mode === "accent" ? "is-pink" : ""}`}
+              style={{
+                left: cx,
+                top: cy,
+                width: mode === "accent" ? 112 + i * 36 : 138 + i * 54,
+                height: mode === "accent" ? 112 + i * 36 : 138 + i * 54,
+              }}
+              initial={{ scale: 0.24, opacity: 0 }}
+              animate={{ scale: [0.24, 1.32, 2.15], opacity: [0, 0.98, 0] }}
+              transition={{ delay: d, duration: mode === "accent" ? 0.42 : 0.62, times: [0, 0.28, 1], ease: "easeOut" }}
+            />
+          ))}
+          <motion.span
+            className="fx-viola-burst"
+            style={{ left: cx, top: cy }}
+            initial={{ scale: 0.22, opacity: 0 }}
+            animate={{ scale: [0.22, 1.3, 1.8], opacity: [0, 0.86, 0] }}
+            transition={{ duration: 0.46, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 4) 니들 스파이크 (AWL-AT-042): 아래에서 솟구치는 5줄기 보랏빛 수정 가시 */}
+      {mode === "needles" && (
+        <>
+          {[-96, -48, 0, 48, 96].map((ox, i) => (
+            <motion.span
+              key={`nd-${i}`}
+              className="fx-viola-spike"
+              style={{ left: endX + ox, top: endY + 56, height: i === 2 ? 210 : i % 2 === 1 ? 168 : 136, rotate: `${(ox / 96) * 14}deg` }}
+              initial={{ scaleY: 0, opacity: 0 }}
+              animate={{ scaleY: [0, 1.12, 1, 0.2], opacity: [0, 1, 0.92, 0] }}
+              transition={{ delay: 0.08 + Math.abs(i - 2) * 0.045, duration: 0.56, times: [0, 0.34, 0.72, 1], ease: [0.18, 0.9, 0.28, 1] }}
+            />
+          ))}
+          <motion.span
+            className="fx-viola-burst"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.2, opacity: 0 }}
+            animate={{ scale: [0.2, 1.5, 2.0], opacity: [0, 0.9, 0] }}
+            transition={{ delay: 0.32, duration: 0.42, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 5) 페인 프리즌 (ST6-009): 사방에서 교차해 좁혀 오는 그림자 가시 감옥 */}
+      {mode === "prison" && (
+        <>
+          {[
+            { ox: -130, oy: 120, rot: 46, d: 0.06 },
+            { ox: 130, oy: 120, rot: -46, d: 0.1 },
+            { ox: -130, oy: -120, rot: 134, d: 0.14 },
+            { ox: 130, oy: -120, rot: -134, d: 0.18 },
+            { ox: 0, oy: 140, rot: 0, d: 0.2 },
+          ].map((b, i) => (
+            <motion.span
+              key={`pr-${i}`}
+              className="fx-viola-bar"
+              style={{ left: endX + b.ox * 0.65, top: endY + b.oy * 0.65, rotate: `${b.rot}deg` }}
+              initial={{ scaleY: 0, opacity: 0 }}
+              animate={{ scaleY: [0, 1.15, 1, 0.15], opacity: [0, 1, 0.94, 0] }}
+              transition={{ delay: b.d, duration: 0.62, times: [0, 0.32, 0.74, 1], ease: [0.16, 0.88, 0.24, 1] }}
+            />
+          ))}
+          <motion.span
+            className="fx-viola-ring"
+            style={{ left: endX, top: endY, width: 176, height: 176 }}
+            initial={{ scale: 1.5, opacity: 0 }}
+            animate={{ scale: [1.5, 0.72, 1.35], opacity: [0, 0.95, 0] }}
+            transition={{ delay: 0.26, duration: 0.56, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 6) 메르헨 아라베스크 (PMP-AT-029): 세로 무대 조명 + 가시 리본 */}
+      {mode === "arabesque" && (
+        <>
+          {[-90, -30, 30, 90].map((ox, i) => (
+            <motion.span
+              key={`spot-${i}`}
+              className="fx-viola-beam-strip"
+              style={{ left: endX + ox, top: endY }}
+              initial={{ scaleY: 0, opacity: 0 }}
+              animate={{ scaleY: [0, 1, 1], opacity: [0, 0.72, 0] }}
+              transition={{ delay: i * 0.04, duration: 0.74, times: [0, 0.28, 1], ease: "easeOut" }}
+            />
+          ))}
+          <motion.span
+            className="fx-viola-ring is-pink"
+            style={{ left: endX, top: endY, width: 158, height: 158 }}
+            initial={{ scale: 0.3, opacity: 0 }}
+            animate={{ scale: [0.3, 1.25, 1.85], opacity: [0, 0.94, 0] }}
+            transition={{ delay: 0.1, duration: 0.64, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 7) 쉐도우 컷 (ST6-001): 쌍둥이 자색 리본 사선 참격 */}
+      {mode === "shadow_cut" &&
+        [-28, 28].map((rot, i) => (
+          <motion.span
+            key={`sc-${i}`}
+            className="fx-viola-slash"
+            style={{ left: endX, top: endY, rotate: `${rot}deg` }}
+            initial={{ scaleX: 0, opacity: 0 }}
+            animate={{ scaleX: [0, 1.25, 1.4], opacity: [0, 1, 0] }}
+            transition={{ delay: i * 0.06, duration: 0.44, times: [0, 0.3, 1], ease: [0.14, 0.9, 0.24, 1] }}
+          />
+        ))}
+
+      {/* 8) 그랑 크레센도 (AWL-AT-044): 거대 보랏빛 초승달 발차기 호 */}
+      {mode === "crescent" && (
+        <motion.span
+          className="fx-viola-crescent"
+          style={{ left: endX, top: endY }}
+          initial={{ scale: 0.35, rotate: -65, opacity: 0 }}
+          animate={{ scale: [0.35, 1.26, 1.42], rotate: [-65, 22, 62], opacity: [0, 1, 0] }}
+          transition={{ duration: 0.62, times: [0, 0.36, 1], ease: [0.16, 0.88, 0.28, 1] }}
+        />
+      )}
+
+      {/* 9) 템포 드 두 (CB02-AT-026): 거울 파편 흩어짐 + 2연타 킥 호 */}
+      {mode === "mirror_kick" && (
+        <>
+          {VIOLA_SHARDS.map((s, i) => (
+            <motion.span
+              key={`ms-${i}`}
+              className="fx-viola-shard"
+              style={{ left: endX, top: endY, rotate: `${s.rot}deg` }}
+              initial={{ x: 0, y: 0, scale: 0.3, opacity: 0 }}
+              animate={{ x: s.dx, y: s.dy, scale: [0.3, s.s, 0.5], opacity: [0, 0.95, 0] }}
+              transition={{ delay: 0.04 + i * 0.025, duration: 0.54, ease: "easeOut" }}
+            />
+          ))}
+          {[-24, 24].map((rot, i) => (
+            <motion.span
+              key={`mk-${i}`}
+              className="fx-viola-slash is-pink"
+              style={{ left: endX, top: endY, rotate: `${rot}deg` }}
+              initial={{ scaleX: 0, opacity: 0 }}
+              animate={{ scaleX: [0, 1.2, 1.3], opacity: [0, 0.95, 0] }}
+              transition={{ delay: i * 0.12, duration: 0.38, ease: "easeOut" }}
+            />
+          ))}
+        </>
+      )}
+
+      {/* 10) 디베르티스망 / 푸에테 앙 루멘 / 아리나 바트망 / 쉐프레파라시옹 / 씬 녹턴: 무대 스포트라이트 + 리본 호 */}
+      {(mode === "divertissement" || mode === "pirouette" || mode === "battement" || mode === "prep" || mode === "nocturne") && (
+        <>
+          <motion.span
+            className={`fx-viola-spotlight ${mode === "divertissement" ? "is-silver" : ""}`}
+            style={{ left: cx, top: cy }}
+            initial={{ scale: 0.3, opacity: 0 }}
+            animate={{ scale: [0.3, 1.15, 1.35], opacity: [0, 0.72, 0] }}
+            transition={{ duration: 0.72, times: [0, 0.3, 1], ease: "easeOut" }}
+          />
+          <motion.span
+            className={`fx-viola-crescent ${mode === "divertissement" || mode === "nocturne" ? "is-silver" : "is-pink"}`}
+            style={{ left: cx, top: cy }}
+            initial={{ scale: 0.42, rotate: -110, opacity: 0 }}
+            animate={{ scale: [0.42, 1.18, 1.32], rotate: [-110, 40, 130], opacity: [0, 0.96, 0] }}
+            transition={{ duration: 0.68, times: [0, 0.34, 1], ease: "easeOut" }}
+          />
+          <motion.span
+            className="fx-viola-ring is-silver"
+            style={{ left: cx, top: cy, width: 156, height: 156 }}
+            initial={{ scale: 0.35, opacity: 0 }}
+            animate={{ scale: [0.35, 1.28, 1.85], opacity: [0, 0.88, 0] }}
+            transition={{ delay: 0.08, duration: 0.62, ease: "easeOut" }}
+          />
+        </>
+      )}
+
+      {/* 11) 배드 캐쳐 (ST6-005): 그림자 속박 링 + 교차 락 */}
+      {mode === "bad_catch" && (
+        <>
+          <motion.span
+            className="fx-viola-ring"
+            style={{ left: endX, top: endY, width: 196, height: 196 }}
+            initial={{ scale: 1.45, opacity: 0 }}
+            animate={{ scale: [1.45, 0.64, 0.72], opacity: [0, 0.98, 0] }}
+            transition={{ duration: 0.64, times: [0, 0.38, 1], ease: [0.16, 0.9, 0.24, 1] }}
+          />
+          <motion.span
+            className="fx-viola-burst"
+            style={{ left: endX, top: endY }}
+            initial={{ scale: 0.22, opacity: 0 }}
+            animate={{ scale: [0.22, 1.28, 1.7], opacity: [0, 0.88, 0] }}
+            transition={{ delay: 0.16, duration: 0.44, ease: "easeOut" }}
+          />
+        </>
+      )}
     </div>
   );
 }

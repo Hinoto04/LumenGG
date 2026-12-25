@@ -388,11 +388,12 @@ const OVERRIDES: Record<string, CardFx> = {
         when: "landed",
         replaceClash: true,
         steps: [
-          { do: "screen", effect: "dim", t: -80, in: 50, ms: 340, out: 220, strength: 0.34 },
-          { do: "stroke", name: "muyoung_slash", ms: 1200, angle: 0, height: 0.42 },
-          art("flame", { aim: false, size: 2.4, spin: 140, ms: 720, t: 60, c: MUYOUNG_BLUE }),
-          art("feather", { aim: false, size: 0.78, n: 6, gap: 38, fan: 320, scatter: [1.4, 0.9], spin: 65, ms: 820, t: 80, c: MUYOUNG_WHITE }),
-          { do: "hitstop", ms: 65 },
+          { do: "screen", effect: "dim", t: -40, in: 50, ms: 1020, out: 180, strength: 0.36 },
+          { do: "screen", effect: "flash", in: 16, ms: 140, out: 280, strength: 0.86, t: 1040 },
+          { do: "screen", effect: "shake", ms: 380, strength: 0.78, t: 1050 },
+          art("flame", { aim: false, size: 2.5, spin: 140, ms: 620, t: 1060, c: MUYOUNG_BLUE }),
+          art("feather", { aim: false, size: 0.82, n: 8, gap: 30, fan: 340, scatter: [1.8, 1.1], spin: 85, ms: 720, t: 1070, c: MUYOUNG_WHITE }),
+          { do: "hitstop", ms: 90, t: 1060 },
         ],
       },
     },
@@ -1090,6 +1091,637 @@ const OVERRIDES: Record<string, CardFx> = {
       n2: E.cast("star5", E.noGet(), E.gainFp(2, { t: 860, size: 0.55, c: STAR_GOLD }, "star5")),
       n3: E.cast("seal", E.bind("hand", { c: STAR_GOLD })),
     },
+  ),
+
+  // ---------------------------------------------------------------- 니아 · 라이!/레피! 로봇 팔 전용 연출 (카드가 부딪히지 않고 로봇 팔·개틀링이 직접 공격)
+
+  // 라이! 개틀링! (개틀링만 쏘고 카드는 부딪히지 않음)
+  "CB01-AT-008": E.on(
+    {
+      name: "라이! 개틀링!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_gatling", 920), t: 0 },
+          { do: "screen", effect: "shake", ms: 340, strength: 0.56, t: 120 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_gatling", 920), t: -520 },
+          { do: "screen", effect: "shake", ms: 320, strength: 0.52, t: -400 },
+        ],
+      },
+    },
+    {
+      n1: E.cast("thrust", E.fetch("list", "lumen", 3, { c: NIA_MINT }), E.up("battle", { t: 760, c: NIA_MINT })),
+      n2: E.cast("burst", E.fetch("lumen", "side", 3, { c: NIA_MINT }), E.breaking({ c: NIA_MINT })),
+    },
+  ),
+
+  // 라이! 레피! 캐논!
+  "AWL-AT-015": E.on(
+    {
+      name: "라이! 레피! 캐논!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_cannon", 960), t: 0 },
+          { do: "screen", effect: "shake", ms: 320, strength: 0.62, t: 420 },
+          { do: "hitstop", ms: 65, t: 440 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_cannon", 960), t: -440 },
+          { do: "screen", effect: "shake", ms: 300, strength: 0.58, t: -20 },
+        ],
+      },
+    },
+    { n1: E.cast("burst", E.fetch("lumen", "list", 3, { c: NIA_MINT })) },
+  ),
+
+  // 라이! 레피! 러시!
+  "LMI-AT-012": E.on(
+    {
+      name: "라이! 레피! 러시!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_rush", 820), t: 0 },
+          { do: "screen", effect: "shake", ms: 320, strength: 0.58, t: 140 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_rush", 820), t: -460 },
+          { do: "screen", effect: "shake", ms: 300, strength: 0.54, t: -20 },
+        ],
+      },
+    },
+    {
+      n1: E.cast("fist", E.fetch("list", "lumen", 1, { c: NIA_MINT })),
+      n3: E.cast(["gear", NIA_MINT], E.spot("lumen", "gear", { size: 1.4, spin: 160, n: 3, gap: 80, scatter: [0.9, 0.1], ms: 620, t: 160, c: NIA_MINT }), E.gainFp(2, { c: NIA_MINT }, "gear")),
+    },
+  ),
+
+  // 레피! 스크류!
+  "AWL-AT-013": E.on(
+    {
+      name: "레피! 스크류!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_screw", 760), t: 0 },
+          { do: "screen", effect: "shake", ms: 260, strength: 0.5, t: 360 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_screw", 760), t: -380 },
+          { do: "screen", effect: "shake", ms: 240, strength: 0.46, t: -10 },
+        ],
+      },
+    },
+    { n1: E.cast("swirl", E.breaking({ c: NIA_MINT }), E.threeOnly({ c: NIA_MINT })), n2: E.cast("fist", E.link({ c: NIA_MINT })) },
+  ),
+
+  // 레피! 드릴! (3D 드릴을 카드 앞부분에 달고 카드째 상대에게 돌진!)
+  "UNC-AT-012": E.on(
+    {
+      name: "레피! 드릴!",
+      judged: {
+        when: "landed",
+        steps: [
+          { do: "screen", effect: "shake", ms: 300, strength: 0.6, t: 0 },
+        ],
+      },
+    },
+    {
+      n1: E.cast(["gear", NIA_MINT], E.fly("lumen", "battle", "gear", { size: 0.7, n: 5, gap: 70, spin: 240, t: 520, c: NIA_MINT }), E.surge("battle", { t: 560, c: NIA_MINT })),
+      n2: E.cast("swirl", E.link({ c: NIA_MINT })),
+      n3: E.cast("thrust", E.onHit(E.fly("break", "rivalHand", "shards", { size: 0.9, n: 3, gap: 60, ms: 380, t: 0, ease: "in", c: NIA_MINT }))),
+    },
+  ),
+
+  // 라이! 촙!
+  "ST1-005": E.on(
+    {
+      name: "라이! 촙!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_chop", 680), t: 0 },
+          { do: "screen", effect: "shake", ms: 240, strength: 0.52, t: 300 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_chop", 680), t: -320 },
+          { do: "screen", effect: "shake", ms: 220, strength: 0.48, t: -10 },
+        ],
+      },
+    },
+    { n1: E.cast("arc", E.link({ c: NIA_MINT })), n2: E.cast("fist", E.shatter("lumen", 1, { c: NIA_MINT }), E.fetch("list", "hand", 1, { t: 820, c: NIA_MINT })) },
+  ),
+
+  // 라이! 레피! 로켓!
+  "ST1-009": E.on(
+    {
+      name: "라이! 레피! 로켓!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_rocket", 880), t: 0 },
+          { do: "screen", effect: "shake", ms: 360, strength: 0.72, t: 460 },
+          { do: "hitstop", ms: 75, t: 480 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_rocket", 880), t: -480 },
+          { do: "screen", effect: "shake", ms: 340, strength: 0.68, t: -20 },
+        ],
+      },
+    },
+    {
+      n1: E.cast("rocket", E.giveFp(4, { c: THERMO_FIRE })),
+      n2: E.cast("rocket", E.after(3, { c: THERMO_FIRE }), E.down("battle", { t: 620, c: THERMO_FIRE })),
+      n3: E.cast(["burst", THERMO_FIRE], E.breaking({ c: THERMO_FIRE })),
+    },
+  ),
+
+  // 라이! 레피! 캐치!
+  "UNC-AT-011": E.on(
+    {
+      name: "라이! 레피! 캐치!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_catch", 760), t: 0 },
+          { do: "screen", effect: "shake", ms: 260, strength: 0.54, t: 360 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_catch", 760), t: -380 },
+          { do: "screen", effect: "shake", ms: 240, strength: 0.5, t: -10 },
+        ],
+      },
+    },
+    {
+      "n1-grab-negated": E.cast("fist", E.giveFp(2, { c: NIA_MINT })),
+      "n1-opponent-dodge": E.cast("smoke", E.giveFp(2, { c: NIA_MINT })),
+      n2: E.cast("fist", E.after(3, { c: NIA_MINT })),
+      n3: E.cast(["gear", NIA_MINT], E.link({ c: NIA_MINT })),
+      n4: E.cast("burst", E.finish({ c: NIA_MINT }), E.laterFp(1, { c: NIA_MINT })),
+    },
+  ),
+
+  // 라이! 바운스! (ST1-003): 손등 트윈 코어가 보이는 거대 주먹 내리찍기
+  "ST1-003": E.on(
+    {
+      name: "라이! 바운스!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_bounce", 760), t: 0 },
+          { do: "screen", effect: "shake", ms: 260, strength: 0.56, t: 340 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_bounce", 760), t: -360 },
+          { do: "screen", effect: "shake", ms: 240, strength: 0.52, t: -10 },
+        ],
+      },
+    },
+    { n1: E.cast("burst", E.combo()), n2: E.cast("volt", E.link({ c: NIA_MINT })) },
+  ),
+
+  // 니야아앙 (ST1-010): 방어 시 거대 손등 방패벽 (트윈 하늘색 8자 코어 정면)
+  "ST1-010": E.on(
+    {
+      name: "니야아앙",
+      judged: {
+        when: "any",
+        steps: [
+          { ...cue("@sig:nia_nyang", 840), t: 0, if: { result: ["guard"] } },
+        ],
+      },
+    },
+    {
+      "guard-catch": [E.me("cat", { size: 1.4, grow: [0.5, 1.05], ms: 620, c: NIA_MINT }), ...E.catching("cat", { c: NIA_MINT }), E.spot("rivalHand", "claws", { size: 1.8, wipe: "down", trail: true, ms: 420, t: 740, c: NIA_MINT })],
+      "no-damage-catch": [E.me("cat", { size: 1.4, grow: [0.5, 1.05], ms: 620, c: NIA_MINT }), ...E.catching("cat", { c: NIA_MINT }), E.spot("rivalHand", "claws", { size: 1.8, flip: true, wipe: "down", trail: true, ms: 420, t: 740, c: NIA_MINT })],
+    },
+  ),
+
+  // 라이! 레피! 봄버! (ST1-007): 주먹 충돌 + 초대형 화염 폭발
+  "ST1-007": E.on(
+    {
+      name: "라이! 레피! 봄버!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_bomber", 900), t: 0 },
+          { do: "screen", effect: "shake", ms: 380, strength: 0.76, t: 340 },
+          { do: "hitstop", ms: 75, t: 360 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_bomber", 900), t: -420 },
+          { do: "screen", effect: "shake", ms: 340, strength: 0.68, t: -20 },
+        ],
+      },
+    },
+    {
+      n1: E.cast(["burst", THERMO_FIRE], E.fetch("list", "battle", 1, { c: THERMO_FIRE })),
+      n2: E.cast(["burst", THERMO_FIRE], E.steady({ c: THERMO_FIRE })),
+    },
+  ),
+
+  // 라이! 레피! 블래스트! (PMP-AT-013): 손가락 5개 끝 포구에서 시안 5연사 빔
+  "PMP-AT-013": E.on(
+    {
+      name: "라이! 레피! 블래스트!",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_blast", 980), t: 0 },
+          { do: "screen", effect: "shake", ms: 320, strength: 0.64, t: 440 },
+          { do: "hitstop", ms: 65, t: 460 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_blast", 980), t: -480 },
+          { do: "screen", effect: "shake", ms: 300, strength: 0.6, t: -20 },
+        ],
+      },
+    },
+    { n2: E.cast("beam", E.link({ c: NIA_MINT })) },
+  ),
+
+  // 죄송합니다아아아앗! (UNC-AT-013): 회피 시 등 뒤에서 펼쳐지는 쌍둥이 로봇 손
+  "UNC-AT-013": E.on(
+    {
+      name: "죄송합니다아아아앗!",
+      judged: {
+        when: "any",
+        steps: [
+          { ...cue("@sig:nia_sorry", 620), t: 0, if: { result: ["dodge"] } },
+        ],
+      },
+    },
+    {
+      n1: [E.me("droplet", { size: 0.5, n: 5, gap: 50, fan: 70, scatter: [1.9, 0.3], y: -0.75, drift: [0, 0.35], ms: 700, c: [120, 215, 255] }), ...E.gainFp(2, { c: NIA_MINT })],
+      n2: [E.me("cat", { size: 1.2, ms: 560, grow: [1.1, 0.8], c: NIA_MINT }), ...E.breaking({ c: NIA_MINT })],
+    },
+  ),
+
+  // 버스트 레이 (ST1-006): 카드 주변 여러 광원에서 상대쪽으로 레이저 일제 사격
+  "ST1-006": E.on(
+    {
+      name: "버스트 레이",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:nia_burst_ray", 920), t: 0 },
+          { do: "screen", effect: "shake", ms: 300, strength: 0.56, t: 440 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:nia_burst_ray", 920), t: -460 },
+          { do: "screen", effect: "shake", ms: 260, strength: 0.5, t: -10 },
+        ],
+      },
+    },
+    { n1: E.cast("beam", E.fixSpeed(), E.undodgeable({ c: NIA_MINT })) },
+  ),
+
+  // 레피! 파이어! (ST1-008): 손을 타고 상대에게 고속 돌진해 부딪힘
+  "ST1-008": E.on(
+    {
+      name: "레피! 파이어!",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:nia_fire", 660), t: -120 },
+          { do: "screen", effect: "shake", ms: 300, strength: 0.62, t: 0 },
+        ],
+      },
+    },
+    { n1: E.cast(["flame", THERMO_FIRE], E.gainFp(5, { c: THERMO_FIRE })), n2: E.cast(["rocket", THERMO_FIRE], E.link({ c: THERMO_FIRE })) },
+  ),
+
+  // ---------------------------------------------------------------- 비올라 · 투사체/충격파/가시/무대 춤 전용 연출 (일러스트 기반)
+
+  // 블랙 다트 (ST6-004): 암자색 에너지 다트 3발이 카드에서 상대로 비행
+  "ST6-004": E.on(
+    {
+      name: "블랙 다트",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:viola_dart", 780), t: 0 },
+          { do: "screen", effect: "shake", ms: 240, strength: 0.5, t: 360 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:viola_dart", 780), t: -380 },
+          { do: "screen", effect: "shake", ms: 220, strength: 0.44, t: -10 },
+        ],
+      },
+    },
+    { n1: E.cast("thrust", E.zeroFp("portrait"), E.unblockable()) },
+  ),
+
+  // 프렐류드 (RFS-AT-035): 손끝에서 뻗어 나가는 은자색 음파 링 화살
+  "RFS-AT-035": E.on(
+    {
+      name: "프렐류드",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:viola_prelude", 840), t: 0 },
+          { do: "screen", effect: "shake", ms: 260, strength: 0.52, t: 380 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:viola_prelude", 840), t: -400 },
+          { do: "screen", effect: "shake", ms: 220, strength: 0.46, t: -10 },
+        ],
+      },
+    },
+    { n1: E.cast(["petals", BALLARE_VIOLET], E.cardsTo("hand", "side", 2, { t: 480, c: BALLARE_VIOLET }), E.cardsTo("side", "hand", 2, { t: 940, ms: 420 })), n2: E.cast("petals", E.bind("list")) },
+  ),
+
+  // 포르티시모 (AWL-AT-043): 백·자색 3중 음파 충격파 폭발
+  "AWL-AT-043": E.on(
+    {
+      name: "포르티시모",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_fortissimo", 760), t: -40 },
+          { do: "screen", effect: "shake", ms: 320, strength: 0.62, t: 60 },
+        ],
+      },
+    },
+    { n1: E.cast("soundwave", E.paced(), E.spot("battle", "crack", { size: 1.7, wipe: "out", ms: 640, t: 640, alpha: 0.7 })) },
+  ),
+
+  // 블랑 아다지오 (LMI-AT-032): 깨지는 순백 무대 충격파 링 + 깃털
+  "LMI-AT-032": E.on(
+    {
+      name: "블랑 아다지오",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_adagio", 840), t: -40 },
+          { do: "screen", effect: "shake", ms: 240, strength: 0.48, t: 40 },
+        ],
+      },
+    },
+    { n1: E.cast(["feather", BALLARE_GOLD], E.verdict("battle", { c: BALLARE_GOLD })), n2: E.cast(["feather", BALLARE_GOLD], E.combo("battle", { c: BALLARE_GOLD })) },
+  ),
+
+  // 퀵 악센트 (UNC-AT-038): 날카로운 분홍·자색 악센트 펄스
+  "UNC-AT-038": E.on(
+    {
+      name: "퀵 악센트",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_accent", 560), t: -20 },
+        ],
+      },
+    },
+    { n1: E.cast("soundwave", E.paced()), n2: E.cast(["soundwave", BALLARE_VIOLET], E.paced({ c: BALLARE_VIOLET }), E.earn(["lantern", BALLARE_VIOLET], 1, "lumen"), E.up("battle", { t: 620 })) },
+  ),
+
+  // 니들 스파이크 (AWL-AT-042): 아래에서 솟구치는 5줄기 보랏빛 수정 가시
+  "AWL-AT-042": E.on(
+    {
+      name: "니들 스파이크",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:viola_needles", 780), t: 0 },
+          { do: "screen", effect: "shake", ms: 280, strength: 0.56, t: 340 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:viola_needles", 780), t: -360 },
+          { do: "screen", effect: "shake", ms: 240, strength: 0.5, t: -10 },
+        ],
+      },
+    },
+    { n1: E.cast("thorns", E.unblockable()) },
+  ),
+
+  // 페인 프리즌 (ST6-009): 사방에서 좁혀 오는 그림자 가시 감옥
+  "ST6-009": E.on(
+    {
+      name: "페인 프리즌",
+      judged: {
+        when: "landed",
+        replaceClash: true,
+        steps: [
+          { ...cue("@sig:viola_prison", 860), t: 0 },
+          { do: "screen", effect: "shake", ms: 340, strength: 0.64, t: 400 },
+          { do: "hitstop", ms: 65, t: 420 },
+        ],
+      },
+      combo: {
+        steps: [
+          { ...cue("@sig:viola_prison", 860), t: -420 },
+          { do: "screen", effect: "shake", ms: 300, strength: 0.58, t: -10 },
+        ],
+      },
+    },
+    { "fp-advantage-damage": E.cast("thorns", E.surge()), "fp-not-advantage-speed": E.cast("thorns", E.faster()) },
+  ),
+
+  // 메르헨 아라베스크 (PMP-AT-029): 무대 세로 조명 + 가시 장미 덩굴
+  "PMP-AT-029": E.on(
+    {
+      name: "메르헨 아라베스크",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_arabesque", 880), t: -60 },
+        ],
+      },
+    },
+    { n1: E.cast(["bloom_seal", BALLARE_VIOLET], E.faster({ c: BALLARE_VIOLET }), E.up("battle", { t: 560 })) },
+  ),
+
+  // 쉐도우 컷 (ST6-001): 쌍둥이 자색 리본 참격
+  "ST6-001": E.on(
+    {
+      name: "쉐도우 컷",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_shadow_cut", 640), t: -40 },
+        ],
+      },
+    },
+    { n1: E.cast("cut", E.up()) },
+  ),
+
+  // 그랑 크레센도 (AWL-AT-044): 거대 보랏빛 초승달 발차기 호
+  "AWL-AT-044": E.on(
+    {
+      name: "그랑 크레센도",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_crescent", 780), t: -40 },
+          { do: "screen", effect: "shake", ms: 260, strength: 0.52, t: 40 },
+        ],
+      },
+    },
+    { n1: E.cast(["swirl", BALLARE_VIOLET], E.fetch("list", "hand", 1, { t: 780 })) },
+  ),
+
+  // 템포 드 두 (CB02-AT-026): 거울 파편 2연타 킥
+  "CB02-AT-026": E.on(
+    {
+      name: "템포 드 두",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_mirror_kick", 740), t: -40 },
+          { do: "screen", effect: "shake", ms: 280, strength: 0.56, t: 60 },
+        ],
+      },
+    },
+    { n1: E.cast(["sweep", BALLARE_VIOLET], E.link({ c: BALLARE_VIOLET })), n2: E.cast("sweep", E.steady()) },
+  ),
+
+  // 디베르티스망 (CRS-AT-037): 순백·분홍 리본 소용돌이
+  "CRS-AT-037": E.on(
+    {
+      name: "디베르티스망",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_divertissement", 860), t: -60 },
+        ],
+      },
+    },
+    { n1: E.cast(["petals", BALLARE_VIOLET], E.spot("lumen", "lantern", { size: 1, n: 3, gap: 80, scatter: [0.9, 0.1], ms: 700, t: 100, c: BALLARE_VIOLET }), E.fetch("list", "battle", 1)), n2: E.cast(["swirl", BALLARE_VIOLET], E.link({ c: BALLARE_VIOLET }), E.finish()) },
+  ),
+
+  // 푸에테 앙 루멘 (ST6-006): 스포트라이트 원형 피루엣
+  "ST6-006": E.on(
+    {
+      name: "푸에테 앙 루멘",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_pirouette", 820), t: -40 },
+        ],
+      },
+    },
+    { n1: E.cast("swirl", E.gains("clash"), E.combo("battle", { t: 560 })), n2: E.cast("swirl", E.paced()) },
+  ),
+
+  // 아리나 바트망 (ST6-007): 스포트라이트 도약 그랩 + 리본 회오리
+  "ST6-007": E.on(
+    {
+      name: "아리나 바트망",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_battement", 820), t: -40 },
+        ],
+      },
+    },
+    { n1: E.cast("sweep", E.paced(), E.steady({ t: 520 })) },
+  ),
+
+  // 배드 캐쳐 (ST6-005): 그림자 손 + 자물쇠 봉쇄 링
+  "ST6-005": E.on(
+    {
+      name: "배드 캐쳐",
+      judged: {
+        when: "landed",
+        steps: [
+          { ...cue("@sig:viola_bad_catch", 740), t: -40 },
+        ],
+      },
+    },
+    { n1: E.cast("thorns", E.fetch("list", "hand", 1, { t: 780 })), n2: E.cast("thorns") },
+  ),
+
+  // 쉐프레파라시옹 (ST6-010): 상쇄 시 보랏빛 무대 커튼 링
+  "ST6-010": E.on(
+    {
+      name: "쉐프레파라시옹",
+      judged: {
+        when: "any",
+        steps: [
+          { ...cue("@sig:viola_prep", 720), t: 0, if: { result: ["clash"] } },
+        ],
+      },
+    },
+    { n1: [E.spot("rivalBattle", "swirl", { size: 2.1, ms: 760, t: 180, c: BALLARE_VIOLET }), E.down("rivalBattle", { t: 420 }), E.spot("battle", "star", { size: 1.9, grow: [0.4, 1.1], ms: 460, t: 620 })], n2: [E.me("petals", { size: 1.9, spin: 40, ms: 700, c: BALLARE_VIOLET }), E.cardsTo("self", "list", 1, { t: 660, c: BALLARE_VIOLET })] },
+  ),
+
+  // 씬 녹턴 (UNC-AT-036): 회피 시 심야 은자색 리본 호
+  "UNC-AT-036": E.on(
+    {
+      name: "씬 녹턴",
+      judged: {
+        when: "any",
+        steps: [
+          { ...cue("@sig:viola_nocturne", 680), t: 0, if: { result: ["dodge"] } },
+        ],
+      },
+    },
+    { n1: [E.me("crescent_moon", { size: 1.9, spin: 40, ms: 860, c: BALLARE_GOLD }), E.shatter("hand", 1, { c: BALLARE_GOLD }), E.shatter("list", 1, { c: BALLARE_GOLD }), E.spot("rivalHand", "star", { size: 1.9, grow: [0.4, 1.1], ms: 420, t: 760 })] },
+  ),
+
+  // 차징 스매시 (ST2-005): 차지 상태에서 히트·카운터 시 더 큰 낙뢰·폭발 타격 이펙트
+  "ST2-005": E.on(
+    {
+      name: "차징 스매시",
+      judged: {
+        when: "landed",
+        steps: [
+          { do: "bolt", from: "sky", to: "target", scale: 1.5, ms: 380, branches: 3 },
+          { do: "burst", at: "target", preset: "blast", t: 20 },
+          { do: "bolt", from: "sky", to: "target", scale: 2.3, ms: 460, branches: 5, t: 0, if: { selfState: ["charge"], result: ["hit", "counter"] } },
+          { do: "burst", at: "target", preset: "blast", scale: 1.75, t: 10, if: { selfState: ["charge"], result: ["hit", "counter"] } },
+          { do: "art", name: "ring", at: "target", aim: false, size: 2.8, grow: [0.35, 1.45], ms: 540, t: 20, color: ROOT_BLUE, if: { selfState: ["charge"], result: ["hit", "counter"] } },
+          { do: "hitstop", ms: 85, t: 0, if: { selfState: ["charge"], result: ["hit", "counter"] } },
+          { do: "screen", effect: "shake", ms: 420, strength: 0.86, t: 0, if: { selfState: ["charge"], result: ["hit", "counter"] } },
+        ],
+      },
+    },
+    { n1: E.cast("volt", E.paced({ c: ROOT_BLUE })), n2: E.cast("lightning", E.fixSpeed(true), E.unblockable({ c: ROOT_BLUE })) },
   ),
 };
 

@@ -24,6 +24,7 @@ import {
 import { useExecutionNight } from "../backdrops";
 import { ensureFxPacks } from "../fx/loader";
 import { isRefinedFx } from "../fx/style";
+import { isPanCard, isSlashCard } from "./strikeChoreo";
 import { charAbility, charGuessed, charStrike, charCardAttached, charCardMoved, charComboOpened, charCounterSpent, charEffectMoved, charFpChanged, charTokenGone, charHpChanged, charJudged, armEffectMoves, clearActivations, isUltimateAttack, settleActivations, judgedLead, judgedReplacesClashOf, type FxContext } from "./charFx";
 import {
   BEAM_HIT_MS,
@@ -102,6 +103,22 @@ const REFINED_HIT_DELAYS: Record<string, { delay: number; tail: number }> = {
   "CB01-AT-028": { delay: 880, tail: 740 }, // 별의 심판: 메테오 성장·낙하 도착
   "LMI-AT-006": { delay: 360, tail: 680 },  // 스타라이트: 거대 성광 빔 도착
   "CB02-AT-035": { delay: 560, tail: 600 }, // 슈팅스타: 마법진 곡선 광선 도착
+  "RFS-AT-001": { delay: 1060, tail: 540 }, // 극검 -무영참-: 다중 절단·유리 균열 → 복귀 폭발
+  "CB01-AT-008": { delay: 520, tail: 460 }, // 라이! 개틀링!: 개틀링 탄환 사격(카드 돌진 없음)
+  "AWL-AT-015": { delay: 440, tail: 520 },  // 라이! 레피! 캐논!: 쌍둥이 광선 도착
+  "LMI-AT-012": { delay: 460, tail: 420 },  // 라이! 레피! 러시!: 3연타 피니시
+  "AWL-AT-013": { delay: 380, tail: 420 },  // 레피! 스크류!
+  "ST1-005": { delay: 320, tail: 400 },     // 라이! 촙!
+  "ST1-009": { delay: 480, tail: 480 },     // 라이! 레피! 로켓!
+  "UNC-AT-011": { delay: 380, tail: 420 },  // 라이! 레피! 캐치!
+  "ST1-003": { delay: 360, tail: 420 },     // 라이! 바운스!
+  "ST1-007": { delay: 420, tail: 500 },     // 라이! 레피! 봄버!
+  "PMP-AT-013": { delay: 480, tail: 520 },  // 라이! 레피! 블래스트!
+  "ST1-006": { delay: 460, tail: 500 },     // 버스트 레이: 다중 광원 레이저 도착
+  "ST6-004": { delay: 380, tail: 420 },     // 블랙 다트: 암자색 다트 투사체 도착
+  "RFS-AT-035": { delay: 400, tail: 460 },  // 프렐류드: 은자색 음파 화살 도착
+  "AWL-AT-042": { delay: 360, tail: 420 },  // 니들 스파이크: 수정 가시 솟구침
+  "ST6-009": { delay: 420, tail: 460 },     // 페인 프리즌: 그림자 감옥 가시 봉쇄
 };
 /**
  * 히트·카운터로 얻은 FP처럼 그 카드의 타격과 함께 보일 변화(카드 id → 연출들).
@@ -1236,9 +1253,14 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
             if (cardFx) charJudged(fxContext, payload, impact, side);
             for (const item of paws) if (item.side === side) later(dur(impact), () => playPawStamp(bodyId(otherOf(side)), fieldOf(otherOf(side)), speed));
           }
+          const clashCards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string }>>;
+          const clashCodes: Partial<Record<Side, string | undefined>> = {
+            p1: clashCards.p1?.card_code,
+            p2: clashCards.p2?.card_code,
+          };
           if (plan.kind === "clash") {
             // 상쇄는 가운데에서 부딪혀 튕겨 나는 판정 장면이다. 데미지 차이는 이긴 쪽이 이어서 타격한다.
-            later(dur(pause), () => playClash(plan, ids, speed, quiet, false));
+            later(dur(pause), () => playClash(plan, ids, speed, quiet, false, clashCodes));
             later(dur(pause + CLASH_MS), settleClash);
           } else {
             later(dur(pause), () => playReady(strikers.filter((id) => !replaced.has(sideOf(id) as Side)), speed));
@@ -1247,9 +1269,14 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
           // 기술 연출이 맞히는 장면을 모두 대신하면 카드는 제자리에서 결과만 보인다.
           // 동시 히트에서 한쪽만 대신하면 다른 쪽 카드는 그대로 돌진한다.
           const still = replaced.size > 0 && (plan.kind !== "trade" || replaced.size === 2);
+          const clashCards = (payload.cards ?? {}) as Partial<Record<Side, { card_code?: string }>>;
+          const clashCodes: Partial<Record<Side, string | undefined>> = {
+            p1: clashCards.p1?.card_code,
+            p2: clashCards.p2?.card_code,
+          };
           if (cardFx) charJudged(fxContext, payload, impact);
           for (const item of paws) later(dur(still ? impact : contactAt), () => playPawStamp(bodyId(otherOf(item.side)), fieldOf(otherOf(item.side)), speed));
-          later(dur(pause), () => playClash(plan, ids, speed, quiet, still));
+          later(dur(pause), () => playClash(plan, ids, speed, quiet, still, clashCodes));
           later(dur(pause + CLASH_MS), settleClash);
           finisher = cardFx ? ultimateHitCheck(envelope, payload, me, impact, dur) || executionCheck(envelope, payload, me, impact, dur) : 0;
         }
@@ -1289,6 +1316,12 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
       let strike: ReturnType<typeof playStrike> = null;
       let hitDelay = 0;
       let isLastWordGrapple = false;
+      const attackerCardObj = sourceId
+        ? (Object.values(players)
+            .flatMap((player) => Object.values(player?.zones ?? {}).flat())
+            .find((card) => !card.hidden && card.instance_id === sourceId) as VisibleCard | undefined)
+        : undefined;
+      const slashSoundOnly = isRefinedFx() && (isSlashCard(attackerCardObj?.code) || isPanCard(attackerCardObj?.code));
       if (amount < 0 && sourceId && STRIKE_SOURCES.has(source) && speed < 4 && (spread === 0 || finish)) {
         const battleSource = source === "battle" || source === "clash";
         if (!battleSource || deferredStrikes.has(sourceId)) {
@@ -1303,7 +1336,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
             play?.();
             strike = { impact, total, rect: bodyRect(actor) };
             later(dur(impact + hitDelay), () => {
-              playSound("hit");
+              if (!slashSoundOnly) playSound("hit");
               if (lost >= STRONG_STRIKE && !finish) playScreen({ effect: "shake", ms: 260, strength: 0.45 }, speed);
             });
           } else {
@@ -1356,7 +1389,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quic
           ? (spread > 0 ? strikePoint : null) ?? bodyRect(actor)
           : null);
       const impactDelay = dur(damageAt);
-      if (amount < 0 && speed < 4) later(impactDelay, () => playSound("damage"));
+      if (amount < 0 && speed < 4 && !slashSoundOnly) later(impactDelay, () => playSound("damage"));
       // 효과로 크게 맞아도 카드가 때릴 때처럼 화면이 흔들린다
       if (!strike && !finish && source === "effect" && lost >= STRONG_STRIKE && speed < 4) later(impactDelay, () => playScreen({ effect: "shake", ms: 260, strength: 0.45 }, speed));
       if (finish) {

@@ -104,15 +104,19 @@ export function taoMode(player: PlayerState): TaoMode | null {
 export interface WolfState {
   howling: number;
   night: "blue" | "red" | null;
+  /** 위압이 켜졌을 때만 보름달을 띄운다(처형의 밤 단독이면 붉은 밤하늘만 표시). */
+  moon: boolean;
 }
 export function wolfState(player: PlayerState, side: Side, turn: number, nights: Partial<Record<Side, number>>): WolfState | null {
   const howling = entryOf(player, "howling");
   const intimidation = entryOf(player, "intimidation");
   if (!howling && !intimidation) return null;
   const execution = nights[side] === turn;
+  const hasIntimidation = ON.has(intimidation?.value);
   return {
     howling: howling ? Math.max(0, Math.min(5, countOf(howling))) : 0,
-    night: ON.has(intimidation?.value) ? (execution ? "red" : "blue") : null,
+    night: execution ? "red" : hasIntimidation ? "blue" : null,
+    moon: hasIntimidation,
   };
 }
 

@@ -7,8 +7,9 @@ import { cometOf, lookOf } from "../anim/looks";
 import { along, bolt, burst, missile, snowstorm } from "../anim/particles";
 import type { Side, VisibleCard } from "../protocol";
 import { condMet, type FxCondContext } from "./conditions";
-import { hasSyncedProp } from "../anim/strikeChoreo";
+import { hasSyncedProp, isPanCard } from "../anim/strikeChoreo";
 import { consumeNabiRound } from "../components/UltimateFx";
+import { playFxSound, type FxSoundName } from "../sound/sfx";
 import { isRefinedFx, refinedArtAdjust, refinedCardTint, rgbToHex, styledArtUrl } from "./style";
 import type { ArtStep, FxAnchor, FxStep, FxText, Range } from "./types";
 
@@ -201,6 +202,51 @@ function aimOf(place: FxPlace): number {
   return (Math.atan2(b.x - a.x, a.y - b.y) * 180) / Math.PI;
 }
 
+/** refined 모드에서 무기·속성 그림 이름에 맞춰 실제 녹음된 효과음(Sonniss)을 재생한다 */
+const WEAPON_SOUND_MAP: Record<string, FxSoundName> = {
+  arc: "wpn_slash",
+  sweep: "wpn_slash",
+  cut: "wpn_slash",
+  scythe: "wpn_slash",
+  dagger: "wpn_slash",
+  claws: "wpn_slash",
+  sword: "wpn_slash",
+  fist: "wpn_punch",
+  foot: "wpn_punch",
+  thrust: "wpn_pierce",
+  spear: "wpn_pierce",
+  trident: "wpn_pierce",
+  arrow: "wpn_pierce",
+  rocket: "wpn_pierce",
+  shield: "wpn_clash",
+  flame: "wpn_fire",
+  blaze: "wpn_fire",
+  dragon: "wpn_fire",
+  lightning: "wpn_lightning",
+  volt: "wpn_lightning",
+  snowflake: "wpn_ice",
+  shards: "wpn_ice",
+  crack: "wpn_ice",
+  splinter: "wpn_ice",
+  beam: "wpn_magic",
+  seal: "wpn_magic",
+  dark_seal: "wpn_magic",
+  bloom_seal: "wpn_magic",
+  taiji: "wpn_magic",
+};
+
+const lastWpnSound = new Map<string, number>();
+
+function playWeaponSfx(name: string, size = 1.8) {
+  let sfx = WEAPON_SOUND_MAP[name];
+  if (!sfx) return;
+  if (sfx === "wpn_slash" && size >= 2.6) sfx = "wpn_heavy_slash";
+  const now = performance.now();
+  if (now - (lastWpnSound.get(sfx) ?? -Infinity) < 160) return;
+  lastWpnSound.set(sfx, now);
+  playFxSound(sfx, { gain: 0.72 });
+}
+
 function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
   const popup = step.at === "self" && place.source === POPUP_ID;
   // 쏘는 것은 돌진해 나간 카드가 아니라 이쪽 배틀 존에서 나간다
@@ -308,6 +354,9 @@ function runArt(step: ArtStep, place: FxPlace, speed: number): boolean {
       delay: i * (step.gap ?? 70),
     };
     playArt(art);
+    const panCode = place.info?.cause?.card_code ?? place.cond?.cause?.card_code ?? place.cond?.selfCard?.card_code;
+    const panCard = isPanCard(typeof panCode === "string" ? panCode : undefined);
+    if (refined && speed < 4 && i === 0 && !popup && !panCard) playWeaponSfx(step.name, step.size);
     // 그림에서 떨어져 나가는 불티·조각·빛가루. 여럿을 한꺼번에 그리면 나눠 가진다
     const scale = Math.max(0.55, Math.min(1.25, height / (vmin() * 20))) * (popup ? 0.8 : 1);
     if (look.pop) burst(look.pop[0], art.x, art.y, { color, scale: scale * look.pop[1], speed, delay: art.delay, amount: 1 / Math.sqrt(n) });
@@ -368,6 +417,7 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
         ? centerOf(fromRect)
         : { x: c.x + (Math.random() - 0.5) * to.width * 0.8, y: Math.max(-vmin() * 4, c.y - to.height * (step.rise ?? 2.6)) };
       bolt(from, c, { speed, scale: (step.scale ?? 1) * cardScale(to), ms: step.ms, hue: step.hue, branches: step.branches });
+      if (isRefinedFx() && speed < 4) playWeaponSfx("lightning", 2);
       return hold;
     }
     case "along": {
@@ -418,6 +468,7 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
     case "crawl":
       return playCrawl(step.name, rectOf(step.from, place), rectOf(step.to, place), speed, 0) ? hold : 0;
     case "claw":
+      if (isRefinedFx() && speed < 4) playWeaponSfx("claws", 2.6);
       return playClaw(place.target, rival(place.field), speed, step.pattern) ? hold : 0;
     case "clip": {
       const from = rectOf(step.at, place);

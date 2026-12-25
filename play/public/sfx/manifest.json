@@ -15,5 +15,18 @@
   "effect": "effect.mp3",
   "prompt": "prompt.mp3",
   "tick": "tick.mp3",
-  "ui": "ui.mp3"
+  "ui": "ui.mp3",
+  "muyoung_jce_slashes": "muyoung_jce_slashes.mp3",
+  "muyoung_jce_sheath": "muyoung_jce_sheath.mp3",
+  "muyoung_jce_shatter": "muyoung_jce_shatter.mp3",
+  "wpn_slash": "wpn_slash.mp3",
+  "wpn_heavy_slash": "wpn_heavy_slash.mp3",
+  "wpn_punch": "wpn_punch.mp3",
+  "wpn_pierce": "wpn_pierce.mp3",
+  "wpn_clash": "wpn_clash.mp3",
+  "wpn_fire": "wpn_fire.mp3",
+  "wpn_lightning": "wpn_lightning.mp3",
+  "wpn_ice": "wpn_ice.mp3",
+  "wpn_magic": "wpn_magic.mp3",
+  "wpn_pan": "wpn_pan.mp3"
 }
