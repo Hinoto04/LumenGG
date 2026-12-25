@@ -579,6 +579,9 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
   envelope의 `events`에는 지난 장면 뒤에 생긴 이벤트만 들어 있다. 실패해도 대전에는 영향이 없다(로그만 남김).
 - 시점: 그 자리에서 보이던 그대로다. 상대 손패처럼 비공개였던 카드는 리플레이에서도 가려져 있다.
   사람끼리 대전은 두 자리를 다 남기므로 리플레이에서 "상대 시점"으로 바꿀 수 있다.
+- AI 판단: AI가 둔 장면에는 그 수를 고를 때의 선택지와 확률을 함께 남긴다(`play_thoughts.py`, 만드는 곳은 `game/ai_thought.py`).
+  AI가 고르면서 이미 계산한 값이라 대전 중에도 리플레이를 볼 때도 다시 계산하지 않는다. 브라우저가 계산한 판단은 `ai_answer`의
+  `decision.thought`로 오고, 서버는 정해진 칸과 크기만 남긴다. AI의 패가 드러나므로 끝난 게임의 리플레이에서만 주고, 대회 매치는 남기지 않는다.
 - 끝: 게임이 끝나면 장면을 xz로 압축해 `replay`에 합치고 장면 행을 지운다(4턴 37장면 약 22KB).
   끝나지 않고 세션이 사라졌거나 3시간 움직임이 없으면 정리 명령(`archive_simulator_sessions`, `cleanup_battle_sessions`)이 "중단"으로 닫는다.
 - 보관: 리플레이 본문은 30일 뒤 비우고 전적 줄은 남긴다. 누군가 저장한 리플레이는 비우지 않는다.
@@ -601,6 +604,10 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 전적 한 줄: `token, side, result(win·loss·draw·abandoned·playing), reason, turns, game_number, match_format, kind(ai·pvp),
 me{name, character}, opponent{name, character, controller}, started_at, finished_at, replay(볼 수 있는지), replay_url`.
 내 전적 줄에는 `saved`·`public`, 저장·공개 목록 줄에는 `title, public, saved_at`(저장 목록은 `mine`: 내가 플레이한 게임인지)이 더 붙는다.
+리플레이 응답의 `ai`는 AI 판단 `{thoughts: {"장면 번호(0부터)": [판단…]}, cards: {코드: {card_id, name}}}`이다(없으면 null).
+판단은 그 결과가 보이는 장면에 붙는다. 칸: `kind(ready·get·discard·catch·combo·decision·other)`, `how`(`mix` 적힌 확률대로 뽑음 ·
+`best` 가장 높은 것을 고름 · `plan` 콤보 계획), `options: [{type, codes, label, p, win, picked, out}]`(`p` 확률, `win` 둬 봤을 때의 예상 승률,
+`out` 위험해서 미리 뺌), `rival: [{code, p}]`(상대 카드 예측), `damage`·`route`(콤보 계획), `side, turn, by(client·server), ms, cols, cells`.
 리플레이 응답에는 `can_save`(로그인), `can_publish`(그 게임의 플레이어), `saved`(내 저장 정보 또는 null)가 더 붙는다.
 
 화면
@@ -614,6 +621,8 @@ me{name, character}, opponent{name, character, controller}, started_at, finished
 - 리플레이(`components/Replay.tsx`): 오른쪽 위(휴대폰은 위 가운데) 재생 막대. 처음·이전·재생/멈춤·다음, 장면 막대, 장면 번호.
   다음 장면으로 한 칸 갈 때는 그 사이 이벤트를 실제 대전처럼 재생하고, 건너뛸 때는 바로 그 장면을 보여 준다.
   키보드 ←/→, Home/End, 스페이스(재생). 보드는 누를 수 없고, 제한 시간·"상대 차례" 표시는 숨긴다. 마지막 장면에서 승패를 보여 준다.
+  AI 판단이 남은 리플레이에는 "AI 판단" 버튼이 있다(`components/ReplayThought.tsx`). 펴면 지금 장면에서 AI가 견준 선택지의 확률과 예상 승률,
+  상대 카드 예측을 보여 주고, 이전·다음 판단으로 옮길 수 있다. 펴 두었는지는 기기가 기억한다(`lumen-play-replay-ai`, 처음에는 접혀 있다).
   ☆(저장한 리플레이는 ★)로 제목을 붙여 저장하고, 플레이어면 "공개 리플레이 목록에 올리기"를 고른다. 🔗(공유)는 "처음부터"
   또는 "타이밍 지정"으로 주소를 복사한다. 타이밍 지정은 지금 보는 장면 번호를 `&at=<1부터>`로 붙이고, 받은 사람은 그 장면에서 시작한다
   (장면 수를 넘으면 마지막 장면).

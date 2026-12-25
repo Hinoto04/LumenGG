@@ -104,6 +104,8 @@ class AIDecision:
     score: float
     # How a Ready card was chosen (matrix game details), for logs/tests.
     details: dict | None = None
+    # 견준 선택지와 확률(ai_thought). 리플레이에서 보여 준다.
+    thought: dict | None = None
 
 
 def _number(value, default=0.0):
@@ -693,6 +695,7 @@ def choose_action(
     ready_strategy='matrix',
     ready_evaluator=None,
     value_net=None,
+    odds=None,
 ):
     """Choose one legal action from a role-filtered observation.
 
@@ -711,6 +714,8 @@ def choose_action(
     ready (base stats, all visible) are dropped when another Ready card is
     left, and List cards forming a minimum answer to the opponent's visible
     cards earn the counter bonus (``ai_preview``).
+
+    ``odds``(빈 dict)를 주면 카드를 뽑은 확률을 ``{action_id: 확률}``로 채운다.
     """
     legal = list(observation.get('legal_actions') or [])
     if not legal:
@@ -788,6 +793,7 @@ def choose_action(
             evaluator=ready_evaluator, row_bonus=row_bonus,
             repetition=ready_settings(profile).get('repetition', 1.0),
             variety=ready_settings(profile).get('variety', 0.0),
+            odds=odds,
         )
     if matrix_choice is not None:
         score, action, details = matrix_choice
@@ -801,6 +807,7 @@ def choose_action(
             temperature=SAMPLING_TEMPERATURE if temperature is None else temperature,
             observation=observation,
             variety=ready_settings(profile).get('variety', 0.0) if temperature != 0 else 0.0,
+            odds=odds,
         )
     return AIDecision(
         action=action,
@@ -1016,10 +1023,13 @@ def shortlist_weights(shortlist, *, temperature=SAMPLING_TEMPERATURE):
     return [value / total for value in raw]
 
 
-def _sample_card_action(ranked, *, seed, role, top_k, margin, temperature, observation=None, variety=0.0):
+def _sample_card_action(ranked, *, seed, role, top_k, margin, temperature, observation=None, variety=0.0, odds=None):
     shortlist = card_shortlist(ranked, top_k=top_k, margin=margin)
     if len(shortlist) <= 1:
-        return shortlist[0] if shortlist else ranked[0]
+        only = shortlist[0] if shortlist else ranked[0]
+        if odds is not None:
+            odds[only[1].get('action_id')] = 1.0
+        return only
     probabilities = shortlist_weights(shortlist, temperature=temperature)
     if observation is not None and variety > 0 and temperature > 0:
         # 레디 후보끼리는 자기 패턴을 숨긴다(ai_matrix.vary_own_pattern). 다른 카드 행동은 그대로.
@@ -1028,6 +1038,9 @@ def _sample_card_action(ranked, *, seed, role, top_k, margin, temperature, obser
             for item in shortlist
         ]
         probabilities = vary_own_pattern(probabilities, own_recent_weights(observation, codes, role), variety)
+    if odds is not None:
+        total = sum(probabilities) or 1.0
+        odds.update({item[1].get('action_id'): p / total for item, p in zip(shortlist, probabilities)})
     # Seeded per decision point: replays of the same seed are reproducible,
     # while each session/version draws independently.
     key = ':'.join(

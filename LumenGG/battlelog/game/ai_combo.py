@@ -580,6 +580,7 @@ def choose_combo_action(engine, observation, role, fallback, *, judge=None, **op
     ``DECISION_MARGIN`` 넘게 나을 때만 바꾼다. ``judge``는 ``ComboPlanner.plan``에 넘긴다.
     """
     from .ai import AIDecision
+    from .ai_thought import from_plan
 
     actions = list(observation.get('legal_actions') or [])
     if not is_combo_decision(observation, role, actions):
@@ -604,6 +605,7 @@ def choose_combo_action(engine, observation, role, fallback, *, judge=None, **op
         details={'combo_plan': {
             'damage': plan.damage, 'route': [list(step) for step in plan.route], 'book': plan.route_name, 'nodes': plan.nodes,
         }},
+        thought=from_plan(plan),
     )
 
 

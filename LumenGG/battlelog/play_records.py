@@ -6,6 +6,7 @@
 - 장면: 화면에 새 이벤트가 생길 때마다(``broadcast_simulator_session``) 사람 자리마다 그 자리에서 본
   envelope를 한 장씩 남긴다. 상대 손패처럼 그 자리에서 보이지 않던 것은 리플레이에서도 보이지 않는다.
   envelope에는 그 장면까지 새로 생긴 이벤트가 들어 있어, 클라이언트가 실제 대전처럼 연출을 재생한다.
+- AI 판단: AI가 둔 장면에는 그 수를 고를 때의 선택지와 확률을 함께 남긴다(``play_thoughts``).
 - 끝: 게임이 끝나면 장면을 xz(lzma)로 압축해 기록 한 줄(``replay``)로 합친다. 끝나지 않고 세션이
   사라진 게임은 정리 명령(``cleanup_battle_sessions``)이 "중단"으로 닫는다. 장면마다 캐릭터·카드 정보가
   거의 그대로 되풀이되므로 사전이 큰 xz가 zlib보다 훨씬 작다(4턴 37장면: zlib 520KB, xz 22KB).
@@ -24,6 +25,8 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
+
+from . import play_thoughts
 
 logger = logging.getLogger(__name__)
 
@@ -165,15 +168,32 @@ def _capture(session):
         if record.status != SimulatorGameRecord.STATUS_PLAYING:
             return
         finished = game_finished(document.get('state'))
+        thoughts = _taken_thoughts(session)
         fresh = event_count - record.last_event_count
         if (fresh > 0 or record.frame_count == 0) and record.frame_count < FRAME_LIMIT:
             data = {side: _frame_envelope(session, side, fresh if record.frame_count else 0) for side in record.seats}
+            if thoughts:
+                data[play_thoughts.FRAME_KEY] = play_thoughts.frame_data(session, thoughts)
             SimulatorReplayFrame.objects.create(record=record, index=record.frame_count, data=data)
             record.frame_count += 1
             record.last_event_count = event_count
             record.save(update_fields=['frame_count', 'last_event_count', 'updated_at'])
+        elif thoughts and record.frame_count:
+            # 사람의 명령이 겹쳐 AI가 둔 장면이 이미 남았다. 그 장면에 붙인다.
+            last = SimulatorReplayFrame.objects.filter(record=record).order_by('-index').first()
+            if last is not None:
+                earlier = (last.data.get(play_thoughts.FRAME_KEY) or {}).get('thoughts') or []
+                last.data[play_thoughts.FRAME_KEY] = play_thoughts.frame_data(session, [*earlier, *thoughts])
+                last.save(update_fields=['data'])
         if finished:
             _close(record, SimulatorGameRecord.STATUS_FINISHED, document.get('state'))
+
+
+def _taken_thoughts(session):
+    """방금 둔 AI 판단(``advance_ai_session``이 세션 객체에 붙여 둔 것). 한 번만 쓴다. 대회 매치는 덱을 감추려고 남기지 않는다."""
+    thoughts = getattr(session, 'ai_thoughts', None) or []
+    session.ai_thoughts = []
+    return [] if (session.document or {}).get('tournament') else thoughts
 
 
 def _close(record, status, state=None):
@@ -195,7 +215,7 @@ def _close(record, status, state=None):
 
             record.highlights = game_highlights(frames, record.winner)
     elif frames:
-        last = next(iter(frames[-1].values()), {}) if frames[-1] else {}
+        last = next((frames[-1][side] for side in ('p1', 'p2') if frames[-1].get(side)), {})
         record.turns = int(((last.get('state') or {}).get('turn')) or 0)
     record.finished_at = timezone.now()
     record.save()
@@ -385,7 +405,7 @@ def replay_payload(record, seat, user=None):
     mine = record_side(record, user)
     if seat not in seats:
         seat = mine if mine in seats else (seats[0] if seats else 'p1')
-    frames = [frame.get(seat) for frame in load_replay(record) if isinstance(frame, dict) and frame.get(seat)]
+    kept = [frame for frame in load_replay(record) if isinstance(frame, dict) and frame.get(seat)]
     saved = None
     if user is not None and getattr(user, 'is_authenticated', False):
         saved = _saved_model().objects.filter(user=user, record=record).first()
@@ -394,7 +414,9 @@ def replay_payload(record, seat, user=None):
         'record': record_row(record, seat),
         'seat': seat,
         'seats': seats,
-        'frames': frames,
+        'frames': [frame[seat] for frame in kept],
+        # AI가 고를 때의 선택지와 확률(장면 번호마다). AI가 없거나 예전 리플레이면 null
+        'ai': play_thoughts.payload(kept),
         # 로그인했으면 저장할 수 있고, 그 게임의 플레이어면 공개할 수 있다.
         'can_save': user is not None and getattr(user, 'is_authenticated', False),
         'can_publish': mine is not None,

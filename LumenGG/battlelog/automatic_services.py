@@ -38,7 +38,7 @@ from .game.deck_rules import (
 from .game.effects import card_matches
 from .game.spec import EFFECT_SCHEMA_VERSION, PHASES, RULEBOOK_SHA256
 from .game.engine import AutomaticGameEngine, EngineError, IllegalAction, StaleState
-from . import tutorial
+from . import play_thoughts, tutorial
 from .models import (
     AutomaticIssueComment,
     AutomaticIssueReport,
@@ -1304,6 +1304,8 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
     ready_seen = {}
     # 이번 레디에 고른 카드. 생각하는 동안 사람이 먼저 레디해도 같은 카드를 낸다(동시에 고르는 레디라 달라질 까닭이 없다).
     ready_picks = {}
+    # 아직 장면에 남기지 않은 AI 판단(play_thoughts). 한 수마다 알리지 않는 HTTP 경로에서는 돌려줄 세션에 모두 실어 보낸다.
+    thoughts = []
     if session.mode != LumenSimulatorSession.MODE_AUTOMATIC or not _ai_roles(session) or (session.document or {}).get('preparation', {}).get('status') == 'editing':
         return session
     try:
@@ -1311,6 +1313,7 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
             session = LumenSimulatorSession.objects.select_related(
                 'ai_policy',
             ).get(pk=session.pk)
+            session.ai_thoughts = thoughts
             if session.mode != LumenSimulatorSession.MODE_AUTOMATIC:
                 return session
             state = (session.document or {}).get('state') or {}
@@ -1398,8 +1401,12 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                     return LumenSimulatorSession.objects.select_related('ai_policy').get(pk=session.pk)
                 continue
             ready_picks.clear()
+            # 리플레이에 남길 선택지와 확률(play_thoughts). DB의 문서에는 넣지 않고 장면을 남기는 곳(play_records.capture)에만 건넨다.
+            thought = play_thoughts.of_decision(decision, role, state.get('turn'))
+            session.ai_thoughts = thoughts = [*thoughts, *([thought] if thought else [])]
             if on_command is not None:
                 on_command(session)
+                thoughts = []
     except AutomaticRuntimeFailure:
         # perform_automatic_command already rolled back, reported the fault,
         # and persisted the permanent manual fallback.

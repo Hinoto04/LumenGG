@@ -9,6 +9,7 @@
 """
 
 from collections import Counter
+from dataclasses import replace
 
 BUSY_COMBO_SECONDS = 0.6
 # 레디 페이즈를 다시 하게 하는 효과(요한 「오더: 아이기스」 등)가 있어 한 턴에 여러 번 레디할 수 있다. 같은 카드는 한 턴에 이만큼만 낸다.
@@ -47,6 +48,7 @@ def decide_action(
     from .ai_combo_estimate import policy_bonus
     from .ai_difficulty import apply_profile, decision_knobs, neural_choice, power_options
     from .ai_outcomes import build_ready_evaluator
+    from .ai_thought import from_odds
     from .neural_ai import choose_neural_action, combo_judge
 
     observation = without_worn_readies(engine, observation, role)
@@ -65,10 +67,12 @@ def decide_action(
         )
         # 난이도(세션에 고정, ai_difficulty): 강도가 1보다 낮으면 덜 정확하게 고르고, 어려움은 상대 반복을 읽는다.
         knobs, ready_overrides = decision_knobs(difficulty)
-        return choose_action(
+        odds = {}
+        decision = choose_action(
             observation, role, weights=weights, seed=seed, profile=apply_profile(profile, ready_overrides),
-            ready_evaluator=evaluator, value_net=value_net, **knobs,
+            ready_evaluator=evaluator, value_net=value_net, odds=odds, **knobs,
         )
+        return replace(decision, thought=from_odds(observation, decision, odds)) if decision is not None and odds else decision
 
     if power['combo_plan']:
         decision = choose_combo_action(

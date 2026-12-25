@@ -27,6 +27,7 @@ from django.urls import reverse
 from . import ai_client_files
 from .game.ai import AIDecision
 from .game.ai_job import neural_options, pack
+from .play_thoughts import clean as clean_thought
 
 RUNTIME_URL = 'https://cdn.jsdelivr.net/pyodide/v0.29.5/full/'
 # 브라우저의 답을 기다리는 시간(초). 레디 제한 시간이 흐르고 있으면 남은 시간의 절반까지만 기다린다(ai_ready_wait).
@@ -144,7 +145,7 @@ def answer(channel, content):
         'action_id': str(decision.get('action_id') or '')[:64],
         'selected': [str(item)[:64] for item in chosen[:MAX_SELECTED]] if isinstance(chosen, list) else [],
         'ms': _count(spent, 99999), 'cols': _count(decision.get('cols'), 20), 'cells': _count(decision.get('cells'), 999),
-        'workers': _count(content.get('workers'), 9),
+        'workers': _count(content.get('workers'), 9), 'thought': clean_thought(decision.get('thought')),
     }
     ask.answered.set()
 
@@ -208,5 +209,5 @@ def _ask(session, job, seconds, kind):
     return AIDecision(
         action={'action_id': answer['action_id'], 'type': kind}, score=0.0,
         details={'client_ms': answer['ms'], **{key: answer[key] for key in ('cols', 'cells', 'workers') if answer[key]}},
-        selections={'selected': answer['selected']} if answer['selected'] else {},
+        selections={'selected': answer['selected']} if answer['selected'] else {}, thought=answer['thought'],
     )

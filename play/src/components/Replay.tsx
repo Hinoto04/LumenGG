@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pushEnvelope, pushEvents, resetPlayback } from "../anim/playback";
 import { useFx } from "../anim/fx";
-import { syncReplayCatalog } from "../catalog";
+import { requestCards, syncReplayCatalog } from "../catalog";
 import { t } from "../i18n";
 import { PHASE_LABELS } from "../labels";
 import { replayUrl, type ReplayTarget } from "../mode";
@@ -14,6 +14,7 @@ import { logEntries } from "../logEntries";
 import { LogPanel, type ReplayLogEntry } from "./LogPanel";
 import { setLogOpen, usePanels } from "./PanelToggle";
 import { ReplayChoice, replayAnswer } from "./ReplayChoice";
+import { ReplayThought, thoughtsAt, type ReplayThoughts } from "./ReplayThought";
 
 /** GET /battlelog/play/api/replays/<token>/ (서버 battlelog/play_records.py) */
 export interface RecordRow {
@@ -51,6 +52,8 @@ interface ReplayData {
   seat: Side;
   seats: Side[];
   frames: PlayEnvelope[];
+  /** AI가 고를 때의 선택지와 확률. AI가 없거나 이 기능 전의 리플레이면 null */
+  ai?: ReplayThoughts | null;
   can_save?: boolean;
   can_publish?: boolean;
   saved?: SavedInfo | null;
@@ -60,6 +63,16 @@ interface ReplayData {
 const AUTOPLAY_PAUSE_MS = 900;
 /** 플레이어의 선택을 보여 주는 장면은 읽을 수 있게 더 쉰다. */
 const AUTOPLAY_CHOICE_MS = 2400;
+/** AI 판단 패널을 펴 두었는지. 다음 리플레이에서도 그대로 연다. */
+const THOUGHT_KEY = "lumen-play-replay-ai";
+
+function savedThoughtOpen(): boolean {
+  try {
+    return localStorage.getItem(THOUGHT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /**
  * 게임 전체 기록. 장면마다 그 장면까지 오는 사이의 이벤트가 들어 있으므로, 그 장면 상태로 항목을 만들고
@@ -103,6 +116,9 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const logOpen = usePanels((s) => s.logOpen);
   const log = useMemo(() => replayLog(frames), [frames]);
   const answer = useMemo(() => replayAnswer(frames, index), [frames, index]);
+  const ai = loaded?.ai ?? null;
+  const [thoughtOpen, setThoughtOpen] = useState(savedThoughtOpen);
+  const thinking = !!ai && thoughtOpen && thoughtsAt(ai, index).length > 0;
   // 시점은 페이지를 다시 열지 않고 바꾼다. 앱(WebView)에서 큰 리플레이를 새 페이지로 한 번 더 받으면
   // 이전 페이지의 장면까지 메모리에 남아 화면이 죽을 수 있다.
   const [seat, setSeat] = useState<Side | "">(target.seat);
@@ -121,6 +137,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
           return;
         }
         syncReplayCatalog(target.token, loaded.frames);
+        requestCards(Object.values(loaded.ai?.cards ?? {}).map((card) => card.card_id));
         shown.current = null;
         setData(loaded);
         setIndex(Math.min(keepIndex.current, loaded.frames.length - 1));
@@ -145,6 +162,17 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
       cancelled = true;
     };
   }, [target.token]);
+
+  const toggleThought = () => {
+    const next = !thoughtOpen;
+    setThoughtOpen(next);
+    if (next) setPanel(null);
+    try {
+      localStorage.setItem(THOUGHT_KEY, next ? "1" : "0");
+    } catch {
+      // 저장하지 못해도 이번 화면에서는 열린다.
+    }
+  };
 
   const switchSeat = (next: Side) => {
     if (!data) return;
@@ -188,9 +216,9 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
       setAutoplay(false);
       return;
     }
-    const timer = setTimeout(() => setIndex((value) => Math.min(value + 1, last)), answer ? AUTOPLAY_CHOICE_MS : AUTOPLAY_PAUSE_MS);
+    const timer = setTimeout(() => setIndex((value) => Math.min(value + 1, last)), answer || thinking ? AUTOPLAY_CHOICE_MS : AUTOPLAY_PAUSE_MS);
     return () => clearTimeout(timer);
-  }, [answer, autoplay, index, last, playing]);
+  }, [answer, autoplay, index, last, playing, thinking]);
 
   const go = useCallback(
     (next: number) => {
@@ -248,6 +276,17 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
         >
           {data.saved ? "★" : "☆"}
         </button>
+        {ai && (
+          <button
+            type="button"
+            className="replay-icon replay-log"
+            aria-expanded={thoughtOpen}
+            title={t("AI가 무엇을 몇 %로 고르려 했는지 봅니다")}
+            onClick={toggleThought}
+          >
+            {t("AI 판단")}
+          </button>
+        )}
         <button
           type="button"
           className="replay-icon replay-log"
@@ -319,6 +358,7 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
           </a>
         ))}
       </div>
+      {ai && thoughtOpen && !panel && <ReplayThought ai={ai} index={index} onJump={go} />}
       {panel === "share" && (
         <ReplayShare
           token={record.token}

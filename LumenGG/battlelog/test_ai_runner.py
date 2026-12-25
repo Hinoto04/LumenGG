@@ -78,6 +78,19 @@ class AIRunnerTests(TestCase):
         self.assertGreater(broadcast.call_count, 0)
         self.assertEqual(broadcast.call_count, kicked.version - session.version)
 
+    def test_what_the_ai_weighed_goes_out_with_the_session(self):
+        """리플레이에 남길 AI 판단: 한 수마다 알리면 그 수의 것만, 한꺼번에 두면(HTTP) 돌려주는 세션에 모두 실린다."""
+        thought = {'kind': 'ready', 'how': 'mix', 'options': [{'codes': ['A'], 'p': 1.0, 'picked': True}]}
+        for each in (True, False):
+            session, sent = self.human_pass(self.new_ai_session()), []
+            with patch('battlelog.play_thoughts.of_decision', side_effect=lambda decision, role, turn: {**thought, 'side': role}):
+                advanced = automatic_services.advance_ai_session(
+                    session, **({'on_command': lambda item: sent.append(list(item.ai_thoughts))} if each else {}))
+            moves = advanced.version - session.version
+            self.assertGreater(moves, 0)
+            self.assertEqual([len(item) for item in sent], [1] * moves if each else [])
+            self.assertEqual(len(advanced.ai_thoughts), 0 if each else moves)
+
     def test_worker_runs_the_loop_and_releases_the_lock(self):
         from django.core.cache import cache
 

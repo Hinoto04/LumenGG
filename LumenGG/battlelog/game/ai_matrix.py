@@ -226,6 +226,7 @@ def dominated_free_columns(matrix, *, protected=(), tolerance=1e-9, margin=0.0):
 
 def choose_ready(
     observation, role, ranked, *, seed, temperature, evaluator=None, row_bonus=None, repetition=1.0, variety=0.0,
+    odds=None,
 ):
     """Pick a Ready action from ``ranked`` (score, action) pairs, or ``None``.
 
@@ -245,6 +246,9 @@ def choose_ready(
     mixed, repetition = read_repetition(matrix, mixed, recent_column_weights(observation, options), repetition)
     own_weights = own_recent_weights(observation, [str((a.get('card') or {}).get('code') or '') for a in actions], role)
     mixed = vary_own_pattern(mixed, own_weights, variety)
+    if odds is not None:
+        total = sum(mixed) or 1.0
+        odds.update({action.get('action_id'): p / total for action, p in zip(actions, mixed)})
     if temperature is not None and temperature <= 0:
         index = max(range(len(mixed)), key=lambda i: (mixed[i], ready[i][0]))
     else:

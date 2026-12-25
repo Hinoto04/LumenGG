@@ -117,4 +117,5 @@ def _answer(decision):
         'action_id': decision.action['action_id'], 'type': decision.action.get('type'),
         'selections': decision.selections, 'score': float(decision.score),
         **({'cols': look['cols'], 'cells': look.get('cells') or 0} if look.get('cols') else {}),     # 붙여 본 상대 카드 수와 둬 본 배틀 수(기기의 빠르기)
+        **({'thought': decision.thought} if decision.thought else {}),       # 리플레이에 남길 선택지와 확률
     }, ensure_ascii=False)

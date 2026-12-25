@@ -99,6 +99,7 @@ class ClientFileTests(SimpleTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         answer = json.loads(result.stdout)
         self.assertEqual((answer['action_id'], answer['type']), (expected.action['action_id'], 'ready_card'))
+        self.assertEqual(answer['thought'], json.loads(json.dumps(expected.thought)))      # 리플레이에 남길 확률도 같다
 
     def test_workers_that_share_the_table_choose_like_one(self):
         """코어가 넉넉한 브라우저는 워커 여럿이 내 카드를 나눠 맡아 표를 만들고, 하나가 합쳐서 고른다."""

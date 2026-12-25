@@ -6053,6 +6053,160 @@ a.record-row:focus-visible {
   text-align: center;
 }
 
+/* 리플레이 AI 판단(components/ReplayThought.tsx): 재생 막대 아래로 펼친다. 길면 여기만 스크롤한다. */
+.replay-thought {
+  display: grid;
+  gap: 0.5em;
+  max-height: min(60dvh, 34em);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  padding: 0.45em 0.4em 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.replay-thought p {
+  margin: 0;
+}
+
+.thought-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4em;
+}
+
+.thought-nav button {
+  padding: 0.25em 0.6em;
+  border-radius: 0.4em;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.thought-nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.thought {
+  display: grid;
+  gap: 0.35em;
+}
+
+.thought-title span {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.thought-columns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6em;
+  color: var(--muted);
+  font-size: 0.75em;
+}
+
+.thought-options {
+  display: grid;
+  gap: 0.2em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thought-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.15em 0.4em;
+  border-radius: 0.45em;
+  border: 1px solid transparent;
+}
+
+.thought-option.is-unlikely {
+  opacity: 0.55;
+}
+
+.thought-option.is-picked {
+  border-color: var(--accent-2);
+  background: rgba(91, 190, 176, 0.18);
+  opacity: 1;
+}
+
+.thought-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2em 0.5em;
+  font-size: 0.85em;
+}
+
+.thought-what em {
+  color: var(--accent-2);
+  font-style: normal;
+  font-weight: 800;
+}
+
+.thought-what small {
+  color: #e08a90;
+}
+
+.thought-odds {
+  position: relative;
+  flex: none;
+  width: 5em;
+  height: 1.5em;
+  overflow: hidden;
+  border-radius: 0.3em;
+  background: rgba(255, 255, 255, 0.08);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.thought-odds i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(91, 190, 176, 0.45);
+}
+
+.thought-odds b {
+  position: relative;
+  padding-right: 0.35em;
+  line-height: 1.5em;
+}
+
+.thought-win {
+  flex: none;
+  width: 3.2em;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.thought-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em 0.6em;
+  font-size: 0.85em;
+}
+
+.thought-card,
+.thought-rival {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.thought-card .card-mini {
+  flex: none;
+  width: 32px;
+  font-size: calc(32px * 0.12);
+}
+
 /* 휴대폰: 재생 막대를 위쪽 가운데에 좁게 두고 상대 손패를 가리지 않게 한다 */
 @media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
   .replay-bar {
@@ -6062,6 +6216,15 @@ a.record-row:focus-visible {
     width: min(23em, calc(100vw - 2 * var(--gutter)));
     font-size: 0.8em;
     padding: 0.35em 0.5em;
+  }
+
+  .replay-thought {
+    max-height: 45dvh;
+  }
+
+  .thought-card .card-mini {
+    width: 24px;
+    font-size: calc(24px * 0.12);
   }
 }
 

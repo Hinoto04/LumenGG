@@ -23,6 +23,7 @@ AI 덱 설정(TOML)에 ``[neural]``이 있고 켜져 있으면 그 덱은 TOML �
 import logging
 import os
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,22 @@ def _with_bonus(base):
             bonus = getattr(self.local, 'bonus', None)
             if bonus is not None:
                 logits = logits + [bonus(candidate.action) for candidate in candidates]
+            trace = getattr(self.local, 'trace', None)
+            if trace is not None and 'candidates' not in trace:      # 이번 국면의 후보(처음 한 번)
+                trace.update(candidates=list(candidates), logits=logits)
             return logits, value, rival
+
+        def _look_ready(self, *args, **kwargs):
+            return self._traced('ready', super()._look_ready(*args, **kwargs))
+
+        def _look_hand(self, *args, **kwargs):
+            return self._traced('hand', super()._look_hand(*args, **kwargs))
+
+        def _traced(self, key, found):
+            trace = getattr(self.local, 'trace', None)
+            if trace is not None and found is not None:
+                trace[key] = found[0]
+            return found
 
         def _rule_weights(self):
             return getattr(self.local, 'weights', None)
@@ -169,6 +185,39 @@ def combo_judge(engine, role, neural, *, weights=None):
     return judge
 
 
+def _thought(agent, trace, observation, legal, decision):
+    """방금 고른 수의 선택지와 확률(``ai_thought``). ``trace``는 고르면서 남긴 점수라 다시 계산하지 않는다."""
+    from . import ai_thought
+    from .neural.export.light_agent import READY_SAMPLE_MIN_PROB, READY_SAMPLE_TEMPERATURE
+
+    candidates = trace.get('candidates') or []
+    if len(candidates) < 2:
+        return None
+    look = (decision.details or {}).get('look') or {}
+    ready = decision.details.get('mode') == 'light_neural_ready'
+    scores, wins = trace['logits'], None
+    if ready:
+        looked = trace.get('ready')
+        odds = ai_thought.softmax([float(score) for score in (scores if looked is None else looked)])
+        odds = ai_thought.drawn_odds(odds, READY_SAMPLE_TEMPERATURE if looked is None else 1.0, READY_SAMPLE_MIN_PROB)
+    else:
+        if trace.get('hand') is not None:
+            scores = scores + agent.look_get * trace['hand']
+        elif isinstance(look.get('win'), list):
+            wins = look['win']
+            scores = scores + [agent.look_effect * (win - max(wins)) for win in wins]
+        odds = ai_thought.softmax([float(score) for score in scores])
+    if isinstance(look.get('win'), dict):
+        wins = [look['win'].get((c.card_codes or ('',))[0]) for c in candidates]
+    elif look.get('keep'):
+        wins = [look['keep'].get(str(((c.selections or {}).get('selected') or [''])[0])) for c in candidates]
+    kept = {action.get('action_id') for action in observation.get('legal_actions') or []}
+    return ai_thought.build(
+        observation, decision, [(c.action, c.selections) for c in candidates], odds, how='mix' if ready else 'best', wins=wins,
+        removed=[action for action in legal if action.get('action_id') not in kept], rival=look.get('rival'),
+    )
+
+
 def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None, weights=None, busy=False):
     """``ai.AIDecision``을 돌려준다. 고르지 못하면 ``None``(부르는 쪽이 TOML AI로 고른다).
 
@@ -190,6 +239,9 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
     if local is not None:
         local.bonus, local.weights, local.spread = bonus, weights, neural.get('spread')
         local.look_seconds = 0.0 if busy else LOOK_SECONDS
+        # 정책으로 고르는 구성만 남긴다. 탐색(search)은 점수를 다른 곳에서 정한다.
+        local.trace = None if neural.get('search', True) else {}
+    trace = getattr(local, 'trace', None)
     try:
         decision = agent.select_action(engine, observation, role, 0, seed)
     except Exception:
@@ -199,7 +251,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
         return None
     finally:
         if local is not None:
-            local.bonus = local.spread = None
+            local.bonus = local.spread = local.trace = None
     if decision is None:
         return None
     legal_ids = {a.get('action_id') for a in observation.get('legal_actions') or []}
@@ -215,10 +267,18 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
     selections = _safe_discard(observation, role, decision.action, dict(decision.selections or {}), profile)
     if selections is not None:
         details['hole_discard'] = True
-    return AIDecision(
+    chosen = AIDecision(
         action=decision.action, selections=selections if selections is not None else dict(decision.selections or {}),
         score=float(decision.score), details=details,
     )
+    try:
+        thought = _thought(agent, trace, observation, legal, chosen) if trace else None
+    except Exception:  # 설명을 남기지 못해도 고른 수는 그대로 둔다
+        if _strict():
+            raise
+        logger.exception('신경망 AI의 판단을 정리하지 못했습니다(model=%s, role=%s)', model, role)
+        thought = None
+    return replace(chosen, thought=thought)
 
 
 def _safe_discard(observation, role, action, selections, profile):

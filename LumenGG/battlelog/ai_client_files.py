@@ -19,7 +19,7 @@ GAME_FILES = (
     '__init__.py', 'ai.py', 'ai_combo.py', 'ai_combo_estimate.py', 'ai_combo_routes.json', 'ai_decisions.py',
     'ai_difficulty.py', 'ai_effect_defaults.toml', 'ai_engine_eval.py', 'ai_hand.py', 'ai_job.py', 'ai_judge.py',
     'ai_matrix.py', 'ai_outcome_table.json', 'ai_outcomes.py', 'ai_player.py', 'ai_positions.py', 'ai_preview.py',
-    'ai_profile.py', 'ai_profile_template.toml', 'ai_value.py', 'ai_value_net.json', 'card_identity.py', 'effects.py', 'engine.py',
+    'ai_profile.py', 'ai_profile_template.toml', 'ai_thought.py', 'ai_value.py', 'ai_value_net.json', 'card_identity.py', 'effects.py', 'engine.py',
     'fastcopy.py', 'handlers.py', 'neural_ai.py', 'spec.py',
 )
 
