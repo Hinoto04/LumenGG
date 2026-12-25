@@ -33,7 +33,7 @@ from battlelog.game.neural.play_ai.ready_lookahead import (
     own_habit, plan_values, ready_values, rival_distribution, rival_pool, seat_distribution,
 )
 from battlelog.game.neural.play_ai.ready_solver import ReadySolver
-from battlelog.game.neural.play_ai.rival_mind import reread
+from battlelog.game.neural.play_ai.rival_mind import opened_before, reread
 from battlelog.game.neural.play_ai.tactical_search import (
     COMBO_ACTION_TYPES,
     choose_catch_via_value,
@@ -648,7 +648,8 @@ class LightweightLumenAgent:
         )
         codes = [(candidates[i].card_codes or ('',))[0] for i in rows]
         history = (observation.get('memory') or {}).get('battle_history') or []
-        habit = own_habit(codes, history, -fp_lead(observation, side))
+        # 첫 턴에는 이번 판의 기록이 없다. 이 사람과 둔 지난 판들의 첫 카드를 버릇으로 친다
+        habit = own_habit(codes, history, -fp_lead(observation, side)) if history else opened_before(codes, self.look_known)
         if self.look_mind and self.rival_model is not None:
             players, foe = observation['state']['players'], 'p2' if side == 'p1' else 'p1'
             people = self._human_scores(observation, side, [candidates[i] for i in rows], engine)

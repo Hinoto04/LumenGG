@@ -191,6 +191,24 @@ class NeuralDecisionTests(SimpleTestCase):
         self.assertEqual(*seen['hard'])
         self.assertNotEqual(seen['hard'][0], seen['normal'][0])
 
+    def test_the_opening_of_the_last_game_is_played_less(self):
+        # 사람은 지난 판에서 본 AI의 첫 카드를 기억하고 첫 턴에 받아친다. 보통도 같은 카드로 시작하는 일을 줄인다.
+        for level in ('hard', 'normal'):
+            shares = []
+            for habits in (None, {'@openings': ['P1-FAST', 'P1-FAST']}):
+                engine, seen = ready_engine(), []
+                from .game.neural.play_ai.ready_lookahead import guard_scores
+
+                def spy(*args, **kwargs):
+                    seen.append(kwargs['fade'])
+                    return guard_scores(*args, **kwargs)
+
+                with patch('battlelog.game.neural.export.light_agent.guard_scores', spy):
+                    decide_action(engine, observe(engine), 'p1', weights=None, seed='open', difficulty={'level': level, 'strength': 1.0}, habits=habits)
+                shares.append(seen[0])
+            self.assertEqual(shares[0].max(), 0.0)
+            self.assertEqual((shares[1] > 0).sum(), 1)
+
     def test_the_ready_is_mixed_so_that_being_read_costs_little(self):
         # 가위바위보: 상대가 바위를 자주 낸다고 예측해도 보자기만 내면, 그것을 읽은 상대의 가위에 매번 진다.
         import numpy as np

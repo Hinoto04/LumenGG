@@ -36,7 +36,7 @@ class HabitTests(TestCase):
     @staticmethod
     def state(turn=1, played=(), hand=('GUARD', 'JAB', 'SLAM'), fp=0):
         return {
-            'turn': turn, 'players': {'p1': {'fp': fp, 'zones': {'hand': [{'code': c} for c in hand], 'battle': []}}, 'p2': {'fp': 0, 'zones': {}}},
+            'turn': turn, 'players': {'p1': {'fp': fp, 'zones': {'hand': [{'code': c} for c in hand], 'battle': []}}, 'p2': {'fp': 0, 'zones': {}, 'character': {'id': 11}}},
             'engine': {'battle_result_history': [
                 {'turn': n, 'player': side, 'card': {'code': code if side == 'p1' else 'X'}} for n, code in enumerate(played, 1) for side in ('p2', 'p1')
             ]},
@@ -104,12 +104,27 @@ class HabitTests(TestCase):
         ai_habits.learn(session, session.document['state'])
         self.assertFalse(SimulatorRivalHabits.objects.exists())
 
+    def test_the_cards_the_ai_opened_with_are_remembered_for_its_character(self):
+        for pk in range(1, 7):
+            session = self.play(self.session(pk=pk), 'JAB')
+            session.document['state']['engine']['battle_result_history'][0]['card']['code'] = f'OPEN-{pk}'
+            ai_habits.learn(session, session.document['state'])
+
+        row = SimulatorRivalHabits.objects.get(user=self.user)
+        self.assertEqual(row.habits['@11'], ['OPEN-3', 'OPEN-4', 'OPEN-5', 'OPEN-6'])          # 요즘 네 판만
+        fresh = self.session(pk=9)
+        self.assertEqual(ai_habits.known(fresh, 'p2')['@openings'], ['OPEN-3', 'OPEN-4', 'OPEN-5', 'OPEN-6'])
+        fresh.document['state']['players']['p2']['character']['id'] = 12
+        self.assertNotIn('@openings', ai_habits.known(fresh, 'p2'))          # 다른 캐릭터로 처음 만났다
+
     def test_an_old_memory_fades(self):
         with patch.object(ai_habits, 'MAX_READIES', 3):
             session = self.play(self.session(), 'JAB', 'JAB', 'JAB', 'JAB')
             ai_habits.learn(session, session.document['state'])
 
-        self.assertEqual(total(SimulatorRivalHabits.objects.get().habits, 'JAB'), (2.0, 0.5))
+        habits = SimulatorRivalHabits.objects.get().habits
+        self.assertEqual(total(habits, 'JAB'), (2.0, 0.5))
+        self.assertEqual(habits['@11'], ['X'])          # 첫 카드는 숫자가 아니라 그대로 둔다
 
     def test_trouble_never_stops_the_game(self):
         with patch.object(ai_habits, '_cards', side_effect=KeyError('rules')), self.assertLogs('battlelog.ai_habits', level='ERROR'):

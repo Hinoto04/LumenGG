@@ -42,8 +42,21 @@ LEADS, CUTS = (-6.0, -2.0, 0.0, 2.0, 6.0), (-3.5, -0.5, 0.5, 3.5)
 NEAR, PRIOR = 3.0, 2.0          # FP 차이가 이만큼 다르면 1/e만 센다. 몇 번 보지 않은 버릇은 이만큼 약하게 믿는다
 
 
+# 같은 사람은 지난 판들에서 본 상대(AI)의 첫 카드를 기억하고 첫 턴에 받아친다. 버릇과 함께 기억하고(이 열쇠의 값은 카드 코드의 목록, 오래된 것부터),
+# 한 판 전으로 갈 때마다 이만큼만 남긴다.
+OPENINGS, OPENING_FADE = '@openings', 0.6
+
+
 def kind_key(kind: int) -> str:
     return f'#{kind}'
+
+
+def opened_before(codes: list[str], habits: dict[str, Any] | None) -> np.ndarray:
+    """첫 턴에, 지난 판들에서 첫 카드로 냈던 만큼 커지는 무게(``own_habit``과 같은 쓰임)."""
+    out, names = np.zeros(len(codes)), np.array(codes)
+    for age, code in enumerate(reversed((habits or {}).get(OPENINGS) or [])):
+        out[names == str(code)] += OPENING_FADE ** age
+    return out
 
 
 def remember(habits: dict[str, Any], usual: dict[str, float], played: str, lead: float, kinds: dict[str, int]) -> dict[str, Any]:
@@ -54,7 +67,7 @@ def remember(habits: dict[str, Any], usual: dict[str, float], played: str, lead:
     total = sum(usual.values())
     if played not in usual or total <= 0:
         return habits
-    out, b = {k: [list(v[0]), list(v[1])] for k, v in habits.items()}, int(np.searchsorted(CUTS, lead))
+    out, b = {k: list(v) if k.startswith('@') else [list(v[0]), list(v[1])] for k, v in habits.items()}, int(np.searchsorted(CUTS, lead))
     for code, odds in usual.items():
         for key in (code, kind_key(kinds.get(code, 2))):
             line = out.setdefault(key, [[0.0] * len(LEADS), [0.0] * len(LEADS)])
