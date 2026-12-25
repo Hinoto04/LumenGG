@@ -20,12 +20,15 @@ interface PlannedMove {
   /** 출발 자리의 카드 모습(사본). 출발 자리에 카드가 그려져 있지 않았으면 null */
   ghost: HTMLElement | null;
   hidden: boolean;
+  /** 도착해서 커진 채로 거의 머물지 않는다(연속 캐치) */
+  brief: boolean;
 }
 
 const FLIGHT_MS = 380;
 /** 도착 영역 위에서 커지기 · 커진 채로 머물기(카드를 알아볼 시간) · 작아지기 */
 const GROW_MS = 160;
 const HOLD_MS = 650;
+const BRIEF_HOLD_MS = 60;
 const SHRINK_MS = 200;
 /** 더미 위에 내려앉을 때 유령 카드의 폭 */
 const PILE_CARD_WIDTH = 64;
@@ -105,6 +108,7 @@ export function queueMove(move: {
   toOwner: Side;
   toZone: ZoneName;
   hidden: boolean;
+  brief?: boolean;
 }): void {
   if (typeof document === "undefined") return;
   if (move.fromOwner === move.toOwner && move.fromZone === move.toZone) return;
@@ -117,6 +121,7 @@ export function queueMove(move: {
     fromRect,
     ghost: source ? cloneCard(source) : null,
     hidden: move.hidden,
+    brief: !!move.brief,
   });
 }
 
@@ -188,7 +193,7 @@ function play(move: PlannedMove, speed: number) {
 
   const flight = from ? FLIGHT_MS / speed : 0;
   const grow = GROW_MS / speed;
-  const hold = HOLD_MS / speed;
+  const hold = (move.brief ? BRIEF_HOLD_MS : HOLD_MS) / speed;
   const shrink = SHRINK_MS / speed;
   const total = flight + grow + hold + shrink + (target ? 0 : 160 / speed);
   const start = from

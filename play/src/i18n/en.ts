@@ -246,6 +246,14 @@ export const EN: Record<string, string> = {
   "섭리의 궤 자동 발동": "Arc of Providence auto-activate",
   "섭리의 궤의 효과가 유발되면 항상 자동으로 발동합니다. 다른 효과와 동시에 유발되면 섭리의 궤를 먼저 발동합니다.":
     "Arc of Providence's effect always activates automatically when triggered. If it triggers together with other effects, Arc of Providence activates first.",
+  "귀섬 연속 캐치": "Oni Flash chain catch",
+  "캐치할 때 \"귀섬 연속 캐치\" 버튼으로 장수를 고르면, 루멘 존의 귀섬으로 그만큼 이어서 캐치합니다.": "When catching, pick how many with the \"Oni Flash chain catch\" buttons to catch that many times in a row with Oni Flash from your Lumen zone.",
+  "도중에 다른 선택이 생기거나 더 캐치할 수 없으면 멈춥니다. \"멈추기\" 버튼으로 직접 멈출 수도 있습니다.": "It stops if another choice comes up or you can't catch any more. You can also stop it with the \"Stop\" button.",
+  "연속 캐치 중 · 남은 {n}장": "Chain catch · {n} left",
+  "멈추기": "Stop",
+  "전부({n}장)": "All ({n})",
+  "다른 선택이 생겨 연속 캐치를 멈췄습니다": "Chain catch stopped because another choice came up",
+  "{n}장": "{n} cards",
   "X-05 자동 장착": "X-05 auto-equip",
   "덱의 Parts가 4장뿐이고 부위(L ARM·R ARM·LEG·OPTION)가 모두 다르면, 게임 시작 시 X-05 솔다트의 효과로 4장을 모두 루멘 존에 배치합니다.":
     "If your deck has exactly 4 Parts, each for a different slot (L ARM, R ARM, LEG, OPTION), X-05 Soldat places all 4 in the Lumen zone at game start.",

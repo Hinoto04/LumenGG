@@ -444,6 +444,14 @@ const CONVENIENCE_ITEMS: { key: ConvenienceItem; card: string; rules: string[] }
     card: "섭리의 궤 자동 발동",
     rules: ["섭리의 궤의 효과가 유발되면 항상 자동으로 발동합니다. 다른 효과와 동시에 유발되면 섭리의 궤를 먼저 발동합니다."],
   },
+  {
+    key: "gwiseom_chain",
+    card: "귀섬 연속 캐치",
+    rules: [
+      "캐치할 때 \"귀섬 연속 캐치\" 버튼으로 장수를 고르면, 루멘 존의 귀섬으로 그만큼 이어서 캐치합니다.",
+      "도중에 다른 선택이 생기거나 더 캐치할 수 없으면 멈춥니다. \"멈추기\" 버튼으로 직접 멈출 수도 있습니다.",
+    ],
+  },
 ];
 
 function ConvenienceDetail({ onBack }: { onBack: () => void }) {

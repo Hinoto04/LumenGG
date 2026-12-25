@@ -29,6 +29,7 @@ import { actionSeat, indexActions, perspective, usePlay } from "./store";
 import { t } from "./i18n";
 import { ensureFxPacks } from "./fx/loader";
 import { lazyChunk } from "./lazyChunk";
+import { stopCatchChain, useCatchChainRunner } from "./catchChain";
 import type { AppMode } from "./mode";
 
 // 대전 중에만 잠깐 쓰는 화면은 따로 받는다(대전 준비, 리플레이 바).
@@ -84,7 +85,7 @@ export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" | 
     return () => window.removeEventListener("contextmenu", onContextMenu);
   }, []);
 
-  const onSubmit: SubmitAction = useCallback(
+  const send: SubmitAction = useCallback(
     (action, selections) => {
       if (live) {
         submitAction(action, selections);
@@ -99,7 +100,16 @@ export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" | 
     },
     [flash, live, mode.kind],
   );
+  // 직접 행동하면 이어서 캐치하기는 그만둔다
+  const onSubmit: SubmitAction = useCallback(
+    (action, selections) => {
+      stopCatchChain();
+      send(action, selections);
+    },
+    [send],
+  );
   const onAction = useCallback((action: Parameters<SubmitAction>[0]) => onSubmit(action), [onSubmit]);
+  useCatchChainRunner(envelope, busy, send);
 
   const decision = useMemo(() => {
     if (!envelope) return null;

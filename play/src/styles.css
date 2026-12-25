@@ -686,6 +686,43 @@ button {
   align-items: center;
 }
 
+/* 귀섬 연속 캐치: 장수 버튼 묶음. 손패를 가리지 않게 행동 버튼 위에 띄운다 */
+.catch-chain {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.5em);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gutter));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35em;
+  padding: 0.3em 0.4em 0.3em 0.75em;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(24, 24, 24, 0.9);
+}
+
+/* 세로 화면: 손패 위의 '쓸 수 있는 카드' 패널과 겹치지 않게 그 위로 */
+@media (orientation: portrait) {
+  .catch-chain {
+    bottom: calc(100% + var(--cw) * 0.6);
+    z-index: 13;
+  }
+}
+
+.catch-chain > span {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* 행동을 보내는 중에도 멈출 수 있게 한다 */
+.board.is-busy .action-dock .catch-chain.is-running button {
+  pointer-events: auto;
+}
+
 .btn-primary,
 .btn-secondary,
 .btn-ghost {

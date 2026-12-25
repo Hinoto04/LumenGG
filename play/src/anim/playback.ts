@@ -113,6 +113,60 @@ function flushStrikeStats() {
   for (const id of [...strikeStats.keys()]) runStrikeStats(id, 0);
 }
 
+/**
+ * 같은 배틀에서 같은 카드로 이어 캐치하기(무영 「귀섬」). 두 번째부터는 같은 연출이 되풀이되므로
+ * 배너·효과 카드를 줄이고 이동과 타격을 겹쳐 짧게 보여 준다.
+ * made: 이번 배틀에 그쪽이 이어서 캐치한 수, id: 지금 캐치 중인 카드, quick: 짧게 보여 주는 중
+ */
+let catchRun: { side: string; made: number; code: string; id: string; quick: boolean } = { side: "", made: 0, code: "", id: "", quick: false };
+/** 짧게 보여 줄 때의 배속. 재생 속도 ×2와 곱해도 따라잡기(4배속, 연출 생략)에 닿지 않게 한다 */
+const QUICK_CATCH_SPEED = 1.8;
+/** 타격이 부딪힌 뒤 카드를 돌려보내기까지(ms ×1) */
+const QUICK_CATCH_HIT_MS = CLASH_MS * 0.3 + 330;
+
+function resetCatchRun() {
+  catchRun = { side: "", made: 0, code: "", id: "", quick: false };
+}
+
+/** 이어지는 캐치의 연출이면 다음 이벤트까지 기다릴 가장 긴 시간(ms ×1), 아니면 null(보통대로) */
+function quickCatchWait(event: GameEvent): number | null {
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const actor = String(event.actor ?? "");
+  const same = catchRun.made > 0 && catchRun.side === actor;
+  switch (event.type) {
+    case "phase_started":
+    case "battle_revealed":
+      resetCatchRun();
+      return null;
+    case "catch_started":
+      catchRun = { ...catchRun, id: "", quick: false };
+      return same ? 120 : null;
+    case "card_moved": {
+      const id = String(payload.card_instance_id ?? "");
+      if (payload.reason === "catch" && payload.to_zone === "battle") {
+        const code = String(payload.card_code ?? "");
+        const mine = catchRun.made > 0 && catchRun.side === String(payload.to_player ?? "");
+        const quick = mine && !!code && code === catchRun.code;
+        catchRun = { side: String(payload.to_player ?? ""), made: mine ? catchRun.made + 1 : 1, code, id, quick };
+        return quick ? 560 : null;
+      }
+      return catchRun.quick && id === catchRun.id ? 260 : null;
+    }
+    case "fp_changed":
+      if (payload.source === "catch_declared") return same ? 0 : null;
+      return catchRun.quick && String(payload.source_card_instance_id ?? "") === catchRun.id ? 120 : null;
+    case "effect_resolved":
+      return catchRun.quick && String(payload.card_instance_id ?? "") === catchRun.id ? 0 : null;
+    case "hp_changed":
+      // 게임을 끝내는 타격은 제대로 보여 준다
+      return catchRun.quick && payload.source === "catch" && String(payload.source_card_instance_id ?? "") === catchRun.id && Number(payload.after ?? 0) > 0
+        ? QUICK_CATCH_HIT_MS
+        : null;
+    default:
+      return null;
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** 한꺼번에 공개 창(showReveal)이 닫히기를 기다리는 약속. 재생기가 다음 이벤트 전에 기다린다. */
 let revealWait: Promise<void> | null = null;
@@ -145,6 +199,7 @@ export function resetPlayback(envelope: PlayEnvelope | null) {
   queue = [];
   lastQueued = envelope?.event_count ?? 0;
   running = false;
+  resetCatchRun();
   cardDamage.clear();
   deferredStrikes.clear();
   strikeHooks.clear();
@@ -216,8 +271,12 @@ async function run(runGeneration: number) {
           continue;
         }
         useFx.setState({ playing: true });
-        const fast = queue.length > FAST_FORWARD_BACKLOG ? 4 : 1;
-        const { envelope, ms } = applyEvent(current, next, speed * fast);
+        const quickWait = quickCatchWait(next);
+        const quick = quickWait !== null && queue.length <= FAST_FORWARD_BACKLOG;
+        const fast = queue.length > FAST_FORWARD_BACKLOG ? 4 : quick ? QUICK_CATCH_SPEED : 1;
+        const applied = applyEvent(current, next, speed * fast, quick);
+        const envelope = applied.envelope;
+        const ms = quick ? Math.min(applied.ms, quickWait) : applied.ms;
         show(envelope);
         flushMoves(speed * fast);
         if (revealWait) {
@@ -645,7 +704,8 @@ function nextIsRepeat(match: (event: GameEvent) => boolean): boolean {
   return false;
 }
 
-function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { envelope: PlayEnvelope; ms: number } {
+/** quick: 이어지는 캐치라 짧게 보여 준다(quickCatchWait) */
+function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number, quick = false): { envelope: PlayEnvelope; ms: number } {
   const event = base.mode === "manual" ? adaptManual(rawEvent, base) : rawEvent;
   const envelope = clone(base, event.seq);
   const players = envelope.state.players;
@@ -796,6 +856,7 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
           toOwner: to,
           toZone,
           hidden: !!moved.hidden,
+          brief: quick,
         });
       }
       players[to].zones[toZone].push(moved);
@@ -1220,6 +1281,8 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
         const special = abilityCutIn(envelope, payload.ability_id, side, card, me, dur);
         if (special) return { envelope, ms: special - 300 };
       }
+      // 이어지는 캐치: 방금 본 같은 효과이므로 카드를 다시 띄우지 않는다
+      if (quick) return { envelope, ms: 0 };
       if (card) {
         showActivation({ side, card, label, text, from: boardRect(card.instance_id) }, dur(1700));
         if (cardFx && side !== "system") charAbility(fxContext, side, card, payload.ability_id);
@@ -1297,6 +1360,11 @@ function applyEvent(base: PlayEnvelope, rawEvent: GameEvent, speed: number): { e
 
     case "catch_started":
       if (speed >= 4) return { envelope, ms: 0 };
+      if (quick) {
+        // 두 번째부터는 화면을 덮지 않는 작은 횟수 표시만
+        showBanner({ kind: "text", title: `CATCH ×${catchRun.made + 1}`, scale: 0.6, tone: actor === me ? "good" : "bad" }, dur(1100));
+        return { envelope, ms: 120 };
+      }
       playCatchRush(speed, actor === me);
       return { envelope, ms: catchBanner(payload, actor === me, dur) };
 
