@@ -329,6 +329,13 @@ def _effect_choice(options):
     return bool(options.get('ability') or options.get('option'))
 
 
+def _entry_cards(tutorial, card_role):
+    """항목의 카드 역할(여러 장을 한 번에 고르는 창이면 역할 목록)을 instance_id 목록으로."""
+    roles = card_role if isinstance(card_role, (list, tuple)) else [card_role]
+    instances = tutorial.get('instances') or {}
+    return [instances.get(role) for role in roles]
+
+
 def _scripted_option(action, options):
     """효과 id(ability)나 선택지 id(option)로 정한 답의 선택지 id. 창에 없으면 None."""
     key, wanted = ('ability_id', options['ability']) if options.get('ability') else ('id', options.get('option'))
@@ -346,11 +353,12 @@ def _matches(tutorial, action, entry):
         return _scripted_option(action, options) is not None
     if card_role is None:
         return True
-    instance = (tutorial.get('instances') or {}).get(card_role)
+    cards = _entry_cards(tutorial, card_role)
     if action_type == 'submit_decision':
-        # 선택 창(그랩 무효, 브레이크 보충 등)은 그 카드를 고를 수 있어야 한다.
-        return any(option.get('id') == instance for option in action.get('options') or [])
-    return (action.get('payload') or {}).get('card_instance_id') == instance
+        # 선택 창(그랩 무효, 브레이크 보충 등)은 그 카드를 모두 고를 수 있어야 한다.
+        offered = {option.get('id') for option in action.get('options') or []}
+        return (len(cards) == 1 or len(cards) <= int(action.get('maximum') or 1)) and offered.issuperset(cards)
+    return (action.get('payload') or {}).get('card_instance_id') == cards[0]
 
 
 def _optional(entry):
@@ -359,7 +367,7 @@ def _optional(entry):
 
 
 def _scripted_choice(tutorial, role, action):
-    """각본이 정한 선택 창의 답(카드 instance_id나 효과 선택지 id). 정하지 않았으면 None."""
+    """각본이 정한 선택 창의 답 목록(카드 instance_id나 효과 선택지 id). 정하지 않았으면 None."""
     if action.get('type') != 'submit_decision':
         return None
     index = _pending_entry(tutorial, role, action)
@@ -368,19 +376,18 @@ def _scripted_choice(tutorial, role, action):
     entry = _entries(tutorial, role)[index]
     options = _entry_options(entry)
     if _effect_choice(options):
-        return _scripted_option(action, options)
-    card_role = entry[1]
-    return (tutorial.get('instances') or {}).get(card_role) if card_role else None
+        return [_scripted_option(action, options)]
+    return _entry_cards(tutorial, entry[1]) if entry[1] else None
 
 
 def _narrow(tutorial, role, action):
-    """각본이 답을 정한 선택 창은 그 선택지 하나만 남기고 건너뛸 수 없게 한다."""
+    """각본이 답을 정한 선택 창은 그 선택지만 남기고 건너뛸 수 없게 한다."""
     choice = _scripted_choice(tutorial, role, action)
     if choice is None:
         return action
     narrowed = dict(action)
-    narrowed['options'] = [option for option in action.get('options') or [] if option.get('id') == choice]
-    narrowed['minimum'] = narrowed['maximum'] = 1
+    narrowed['options'] = [option for option in action.get('options') or [] if option.get('id') in choice]
+    narrowed['minimum'] = narrowed['maximum'] = len(choice)
     return narrowed
 
 
@@ -410,7 +417,7 @@ def is_allowed(document, role, action, selections=None):
         return False
     choice = _scripted_choice(tutorial, role, action)
     if choice is not None and selections is not None:
-        return list((selections or {}).get('selected') or []) == [choice]
+        return sorted((selections or {}).get('selected') or []) == sorted(choice)
     return True
 
 

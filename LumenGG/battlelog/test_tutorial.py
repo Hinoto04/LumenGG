@@ -401,7 +401,9 @@ class TutorialApiTests(TutorialTestBase):
                 'mid-mind', 'mid-antigrab', 'mid-combo', 'mid-hp',
             )]
             # 캐릭터별 단원은 실제 카드로 배정되어 있어 합성 릴리스에서는 열리지 않는다(check_tutorials로 확인).
-            + [(lesson_id, False) for lesson_id in ('viola-bond', 'viola-combo', 'viola-versus')],
+            + [(lesson_id, False) for lesson_id in (
+                'viola-bond', 'viola-combo', 'viola-versus', 'chimera-plan', 'chimera-roles', 'chimera-refill',
+            )],
         )
         self.assertTrue(all(row['summary'] for row in listing))
         self.assertEqual({row['level'] for row in listing}, {'basic', 'intermediate', 'advanced'})
@@ -854,6 +856,23 @@ class EntryOptionTests(SimpleTestCase):
         self.assertEqual([o['id'] for o in filter_actions(document, 'p1', [action])[0]['options']], ['x'])
         document = self.document(('submit_decision', None, {'ability': 'three'}))
         self.assertEqual(filter_actions(document, 'p1', [action]), [])
+
+    def test_several_cards_are_chosen_in_one_window(self):
+        """제로-섬처럼 카드 2장을 한 번에 고르는 창: 두 장 모두 골라야 하고 순서는 상관없다."""
+        action = {'type': 'submit_decision', 'payload': {}, 'minimum': 1, 'maximum': 2, 'options': [
+            {'id': 'a'}, {'id': 'b'}, {'id': 'c'},
+        ]}
+        document = self.document(('submit_decision', ('A', 'B')))
+        document['tutorial']['instances']['B'] = 'b'
+        narrowed = filter_actions(document, 'p1', [action])[0]
+        self.assertEqual([option['id'] for option in narrowed['options']], ['a', 'b'])
+        self.assertEqual((narrowed['minimum'], narrowed['maximum']), (2, 2))
+        self.assertEqual(default_selections(narrowed), {'selected': ['a', 'b']})
+        self.assertTrue(is_allowed(document, 'p1', action, {'selected': ['b', 'a']}))
+        for wrong in (['a'], ['a', 'c'], ['a', 'a']):
+            self.assertFalse(is_allowed(document, 'p1', action, {'selected': wrong}))
+        # 한 장만 고르는 창에는 맞지 않는다.
+        self.assertEqual(filter_actions(document, 'p1', [{**action, 'maximum': 1}]), [])
 
 
 class PlaceholderTests(SimpleTestCase):

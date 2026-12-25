@@ -2892,6 +2892,838 @@ VIOLA_VERSUS = {
     ],
 }
 
+# 키메라 단원이 함께 쓰는 카드. 빌린 기술은 번호 효과가 무효이고 사용 후 브레이크된다(특성 HH).
+CHIMERA_CARDS = {
+    'HH': 'CB02-PS-001', 'PR': 'CB02-AT-002',
+    'LK': 'ST1-001', 'CU': 'ST1-016', 'DM': 'ST3-007', 'RP': 'ST3-008', 'NA': 'CRS-AT-009', 'RO': 'ST1-009',
+    'SF': 'ST4-005', 'SD': 'AWL-AT-009', 'SG': 'ST1-011', 'DG': 'ST1-012', 'DS': 'ST1-017', 'MA': 'CB03-AT-006',
+    'RA': 'ST3-004', 'RK': 'ST2-004', 'BL': 'CB04-AT-007', 'PS': 'UNC-AT-016',
+    'CS1': 'CRS-AT-052', 'CS2': 'CRS-AT-052', 'ZS': 'LMI-AT-050', 'BP': 'RFS-AT-020', 'CF': 'ST5-009',
+    'VB': 'CB03-AT-035', 'TD': 'CB02-AT-026', 'CR': 'AWL-AT-005', 'RD': 'CRS-AT-053', 'NR': 'UNC-AT-002',
+    'LD': 'ST6-008', 'OM': 'CB02-AT-008', 'CD': 'ST1-019',
+}
+ACCEPT = ('submit_decision', None, {'option': 'accept'})  # 섭리의 궤·제로-섬의 "발동"
+
+CHIMERA_LIST = ['SG', 'DG', 'CU', 'DS', 'MA', 'RA', 'RK', 'BL', 'PS']
+CHIMERA_SIDE = ['CS1', 'CS2', 'ZS', 'BP', 'SD', 'SF', 'CF', 'VB', 'TD', 'CR', 'RD', 'NR', 'LD', 'OM', 'CD']
+# 양식의 "상대가 핀프가 아닐 때" 시작 손패와 리스트.
+CHIMERA_OPENING = {
+    'passive': ['HH'], 'lumen': ['PR'],
+    'hand': ['LK', 'DM', 'RP', 'NA', 'RO'], 'list': CHIMERA_LIST, 'side': CHIMERA_SIDE,
+}
+# 양식의 "상대가 핀프일 때" 시작 손패와 리스트.
+CHIMERA_OPENING_PINP = {
+    'passive': ['HH'], 'lumen': ['PR'],
+    'hand': ['CU', 'SF', 'NA', 'SD', 'RO'], 'list': ['SG', 'DG', 'LK', 'MA', 'DS', 'RA', 'RK', 'BL', 'PS'],
+    'side': ['CS1', 'CS2', 'ZS', 'BP', 'CF', 'VB', 'TD', 'CR', 'RD', 'NR', 'LD', 'OM', 'CD', 'DM', 'RP'],
+}
+
+CHIMERA_PLAN = {
+    'id': 'chimera-plan',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('키메라: 운영 방법', 'CHIMERA: the game plan', 'キメラ：立ち回り'),
+    'summary': _text(
+        '빌려 온 기술을 쓰고, 브레이크하고, 섭리의 궤로 다시 손패를 채우는 흐름을 배웁니다.',
+        'Learn the cycle of using borrowed techniques, breaking them and refilling your hand with Arc of Providence.',
+        '借りた技を使い、ブレイクし、摂理の軌でまた手札を補う流れを学びます。',
+    ),
+    # 키메라 대 루트. X는 속도 10 이하 하단, Y는 속도 8 이하 상단, Z는 제로-섬(5)보다 느린 중단이어야 한다.
+    'setup': {
+        'characters': {'p1': 15, 'p2': 3},
+        'cards': {
+            **CHIMERA_CARDS,
+            'X': 'CB02-AT-015', 'Y': 'ST2-003', 'Z': 'AWL-AT-019', 'P2H': 'ST2-004', 'P2_EXTRA_1': 'ST2-007',
+        },
+    },
+    'roles': (*CHIMERA_CARDS, 'X', 'Y', 'Z', 'P2H', 'P2_EXTRA_1'),
+    'board': {
+        'p1': CHIMERA_OPENING,
+        'p2': {'hand': ['X', 'Y', 'P2H'], 'list': ['Z', 'P2_EXTRA_1']},
+    },
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'NA')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '키메라는 다른 캐릭터의 공격 기술을 빌려 씁니다. 빌린 기술은 번호가 붙은 효과(①②…)가 사라지고, 한 번 쓰면 브레이크돼요.',
+                    'CHIMERA borrows attack techniques from other characters. Borrowed techniques lose their numbered effects (①②…) and break after one use.',
+                    'キメラは他のキャラクターの攻撃技を借りて使います。借りた技は番号付きの効果（①②…）がなくなり、一度使うとブレイクされます。',
+                ),
+                _message(
+                    '대신 번호 효과가 아닌 것은 남습니다. 회피와 상쇄, "방어할 수 없다" 같은 문장은 그대로예요. {RO}은 방어도 상쇄도 되지 않는 {RO.damage} 데미지 기술입니다.',
+                    'Anything that is not a numbered effect stays: dodges, parries and lines like "cannot be guarded". {RO} is a {RO.damage} damage technique that cannot be guarded or parried.',
+                    'その代わり、番号付きの効果でないものは残ります。回避や相殺、「防御できない」といった文はそのままです。{RO}は防御も相殺もされない{RO.damage}ダメージの技です。',
+                    {'kind': 'card', 'card': 'RO'},
+                ),
+                _message(
+                    '첫 턴에는 상대 공격의 위치를 읽습니다. 상단이면 {DM}(상단 회피), 중단이면 {RP}(중단 상쇄), 하단이면 {NA}(하단 회피)이에요.',
+                    'On turn 1, read where your opponent will attack: {DM} (high dodge) against high, {RP} (mid parry) against mid, {NA} (low dodge) against low.',
+                    '最初のターンは相手の攻撃位置を読みます。上段なら{DM}（上段回避）、中段なら{RP}（中段相殺）、下段なら{NA}（下段回避）です。',
+                    {'kind': 'zone', 'zone': 'p1.hand'},
+                ),
+                _message(
+                    '이번에는 하단 공격을 예상했습니다. {NA}을 레디하세요.',
+                    'This time you expect a low attack. Ready {NA}.',
+                    '今回は下段攻撃を予想しました。{NA}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-refill',
+            'allow': [('submit_decision', 'BP')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{X}를 회피하고 카운터! FP {p1.fp}을 얻었고, 다 쓴 {NA}은 브레이크됐습니다.',
+                    'You dodged {X} and countered! You gained {p1.fp} FP, and {NA} broke after use.',
+                    '{X}を回避してカウンター！FPを{p1.fp}得て、使い終わった{NA}はブレイクされました。',
+                    {'kind': 'hud', 'hud': 'p1.fp'},
+                ),
+                _message(
+                    '기술이 브레이크되면 사이드 덱에서 리스트로 1장을 보충합니다. FP가 {p1.fp}이니 속도 {BP.frame}인 {BP}를 고르세요. 곧바로 캐치에 쓸 거예요.',
+                    'When a technique breaks, you refill 1 card from your side deck to your list. With {p1.fp} FP, choose {BP}, speed {BP.frame}: you will Catch with it right away.',
+                    '技がブレイクされると、サイドデッキからリストに1枚補充します。FPが{p1.fp}なので、速度{BP.frame}の{BP}を選びましょう。すぐキャッチに使います。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-take',
+            'allow': [ACCEPT, ('submit_decision', 'BP')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '여기서 키메라의 핵심, 루멘 존의 {PR}입니다. 콤보 타임이 아닐 때 내 기술이 브레이크되면 리스트에서 1장을 손패로 가져올 수 있어요.',
+                    'Now for the heart of CHIMERA: {PR} in your Lumen Zone. Whenever your technique breaks outside combo time, you may take 1 card from your list.',
+                    'ここでキメラの要、ルーメンゾーンの{PR}です。コンボタイム以外で自分の技がブレイクされると、リストから1枚を手札に加えられます。',
+                    {'kind': 'card', 'card': 'PR'},
+                ),
+                _message(
+                    '발동해서, 방금 리스트에 들어온 {BP}를 가져오세요.',
+                    'Activate it and take the {BP} that just entered your list.',
+                    '発動して、リストに加わったばかりの{BP}を手札に加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-catch',
+            'allow': [('play_catch_card', 'BP')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '사이드 덱에 있던 {BP}가 곧바로 손에 들어왔습니다. 캐치하세요!',
+                    '{BP} went from your side deck straight to your hand. Catch with it!',
+                    'サイドデッキにあった{BP}がすぐ手札に入りました。キャッチしましょう！',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-cycle',
+            'allow': [('submit_decision', 'SD'), ACCEPT, ('submit_decision', 'RK')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{BP}도 빌린 기술이라 브레이크됐습니다. 또 보충하고, 또 가져옵니다.',
+                    '{BP} is borrowed too, so it broke. Refill again, and take a card again.',
+                    '{BP}も借りた技なのでブレイクされました。また補充して、また手札に加えます。',
+                ),
+                _message(
+                    '강한 중단 기술인 {SD}를 보충한 뒤, {PR}로 {RK}을 가져오세요. FP {p1.fp}이면 속도 {RK.frame}인 {RK}이 속도 {RK.frame-p1.fp}처럼 나갑니다.',
+                    'Refill {SD}, a strong mid technique, then take {RK} with {PR}. With {p1.fp} FP, {RK} (speed {RK.frame}) comes out like speed {RK.frame-p1.fp}.',
+                    '強力な中段技の{SD}を補充してから、{PR}で{RK}を手札に加えましょう。FPが{p1.fp}なら、速度{RK.frame}の{RK}が速度{RK.frame-p1.fp}のように出せます。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            # 양식: 같은 첫 턴에서 "델드밀 레디, 상대는 8속도 이하 상단"
+            'scene': {
+                'board': {
+                    'p1': CHIMERA_OPENING,
+                    'p2': {'hand': ['X', 'Y', 'P2H'], 'list': ['Z', 'P2_EXTRA_1']},
+                },
+            },
+            'allow': [('ready_card', 'DM')],
+            'opponent': [('ready_card', 'Y')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '카드 2장을 썼는데 손패는 처음 그대로 5장입니다. 이렇게 쓰고, 브레이크하고, 채우는 것이 키메라의 운영이에요.',
+                    'You used 2 cards, yet you still hold 5, the same as at the start. Use, break, refill: that is how CHIMERA plays.',
+                    'カードを2枚使ったのに、手札は最初と同じ5枚です。使って、ブレイクして、補う。これがキメラの立ち回りです。',
+                ),
+                _message(
+                    '이제 첫 턴으로 돌아가, 이번에는 상단 공격을 예상해 봅시다. {DM}은 속도 8 이하 상단을 회피하고, 카운터하면 콤보로 이어집니다. 레디하세요.',
+                    'Back to turn 1, this time expecting a high attack. {DM} dodges high attacks of speed 8 or less and starts a combo on counter. Ready it.',
+                    '最初のターンに戻り、今度は上段攻撃を予想してみましょう。{DM}は速度8以下の上段を回避し、カウンターするとコンボにつながります。レディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-refill',
+            'allow': [('submit_decision', 'CS1')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '카운터! 콤보에 쓸 {NA}과 {RO}이 이미 손에 있으니, 이번에는 다음 턴을 준비합니다. {CS1}를 보충하세요. 어디에 쓰는지는 곧 나옵니다.',
+                    'Counter! You already hold {NA} and {RO} for the combo, so prepare the next turn instead: refill {CS1}. You will see why soon.',
+                    'カウンター！コンボに使う{NA}と{RO}はもう手札にあるので、今回は次のターンの準備をします。{CS1}を補充しましょう。使い道はすぐに分かります。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-combo',
+            'allow': [('select_combo_first', 'NA'), ('select_combo_followup', 'RO')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '속도 {DM.frame} → {NA.frame} → {RO.frame}으로 이어집니다. {RO}은 원래 콤보에서 데미지가 400 줄지만, 빌린 기술은 그 효과가 사라져 그대로 강력해요.',
+                    'Speeds link {DM.frame} → {NA.frame} → {RO.frame}. {RO} normally loses 400 damage in combos, but as a borrowed technique that effect is gone, so it stays powerful.',
+                    '速度{DM.frame} → {NA.frame} → {RO.frame}とつながります。{RO}は本来コンボでダメージが400減りますが、借りた技はその効果がなくなるので強力なままです。',
+                    {'kind': 'card', 'card': 'RO'},
+                ),
+                _message(
+                    '{NA}, {RO} 순서로 이으세요.',
+                    'Chain {NA}, then {RO}.',
+                    '{NA}、{RO}の順につなぎましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-prepare',
+            'allow': [('submit_decision', 'CS2'), ('submit_decision', 'ZS')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '600 + 400 + 1000, 모두 2000 데미지! 다만 콤보 타임 중에는 {PR}가 발동하지 않아 손패가 {p1.hand}장으로 줄었습니다. 콤보 직후가 키메라의 약한 때예요.',
+                    '600 + 400 + 1000: 2000 damage in total! But {PR} does not work during combo time, so you are down to {p1.hand} cards. Right after a combo is when CHIMERA is weak.',
+                    '600 + 400 + 1000、合計2000ダメージ！ただしコンボタイム中は{PR}が発動しないので、手札が{p1.hand}枚に減りました。コンボの直後はキメラの弱い時間です。',
+                    {'kind': 'hud', 'hud': 'p1.hand-count'},
+                ),
+                _message(
+                    '그래서 보충으로 회복을 준비합니다. 남은 {CS2} 1장과 {ZS}을 차례로 고르세요.',
+                    'So use your refills to prepare a recovery. Choose the other {CS2}, then {ZS}.',
+                    'そこで補充を使って立て直しの準備をします。残りの{CS2}1枚と{ZS}を順に選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-get',
+            'allow': [('select_get_card', 'ZS')],
+            'opponent': [('select_get_card', 'Z')],
+            'messages': [
+                _message(
+                    '겟에서는 {ZS}을 가져옵니다. 리스트의 카드를 2장까지 브레이크하고, 1장마다 FP 2를 얻는 기술이에요.',
+                    'In the Get Phase, take {ZS}. It can break up to 2 cards in your list and gives 2 FP for each.',
+                    'ゲットでは{ZS}を手札に加えます。リストのカードを2枚までブレイクし、1枚につきFPを2得る技です。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-ready',
+            'allow': [('ready_card', 'ZS'), ACCEPT],
+            'opponent': [('ready_card', 'Z')],
+            'messages': [
+                _message(
+                    '이제 {ZS}과 {LK}로 중단·하단 이지선다가 됩니다. {ZS}은 중단, {LK}는 속도 {LK.frame} 하단이에요. 상대가 {ZS}을 막으려 하면 {LK}가 통합니다.',
+                    'Now {ZS} and {LK} make a mid/low mix-up: {ZS} is mid, {LK} is a speed {LK.frame} low. If your opponent tries to stop {ZS}, {LK} gets through.',
+                    'これで{ZS}と{LK}の中段・下段の二択になります。{ZS}は中段、{LK}は速度{LK.frame}の下段です。相手が{ZS}を防ごうとすれば{LK}が通ります。',
+                    {'kind': 'zone', 'zone': 'p1.hand'},
+                ),
+                _message(
+                    '{ZS}을 레디하고, 효과를 발동하세요.',
+                    'Ready {ZS} and activate its effect.',
+                    '{ZS}をレディし、効果を発動しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-break',
+            'allow': [('submit_decision', ('CS1', 'CS2'))],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '브레이크할 카드는 {CS1} 2장입니다. {CS1}는 브레이크되면 FP 1을 더 주므로, 모두 FP 6! 속도 {ZS.frame}인 {ZS}이 속도 5처럼 나갑니다. 2장을 모두 고르세요.',
+                    'Break both copies of {CS1}. Each gives 1 more FP when broken, for 6 FP in total! {ZS}, speed {ZS.frame}, comes out like speed 5. Select both.',
+                    'ブレイクするのは{CS1}2枚です。{CS1}はブレイクされるとFPをさらに1くれるので、合計FP6！速度{ZS.frame}の{ZS}が速度5のように出せます。2枚とも選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-refill',
+            'allow': [('submit_decision', 'SF'), ('submit_decision', 'CF')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '2장이 브레이크됐으니 보충도 2번입니다. 콤보에 쓴 카드의 자리를 채워요. {DM} 대신 상단을 회피하는 {SF}, {NA}과 같은 하단 회피 {CF}을 차례로 고르세요.',
+                    'Two cards broke, so you refill twice. Replace what the combo used: {SF}, a high dodge like {DM}, then {CF}, a low dodge like {NA}.',
+                    '2枚ブレイクされたので補充も2回です。コンボで使ったカードの穴を埋めます。{DM}の代わりに上段を回避する{SF}、{NA}と同じ下段回避の{CF}を順に選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-take',
+            'allow': [('submit_decision', None, {'ability': 'crs-at-052-n1'}), ACCEPT, ('submit_decision', 'SF')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{CS1}와 {PR}의 효과가 함께 기다리고 있어 순서를 정합니다. FP를 얻는 {CS1}부터 고르고, 이어서 {PR}로 {SF}을 가져오세요.',
+                    'The effects of {CS1} and {PR} are both waiting, so you choose the order. Pick {CS1} for the FP first, then take {SF} with {PR}.',
+                    '{CS1}と{PR}の効果が同時に待っているので、順番を決めます。FPを得る{CS1}を先に選び、続けて{PR}で{SF}を手札に加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-take-2',
+            'allow': [('submit_decision', None, {'ability': 'crs-at-052-n1'}), ACCEPT, ('submit_decision', 'BL')],
+            'opponent': [],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '두 번째 {CS1}도 똑같이 합니다. 이번에는 하단 회피인 {BL}를 가져오세요. 상단 회피와 하단 회피가 다시 갖춰집니다.',
+                    'Do the same for the second {CS1}, this time taking the low dodge {BL}. You have a high dodge and a low dodge again.',
+                    '2枚目の{CS1}も同じようにします。今度は下段回避の{BL}を加えましょう。上段回避と下段回避がまたそろいます。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '속도 {Z.frame}인 {Z}를 카운터했고, 콤보로 줄었던 손패도 다시 채웠습니다!',
+            'You countered {Z}, speed {Z.frame}, and refilled the hand your combo had used up!',
+            '速度{Z.frame}の{Z}をカウンターし、コンボで減った手札もまた補いました！',
+        ),
+        _message(
+            '배운 것: ① 빌린 기술은 쓰면 브레이크되지만 {PR}로 손패를 채운다 ② FP를 크게 얻으면 사이드 덱의 카드를 바로 가져와 캐치한다 ③ 콤보 뒤에는 {CS1} 2장과 {ZS}으로 회복한다.',
+            'You learned: ① borrowed techniques break, but {PR} refills your hand ② with a big FP gain, take a card from your side deck and Catch at once ③ after a combo, recover with 2 {CS1} and {ZS}.',
+            '学んだこと：① 借りた技は使うとブレイクされるが、{PR}で手札を補う ② FPを大きく得たら、サイドデッキのカードをすぐ加えてキャッチする ③ コンボの後は{CS1}2枚と{ZS}で立て直す。',
+        ),
+        _message(
+            '비슷한 역할을 하는 카드는 손패나 리스트에 항상 1장씩 남겨 두세요.',
+            'Always keep one card of each role in your hand or list.',
+            '似た役割のカードは、手札かリストに常に1枚ずつ残しておきましょう。',
+        ),
+    ],
+}
+
+CHIMERA_ROLES = {
+    'id': 'chimera-roles',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('키메라: 카드별 역할', 'CHIMERA: what each card is for', 'キメラ：カードごとの役割'),
+    'summary': _text(
+        '핀프를 상대로, 상대가 낼 카드에 맞춰 어떤 기술을 골라야 하는지 배웁니다.',
+        'Against PINP, learn which technique answers each card your opponent may use.',
+        'ピンプを相手に、相手が出すカードに合わせてどの技を選ぶか学びます。',
+    ),
+    # 키메라 대 핀프. 파츠(P2A·P2O)는 핀프가 데미지 500 이상을 받을 때마다 1장씩 떨어지고 100 데미지를 더 준다.
+    'setup': {
+        'characters': {'p1': 15, 'p2': 17},
+        'cards': {
+            **CHIMERA_CARDS,
+            'XS': 'RFS-PS-002', 'P2A': 'RFS-AT-015', 'P2O': 'RFS-AT-017',
+            'AP': 'RFS-AT-024', 'BP2': 'RFS-AT-020', 'BX': 'RFS-AT-025', 'DG2': 'ST1-012', 'P2_EXTRA_1': 'RFS-AT-022',
+        },
+    },
+    'roles': (*CHIMERA_CARDS, 'XS', 'P2A', 'P2O', 'AP', 'BP2', 'BX', 'DG2', 'P2_EXTRA_1'),
+    'board': {
+        'p1': CHIMERA_OPENING_PINP,
+        'p2': {
+            'passive': ['XS'], 'lumen': ['P2A', 'P2O'], 'hand': ['AP', 'BP2', 'BX', 'DG2'], 'list': ['P2_EXTRA_1'],
+        },
+    },
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'CU')],
+            'opponent': [('ready_card', 'AP')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '키메라의 카드는 저마다 맡은 역할이 있습니다. 핀프를 상대로 한 장씩 써 보며 익혀요. 상대 손패는 {p2.hand_cards}입니다.',
+                    'Every card in a CHIMERA deck has a job. Try them one by one against PINP. Your opponent holds {p2.hand_cards}.',
+                    'キメラのカードにはそれぞれ役割があります。ピンプを相手に1枚ずつ使って覚えましょう。相手の手札は{p2.hand_cards}です。',
+                ),
+                _message(
+                    '{AP}는 속도 {AP.frame} 중단이고 상쇄할 수 없습니다. 이런 빠른 중단에는 더 빠른 기술이 답이에요.',
+                    '{AP} is a speed {AP.frame} mid that cannot be parried. The answer to a fast mid like this is something even faster.',
+                    '{AP}は速度{AP.frame}の中段で、相殺できません。こういう速い中段には、もっと速い技で答えます。',
+                ),
+                _message(
+                    '{CU}과 {LK}는 속도 5로 카운터와 캐치를 맡습니다. {CU}은 세츠메이의 공용 기술이라 효과가 살아 있고 브레이크되지도 않아요. {CU}을 레디하세요.',
+                    '{CU} and {LK} are your speed 5 cards for counters and Catches. {CU} is a neutral SETSUMEI technique, so its effects still work and it does not break. Ready {CU}.',
+                    '{CU}と{LK}は速度5で、カウンターとキャッチを担当します。{CU}はセツメイの共用技なので、効果が生きていてブレイクもされません。{CU}をレディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'RK')],
+            'opponent': [('submit_decision', 'P2O'), ('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '카운터로 600 데미지! 게다가 핀프는 한 번에 500 이상 받으면 파츠가 1장 떨어지고 100 데미지를 더 받습니다. 모두 700이에요.',
+                    '600 damage on counter! And when PINP takes 500 or more at once, one Part falls off for 100 more damage: 700 in total.',
+                    'カウンターで600ダメージ！さらにピンプは一度に500以上受けるとパーツが1枚外れ、100ダメージを追加で受けます。合計700です。',
+                    {'kind': 'hud', 'hud': 'p2.hp'},
+                ),
+                _message(
+                    'FP도 {p1.fp} 앞섭니다. 이럴 때 쓰는 카드가 맞으면 콤보가 되는 {RK}이에요. 가져오세요. {RK}을 이미 썼다면 {CR}가 그 역할을 이어받습니다.',
+                    'You are also ahead by {p1.fp} FP. That is when {RK} shines, since it starts a combo on hit. Take it. If {RK} is already gone, {CR} takes over its job.',
+                    'FPも{p1.fp}有利です。こういうときに使うのが、当たるとコンボになる{RK}です。手札に加えましょう。{RK}をもう使っていたら、{CR}がその役割を引き継ぎます。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            # 양식: 같은 첫 턴에서 "시프 기믹 레디, 상대는 부스터 펀치"
+            'scene': {
+                'board': {
+                    'p1': CHIMERA_OPENING_PINP,
+                    'p2': {
+                        'passive': ['XS'], 'lumen': ['P2A', 'P2O'],
+                        'hand': ['AP', 'BP2', 'BX', 'DG2'], 'list': ['P2_EXTRA_1'],
+                    },
+                },
+            },
+            'allow': [('ready_card', 'SF')],
+            'opponent': [('ready_card', 'BP2'), ('submit_decision', 'P2A')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '다시 첫 턴입니다. 이번에는 상대가 상단인 {BP2}를 낼 것 같다면 어떨까요?',
+                    'Turn 1 again. What if you expect {BP2}, a high attack?',
+                    'もう一度最初のターンです。今度は相手が上段の{BP2}を出しそうならどうでしょう？',
+                ),
+                _message(
+                    '상단 회피는 {SF}과 {DM}의 역할입니다. {SF}은 속도 9 이하, {DM}은 속도 8 이하 상단을 피하고, 카운터하면 둘 다 콤보예요. {SF}을 레디하세요.',
+                    'High dodges are the job of {SF} and {DM}. {SF} dodges highs of speed 9 or less, {DM} speed 8 or less, and both start a combo on counter. Ready {SF}.',
+                    '上段回避は{SF}と{DM}の役割です。{SF}は速度9以下、{DM}は速度8以下の上段を避け、カウンターするとどちらもコンボになります。{SF}をレディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-refill',
+            'allow': [('submit_decision', 'ZS')],
+            'opponent': [('submit_decision', 'P2O')],
+            'messages': [
+                _message(
+                    '회피 카운터! 콤보에 쓸 카드가 손에 있으니 보충은 콤보 뒤를 위한 {ZS}으로 하세요.',
+                    'Dodge and counter! You already hold your combo cards, so refill {ZS} for after the combo.',
+                    '回避カウンター！コンボに使うカードは手札にあるので、補充はコンボの後のための{ZS}にしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-combo',
+            'allow': [
+                ('select_combo_first', 'SD'), ('select_combo_followup', 'RO'),
+                ('submit_decision', 'CS1'), ('submit_decision', 'CS2'),
+            ],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '속도 {SD.frame}인 {SD}, 속도 {RO.frame}인 {RO}과 {CF}은 콤보 부품입니다. 콤보에 성공하려면 12와 13을 손에 갖춰 두는 것이 중요해요.',
+                    '{SD} (speed {SD.frame}) and {RO} and {CF} (speed {RO.frame}) are your combo parts. Keep a 12 and a 13 in hand so your combos work.',
+                    '速度{SD.frame}の{SD}、速度{RO.frame}の{RO}と{CF}はコンボの部品です。コンボを決めるには、12と13を手札にそろえておくことが大切です。',
+                    {'kind': 'zone', 'zone': 'p1.hand'},
+                ),
+                _message(
+                    '{SD} → {RO}으로 잇고, 보충으로는 {ZS}과 함께 쓸 {CS1} 2장을 고르세요.',
+                    'Chain {SD} → {RO}, then refill both copies of {CS1} to go with {ZS}.',
+                    '{SD} → {RO}とつなぎ、補充では{ZS}と一緒に使う{CS1}2枚を選びましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-ready',
+            # 양식: 같은 첫 턴에서 "사일런트 대거 레디, 상대는 다운 가드"
+            'scene': {
+                'board': {
+                    'p1': CHIMERA_OPENING_PINP,
+                    'p2': {
+                        'passive': ['XS'], 'lumen': ['P2A', 'P2O'],
+                        'hand': ['AP', 'BP2', 'BX', 'DG2'], 'list': ['P2_EXTRA_1'],
+                    },
+                },
+            },
+            'allow': [('ready_card', 'SD')],
+            'opponent': [('ready_card', 'DG2')],
+            'expect': {'battle': 'hit'},
+            'messages': [
+                _message(
+                    '파츠 데미지까지 2200! 상대가 하단인 {BX}를 낼 것 같았다면, 하단 회피인 {NA}이 답이었습니다.',
+                    '2200 damage including the Part! Had you expected {BX}, a low attack, the low dodge {NA} would have been the answer.',
+                    'パーツのダメージも含めて2200！相手が下段の{BX}を出しそうなら、下段回避の{NA}が答えでした。',
+                ),
+                _message(
+                    '이렇게 공격마다 답이 있으니 상대는 수비하고 싶어집니다. 흔히 고르는 {DG2}는 상단을 회피하고 하단을 막지만, 중단은 막지 못해요.',
+                    'Since you have an answer to every attack, your opponent will want to defend. The usual choice, {DG2}, dodges highs and guards lows, but cannot stop mids.',
+                    'このように攻撃ごとに答えがあるので、相手は守備をしたくなります。よく選ばれる{DG2}は上段を回避し下段を防ぎますが、中段は防げません。',
+                ),
+                _message(
+                    '그 심리를 노리는 강한 중단이 {SD}입니다. 레디하세요.',
+                    'The strong mid that exploits this is {SD}. Ready it.',
+                    'その心理を狙う強力な中段が{SD}です。レディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-take',
+            'allow': [('submit_decision', 'DM'), ACCEPT, ('submit_decision', 'MA')],
+            'opponent': [('submit_decision', 'P2O')],
+            'messages': [
+                _message(
+                    '히트! FP {p1.fp}을 얻었습니다. 속도 {MA.frame}인 {MA}로 캐치할 수 있어요.',
+                    'Hit! You gained {p1.fp} FP, enough to Catch with {MA}, speed {MA.frame}.',
+                    'ヒット！FPを{p1.fp}得ました。速度{MA.frame}の{MA}でキャッチできます。',
+                    {'kind': 'hud', 'hud': 'p1.fp'},
+                ),
+                _message(
+                    '손에 없는 {DM}을 리스트에 보충한 뒤, {PR}로 {MA}을 가져오세요.',
+                    'Refill {DM}, which you do not have yet, then take {MA} with {PR}.',
+                    'まだ持っていない{DM}をリストに補充してから、{PR}で{MA}を手札に加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-catch',
+            'allow': [('play_catch_card', 'MA')],
+            'opponent': [('submit_decision', 'P2A')],
+            'messages': [
+                _message(
+                    '{MA}로 캐치하세요.',
+                    'Catch with {MA}.',
+                    '{MA}でキャッチしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-cycle',
+            'allow': [('submit_decision', 'RP'), ACCEPT, ('submit_decision', 'DM')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{MA}도 브레이크됐습니다. 중단 상쇄를 맡는 {RP}를 보충하고, 아까 리스트에 넣어 둔 {DM}을 손으로 가져오세요.',
+                    '{MA} broke as well. Refill {RP}, your mid parry, and take the {DM} you put in your list earlier.',
+                    '{MA}もブレイクされました。中段相殺を担当する{RP}を補充し、先ほどリストに入れた{DM}を手札に加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '특수 판정: 상단 회피 {SF}·{DM} / 중단 상쇄 {RP} / 하단 회피 {NA}·{BL}·{CF} / 상단·중단 회피 {PS}. {VB}는 속도 7 이하 상단을 회피합니다.',
+            'Special judgments: high dodge {SF}, {DM} / mid parry {RP} / low dodge {NA}, {BL}, {CF} / high and mid dodge {PS}. {VB} dodges highs of speed 7 or less.',
+            '特殊判定：上段回避 {SF}・{DM} / 中段相殺 {RP} / 下段回避 {NA}・{BL}・{CF} / 上段・中段回避 {PS}。{VB}は速度7以下の上段を回避します。',
+        ),
+        _message(
+            '캐치: FP 5는 {CU}·{LK}, FP 6은 사이드 덱의 {BP}·{NR}. FP 6에서 하단인 {TD}가 히트하면 FP 8을 얻어 {CR}로 캐치 콤보까지 이어집니다.',
+            'Catch: {CU} or {LK} at 5 FP, {BP} or {NR} from your side deck at 6 FP. At 6 FP, landing the low {TD} gives 8 FP, enough to Catch into a combo with {CR}.',
+            'キャッチ：FP5なら{CU}・{LK}、FP6ならサイドデッキの{BP}・{NR}。FP6のとき下段の{TD}がヒットすればFPを8得て、{CR}でキャッチコンボまでつながります。',
+        ),
+        _message(
+            '크게 유리할 때: 수비를 굳히는 상대에게는 {LD}, 중단 특수 판정에 기대는 상대에게는 특수 판정으로 회피도 상쇄도 되지 않는 {OM}을 씁니다.',
+            'When far ahead: use {LD} on opponents who keep defending, and {OM}, which special judgments cannot dodge or parry, on those relying on mid special judgments.',
+            '大きく有利なとき：守備を固める相手には{LD}、中段の特殊判定に頼る相手には、特殊判定で回避も相殺もされない{OM}を使います。',
+        ),
+    ],
+}
+
+CHIMERA_REFILL = {
+    'id': 'chimera-refill',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('키메라: 보충 우선순위', 'CHIMERA: what to refill first', 'キメラ：補充の優先順位'),
+    'summary': _text(
+        '기술이 브레이크된 뒤, 그 역할을 이어받을 카드를 사이드 덱에서 고르는 순서를 배웁니다.',
+        'After a technique breaks, learn which side deck card should take over its job.',
+        '技がブレイクされた後、その役割を引き継ぐカードをサイドデッキから選ぶ順番を学びます。',
+    ),
+    # 키메라 대 루트. Y는 상단이나 중단, DG2는 델드밀(중단), SG2는 나찰대염격(하단)을 막지 못한다.
+    'setup': {
+        'characters': {'p1': 15, 'p2': 3},
+        'cards': {
+            **CHIMERA_CARDS,
+            'X': 'CB02-AT-015', 'Y': 'ST2-003', 'DG2': 'ST1-012', 'SG2': 'ST1-011',
+            'P2_EXTRA_1': 'ST2-007', 'P2_EXTRA_2': 'ST2-001',
+        },
+    },
+    'roles': (*CHIMERA_CARDS, 'X', 'Y', 'DG2', 'SG2', 'P2_EXTRA_1', 'P2_EXTRA_2'),
+    'board': {
+        'p1': CHIMERA_OPENING,
+        'p2': {'hand': ['X', 'Y', 'DG2', 'SG2'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2']},
+    },
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'DM')],
+            'opponent': [('ready_card', 'DG2')],
+            'expect': {'battle': 'hit'},
+            'messages': [
+                _message(
+                    '강한 기술부터 챙기다 보면, 정작 필요한 카드를 사이드 덱에서 가져오지 못하게 됩니다. 그래서 무엇을 보충할지 순서를 정해 둬요.',
+                    'If you always grab the strongest techniques first, you will miss the cards you really need. So decide your refill order in advance.',
+                    '強い技から取っていると、本当に必要なカードをサイドデッキから持ってこられなくなります。だから何を補充するか順番を決めておきます。',
+                ),
+                _message(
+                    '원칙은 하나, "방금 쓴 카드와 같은 역할의 카드로 채운다"입니다. 상단 공격을 예상해 {DM}을 레디하세요.',
+                    'There is one rule: replace the card you just used with one that does the same job. Expecting a high attack, ready {DM}.',
+                    '原則はひとつ、「今使ったカードと同じ役割のカードで補う」です。上段攻撃を予想して{DM}をレディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-refill',
+            'allow': [('submit_decision', 'SF')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '상대는 {DG2}였습니다. 히트했지만 카운터가 아니라서 콤보는 없고, 상단 회피인 {DM}을 잃었어요.',
+                    'Your opponent used {DG2}. You hit, but it was not a counter, so there is no combo, and your high dodge {DM} is gone.',
+                    '相手は{DG2}でした。ヒットしましたがカウンターではないのでコンボはなく、上段回避の{DM}を失いました。',
+                ),
+                _message(
+                    '{DM}의 다음은 {SF}입니다. 같은 상단 회피예요. {SF}까지 썼다면 그다음은 {VB}입니다. {SF}을 보충하세요.',
+                    'After {DM} comes {SF}, another high dodge. Once {SF} is used too, {VB} is next. Refill {SF}.',
+                    '{DM}の次は{SF}です。同じ上段回避です。{SF}も使ったら、その次は{VB}です。{SF}を補充しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-take',
+            'allow': [ACCEPT, ('submit_decision', 'CU')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{PR}로는 지금 당장 쓸 카드를 가져옵니다. FP를 {p1.fp} 얻었으니 속도 {CU.frame}인 {CU}으로 확정 캐치할 수 있어요. {SF}은 잠시 뒤 겟에서 가져오면 됩니다.',
+                    'Use {PR} for what you need right now. With {p1.fp} FP, {CU} (speed {CU.frame}) is a guaranteed Catch. You can take {SF} in the Get Phase in a moment.',
+                    '{PR}では今すぐ使うカードを加えます。FPが{p1.fp}なら、速度{CU.frame}の{CU}で確定キャッチできます。{SF}はこの後のゲットで加えれば大丈夫です。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-catch',
+            'allow': [('play_catch_card', 'CU')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{CU}으로 캐치하세요. 공용 기술이라 브레이크되지 않고 리스트로 돌아갑니다.',
+                    'Catch with {CU}. As a neutral technique, it returns to your list instead of breaking.',
+                    '{CU}でキャッチしましょう。共用技なのでブレイクされず、リストに戻ります。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'SF')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '이제 겟에서 {SF}을 가져오세요. 상단 회피가 다시 손에 들어옵니다.',
+                    'Now take {SF} in the Get Phase. You have a high dodge in hand again.',
+                    'それではゲットで{SF}を加えましょう。上段回避がまた手札に入ります。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            'scene': {
+                'board': {
+                    'p1': CHIMERA_OPENING,
+                    'p2': {'hand': ['X', 'Y', 'DG2', 'SG2'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2']},
+                },
+            },
+            'allow': [('ready_card', 'NA')],
+            'opponent': [('ready_card', 'SG2')],
+            'expect': {'battle': 'hit'},
+            'messages': [
+                _message(
+                    '손패를 처음으로 되돌렸습니다. 이번에는 하단 회피인 {NA}이 콤보나 캐치로 이어지지 않는 경우예요. 레디하세요.',
+                    'Your hand is back to the start. This time, see what happens when the low dodge {NA} leads to neither a combo nor a Catch. Ready it.',
+                    '手札を最初に戻しました。今度は、下段回避の{NA}がコンボにもキャッチにもつながらない場合です。レディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-refill',
+            'allow': [('submit_decision', 'CF')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{NA}의 순서는 {BL} → {CF}입니다. 그런데 리스트를 보세요. {BL}는 이미 있습니다.',
+                    'For {NA}, the order is {BL} → {CF}. But look at your list: {BL} is already there.',
+                    '{NA}の順番は{BL} → {CF}です。でもリストを見てください。{BL}はもうあります。',
+                    {'kind': 'card', 'card': 'BL'},
+                ),
+                _message(
+                    '이럴 때는 그다음 순서인 {CF}을 보충합니다. 손패와 리스트에 같은 역할이 끊기지 않게 하는 거예요.',
+                    'In that case refill the next in line, {CF}. This way the role never runs out in your hand and list.',
+                    'こういうときは次の順番の{CF}を補充します。手札とリストで同じ役割が途切れないようにするのです。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-take',
+            'allow': [ACCEPT, ('submit_decision', 'BL')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    'FP {p1.fp}으로 캐치할 만큼 빠른 기술은 없으니, {PR}로는 다음 턴에 쓸 {BL}를 가져오세요.',
+                    'Nothing is fast enough to Catch with {p1.fp} FP, so use {PR} to take {BL} for the next turn.',
+                    'FP{p1.fp}でキャッチできるほど速い技はないので、{PR}では次のターンに使う{BL}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-get',
+            'allow': [('select_get_card', 'PS')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '콤보로 이어지지 않았을 때 겟에서 가져오기 좋은 카드는 {PS}입니다. 상단과 중단을 속도와 상관없이 모두 회피해, 들고만 있어도 상대를 압박해요.',
+                    'When you did not get a combo, {PS} is a good card to take. It dodges every high and mid regardless of speed, so just holding it puts pressure on your opponent.',
+                    'コンボにつながらなかったとき、ゲットで加えるのに良いカードは{PS}です。上段と中段を速度に関係なくすべて回避するので、持っているだけで相手に圧力をかけます。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-ready',
+            # 양식: "상대의 FP가 유리한 상황에서의 레디"
+            'scene': {
+                'board': {
+                    'p1': {
+                        'passive': ['HH'], 'lumen': ['PR'],
+                        'hand': ['LK', 'DM', 'RP', 'PS', 'SG'],
+                        'list': ['DG', 'CU', 'DS', 'MA', 'RA', 'RK', 'BL', 'NA', 'RO'], 'side': CHIMERA_SIDE,
+                    },
+                    'p2': {'hand': ['X', 'Y', 'DG2', 'SG2'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2']},
+                },
+                'fp': {'p2': 3},
+                'priority': 'p2',
+            },
+            'allow': [('ready_card', 'PS')],
+            'opponent': [('ready_card', 'Y')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '그 {PS}이 빛나는 장면입니다. 이번에는 상대가 FP {p2.fp}만큼 유리해요.',
+                    'Here is where {PS} shines. This time your opponent is ahead by {p2.fp} FP.',
+                    'その{PS}が輝く場面です。今回は相手がFP{p2.fp}だけ有利です。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '유리한 상대는 공격하고 싶어집니다. 상단이나 중단이라면 {PS}으로 피하면서 역전할 수 있어요. 레디하세요.',
+                    'An opponent who is ahead wants to attack. If it is a high or a mid, {PS} dodges it and turns the tables. Ready it.',
+                    '有利な相手は攻撃したくなります。上段か中段なら、{PS}で避けながら逆転できます。レディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-refill',
+            'allow': [('submit_decision', 'BP'), ACCEPT, ('submit_decision', 'BP')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '역전! 이제 내가 FP {p1.fp}입니다. 여기서는 순서보다 확정 캐치가 먼저예요. FP 6이면 사이드 덱의 {BP}를 떠올리세요.',
+                    'Turned around! Now you have {p1.fp} FP. Here a guaranteed Catch comes before the usual order. At 6 FP, think of {BP} in your side deck.',
+                    '逆転！今度は自分がFP{p1.fp}です。ここでは順番より確定キャッチが先です。FP6ならサイドデッキの{BP}を思い出しましょう。',
+                    {'kind': 'hud', 'hud': 'p1.fp'},
+                ),
+                _message(
+                    '{BP}를 보충하고, {PR}로 바로 가져오세요.',
+                    'Refill {BP} and take it right away with {PR}.',
+                    '{BP}を補充し、{PR}ですぐ手札に加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-catch',
+            'allow': [('play_catch_card', 'BP')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{BP}로 캐치하세요.',
+                    'Catch with {BP}.',
+                    '{BP}でキャッチしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-cycle',
+            'allow': [('submit_decision', 'TD'), ACCEPT, ('submit_decision', 'RK')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{BP}가 브레이크됐으니 다시 보충합니다. 다음에 FP 6을 얻었을 때 쓸 {TD}를 리스트에 넣고, 지금 FP {p1.fp}에 어울리는 {RK}을 손에 가져오세요.',
+                    '{BP} broke, so refill again. Put {TD} in your list for the next time you gain 6 FP, and take {RK}, which suits your current {p1.fp} FP.',
+                    '{BP}がブレイクされたのでまた補充します。次にFP6を得たときに使う{TD}をリストに入れ、今のFP{p1.fp}に合う{RK}を手札に加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '특수 판정의 순서: {DM} → {SF} → {VB} / {NA} → {BL} → {CF} / {RP} → {SD} → {RD} / {PS} → {RD}.',
+            'Order for special judgments: {DM} → {SF} → {VB} / {NA} → {BL} → {CF} / {RP} → {SD} → {RD} / {PS} → {RD}.',
+            '特殊判定の順番：{DM} → {SF} → {VB} / {NA} → {BL} → {CF} / {RP} → {SD} → {RD} / {PS} → {RD}。',
+        ),
+        _message(
+            '공격의 순서: {RK} → {CR} → {LD} 또는 {OM} / {RA} → {CD} / {TD} → {DS} / {RO} → {CF}.',
+            'Order for attacks: {RK} → {CR} → {LD} or {OM} / {RA} → {CD} / {TD} → {DS} / {RO} → {CF}.',
+            '攻撃の順番：{RK} → {CR} → {LD}または{OM} / {RA} → {CD} / {TD} → {DS} / {RO} → {CF}。',
+        ),
+        _message(
+            '배운 것: ① 브레이크된 카드와 같은 역할로 보충한다 ② 그 카드가 이미 있으면 다음 순서로 넘어간다 ③ 확정 캐치가 있으면 그것부터 챙긴다.',
+            'You learned: ① refill with a card that does the same job ② if you already have it, move to the next in line ③ if a guaranteed Catch is available, take that first.',
+            '学んだこと：① ブレイクされたカードと同じ役割で補充する ② そのカードがもうあれば次の順番に進む ③ 確定キャッチがあれば、それを優先する。',
+        ),
+    ],
+}
+
 
 LESSONS = {
     lesson['id']: lesson
@@ -2899,6 +3731,7 @@ LESSONS = {
         BASIC_1, BASIC_2, BASIC_3, BASIC_4, BASIC_5, BASIC_6, BASIC_7,
         MID_FRAME, MID_COUNTING, MID_CATCH, MID_ANTICATCH, MID_MIND, MID_ANTIGRAB, MID_COMBO, MID_HP,
         VIOLA_BOND, VIOLA_COMBO, VIOLA_VERSUS,
+        CHIMERA_PLAN, CHIMERA_ROLES, CHIMERA_REFILL,
     )
 }
 
