@@ -64,6 +64,9 @@ export interface AchievementGroup {
   key: string;
   title: string;
   note: string;
+  /** 단계마다 하나로 센 수. 이룬 것만 보이는 묶음(히든·비전서)은 전체 수가 null이다. */
+  earned: number;
+  total: number | null;
   rows: Achievement[];
 }
 

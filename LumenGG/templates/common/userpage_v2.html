@@ -4,7 +4,7 @@
 {% block title %}{{ target.nickname }} - LumenDB V2{% endblock title %}
 {% block legacy_href %}{% url "common:legacyUserpage" target.id %}{% endblock legacy_href %}
 {% block content %}
-<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261229">
+<link rel="stylesheet" href="{% static "v2/profile.css" %}?v=20261230">
 <section class="v2-profile-head v2-panel {% if panel.background %}has-panel{% endif %}" id="v2ProfileHead"{% if panel.background %} style="--panel-accent: {{ panel.accent }}; --panel-background: {{ panel.background }}"{% endif %}>
     {% if target_data.character.sd_img %}
     <img class="v2-profile-bg" src="{{ target_data.character.sd_img }}" alt="">

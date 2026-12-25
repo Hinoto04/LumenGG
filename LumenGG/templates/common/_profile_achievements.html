@@ -1,10 +1,17 @@
+{% load static %}
 {% load language_tags %}
+<div class="v2-achievement-layout" id="v2Achievements">
+{# 고른 분류만 남긴다(achievements.js). 스크립트가 없으면 그 분류로 넘어가는 목차다. #}
+<nav class="v2-achievement-toc" aria-label="{% tr "업적 분류" %}">
+    <a class="is-active" href="#v2Achievements" aria-current="true">{% tr "전체" %} <small>{{ achievement_earned }} / {{ achievement_total }}</small></a>
+    {% for group in achievement_groups %}
+    <a href="#achievements-{{ group.key }}">{{ group.title }} <small>{{ group.earned }}{% if group.total is not None %} / {{ group.total }}{% endif %}</small></a>
+    {% endfor %}
+</nav>
+<div class="v2-achievement-groups">
 {% for group in achievement_groups %}
-<section class="v2-section">
-    <div class="v2-section-title-row">
-        <h2 class="v2-section-title">{{ group.title }}</h2>
-        {% if forloop.first %}<span class="v2-chip">{{ achievement_earned }} / {{ achievement_total }}</span>{% endif %}
-    </div>
+<section class="v2-section" id="achievements-{{ group.key }}">
+    <h2 class="v2-section-title">{{ group.title }}</h2>
     <p class="v2-profile-note">{{ group.note }}</p>
     <div class="v2-achievement-grid is-{{ group.key }}">
         {% for row in group.rows %}
@@ -42,3 +49,6 @@
     </div>
 </section>
 {% endfor %}
+</div>
+</div>
+<script defer src="{% static "common/achievements.js" %}?v=20261225"></script>

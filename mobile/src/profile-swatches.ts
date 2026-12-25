@@ -227,7 +227,13 @@ export function pickerMessage(raw: string): PickerMessage | null {
 
 const ACHIEVEMENTS_CSS = `
 main{max-width:760px;margin:0 auto;padding:0 16px 32px}
-.total{margin:16px 0 0;color:#e0b45b;font-size:15px;font-weight:700}
+nav{position:sticky;top:0;z-index:1;display:flex;gap:6px;overflow-x:auto;margin:0 -16px;padding:10px 16px;background:#111;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:none;min-height:40px;padding:0 12px;border:1px solid #3a3a3a;border-radius:10px;background:#1f1f1f;color:#b8b0a4;font:inherit;font-size:14px;font-weight:700}
+nav button[aria-pressed=true]{border-color:rgba(224,180,91,.6);background:#2b2519;color:#e0b45b}
+nav small{color:inherit;font-weight:400}
+section{margin-bottom:24px}
+section h2{margin-top:6px}
 ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}
 li{overflow:hidden;border:1px solid #303030;border-radius:12px;background:#1b1b1b}
 li:is(.earned,.started){border-color:rgba(224,180,91,.6)}
@@ -248,6 +254,18 @@ li:not(.earned)>:is(.panel,.sleeve,.frame){filter:grayscale(.4) brightness(.62)}
 .stages .on{color:#e0b45b}
 .bar{height:5px;margin:4px 0 2px;overflow:hidden;border-radius:9px;background:#383838}
 .bar i{display:block;height:100%;background:#e0b45b}`;
+
+/** 고른 분류만 남긴다. 목록을 내려 본 뒤에 골라도 새 목록의 처음부터 보인다. */
+const ACHIEVEMENTS_JS = `
+const nav=document.querySelector("nav");
+nav.addEventListener("click",(event)=>{
+  const button=event.target.closest("button");if(!button)return;
+  const {group}=button.dataset;
+  nav.querySelectorAll("button").forEach((item)=>item.setAttribute("aria-pressed",String(item===button)));
+  document.querySelectorAll("section").forEach((item)=>{item.hidden=group!==""&&item.dataset.group!==group});
+  nav.scrollLeft=button.offsetLeft-(nav.clientWidth-button.offsetWidth)/2;
+  window.scrollTo(0,0);
+});`;
 
 const rewardText = (reward: Reward) => `${reward.kind_label} · ${reward.name}`;
 
@@ -290,16 +308,24 @@ export function achievementsHtml(
   const rows = groups.flatMap((group) => group.rows);
   const sum = (pick: (row: Achievement) => number) =>
     rows.reduce((total, row) => total + pick(row), 0);
+  const choice = (key: string, title: string, earned: number, total: number | null) =>
+    `<button type="button" data-group="${escapeHtml(key)}" aria-pressed="${!key}">${escapeHtml(title)} <small>${Number(earned)}${total === null ? "" : ` / ${Number(total)}`}</small></button>`;
   return page(
     ACHIEVEMENTS_CSS,
-    `<main><p class="total">${escapeHtml(t("달성한 업적"))} ${sum((row) => row.stage)} / ${sum((row) => row.stage_count)}</p>` +
+    `<main><nav aria-label="${escapeHtml(t("업적 분류"))}">` +
+      choice("", t("전체"), sum((row) => row.stage), sum((row) => row.stage_count)) +
+      groups
+        .map((group) => choice(group.key, group.title, group.earned, group.total))
+        .join("") +
+      `</nav>` +
       groups
         .map(
           (group) =>
-            `<h2>${escapeHtml(group.title)}</h2><p>${escapeHtml(group.note)}</p><ul class="${escapeHtml(group.key)}">${group.rows.map((row) => achievementHtml(row, t)).join("")}</ul>`,
+            `<section data-group="${escapeHtml(group.key)}"><h2>${escapeHtml(group.title)}</h2><p>${escapeHtml(group.note)}</p><ul class="${escapeHtml(group.key)}">${group.rows.map((row) => achievementHtml(row, t)).join("")}</ul></section>`,
         )
         .join("") +
       `</main>`,
+    ACHIEVEMENTS_JS,
   );
 }
 

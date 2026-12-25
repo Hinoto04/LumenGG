@@ -255,6 +255,20 @@ class AchievementTests(ProfileTestCase):
         self.assertNotContains(other, '0 / 50')
         self.assertContains(other, '첫 설계')
 
+    def test_achievement_categories(self):
+        self.deck()
+        UserAchievement.objects.create(user=self.user, key='comeback')
+        page = self.page(self.user, tab='achievements')
+        groups = {group['key']: group for group in page.context['achievement_groups']}
+        self.assertEqual(groups['general']['earned'], sum(row['stage'] for row in groups['general']['rows']))
+        self.assertEqual(groups['general']['total'], sum(row['stage_count'] for row in groups['general']['rows']))
+        # 히든 업적은 이룬 것만 보이므로 전체 수를 알리지 않는다.
+        self.assertEqual((groups['hidden']['earned'], groups['hidden']['total']), (1, None))
+        self.assertContains(page, '<a href="#achievements-hidden">히든 업적 <small>1</small></a>', html=True)
+        for key in groups:
+            self.assertContains(page, f'href="#achievements-{key}"', count=1)
+            self.assertContains(page, f'id="achievements-{key}"', count=1)
+
 
 class LimitedPanelTests(ProfileTestCase):
     """NEW LCDCS 1회 기념 패널: 그 대회(번호)에서 경기를 치른 사람만 받는다."""

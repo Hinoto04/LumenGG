@@ -252,7 +252,86 @@
     font-weight: 900;
 }
 
-/* 업적 */
+/* 업적: 넓은 화면은 옆에 붙는 목차, 좁은 화면은 위에 붙는 한 줄 */
+.v2-achievement-layout {
+    display: grid;
+    grid-template-columns: 196px minmax(0, 1fr);
+    align-items: start;
+    gap: 18px;
+}
+
+.v2-achievement-toc {
+    position: sticky;
+    z-index: 3;
+    top: 16px;
+    display: grid;
+    gap: 4px;
+    margin-top: 18px;
+}
+
+.v2-achievement-toc a {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: var(--v2-muted);
+    font-size: .92rem;
+    font-weight: 800;
+}
+
+.v2-achievement-toc a:hover {
+    color: var(--v2-text);
+    background: var(--v2-soft-bg);
+}
+
+.v2-achievement-toc a.is-active {
+    border-color: color-mix(in srgb, var(--v2-accent) 60%, transparent);
+    color: var(--v2-accent);
+    background: color-mix(in srgb, var(--v2-accent) 12%, transparent);
+}
+
+.v2-achievement-toc small {
+    flex: none;
+    font-size: .78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 980px) {
+    .v2-achievement-layout {
+        display: block;
+    }
+
+    .v2-achievement-toc {
+        top: 0;
+        display: flex;
+        overflow-x: auto;
+        gap: 6px;
+        margin-top: 0;
+        padding: 10px 0;
+        background: var(--v2-bg);
+        scrollbar-width: none;
+    }
+
+    .v2-achievement-toc::-webkit-scrollbar {
+        display: none;
+    }
+
+    .v2-achievement-toc a {
+        flex: none;
+        border-color: var(--v2-line);
+        background: var(--v2-surface-2);
+    }
+
+    .v2-achievement-groups > .v2-section {
+        margin: 8px 0 24px;
+        scroll-margin-top: 64px;
+    }
+}
+
 .v2-achievement-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));

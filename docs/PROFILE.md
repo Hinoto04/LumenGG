@@ -60,6 +60,10 @@
 **달성 비율**(`achievement_ratios`)은 쓸 수 있는 모든 계정 가운데 그 단계를 이룬 사람의 비율이다. 단계 업적은 보는 사람이 지금까지 이룬 단계(없으면 첫 단계)의 것을 보여 준다.
 달성은 본인이 접속할 때 세므로, 업적을 새로 넣은 뒤에는 `manage.py evaluate_achievements --apply`를 한 번 돌려 접속하지 않은 사람의 몫까지 채운다.
 
+**분류 목차**: 업적이 많아 화면이 길어지므로 묶음(`GROUPS`)을 하나씩 골라 본다. 웹은 `static/common/achievements.js`가 고른 묶음만 남기고(스크립트가 없으면 그 묶음으로 넘어가는 목차),
+넓은 화면에서는 옆에, 980px 이하에서는 위에 붙는다. 고른 묶음은 주소 끝(`#achievements-win`)에 남는다. 앱도 같은 목차를 위에 붙인다(`profile-swatches.ts`).
+묶음마다 이룬 단계 수(`earned`)와 전체 수(`total`)를 보이는데, 이룬 것만 보이는 묶음(`EARNED_ONLY_GROUPS`: 히든·비전서)은 전체 수를 알리지 않는다.
+
 **업적 추가**: `ACHIEVEMENTS`에 한 줄을 넣고, 새 통계가 필요하면 `PlayerStats`에 속성을 더한다. 그림 보상은 `cosmetics.PANELS`·`PICTURES`에서 `achievement`에 **단계의 key**를 적어 잇는다.
 이름·설명·칭호의 번역은 `common/language.py`에 넣는다. key는 DB에 남으므로 바꾸지 않는다. 단계의 목표를 바꾸면 key도 바뀌어 새 단계가 된다.
 

@@ -11,7 +11,7 @@ const words: Record<string, [string, string]> = {
   "인터넷에 연결되면 마이페이지를 볼 수 있습니다.": ["Connect to the internet to open your page.", "インターネットに接続するとマイページを表示できます。"],
   "꾸미기": ["Customize", "カスタマイズ"],
   "업적": ["Achievements", "実績"],
-  "달성한 업적": ["Earned", "達成した実績"],
+  "업적 분류": ["Achievement categories", "実績の分類"],
   "달성": ["Earned", "達成"],
   "달성한 유저": ["Players who earned it:", "達成したユーザー"],
   "이룬 단계까지 달성한 유저": ["Players at your stage or above:", "同じ段階まで達成したユーザー"],

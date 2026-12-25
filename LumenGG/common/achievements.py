@@ -173,12 +173,15 @@ TUTOR_TITLES = {
 
 # 업적 화면의 묶음 (종류, 제목, 설명). 웹과 앱이 함께 쓴다.
 GROUPS = (
-    ('general', '업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
+    ('general', '일반 업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
     ('hidden', '히든 업적', '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.'),
     (TUTOR, '비전서', '캐릭터 튜토리얼을 만들어 주신 분께 드리는 기념 보상입니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
 )
+
+# 이룬 것만 보이는 묶음. 전체 수를 적으면 다 찾은 것처럼 읽히므로 이룬 수만 센다.
+EARNED_ONLY_GROUPS = {'hidden', TUTOR}
 
 KIND_LABELS = {'panel': '프로필 패널', 'board': '대전판', 'frame': '초상 테두리', 'sleeve': '카드 슬리브', 'title': '칭호'}
 
@@ -609,7 +612,9 @@ def _row(spec, earned, ratios, language, *, value=None, concealed=False):
 
 
 def achievement_groups(user, language, *, progress, viewer):
-    """업적 화면의 묶음 ``[{key, title, note, rows}]``. 보일 줄이 없는 묶음은 뺀다.
+    """업적 화면의 묶음 ``[{key, title, note, earned, total, rows}]``. 보일 줄이 없는 묶음은 뺀다.
+
+    ``earned``와 ``total``은 단계마다 하나로 센 수다. 이룬 것만 보이는 묶음의 ``total``은 None이다.
 
     ``progress``면 이루지 못한 업적의 진행도도 센다(본인 화면). ``viewer``는 보고 있는 사람이다. 자기가 이루지 못한
     히든 업적의 조건은 가려서 보인다.
@@ -638,7 +643,12 @@ def achievement_groups(user, language, *, progress, viewer):
         for character in characters if character_key(TUTOR, character.pk) in earned
     ]
     return [
-        {'key': key, 'title': ui_text(title, language), 'note': ui_text(note, language), 'rows': rows[key]}
+        {
+            'key': key, 'title': ui_text(title, language), 'note': ui_text(note, language),
+            'earned': sum(row['stage'] for row in rows[key]),
+            'total': None if key in EARNED_ONLY_GROUPS else sum(row['stage_count'] for row in rows[key]),
+            'rows': rows[key],
+        }
         for key, title, note in GROUPS if rows[key]
     ]
 

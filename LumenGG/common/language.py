@@ -1770,6 +1770,8 @@ UI_TRANSLATIONS[LANGUAGE_JAPANESE].update({
 UI_TRANSLATIONS[LANGUAGE_ENGLISH].update({
     '업적을 달성했습니다': 'Achievement unlocked',
     '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.': 'They unlock titles and customization. Achievements with stages continue to the next stage.',
+    '일반 업적': 'General achievements',
+    '업적 분류': 'Achievement categories',
     '히든 업적': 'Hidden achievements',
     '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.': 'Found by meeting a secret condition. The ones you have not found stay hidden.',
     '조건은 비밀입니다.': 'The condition is a secret.',
@@ -1998,6 +2000,8 @@ UI_TRANSLATIONS[LANGUAGE_ENGLISH].update({
 UI_TRANSLATIONS[LANGUAGE_JAPANESE].update({
     '업적을 달성했습니다': '実績を達成しました',
     '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.': '達成すると称号とカスタマイズが解放されます。段階のある実績は達成しても次の段階が続きます。',
+    '일반 업적': '一般実績',
+    '업적 분류': '実績の分類',
     '히든 업적': '隠し実績',
     '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.': '隠された条件を満たして見つけた実績です。まだ見つけていない実績は表示されません。',
     '조건은 비밀입니다.': '条件は秘密です。',

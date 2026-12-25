@@ -104,12 +104,16 @@ const row = (extra: Partial<Achievement> = {}): Achievement => ({
 test("achievements show locked rewards, progress and the share of players", () => {
   const page = achievementsHtml(
     [
-      { key: "general", title: "업적", note: "", rows: [row(), row({ name: "첫 대전", earned: true, stage: 1, earned_at: "2026-12-23" })] },
-      { key: "mission", title: "캐릭터 달인", note: "", rows: [row({ goal: 50, value: 20, percent: 40, rewards: [reward("sleeve", "니아"), reward("title", "니아 달인")] })] },
+      { key: "general", title: "일반 업적", note: "", earned: 1, total: 2, rows: [row(), row({ name: "첫 대전", earned: true, stage: 1, earned_at: "2026-12-23" })] },
+      { key: "hidden", title: "히든 업적", note: "", earned: 1, total: null, rows: [row({ name: "기사회생", earned: true, stage: 1 })] },
+      { key: "mission", title: "캐릭터 달인", note: "", earned: 0, total: 1, rows: [row({ goal: 50, value: 20, percent: 40, rewards: [reward("sleeve", "니아"), reward("title", "니아 달인")] })] },
     ],
     (key) => key,
   );
-  assert.match(page, /달성한 업적 1 \/ 3/);
+  // 목차: 전체와 묶음마다 이룬 수. 히든 업적은 몇 개가 있는지 알리지 않는다.
+  const choices = [...page.matchAll(/<button type="button" data-group="([^"]*)" aria-pressed="(true|false)">([^<]*) <small>([^<]*)<\/small>/g)].map((match) => match.slice(1));
+  assert.deepEqual(choices, [["", "true", "전체", "2 / 4"], ["general", "false", "일반 업적", "1 / 2"], ["hidden", "false", "히든 업적", "1"], ["mission", "false", "캐릭터 달인", "0 / 1"]]);
+  assert.deepEqual([...page.matchAll(/<section data-group="([^"]*)">/g)].map((match) => match[1]), ["general", "hidden", "mission"]);
   assert.match(page, /<li class=""><span class="panel" style="background:url\(&quot;\/a\.webp&quot;\)"><\/span><div><b>&lt;챔피언&gt;/);
   assert.match(page, /<li class="earned">.*✓ 달성 · 2026-12-23/);
   assert.match(page, /<ul class="mission"><li class="with-sleeve">.*title · 니아 달인.*width:40%.*20 \/ 50/);
@@ -121,7 +125,7 @@ test("staged achievements list every stage", () => {
     { number: 1, goal: 3, earned: true, rewards: [reward("title", "기세")] },
     { number: 2, goal: 5, earned: false, rewards: [] },
   ];
-  const page = achievementsHtml([{ key: "general", title: "", note: "", rows: [row({ stage: 1, stage_count: 2, stages, rewards: [], goal: 5, value: 4, percent: 80 })] }], (key) => key);
+  const page = achievementsHtml([{ key: "general", title: "", note: "", earned: 1, total: 2, rows: [row({ stage: 1, stage_count: 2, stages, rewards: [], goal: 5, value: 4, percent: 80 })] }], (key) => key);
   assert.match(page, /<li class="started"><div>/);
   assert.match(page, /<span class="chip">1\/2<\/span>/);
   assert.match(page, /<span class="on">● 3 {2}title · 기세<\/span><span>○ 5 {2}<\/span>/);
