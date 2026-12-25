@@ -403,6 +403,7 @@ class TutorialApiTests(TutorialTestBase):
             # 캐릭터별 단원은 실제 카드로 배정되어 있어 합성 릴리스에서는 열리지 않는다(check_tutorials로 확인).
             + [(lesson_id, False) for lesson_id in (
                 'viola-bond', 'viola-combo', 'viola-versus', 'chimera-plan', 'chimera-roles', 'chimera-refill',
+                'lita-bless', 'lita-hand', 'lita-lumen',
             )],
         )
         self.assertTrue(all(row['summary'] for row in listing))
@@ -873,6 +874,43 @@ class EntryOptionTests(SimpleTestCase):
             self.assertFalse(is_allowed(document, 'p1', action, {'selected': wrong}))
         # 한 장만 고르는 창에는 맞지 않는다.
         self.assertEqual(filter_actions(document, 'p1', [{**action, 'maximum': 1}]), [])
+
+    def test_several_effects_are_chosen_in_one_window(self):
+        """그랜드 레기온즈처럼 효과 여러 개를 한 번에 고르는 창."""
+        action = {'type': 'submit_decision', 'payload': {}, 'minimum': 0, 'maximum': 3, 'options': [
+            {'id': 'saintess'}, {'id': 'guardian'}, {'id': 'paladin'},
+        ]}
+        document = self.document(('submit_decision', None, {'option': ('saintess', 'paladin')}))
+        narrowed = filter_actions(document, 'p1', [action])[0]
+        self.assertEqual([option['id'] for option in narrowed['options']], ['saintess', 'paladin'])
+        self.assertEqual((narrowed['minimum'], narrowed['maximum']), (2, 2))
+        self.assertTrue(is_allowed(document, 'p1', action, {'selected': ['paladin', 'saintess']}))
+        for wrong in ([], ['saintess'], ['saintess', 'guardian']):
+            self.assertFalse(is_allowed(document, 'p1', action, {'selected': wrong}))
+        # 하나라도 창에 없으면 맞지 않는다.
+        self.assertEqual(filter_actions(document, 'p1', [{**action, 'options': action['options'][:2]}]), [])
+
+
+class StartingStateTests(SimpleTestCase):
+    def test_trait_states_from_game_start_are_on_the_board(self):
+        """시나리오는 게임 시작을 건너뛰므로 특성이 주는 상태(리타의 성녀)를 보드에 넣어 둔다."""
+        from .tutorial.runtime import _grant_starting_states
+
+        def ability(event, player):
+            return {'trigger': {'event': event}, 'visibility': 'public', 'effects': [
+                {'op': 'gain_state', 'player': player, 'state': 'saintess', 'label': '성녀'},
+            ]}
+
+        def states(*abilities):
+            player = {'passive_state': {}, 'zones': {'passive': [{'code': 'TRAIT', 'owner': 'p1'}]}}
+            _grant_starting_states(player, {'cards': {'TRAIT': {'effect_definition': {'abilities': list(abilities)}}}})
+            return player['passive_state']
+
+        granted = states(ability('game_start', {'controller': True}))
+        self.assertTrue(granted['saintess']['value'])
+        self.assertEqual((granted['saintess']['label'], granted['saintess']['owner']), ('성녀', 'p1'))
+        self.assertEqual(states(ability('phase_start', {'controller': True})), {})
+        self.assertEqual(states(ability('game_start', {'opponent': True})), {})
 
 
 class PlaceholderTests(SimpleTestCase):

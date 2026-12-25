@@ -18,7 +18,7 @@ setup 모양::
 ``allow``가 빈 단계는 상대 행동(상대 캐치 등)만 기다린다.
 세 번째 값은 dict로도 준다: ``{'optional': True, 'speed': 8, 'ability': '<효과 id>', 'option': 'break'}``.
 ``speed``는 여러 속도로 쓸 수 있는 콤보 카드의 속도, ``ability``는 먼저 해결할 효과를 고르는
-창의 답, ``option``은 카드가 아닌 선택지(예: 브레이크한다)의 id다.
+창의 답, ``option``은 카드가 아닌 선택지(예: 브레이크한다)의 id다. 여러 개를 한 번에 고르는 창이면 id를 묶어 준다.
 단계의 ``scene``은 그 단계 앞에서 보드를 새로 차린다(``board``, ``hp``, ``fp``, ``priority``, ``counters``, ``phase``).
 
 단원 설정
@@ -3725,6 +3725,585 @@ CHIMERA_REFILL = {
 }
 
 
+# 리타 단원이 함께 쓰는 카드. 특성 LG의 성녀는 게임 시작 때 받는 상태라 runtime이 보드에 넣어 준다.
+LITA_CARDS = {
+    'LG': 'LMI-PS-001', 'SO': 'LMI-AT-002', 'BS': 'LMI-AT-004', 'ST': 'LMI-AT-006', 'FS': 'LMI-AT-009',
+    'TR': 'RFS-AT-041', 'SG': 'ST1-011', 'DG': 'ST1-012',
+}
+
+
+def _bless(legion):
+    """루멘 페이즈의 축복 창에서 레기온을 고르는 항목(guardian, assassin, paladin)."""
+    return ('submit_decision', None, {'option': legion})
+
+
+LITA_BLESS = {
+    'id': 'lita-bless',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('리타: 축복과 리턴 변화', 'LITA: blessings and what you gain', 'リタ：祝福とリターンの変化'),
+    'summary': _text(
+        '같은 기술로 같은 공격을 카운터해도, 축복한 레기온에 따라 얻는 것이 달라집니다.',
+        'Counter the same attack with the same technique, and see how the blessed Legion changes what you gain.',
+        '同じ技で同じ攻撃をカウンターしても、祝福したレギオンによって得られるものが変わります。',
+    ),
+    # 리타 대 세츠메이(공격기만 든 상대). X는 SO와 속도가 같아 FP +1로 카운터된다.
+    'setup': {
+        'characters': {'p1': 9, 'p2': 1},
+        'cards': {
+            **LITA_CARDS,
+            'VS': 'CRS-AT-047', 'X': 'ST1-016', 'P2H1': 'ST1-018', 'P2H2': 'AWL-AT-051', 'P2_EXTRA_1': 'UNC-AT-047',
+        },
+    },
+    'roles': (*LITA_CARDS, 'VS', 'X', 'P2H1', 'P2H2', 'P2_EXTRA_1'),
+    'board': {
+        'p1': {
+            'passive': ['LG'],
+            'hand': ['SG', 'DG', 'SO', 'VS', 'BS', 'TR'],
+            'list': ['ST', 'FS'],
+        },
+        'p2': {'hand': ['X', 'P2H1', 'P2H2'], 'list': ['P2_EXTRA_1']},
+    },
+    'fp': {'p1': 1},
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-bless',
+            'allow': [_bless('assassin')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '리타는 루멘 페이즈마다 세 레기온 중 하나를 축복합니다. 축복한 턴에는 그 레기온의 효과가 켜지고, 글에 그 레기온이 적힌 기술도 강해져요.',
+                    'In every Lumen Phase, LITA blesses one of three Legions. For that turn the Legion gives its bonus, and techniques that name it grow stronger.',
+                    'リタはルーメンフェイズごとに、3つのレギオンから1つを祝福します。そのターンはレギオンの効果が有効になり、そのレギオンが書かれた技も強くなります。',
+                ),
+                _message(
+                    '어쌔신은 카운터(100 데미지 추가), 팔라딘은 콤보(리스트에서 기술 1장 획득), 가디언은 방어와 상쇄(FP 2 획득)를 돕습니다.',
+                    'Assassin helps counters (100 extra damage), Paladin helps combos (take 1 technique from your list), and Guardian helps guards and parries (gain 2 FP).',
+                    'アサシンはカウンター（追加で100ダメージ）、パラディンはコンボ（リストから技1枚を獲得）、ガーディアンは防御と相殺（FPを2獲得）を助けます。',
+                ),
+                _message(
+                    '지금 내 FP는 {p1.fp}, 조금 유리합니다. 유리하거나 상대가 느린 기술을 낼 것 같으면 카운터를 노리는 어쌔신이 좋아요. 어쌔신을 축복하세요.',
+                    'You are slightly ahead with {p1.fp} FP. When you are ahead, or expect a slow technique, Assassin is a good choice for going after a counter. Bless Assassin.',
+                    '今のFPは{p1.fp}で、少し有利です。有利なときや、相手が遅い技を出しそうなときは、カウンターを狙うアサシンが向いています。アサシンを祝福しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'SO')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '{SO}은 속도 {SO.frame}의 빠른 공격입니다. 어쌔신을 축복한 턴에 카운터하면 상대 FP를 3 깎는 효과가 켜져요.',
+                    '{SO} is a fast attack, speed {SO.frame}. On an Assassin turn, countering with it also makes your opponent lose 3 FP.',
+                    '{SO}は速度{SO.frame}の速い攻撃です。アサシンを祝福したターンにカウンターすると、相手のFPを3減らす効果が有効になります。',
+                    {'kind': 'card', 'card': 'SO'},
+                ),
+                _message(
+                    '상대가 똑같이 속도 5인 공격을 내도 FP {p1.fp} 덕분에 내가 먼저입니다. {SO}을 레디하세요.',
+                    'Even against another speed 5 attack, your {p1.fp} FP lets you strike first. Ready {SO}.',
+                    '相手が同じ速度5の攻撃を出しても、FP{p1.fp}のおかげで自分が先です。{SO}をレディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('pass_phase', None)],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '{X}을 카운터! {SO.damage} 데미지에 어쌔신의 100이 더해져 모두 500 데미지입니다.',
+                    'You countered {X}! {SO.damage} damage plus 100 from Assassin makes 500 in total.',
+                    '{X}をカウンター！{SO.damage}ダメージにアサシンの100が加わり、合計500ダメージです。',
+                    {'kind': 'hud', 'hud': 'p2.hp'},
+                ),
+                _message(
+                    '내 FP는 {p1.fp}, 상대 FP는 {p2.fp}. 차이가 4나 됩니다. 다음 턴에는 속도 {BS.frame}인 {BS}도 상대의 속도 5 공격보다 빨라요.',
+                    'You have {p1.fp} FP and your opponent has {p2.fp}: a gap of 4. Next turn even {BS}, speed {BS.frame}, is faster than a speed 5 attack from them.',
+                    '自分のFPは{p1.fp}、相手のFPは{p2.fp}。差は4もあります。次のターンは速度{BS.frame}の{BS}でも、相手の速度5の攻撃より速くなります。',
+                    {'kind': 'hud', 'hud': 'p2.fp'},
+                ),
+                _message(
+                    '손패는 {p1.limit}장으로 이미 가득합니다. 이번 겟은 건너뛰세요.',
+                    'Your hand is already full at {p1.limit} cards. Skip this Get Phase.',
+                    '手札はすでに上限の{p1.limit}枚です。今回のゲットはスキップしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-bless',
+            'allow': [_bless('paladin')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '다시 루멘 페이즈입니다. 방금 축복한 어쌔신은 고를 수 없어요. 같은 레기온을 2턴 연속으로 축복할 수 없기 때문입니다.',
+                    'It is the Lumen Phase again. Assassin is not available: you cannot bless the same Legion two turns in a row.',
+                    '再びルーメンフェイズです。さっき祝福したアサシンは選べません。同じレギオンを2ターン続けて祝福することはできないからです。',
+                ),
+                _message(
+                    '그래서 번갈아 축복합니다. 유리할 때는 어쌔신 다음에 팔라딘, 불리할 때는 가디언 다음에 상황에 맞는 하나. 이번에는 팔라딘을 축복하세요.',
+                    'So you alternate. When ahead, go Assassin then Paladin; when behind, Guardian first, then whichever fits. This time, bless Paladin.',
+                    'そこで交互に祝福します。有利なときはアサシンの次にパラディン、不利なときはガーディアンの次に状況に合う1つ。今回はパラディンを祝福しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-ready',
+            'allow': [('ready_card', 'SO')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '이제 비교해 봅시다. 팔라딘을 축복한 턴에 똑같이 {SO}으로 카운터하면 무엇이 달라질까요? {SO}을 레디하세요.',
+                    'Now compare. What changes if you counter with the same {SO} on a Paladin turn? Ready {SO}.',
+                    '比べてみましょう。パラディンを祝福したターンに、同じ{SO}でカウンターすると何が変わるでしょうか？{SO}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '이번에도 카운터했지만 데미지는 {SO.damage}뿐이고, 상대 FP도 깎이지 않아 {p2.fp}입니다. 같은 카드인데 얻은 것이 훨씬 적어요.',
+            'You countered again, but for only {SO.damage} damage, and your opponent lost no FP: they are at {p2.fp}. The same card gave you much less.',
+            '今回もカウンターしましたが、ダメージは{SO.damage}だけで、相手のFPも減らず{p2.fp}です。同じカードなのに、得たものはずっと少なくなりました。',
+        ),
+        _message(
+            '배운 것: ① 같은 레기온을 연속으로 축복할 수 없다 ② 축복에 따라 카드의 성능이 바뀐다. 그러니 다음에 축복할 레기온까지 생각해서 손패를 고르세요.',
+            'You learned: ① you cannot bless the same Legion twice in a row ② the blessing changes how strong your cards are. So pick your hand with your next blessing in mind too.',
+            '学んだこと：① 同じレギオンを続けて祝福することはできない ② 祝福によってカードの性能が変わる。次に祝福するレギオンまで考えて手札を選びましょう。',
+        ),
+        _message(
+            '덤으로, 성녀 효과 카드와 중립 카드는 축복과 상관없이 성능이 일정합니다. 손패 일부를 이런 카드로 채워 두면 축복이 맞지 않을 때 차선책이 돼요.',
+            'One more tip: Saintess cards and neutral cards perform the same under any blessing. Keep a few in hand as a fallback for turns when your blessing does not fit.',
+            'もうひとつ。聖女効果のカードと中立カードは、祝福に関係なく性能が一定です。手札の一部をこうしたカードにしておくと、祝福が合わないときの次善策になります。',
+        ),
+    ],
+}
+
+LITA_HAND = {
+    'id': 'lita-hand',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('리타: 패를 구성하는 방법', 'LITA: building your hand', 'リタ：手札の組み立て方'),
+    'summary': _text(
+        '서로 다른 레기온의 카드를 모아 콤보를 잇고, 그랜드 레기온즈로 손패를 되찾습니다.',
+        'Gather cards of different Legions to run a combo, then win your hand back with Grand Legions.',
+        '異なるレギオンのカードを集めてコンボをつなぎ、グランド・レギオンズで手札を取り戻します。',
+    ),
+    # 리타 대 세츠메이. 체력 4000에서 손패 상한이 7이 된다. X는 중단을 막지 못해야 한다.
+    'setup': {
+        'characters': {'p1': 9, 'p2': 1},
+        'cards': {
+            **LITA_CARDS,
+            'PV': 'LMI-AT-008', 'SC': 'DFR-AT-026', 'GL': 'PMP-AT-043', 'DA': 'ST1-015',
+            'X': 'ST1-012', 'P2H1': 'ST1-016', 'P2H2': 'ST1-018', 'P2_EXTRA_1': 'UNC-AT-047',
+        },
+    },
+    'roles': (*LITA_CARDS, 'PV', 'SC', 'GL', 'DA', 'X', 'P2H1', 'P2H2', 'P2_EXTRA_1'),
+    'board': {
+        'p1': {
+            'passive': ['LG'],
+            'hand': ['SO', 'FS', 'TR', 'ST', 'BS', 'SC', 'PV'],
+            'list': ['GL', 'DA', 'SG', 'DG'],
+        },
+        'p2': {'hand': ['X', 'P2H1', 'P2H2'], 'list': ['P2_EXTRA_1']},
+    },
+    'hp': {'p1': 4000},
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-bless',
+            'allow': [_bless('paladin')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '리타의 핵심 카드는 다른 종류의 카드를 요구합니다. {BS}는 성녀, {PV}는 가디언과 어쌔신 카드를 버려야 강해지고, {SC}은 손에 든 팔라딘·성녀 카드 수만큼 FP를 줘요.',
+                    'LITA\'s key cards ask for other kinds of cards. {BS} wants a Saintess card to discard, {PV} wants Guardian and Assassin cards, and {SC} gives FP for each Paladin or Saintess card you hold.',
+                    'リタの要となるカードは、別の種類のカードを求めます。{BS}は聖女、{PV}はガーディアンとアサシンのカードを捨てると強くなり、{SC}は手札のパラディン・聖女カードの枚数だけFPをくれます。',
+                    {'kind': 'zone', 'zone': 'p1.hand'},
+                ),
+                _message(
+                    '그래서 손패는 한 종류로 채우지 않고 골고루 섞습니다. 만능 카드는 {TR}예요. 성녀 카드이면서, 리타 기술의 효과로 버리면 세 레기온이 모두 있는 카드로 칩니다.',
+                    'So mix your hand instead of filling it with one kind. {TR} is the wild card: it is a Saintess card, and when a LITA technique discards it, it counts as all three Legions.',
+                    'だから手札は1種類で埋めず、まんべんなく混ぜます。万能なのは{TR}。聖女カードでありながら、リタの技の効果で捨てると3つのレギオンすべてを持つ扱いになります。',
+                    {'kind': 'card', 'card': 'TR'},
+                ),
+                _message(
+                    '이번 턴은 콤보를 노립니다. 팔라딘을 축복하세요.',
+                    'This turn you are going for a combo. Bless Paladin.',
+                    'このターンはコンボを狙います。パラディンを祝福しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'BS')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'hit'},
+            'messages': [
+                _message(
+                    '콤보를 시작할 카드는 {BS}입니다. 팔라딘을 축복한 턴에는 카운터가 아니라 히트만 해도, 성녀 카드 1장을 버려 콤보로 바꿀 수 있어요.',
+                    '{BS} will start the combo. On a Paladin turn you do not even need a counter: on a plain hit, discard 1 Saintess card to turn it into a combo.',
+                    'コンボを始めるカードは{BS}です。パラディンを祝福したターンは、カウンターでなくヒットするだけで、聖女カード1枚を捨ててコンボに変えられます。',
+                    {'kind': 'card', 'card': 'BS'},
+                ),
+                _message(
+                    '{BS}를 레디하세요.',
+                    'Ready {BS}.',
+                    '{BS}をレディしてください。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-start',
+            'allow': [ACCEPT, ('submit_decision', 'ST')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '상대의 {X}는 중단을 막지 못해 히트했습니다. 효과를 발동하고, 성녀 카드 중 {ST}를 버려 콤보를 시작하세요. {TR}는 더 좋은 곳에 쓸 거예요.',
+                    'Your opponent\'s {X} does not stop mid attacks, so you hit. Activate the effect and discard {ST} to start the combo. Save {TR} for something better.',
+                    '相手の{X}は中段を防げず、ヒットしました。効果を発動し、聖女カードのうち{ST}を捨ててコンボを始めましょう。{TR}はもっと良い使い道があります。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-take',
+            'allow': [('submit_decision', None, {'ability': 'lmi-ps-001-paladin-blessing'}), ('submit_decision', 'GL')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '콤보가 시작되어 두 효과가 기다립니다. 팔라딘의 축복은 리스트에서 기술 1장을 가져오는 효과예요.',
+                    'The combo has started and two effects are waiting. Paladin\'s blessing takes 1 technique from your list.',
+                    'コンボが始まり、2つの効果が待っています。パラディンの祝福は、リストから技1枚を獲得する効果です。',
+                ),
+                _message(
+                    '{LG}의 팔라딘 축복을 먼저 고르고, {GL}를 가져오세요. 속도 {PV.frame}인 {PV} 다음에 속도 {GL.frame}인 {GL}를 이을 수 있습니다.',
+                    'Choose the Paladin blessing of {LG} first, then take {GL}. {PV} (speed {PV.frame}) links into {GL} (speed {GL.frame}).',
+                    '{LG}のパラディンの祝福を先に選び、{GL}を加えましょう。速度{PV.frame}の{PV}の次に、速度{GL.frame}の{GL}をつなげられます。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-combo',
+            'allow': [('select_combo_first', 'PV'), ('select_combo_followup', 'GL')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{BS}로 시작한 콤보는 3콤보째 기술에 데미지 보정이 없습니다. 그래서 데미지가 늘어나는 {GL}를 3콤보에 둡니다.',
+                    'In a combo started with {BS}, the 3rd technique takes no damage reduction. That is why {GL}, which can raise its own damage, goes third.',
+                    '{BS}で始めたコンボは、3コンボ目の技にダメージ補正がかかりません。だから、ダメージが増える{GL}を3コンボ目に置きます。',
+                ),
+                _message(
+                    '{PV}, {GL} 순서로 이으세요.',
+                    'Chain {PV}, then {GL}.',
+                    '{PV}、{GL}の順につなぎましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-skip',
+            'allow': [('submit_decision', None, {'option': 'decline'})],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{PV}에는 콤보 중에 리스트의 성녀 기술 1장을 쓸 수 있게 하는 효과도 있습니다. 이번에는 이을 카드가 없으니 "발동하지 않기"를 누르세요.',
+                    '{PV} can also let you use 1 Saintess technique from your list during the combo. Nothing there links this time, so press "Don\'t activate".',
+                    '{PV}には、コンボ中にリストの聖女の技1枚を使えるようにする効果もあります。今回はつながるカードがないので、「発動しない」を押しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-grand',
+            'allow': [
+                ACCEPT, ('submit_decision', 'TR'),
+                ('submit_decision', None, {'option': ('saintess', 'guardian', 'paladin', 'assassin')}),
+            ],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{GL}는 버린 카드에 적힌 효과마다 보너스를 하나씩 줍니다. 원래는 여러 장을 버려야 하지만, {TR}는 1장으로 네 가지를 모두 채워요.',
+                    '{GL} gives one bonus for each kind of effect on the cards you discard. Normally that takes several cards, but a single {TR} covers all four.',
+                    '{GL}は、捨てたカードに書かれた効果ごとにボーナスを1つずつくれます。本来は何枚も捨てる必要がありますが、{TR}なら1枚で4つすべてを満たします。',
+                    {'kind': 'card', 'card': 'TR'},
+                ),
+                _message(
+                    '효과를 발동해 {TR} 1장만 버리고, 네 가지 효과를 모두 고르세요. 데미지 +200, 기술 2장 획득, 리커버리 페이즈의 FP 2가 핵심입니다.',
+                    'Activate it, discard only {TR}, and select all four effects. What matters here is +200 damage, 2 techniques from your list, and 2 FP in the Recovery Phase.',
+                    '効果を発動して{TR}1枚だけを捨て、4つの効果をすべて選びましょう。大事なのはダメージ+200、技2枚の獲得、リカバリーフェイズのFP2です。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-gain',
+            'allow': [('submit_decision', ('DA', 'ST'))],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '500 + 400 + 600, 모두 1500 데미지! 이제 콤보에 쓴 손패를 되찾습니다.',
+                    '500 + 400 + 600: 1500 damage in total! Now win back the cards you spent.',
+                    '500 + 400 + 600、合計1500ダメージ！次はコンボで使った手札を取り戻します。',
+                    {'kind': 'hud', 'hud': 'p2.hp'},
+                ),
+                _message(
+                    '{DA}와, 아까 버린 {ST}를 함께 고르세요. {BS}로 버린 카드는 이번 겟에서만 가져올 수 없고, 이런 효과로는 가져올 수 있어요.',
+                    'Select {DA} and the {ST} you discarded earlier. A card discarded for {BS} is only barred from this turn\'s Get Phase, so an effect like this can still take it.',
+                    '{DA}と、さっき捨てた{ST}を一緒に選びましょう。{BS}で捨てたカードは今回のゲットで取れないだけで、こうした効果でなら取れます。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'TR')],
+            'opponent': [('select_get_card', 'P2_EXTRA_1')],
+            'messages': [
+                _message(
+                    '{GL}로 버린 {TR}는 겟에서도 가져올 수 있습니다. 만능 카드를 다시 손에 넣으세요.',
+                    'The {TR} you discarded for {GL} can be taken in the Get Phase too. Pick your wild card back up.',
+                    '{GL}で捨てた{TR}は、ゲットでも取れます。万能カードをもう一度手札に加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '콤보에 5장을 썼는데 손패는 {p1.hand}장, FP는 {p1.fp}입니다! {GL}가 패 소모를 메워 준 덕분이에요.',
+            'You spent 5 cards on the combo, yet you hold {p1.hand} cards and have {p1.fp} FP! {GL} made up for the cost.',
+            'コンボに5枚使ったのに、手札は{p1.hand}枚、FPは{p1.fp}です！{GL}が手札の消耗を埋めてくれました。',
+        ),
+        _message(
+            '다음 턴은 중단 {ST}와 하단 {SC}의 이지선다입니다. 지금 손패라면 어느 쪽이 히트해도 FP 5를 얻어, 속도 5인 {SO}이나 {TR}(캐치할 때 속도 5)로 캐치할 수 있어요.',
+            'Next turn you threaten a mid/low mix-up: {ST} (mid) or {SC} (low). With this hand either one gives 5 FP on hit, enough to Catch with {SO} at speed 5, or {TR}, which can Catch at speed 5.',
+            '次のターンは中段の{ST}と下段の{SC}の二択です。今の手札ならどちらがヒットしてもFPを5得て、速度5の{SO}か{TR}（キャッチ時は速度5）でキャッチできます。',
+        ),
+        _message(
+            '공격이 실패해도 괜찮습니다. {SG}를 가져오고 가디언을 축복하면, {SG}가 상단과 중단을, {FS}이 하단과 속도 8 이상의 중단을 받아 줍니다.',
+            'It is fine if the attack fails. Take {SG} and bless Guardian: {SG} covers high and mid, while {FS} parries low attacks and mid attacks of speed 8 or slower.',
+            '攻撃が失敗しても大丈夫です。{SG}を加えてガーディアンを祝福すれば、{SG}が上段と中段を、{FS}が下段と速度8以上の中段を受け止めます。',
+        ),
+        _message(
+            '다만 방어할 수 없는 상단, 상쇄할 수 없는 하단 공격은 조심하세요. 상대에게 그런 기술이 있다면 {FS} 대신 {DG}를 들고 가는 편이 좋습니다.',
+            'Beware of high attacks that cannot be guarded and low attacks that cannot be parried. If your opponent has them, carry {DG} instead of {FS}.',
+            'ただし、防御できない上段と相殺できない下段には注意してください。相手がそうした技を持っているなら、{FS}の代わりに{DG}を持っておくとよいでしょう。',
+        ),
+    ],
+}
+
+# 양식의 "리타 체력 1400, FP -2" 장면. 상대 손패 6장 중 무엇이 와도 카운터이거나 체력이 1000 남는다.
+LITA_LUMEN_BOARD = {
+    'p1': {
+        'passive': ['LG'], 'ultimate': ['SJ'], 'side': ['LL'],
+        'hand': ['SO', 'ST', 'SG', 'DG', 'FS', 'BW'], 'list': ['MS', 'BS', 'TR'],
+    },
+    'p2': {
+        'passive': ['MT'],
+        'hand': ['X', 'Y', 'P2H1', 'P2H2', 'P2H3', 'P2H4'], 'list': ['P2_EXTRA_1', 'P2_EXTRA_2'],
+    },
+}
+
+LITA_LUMEN = {
+    'id': 'lita-lumen',
+    'version': 1,
+    'level': 'advanced',
+    'title': _text('리타: 빛의 루멘 심리전', 'LITA: Light Lumen mind games', 'リタ：光のルーメンの駆け引き'),
+    'summary': _text(
+        '상대의 데미지를 계산해, 맞아도 되는 공격은 맞으면서 빛의 루멘을 켭니다.',
+        'Work out your opponent\'s damage, take the hits you can afford, and turn on Light Lumen.',
+        '相手のダメージを計算し、受けてもよい攻撃は受けながら光のルーメンを発動します。',
+    ),
+    # 리타 대 비올라. X는 SO를 카운터하며 데미지 400, Y는 FP -2에서도 SO보다 느려야 한다.
+    'setup': {
+        'characters': {'p1': 9, 'p2': 7},
+        'cards': {
+            **LITA_CARDS,
+            'LL': 'LMI-AT-001', 'SJ': 'CB01-AT-028', 'BW': 'PMP-AT-042', 'MS': 'LMI-AT-010',
+            'CH': 'DFR-AT-027', 'NS': 'PMP-AT-050', 'SD': 'CB03-AT-034',
+            'MT': 'ST6-PS1', 'X': 'UNC-AT-038', 'Y': 'ST1-018',
+            'P2H1': 'AWL-AT-051', 'P2H2': 'ST6-003', 'P2H3': 'ST6-007', 'P2H4': 'UNC-AT-052',
+            'P2_EXTRA_1': 'ST6-001', 'P2_EXTRA_2': 'ST6-002',
+        },
+    },
+    # CH·NS·SD는 보드에 없고 완료 글에서 이름만 쓴다.
+    'roles': (
+        *LITA_CARDS, 'LL', 'SJ', 'BW', 'MS', 'CH', 'NS', 'SD', 'MT', 'X', 'Y',
+        'P2H1', 'P2H2', 'P2H3', 'P2H4', 'P2_EXTRA_1', 'P2_EXTRA_2',
+    ),
+    'board': LITA_LUMEN_BOARD,
+    'hp': {'p1': 1400},
+    'fp': {'p1': -2},
+    'priority': 'p2',
+    'finish': 'concede',
+    'steps': [
+        {
+            'id': 't1-bless',
+            'allow': [_bless('assassin')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '{LL}은 체력이 1000 이하일 때 루멘 페이즈에 사이드 덱에서 루멘 존에 놓는 카드입니다. 세 레기온이 모두 적용되고, 받는 데미지는 100 줄고, 성녀 기술의 데미지는 100 늘어요.',
+                    '{LL} goes from your side deck to your Lumen Zone in a Lumen Phase when your HP is 1000 or less. All three Legions apply, you take 100 less damage, and Saintess techniques deal 100 more.',
+                    '{LL}は、体力が1000以下のときのルーメンフェイズに、サイドデッキからルーメンゾーンに置くカードです。3つのレギオンがすべて適用され、受けるダメージは100減り、聖女の技のダメージは100増えます。',
+                ),
+                _message(
+                    '체력이 많이 남을수록 오래 활용할 수 있으니, 가장 좋은 것은 체력 1000에서 켜는 것입니다. 지금 체력은 {p1.hp}. 딱 400만 맞으면 돼요.',
+                    'The more HP you have left, the longer you can use it, so the ideal is to turn it on at exactly 1000. You are at {p1.hp} HP: just 400 damage away.',
+                    '体力が多く残るほど長く活用できるので、一番良いのは体力1000で発動することです。今の体力は{p1.hp}。ちょうど400だけ受ければよいのです。',
+                    {'kind': 'hud', 'hud': 'p1.hp'},
+                ),
+                _message(
+                    '내 FP는 {p1.fp}으로 불리하지만, 이번에는 막지 않고 맞붙습니다. 어쌔신을 축복하세요.',
+                    'You are behind at {p1.fp} FP, but this time you will fight instead of guarding. Bless Assassin.',
+                    '自分のFPは{p1.fp}で不利ですが、今回は防がずに立ち向かいます。アサシンを祝福しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-ready',
+            'allow': [('ready_card', 'SO')],
+            'opponent': [('ready_card', 'X')],
+            'expect': {'battle': 'countered'},
+            'messages': [
+                _message(
+                    '상대 손패는 {p2.hand_cards}입니다.',
+                    'Your opponent holds {p2.hand_cards}.',
+                    '相手の手札は{p2.hand_cards}です。',
+                    {'kind': 'zone', 'zone': 'p2.hand'},
+                ),
+                _message(
+                    '지금 FP는 {p1.fp}. 그래서 내 {SO}은 속도 7처럼 나갑니다. 상대 손패에서 이보다 빠른 것은 {X}(속도 {X.frame}), 같은 것은 {P2H2}(속도 {P2H2.frame})뿐이고 둘 다 데미지는 {X.damage}이에요.',
+                    'At {p1.fp} FP your {SO} comes out like speed 7. Only {X} (speed {X.frame}) is faster and only {P2H2} (speed {P2H2.frame}) ties, and both deal {X.damage} damage.',
+                    'FPが{p1.fp}なので、自分の{SO}は速度7のように出ます。相手の手札でこれより速いのは{X}（速度{X.frame}）、同じなのは{P2H2}（速度{P2H2.frame}）だけで、どちらもダメージは{X.damage}です。',
+                    {'kind': 'card', 'card': 'SO'},
+                ),
+                _message(
+                    '즉, 맞아도 체력은 정확히 1000. 나머지 공격은 전부 내가 카운터합니다. 자신 있게 {SO}을 레디하세요.',
+                    'So even if you are hit, you end at exactly 1000 HP, and you counter everything else. Ready {SO} with confidence.',
+                    'つまり、受けても体力はちょうど1000。残りの攻撃はすべて自分がカウンターします。自信を持って{SO}をレディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't1-get',
+            'allow': [('select_get_card', 'MS')],
+            'opponent': [('pass_phase', None)],
+            'messages': [
+                _message(
+                    '{X}에 카운터당해 체력이 {p1.hp}이 되었습니다. 계산한 그대로예요!',
+                    '{X} countered you, leaving you at {p1.hp} HP. Exactly as calculated!',
+                    '{X}にカウンターされ、体力が{p1.hp}になりました。計算どおりです！',
+                    {'kind': 'hud', 'hud': 'p1.hp'},
+                ),
+                _message(
+                    '이제 {LL}과 함께 쓸 {MS} 카드를 준비합니다. 상단·중단·하단을 모두 막고, {LL}이 있으면 방어한 뒤 리스트에 있는 속도 10 이하의 성녀 기술로 캐치할 수 있어요.',
+                    'Now prepare {MS} to go with {LL}. It guards high, mid and low, and with {LL} in place a guard lets you Catch with a Saintess technique of speed 10 or less from your list.',
+                    '次は{LL}と一緒に使う{MS}を準備します。上段・中段・下段をすべて防ぎ、{LL}があれば、防御した後にリストにある速度10以下の聖女の技でキャッチできます。',
+                    {'kind': 'card', 'card': 'MS'},
+                ),
+                _message(
+                    '그 캐치는 데미지가 200 늘고, 쓴 기술은 패로 돌아옵니다. 대신 레기온 효과가 있는 기술 2장을 버려야 하고, 쓴 턴에는 겟을 건너뛰어요. {MS} 카드를 가져오세요.',
+                    'That Catch deals 200 more damage and the technique comes to your hand. In return, you must discard 2 techniques with Legion effects, and you skip your Get Phase that turn. Take {MS}.',
+                    'そのキャッチはダメージが200増え、使った技は手札に加わります。その代わり、レギオン効果のある技を2枚捨てる必要があり、使ったターンはゲットをスキップします。{MS}を加えましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't2-lumen',
+            'allow': [_bless('guardian'), ACCEPT],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '루멘 페이즈입니다. 축복은 가디언을 고르세요. 어차피 {LL}이 놓이면 세 레기온이 모두 적용됩니다.',
+                    'It is the Lumen Phase. Choose Guardian for the blessing. Once {LL} is in place, all three Legions apply anyway.',
+                    'ルーメンフェイズです。祝福はガーディアンを選びましょう。どのみち{LL}が置かれれば、3つのレギオンがすべて適用されます。',
+                ),
+                _message(
+                    '가디언을 축복한 뒤, {LL}의 배치를 발동하세요!',
+                    'Bless Guardian, then activate {LL} to place it!',
+                    'ガーディアンを祝福したら、{LL}の配置を発動しましょう！',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-bless',
+            # 양식의 "시간 되돌리기": 같은 장면에서 상대가 느린 공격을 낸다.
+            'scene': {
+                'board': LITA_LUMEN_BOARD, 'hp': {'p1': 1400}, 'fp': {'p1': -2}, 'priority': 'p2',
+            },
+            'allow': [_bless('assassin')],
+            'opponent': [],
+            'messages': [
+                _message(
+                    '체력 1000, 가장 좋은 조건으로 {LL}을 켰습니다! 그럼 시간을 되돌려, 상대가 빠른 {X}가 아닌 다른 공격을 냈다면 어땠을지 봅시다.',
+                    'You turned on {LL} at 1000 HP, the best possible point! Now rewind, and see what happens if your opponent does not choose the fast {X}.',
+                    '体力1000という一番良い条件で{LL}を発動できました！では時間を戻して、相手が速い{X}以外の攻撃を出していたらどうなるか見てみましょう。',
+                ),
+                _message(
+                    '체력 {p1.hp}, FP {p1.fp}의 같은 장면입니다. 이번에도 어쌔신을 축복하세요.',
+                    'It is the same scene: {p1.hp} HP and {p1.fp} FP. Bless Assassin again.',
+                    '体力{p1.hp}、FP{p1.fp}の同じ場面です。今回もアサシンを祝福しましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+        {
+            'id': 't3-ready',
+            'allow': [('ready_card', 'SO')],
+            'opponent': [('ready_card', 'Y')],
+            'expect': {'battle': 'counter'},
+            'messages': [
+                _message(
+                    '상대도 고민입니다. 빠른 {X}를 내면 {LL}이 켜지고, 그게 싫어서 다른 공격을 내면 내 {SO}이 먼저 닿아요. 다시 {SO}을 레디하세요.',
+                    'Your opponent has a dilemma. The fast {X} turns on {LL}, but if they avoid that with another attack, your {SO} lands first. Ready {SO} again.',
+                    '相手も悩みどころです。速い{X}を出せば{LL}が発動し、それを嫌って別の攻撃を出せば自分の{SO}が先に届きます。もう一度{SO}をレディしましょう。',
+                    ACTION,
+                ),
+            ],
+        },
+    ],
+    'completed': [
+        _message(
+            '{Y}을 카운터! 불리한 FP였지만 {LL} 덕분에 자신 있게 맞붙을 수 있었습니다.',
+            'You countered {Y}! You were behind on FP, but {LL} let you fight with confidence.',
+            '{Y}をカウンター！FPは不利でしたが、{LL}のおかげで自信を持って立ち向かえました。',
+        ),
+        _message(
+            '배운 것: ① {LL}은 되도록 높은 체력(최대 1000)에서 켠다 ② 상대 손패의 데미지를 미리 계산한다 ③ 맞아도 되는 데미지는 허용하면서 공격한다.',
+            'You learned: ① turn on {LL} with as much HP as possible, up to 1000 ② work out the damage in your opponent\'s hand beforehand ③ attack while accepting the damage you can afford.',
+            '学んだこと：① {LL}はなるべく高い体力（最大1000）で発動する ② 相手の手札のダメージをあらかじめ計算する ③ 受けてもよいダメージは許しながら攻撃する。',
+        ),
+        _message(
+            '얼티밋이 {CH}인 덱은 체력 2500 이하에서 {LL}이 놓이므로 이런 계산이 덜 필요합니다. 이 단원은 {SJ}을 쓰는 덱의 싸움법이에요.',
+            'Decks whose Ultimate is {CH} place {LL} at 2500 HP or less, so they need this less. This lesson is how decks with {SJ} fight.',
+            'アルティメットが{CH}のデッキは体力2500以下で{LL}が置かれるので、こうした計算はあまり必要ありません。このレッスンは{SJ}を使うデッキの戦い方です。',
+        ),
+        _message(
+            '{NS}이나 {SD} 같은 카드의 도움을 받으면 받을 데미지를 더 섬세하게 조절할 수 있습니다.',
+            'Cards such as {NS} and {SD} let you control the damage you take even more precisely.',
+            '{NS}や{SD}のようなカードの助けを借りれば、受けるダメージをさらに細かく調整できます。',
+        ),
+    ],
+}
+
+
 LESSONS = {
     lesson['id']: lesson
     for lesson in (
@@ -3732,6 +4311,7 @@ LESSONS = {
         MID_FRAME, MID_COUNTING, MID_CATCH, MID_ANTICATCH, MID_MIND, MID_ANTIGRAB, MID_COMBO, MID_HP,
         VIOLA_BOND, VIOLA_COMBO, VIOLA_VERSUS,
         CHIMERA_PLAN, CHIMERA_ROLES, CHIMERA_REFILL,
+        LITA_BLESS, LITA_HAND, LITA_LUMEN,
     )
 }
 

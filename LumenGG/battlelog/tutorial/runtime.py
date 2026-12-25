@@ -161,6 +161,7 @@ def build_tutorial_state(lesson, setup, release):
                 player['zones'][zone].append(_card_payload(
                     cards[codes[role]], side, _instance_id(side, role), face_up=(zone == 'list'),
                 ))
+        _grant_starting_states(player, snapshot)
         players[side] = player
     p2_hp = sum(
         int(_release_card(snapshot, codes[role]).get('damage') or cards[codes[role]].damage or 0)
@@ -187,6 +188,26 @@ def build_tutorial_state(lesson, setup, release):
         'counter_revisions': _initial_counter_revisions(),
         'players': players,
     }
+
+
+def _grant_starting_states(player, snapshot):
+    """특성 카드가 "게임 시작 시" 자신에게 주는 상태(예: 리타의 성녀)를 보드에 넣는다.
+
+    시나리오는 게임 시작 시점을 건너뛰므로 보드가 그 결과를 이미 담고 있어야 한다. 저장 모양은 엔진 set_passive와 같다.
+    """
+    for card in player['zones']['passive']:
+        definition = _release_card(snapshot, card.get('code')).get('effect_definition') or {}
+        for ability in definition.get('abilities') or []:
+            if (ability.get('trigger') or {}).get('event') != 'game_start':
+                continue
+            for effect in ability.get('effects') or []:
+                if effect.get('op') != 'gain_state' or effect.get('player') != {'controller': True}:
+                    continue
+                player['passive_state'][effect['state']] = {
+                    'value': True, 'label': effect.get('label') or effect['state'],
+                    'visibility': effect.get('visibility') or ability.get('visibility') or 'public',
+                    'owner': card.get('owner'), 'trait_origin': True, 'state_source_code': card.get('code'),
+                }
 
 
 def _priority(lesson):
@@ -336,10 +357,16 @@ def _entry_cards(tutorial, card_role):
     return [instances.get(role) for role in roles]
 
 
-def _scripted_option(action, options):
-    """효과 id(ability)나 선택지 id(option)로 정한 답의 선택지 id. 창에 없으면 None."""
+def _scripted_options(action, options):
+    """효과 id(ability)나 선택지 id(option, 여러 개면 목록)로 정한 답의 선택지 id 목록. 하나라도 창에 없으면 None."""
     key, wanted = ('ability_id', options['ability']) if options.get('ability') else ('id', options.get('option'))
-    return next((option.get('id') for option in action.get('options') or [] if option.get(key) == wanted), None)
+    found = [
+        next((option.get('id') for option in action.get('options') or [] if option.get(key) == value), None)
+        for value in (wanted if isinstance(wanted, (list, tuple)) else [wanted])
+    ]
+    if None in found or (len(found) > 1 and len(found) > int(action.get('maximum') or 1)):
+        return None
+    return found
 
 
 def _matches(tutorial, action, entry):
@@ -350,7 +377,7 @@ def _matches(tutorial, action, entry):
     if options.get('speed') is not None and _action_speed(action) != options['speed']:
         return False
     if _effect_choice(options):
-        return _scripted_option(action, options) is not None
+        return _scripted_options(action, options) is not None
     if card_role is None:
         return True
     cards = _entry_cards(tutorial, card_role)
@@ -376,7 +403,7 @@ def _scripted_choice(tutorial, role, action):
     entry = _entries(tutorial, role)[index]
     options = _entry_options(entry)
     if _effect_choice(options):
-        return [_scripted_option(action, options)]
+        return _scripted_options(action, options)
     return _entry_cards(tutorial, entry[1]) if entry[1] else None
 
 
