@@ -137,6 +137,10 @@ GET simulator/<view_token>/card-metadata/?ids=109,110   (최대 200개)
 없으면(효과 분기, 숫자 선택 등) 선택 창에 버튼으로 보여 준다.
 제출은 `selections: {selected: [option.id, ...]}`이며 개수는 `minimum`~`maximum` 사이여야 한다.
 
+귀섬 연속 캐치: 루멘 존의 귀섬으로 내는 `play_catch_card`에 `selections: {catch_chain: {count, auto}}`를 붙이면 서버가 `count`장까지
+이어서 캐치한다. `auto`는 서버가 대신 답할 편의성 항목(예: `safety_distance`)이다. 직접 골라야 할 선택이 생기면 답을 기다렸다가
+남은 장수를 이어 간다. 시작할 때 `catch_chain_started {card_code, count}` 이벤트를 보낸다.
+
 유발 효과를 고르는 선택(`effect_order`, `optional_effect`의 `accept`)에는 `effect_mode`(`optional`·`mandatory`)와
 어떤 타이밍에 유발된 효과인지가 함께 온다: `trigger_event`(유발 이벤트, 예: `hit`, `turn_start`),
 `trigger_timing`(카드 텍스트의 타이밍), 카드 이동이면 `trigger_zone`(옮겨 간 존), 페이즈 시작·종료면 `trigger_phase`.

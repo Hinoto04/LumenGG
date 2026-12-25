@@ -615,8 +615,8 @@ export interface PlayCommand {
   command_id: string;
   action_id: string;
   expected_version: number;
-  /** submit_decision은 selected, pause_clock은 reason */
-  selections?: { selected?: string[]; reason?: string };
+  /** submit_decision은 selected, pause_clock은 reason, 귀섬 연속 캐치(play_catch_card)는 catch_chain */
+  selections?: { selected?: string[]; reason?: string; catch_chain?: { count: number; auto: string[] } };
   seat?: Side;
   seat_token?: string;
   /** 훈련장: 이 자리의 행동으로 낸다(LegalAction.seat) */

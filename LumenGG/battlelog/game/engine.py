@@ -348,6 +348,9 @@ CONVENIENCE_RULES = {
     'CB02-AT-002': 'providence_auto',
 }
 
+# 편의성 · 귀섬 연속 캐치로 이어서 캐치할 수 있는 카드(귀섬)
+CATCH_CHAIN_CODES = {'RFS-AT-002'}
+
 
 def _guard_result(card, position):
     key = {'상단': 'g_top', '중단': 'g_mid', '하단': 'g_bot'}.get(position)
@@ -1086,6 +1089,11 @@ class AutomaticGameEngine:
             clock = self.engine_state.get('clock') or {}
             if clock.get('kind') == 'action' and not clock.get('paused'):
                 self._clear_clock()
+        if action['type'] not in ACTION_CLOCK_SYSTEM_TYPES | {'submit_decision'}:
+            # 직접 다른 행동을 하면 이어서 캐치하기는 그만둔다.
+            self.engine_state.pop('catch_chain', None)
+        if action['type'] == 'play_catch_card' and selections.get('catch_chain'):
+            self._begin_catch_chain(role, action, selections['catch_chain'])
         self._dispatch(role, action, selections)
         self._continue()
         return self.state, self.events
@@ -1225,8 +1233,87 @@ class AutomaticGameEngine:
     def _continue(self):
         try:
             self._continue_steps()
+            while self._advance_catch_chain():
+                self._continue_steps()
         finally:
             self._sync_action_clock()
+
+    def _begin_catch_chain(self, role, action, request):
+        """편의성 · 귀섬 연속 캐치: 고른 장수만큼 루멘 존의 같은 카드로 이어서 캐치한다.
+
+        ``request``는 ``{'count': 장수, 'auto': [대신 답할 편의성 항목]}``. 규칙은 한 장씩 캐치할 때와
+        같다. 첫 장은 이 명령이 그대로 내고, 나머지는 _advance_catch_chain이 낸다.
+        """
+        payload = action.get('payload') or {}
+        card_id = payload.get('card_instance_id')
+        lumen = self.state['players'][role]['zones'].get('lumen') or []
+        card = next((item for item in lumen if item.get('instance_id') == card_id), None)
+        if (
+            not isinstance(request, dict) or not card
+            or card.get('code') not in CATCH_CHAIN_CODES
+            or payload.get('original_speed') or payload.get('source_break_counter_exemption')
+        ):
+            return
+        available = sum(1 for item in lumen if item.get('code') == card['code'])
+        try:
+            count = min(int(request.get('count') or 0), available)
+        except (TypeError, ValueError):
+            return
+        if count < 2:
+            return
+        auto = request.get('auto')
+        self.engine_state['catch_chain'] = {
+            'owner': role, 'code': card['code'], 'left': count - 1,
+            'auto': [
+                rule for rule in CONVENIENCE_RULES.values()
+                if isinstance(auto, list) and rule in auto
+            ],
+        }
+        self.emit('catch_chain_started', role, {'card_code': card['code'], 'count': count})
+
+    def _advance_catch_chain(self):
+        """이어서 캐치하기를 한 걸음 진행한다. 진행했으면 True.
+
+        편의성이 답을 정해 둔 선택(세이프티 디스턴스 등)은 대신 답하고, 누군가 직접 골라야 할
+        선택이 생기면 기다렸다가 그 답 뒤에 남은 장수를 이어 간다. 더 캐치할 수 없으면 끝난다.
+        """
+        chain = self.engine_state.get('catch_chain')
+        if not chain:
+            return False
+        role = chain['owner']
+        if self.engine_state.get('status') == 'running':
+            decision = self.engine_state.get('pending_decision')
+            if decision:
+                rule = CONVENIENCE_RULES.get((decision.get('source') or {}).get('card_code'))
+                choice = (
+                    self._convenience_choice(decision)
+                    if decision.get('owner') == role and rule in chain['auto'] else None
+                )
+                if not choice:
+                    return False
+                self._submit_decision(role, decision['id'], [choice])
+                return True
+            if self.is_waiting:
+                return False
+            if chain['left'] > 0 and self.engine_state.get('step') == 'catch':
+                lumen = {
+                    card.get('instance_id')
+                    for card in self.state['players'][role]['zones'].get('lumen') or []
+                    if card.get('code') == chain['code']
+                }
+                action = next((
+                    action for action in self.legal_actions(role)
+                    if action['type'] == 'play_catch_card'
+                    and action['payload'].get('card_instance_id') in lumen
+                    and not action['payload'].get('original_speed')
+                    and not action['payload'].get('source_break_counter_exemption')
+                ), None)
+                if action:
+                    chain['left'] -= 1
+                    self._dispatch(role, action, {})
+                    return True
+        self.engine_state.pop('catch_chain', None)
+        return False
 
     def _action_window_owners(self):
         """레디가 아닌, 플레이어의 행동을 기다리는 창과 그 플레이어들."""

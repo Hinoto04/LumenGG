@@ -37,6 +37,7 @@ const HIDDEN = new Set([
   "get_completed",
   "phase_auto_advanced",
   "catch_skipped",
+  "catch_chain_started",
   "hand_limit_adjusted",
   "battle_revealed",
   "clock_started",

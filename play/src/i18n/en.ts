@@ -248,11 +248,8 @@ export const EN: Record<string, string> = {
     "Arc of Providence's effect always activates automatically when triggered. If it triggers together with other effects, Arc of Providence activates first.",
   "귀섬 연속 캐치": "Oni Flash chain catch",
   "캐치할 때 \"귀섬 연속 캐치\" 버튼으로 장수를 고르면, 루멘 존의 귀섬으로 그만큼 이어서 캐치합니다.": "When catching, pick how many with the \"Oni Flash chain catch\" buttons to catch that many times in a row with Oni Flash from your Lumen zone.",
-  "도중에 다른 선택이 생기거나 더 캐치할 수 없으면 멈춥니다. \"멈추기\" 버튼으로 직접 멈출 수도 있습니다.": "It stops if another choice comes up or you can't catch any more. You can also stop it with the \"Stop\" button.",
-  "연속 캐치 중 · 남은 {n}장": "Chain catch · {n} left",
-  "멈추기": "Stop",
+  "도중에 직접 골라야 할 선택이 생기면, 고른 뒤 남은 장수를 이어서 캐치합니다.": "If a choice you must make comes up partway, the remaining catches continue after you choose.",
   "전부({n}장)": "All ({n})",
-  "다른 선택이 생겨 연속 캐치를 멈췄습니다": "Chain catch stopped because another choice came up",
   "{n}장": "{n} cards",
   "X-05 자동 장착": "X-05 auto-equip",
   "덱의 Parts가 4장뿐이고 부위(L ARM·R ARM·LEG·OPTION)가 모두 다르면, 게임 시작 시 X-05 솔다트의 효과로 4장을 모두 루멘 존에 배치합니다.":

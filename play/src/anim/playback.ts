@@ -1,4 +1,4 @@
-import { requestCards, useCatalog } from "../catalog";
+import { cardImage, requestCards, useCatalog } from "../catalog";
 import { withPending } from "../net/optimistic";
 import { PHASE_LABELS, PHASE_ORDER, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
@@ -53,6 +53,7 @@ import {
 } from "./boardFx";
 import { clearMoves, flushMoves, queueMove } from "./moves";
 import { flyStat, holdStat } from "./stats";
+import { throwCard, volleyImpact, volleyTarget, VOLLEY_FLIGHT_MS, VOLLEY_SETTLE_MS, VOLLEY_STEP_MS } from "./volley";
 import { playCardShatter } from "./shatter";
 import { CLASH_MS, clashPlan, clearClash, playClash, playReady, playStrike, settleClash } from "./clash";
 import { clearFinish, FINISH_MS, finishWord, playFinish } from "./finish";
@@ -124,8 +125,19 @@ const QUICK_CATCH_SPEED = 1.8;
 /** 타격이 부딪힌 뒤 카드를 돌려보내기까지(ms ×1) */
 const QUICK_CATCH_HIT_MS = CLASH_MS * 0.3 + 330;
 
+/**
+ * 편의성 · 귀섬 연속 캐치(catch_chain_started): 고른 장수만큼 루멘 존에서 바로 날아가 맞히는 연출로 보여 준다.
+ * left: 아직 날리지 않은 장수, id·card: 지금 날아간 카드, hits: 맞힌 수, seen: 이미 띄운 효과
+ */
+let volley: { side: Side; code: string; left: number; id: string; card: VisibleCard | null; hits: number; seen: Set<string> } | null = null;
+
+/** 라스트 워드(RFS-AT-013)가 1500 데미지와 함께 자해 1000 데미지·브레이크를 동시 처리한 카드 */
+const lwSynced = new Set<string>();
+
 function resetCatchRun() {
   catchRun = { side: "", made: 0, code: "", id: "", quick: false };
+  volley = null;
+  lwSynced.clear();
 }
 
 /** 이어지는 캐치의 연출이면 다음 이벤트까지 기다릴 가장 긴 시간(ms ×1), 아니면 null(보통대로) */
@@ -263,7 +275,9 @@ async function run(runGeneration: number) {
         waitedForEvents = 0;
         if (next.seq <= current.event_count) continue;
         const speed = useFx.getState().speed;
-        if (queue.length > SKIP_BACKLOG) {
+        // 연속 캐치는 한 번에 많은 이벤트가 오지만 밀린 것이 아니므로 따라잡기로 건너뛰지 않는다.
+        const backlog = volley || next.type === "catch_chain_started" ? 0 : queue.length;
+        if (backlog > SKIP_BACKLOG) {
           if (target) {
             resetPlayback(target);
             return;
@@ -272,8 +286,14 @@ async function run(runGeneration: number) {
         }
         useFx.setState({ playing: true });
         const quickWait = quickCatchWait(next);
-        const quick = quickWait !== null && queue.length <= FAST_FORWARD_BACKLOG;
-        const fast = queue.length > FAST_FORWARD_BACKLOG ? 4 : quick ? QUICK_CATCH_SPEED : 1;
+        const thrown = volleyEvent(current, next, speed);
+        if (thrown) {
+          show(thrown.envelope);
+          if (thrown.ms > 0) await sleep(thrown.ms / speed);
+          continue;
+        }
+        const quick = quickWait !== null && backlog <= FAST_FORWARD_BACKLOG;
+        const fast = backlog > FAST_FORWARD_BACKLOG ? 4 : quick ? QUICK_CATCH_SPEED : 1;
         const applied = applyEvent(current, next, speed * fast, quick);
         const envelope = applied.envelope;
         const ms = quick ? Math.min(applied.ms, quickWait) : applied.ms;
@@ -702,6 +722,151 @@ function nextIsRepeat(match: (event: GameEvent) => boolean): boolean {
     if (ANIMATED_EVENTS.has(event.type)) return false;
   }
   return false;
+}
+
+/**
+ * 연속 캐치 중인 귀섬의 이벤트를 "날아가 맞히기"로 보여 준다. 맡지 않는 이벤트(다른 효과, 게임을 끝내는
+ * 마지막 타격, 연속 캐치가 끝난 뒤의 처리)는 null을 돌려주어 보통 연출로 보인다.
+ */
+function volleyEvent(base: PlayEnvelope, event: GameEvent, speed: number): { envelope: PlayEnvelope; ms: number } | null {
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const actor = event.actor as Side;
+  if (event.type === "catch_chain_started") {
+    volley = { side: actor, code: String(payload.card_code ?? ""), left: Number(payload.count ?? 0), id: "", card: null, hits: 0, seen: new Set() };
+    return { envelope: clone(base, event.seq), ms: 0 };
+  }
+  if (!volley) return null;
+  const run = volley;
+  const isThrow = (item: GameEvent) =>
+    item.type === "card_moved" && item.payload?.reason === "catch" && item.payload?.to_player === run.side && item.payload?.card_code === run.code;
+  const id = String(payload.card_instance_id ?? "");
+  const sourceId = String(payload.source_card_instance_id ?? "");
+
+  // 상대에게 가려진 카드 이동은 private_event로 온다
+  switch (event.type === "private_event" && payload.event_type === "card_moved" ? "card_moved" : event.type) {
+    case "catch_started":
+      // 다음 장이 이어지면 배너 없이 바로 날린다. 다 날렸거나 더 이어지지 않으면 보통 캐치 창이다.
+      if (actor === run.side && run.left > 0 && queue.some(isThrow)) return { envelope: clone(base, event.seq), ms: 0 };
+      volley = null;
+      return null;
+
+    case "catch_ended":
+      if (run.left > 0) return null;
+      // 마지막 장: 숫자가 체력에 닿은 뒤에 이어지는 효과 처리를 보여 준다
+      volley = null;
+      return { envelope: clone(base, event.seq), ms: run.hits ? VOLLEY_SETTLE_MS : 0 };
+
+    case "fp_changed": {
+      const mine = !!run.id && sourceId === run.id;
+      if (payload.source !== "catch_declared" && !mine) return null;
+      // 마지막 장으로 얻은 FP는 남아서 이어지므로 보통대로 보여 준다
+      if (mine && run.left === 0) return null;
+      const envelope = clone(base, event.seq);
+      const player = envelope.state.players[actor];
+      if (player) player.fp = Number(payload.after ?? player.fp);
+      return { envelope, ms: 0 };
+    }
+
+    case "card_moved": {
+      const throwing = run.left > 0 && isThrow(event);
+      // 상대 화면에는 사이드 덱으로 간 카드가 무엇인지 가려져 온다. 방금 맞힌 귀섬이 배틀 존을 떠나는 것이다.
+      const masked = !id && !!run.card && payload.from_player === run.side && payload.from_zone === "battle";
+      if (!throwing && !masked && (!run.id || id !== run.id)) return null;
+      const from = payload.from_player as Side;
+      const to = payload.to_player as Side;
+      const fromZone = payload.from_zone as ZoneName;
+      const toZone = payload.to_zone as ZoneName;
+      const envelope = clone(base, event.seq);
+      const players = envelope.state.players;
+      if (!players[from]?.zones[fromZone] || !players[to]?.zones[toZone]) return null;
+      const found = locate(envelope, id);
+      if (!throwing) {
+        // 맞힌 귀섬은 사이드 덱으로 조용히 들어간다
+        const card = found ? (players[found.side].zones[found.zone].splice(found.index, 1)[0] as VisibleCard) : run.card ?? visibleStub(to, toZone, payload);
+        players[to].zones[toZone].push(masked ? hiddenStub(to, toZone) : placeVisible(card, to, toZone, perspective(envelope).me, envelope.role));
+        run.card = null;
+        return { envelope, ms: 0 };
+      }
+      run.left -= 1;
+      // 게임을 끝내는 한 장은 배틀 존에서 제대로 마무리한다
+      if (queue.some((item) => item.type === "hp_changed" && String(item.payload?.source_card_instance_id ?? "") === id && Number(item.payload?.after ?? 1) <= 0)) {
+        volley = null;
+        return null;
+      }
+      // 맞히기 전에 직접 골라야 할 선택이 생긴 한 장은 배틀 존에 놓고 기다린다. 답한 뒤 거기서 타격하고, 나머지를 이어 날린다.
+      if (!queue.some((item) => String(item.payload?.source_card_instance_id ?? item.payload?.card_instance_id ?? "") === id)) {
+        run.id = "";
+        return null;
+      }
+      const card = found ? (players[found.side].zones[found.zone].splice(found.index, 1)[0] as VisibleCard) : visibleStub(to, toZone, payload);
+      run.id = id;
+      run.card = card;
+      const at = volleyTarget(from === "p1" ? "p2" : "p1", run.hits);
+      if (at) {
+        const meta = useCatalog.getState().cards[String(payload.card_id ?? card.card_id ?? "")];
+        throwCard({ instanceId: id, owner: from, zone: fromZone, image: cardImage(meta ?? null, "sm") }, at, speed);
+      }
+      playSound("card_move");
+      return { envelope, ms: at ? VOLLEY_FLIGHT_MS : 0 };
+    }
+
+    case "hp_changed": {
+      const amount = Number(payload.amount ?? 0);
+      if (payload.source !== "catch" || amount >= 0 || !base.state.players[actor]) return null;
+      // 선택을 기다리느라 배틀 존에 놓아 둔 귀섬: 이제 거기서 날아간다
+      const waiting = !run.id && visibleAt(base, sourceId)?.code === run.code && Number(payload.after ?? 1) > 0;
+      if (!waiting && (!run.id || sourceId !== run.id)) return null;
+      const envelope = clone(base, event.seq);
+      const player = envelope.state.players[actor];
+      const before = player.hp;
+      player.hp = Number(payload.after ?? player.hp);
+      const lost = before - player.hp;
+      const key = `${actor}:${sourceId}`;
+      cardDamage.set(key, (cardDamage.get(key) ?? 0) + lost);
+      const at = volleyTarget(actor, run.hits);
+      run.hits += 1;
+      let flight = 0;
+      const found = waiting ? locate(envelope, sourceId) : null;
+      if (found) {
+        run.id = sourceId;
+        run.card = envelope.state.players[found.side].zones[found.zone].splice(found.index, 1)[0] as VisibleCard;
+        if (at) {
+          throwCard({ instanceId: sourceId, owner: found.side, zone: found.zone, image: null }, at, speed);
+          flight = VOLLEY_FLIGHT_MS;
+        }
+      }
+      const impact = () => {
+        playSound("hit");
+        playSound("damage");
+        if (at) volleyImpact(at, speed);
+        if (lost >= STRONG_STRIKE) playScreen({ effect: "shake", ms: 160, strength: 0.3 }, speed);
+      };
+      if (flight) later(flight / speed, impact);
+      else impact();
+      if (!at || !flyStat({ side: actor, kind: "hp", before, after: player.hp, sourceId: null, at, speed, delay: flight / speed })) {
+        addFloat({ side: actor, text: String(lost), tone: "damage" });
+        shake(actor);
+      }
+      return { envelope, ms: flight + VOLLEY_STEP_MS };
+    }
+
+    case "effect_resolved": {
+      // 귀섬 자신의 효과(사이드 덱으로·1FP)는 띄우지 않는다. 다른 카드의 효과는 처음 한 번만 보통대로 띄운다.
+      const effect = `${id}:${payload.ability_id ?? ""}`;
+      if (id !== run.id && !run.seen.has(effect)) {
+        run.seen.add(effect);
+        return null;
+      }
+      return { envelope: clone(base, event.seq), ms: 0 };
+    }
+
+    // 날아간 카드에 붙는 수치 변화(데미지+100 등)는 맞힌 데미지로 보인다
+    case "modifier_added":
+      return run.card ? { envelope: clone(base, event.seq), ms: 0 } : null;
+
+    default:
+      return null;
+  }
 }
 
 /** quick: 이어지는 캐치라 짧게 보여 준다(quickCatchWait) */

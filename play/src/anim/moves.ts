@@ -44,7 +44,7 @@ function visible(element: Element | null | undefined): element is HTMLElement {
   return rect.width > 0 && rect.height > 0;
 }
 
-function cardElement(instanceId: string | null, owner?: Side, zone?: ZoneName): HTMLElement | null {
+export function cardElement(instanceId: string | null, owner?: Side, zone?: ZoneName): HTMLElement | null {
   if (!instanceId) return null;
   const all = document.querySelectorAll<HTMLElement>(`[data-instance-id="${CSS.escape(instanceId)}"]`);
   return [...all].find((element) => visible(element) && (!zone || inZone(element, owner!, zone))) ?? null;
@@ -64,7 +64,7 @@ function lastHiddenCard(zone: HTMLElement | null): HTMLElement | null {
 }
 
 /** 영역 표식. 루멘은 가로 띠(카드)와 더미가 함께 있으므로 더미를 먼저 본다. */
-function zoneElement(owner: Side, zone: ZoneName): HTMLElement | null {
+export function zoneElement(owner: Side, zone: ZoneName): HTMLElement | null {
   const all = [...document.querySelectorAll<HTMLElement>(`[data-drop-owner="${owner}"][data-drop-zone="${zone}"]`)].filter(
     visible,
   );
@@ -81,7 +81,7 @@ export function moveLayer(): HTMLDivElement {
 }
 
 /** 보드 카드의 사본. 움직임(transform)·상호작용 표시를 떼고 화면에 고정한다. */
-function cloneCard(element: HTMLElement): HTMLElement {
+export function cloneCard(element: HTMLElement): HTMLElement {
   const copy = element.cloneNode(true) as HTMLElement;
   copy.removeAttribute("data-instance-id");
   copy.removeAttribute("data-select-key");

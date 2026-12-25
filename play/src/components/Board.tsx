@@ -32,7 +32,7 @@ import { ZoneDock, pileMovable } from "./ZoneDock";
 import { OutsidePileButton } from "./OutsidePile";
 import { outsideAvailable } from "../dragMoves";
 import { UsableTray } from "./UsableTray";
-import { gwiseomCatches, startCatchChain, stopCatchChain, useCatchChain } from "../catchChain";
+import { gwiseomCatches, sendCatchChain } from "../catchChain";
 import { BattlePeek, toggleBattlePeek } from "./BattlePeek";
 import { passiveItems } from "../passives";
 import { setDecisionHidden } from "./PanelToggle";
@@ -714,25 +714,13 @@ function MyHand({
 /** 편의성 · 귀섬 연속 캐치: 루멘 존의 귀섬 여러 장으로 캐치할 수 있으면 장수를 고르는 버튼 */
 function CatchChainButtons({ envelope }: { envelope: PlayEnvelope }) {
   const on = usePlay((s) => s.convenience && s.convenienceItems.gwiseom_chain);
-  const chain = useCatchChain((s) => s.chain);
   const count = useMemo(() => (on && envelope.role !== "viewer" ? gwiseomCatches(envelope).length : 0), [envelope, on]);
-  if (chain?.left === 0) return null;
-  if (chain) {
-    return (
-      <span className="catch-chain is-running">
-        <span>{t("연속 캐치 중 · 남은 {n}장", { n: chain.left })}</span>
-        <button type="button" className="btn-secondary" onClick={stopCatchChain}>
-          {t("멈추기")}
-        </button>
-      </span>
-    );
-  }
   if (count < 2) return null;
   return (
     <span className="catch-chain" role="group" aria-label={t("귀섬 연속 캐치")}>
       <span>{t("귀섬 연속 캐치")}</span>
       {Array.from({ length: count - 1 }, (_, index) => index + 2).map((n) => (
-        <button key={n} type="button" className="btn-secondary" onClick={() => startCatchChain(n)}>
+        <button key={n} type="button" className="btn-secondary" onClick={() => sendCatchChain(envelope, n)}>
           {n === count ? t("전부({n}장)", { n }) : t("{n}장", { n })}
         </button>
       ))}

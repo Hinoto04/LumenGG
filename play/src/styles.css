@@ -718,11 +718,6 @@ button {
   color: var(--muted);
 }
 
-/* 행동을 보내는 중에도 멈출 수 있게 한다 */
-.board.is-busy .action-dock .catch-chain.is-running button {
-  pointer-events: auto;
-}
-
 .btn-primary,
 .btn-secondary,
 .btn-ghost {

@@ -1,5 +1,5 @@
 import { usePlay } from "../store";
-import type { BoardCard, CardRef, LegalAction, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
+import type { BoardCard, CardRef, LegalAction, PlayCommand, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
 
 /**
  * 내 행동의 즉시 반영(낙관적 갱신).
@@ -128,11 +128,13 @@ const TO_HAND = new Set(["select_get_card", "select_ultimate"]);
 export function predictCommand(
   envelope: PlayEnvelope,
   action: LegalAction,
-  selections?: { selected?: string[] },
+  selections?: PlayCommand["selections"],
 ): Mutator {
   // 훈련장: 상대 자리의 행동은 그 자리의 존으로 옮긴다.
   const me: Side = action.seat ?? (envelope.role === "p2" ? "p2" : "p1");
   const ref = action.ui.cards[0] ?? null;
+  // 연속 캐치는 카드를 미리 옮기지 않는다. 루멘 존에서 바로 날아가는 연출(anim/volley.ts)이 이어진다.
+  if (selections?.catch_chain) return () => {};
   return (draft) => {
     if (action.ui.kind === "decision") {
       // 고른 카드에 도착 존 힌트가 있으면 옮겨 놓고, 선택 창은 닫는다.

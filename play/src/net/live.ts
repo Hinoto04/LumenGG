@@ -6,7 +6,7 @@ import { installErrorReporter } from "./report";
 import { rememberGame } from "./lastGame";
 import { abandonPredictions, acknowledge, predict, predictCommand, predictManual, reject, resetPredictions } from "./optimistic";
 import type { LiveTarget } from "../mode";
-import type { ClientMessage, GameEvent, LegalAction, PlayEnvelope, Role, ServerMessage, Side, ZoneName } from "../protocol";
+import type { ClientMessage, GameEvent, LegalAction, PlayCommand, PlayEnvelope, Role, ServerMessage, Side, ZoneName } from "../protocol";
 import { usePlay } from "../store";
 import { LANGUAGE, t } from "../i18n";
 
@@ -32,7 +32,7 @@ export const useLive = create<LiveStore>(() => ({
   presence: null,
 }));
 
-export type Selections = { selected?: string[]; reason?: string };
+export type Selections = NonNullable<PlayCommand["selections"]>;
 
 const EVENT_KEEP = 300;
 const COMMAND_TIMEOUT_MS = 15000;

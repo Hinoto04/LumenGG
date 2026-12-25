@@ -888,6 +888,9 @@ def perform_automatic_command(session, body, *, allow_ai=False):
                 not rewind_enabled or not history
             ):
                 raise IllegalAction('되감을 사용자 명령이 없습니다.')
+            if tutorial.tutorial_of(document) is not None:
+                # 튜토리얼은 각본대로 한 장씩 진행한다.
+                selections = {key: value for key, value in selections.items() if key != 'catch_chain'}
             engine.submit_action(role, action_id, selections, command_id=command_id)
             submitted_at = time.perf_counter()
 
