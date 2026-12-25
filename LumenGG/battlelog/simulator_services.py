@@ -2816,7 +2816,22 @@ def serialize_simulator_events_since(session, seat='', token='', since_seq=0, la
     }
 
 
-def cleanup_expired_simulator_sessions(now=None):
-    now = now or timezone.now()
-    deleted, _ = LumenSimulatorSession.objects.filter(expires_at__lte=now).delete()
+def delete_simulator_sessions(ids, batch=50):
+    """세션을 조금씩 지운다. 지운 수를 돌려준다.
+
+    전적·제보와의 연결을 비우려고 Django가 지울 줄을 먼저 읽는데, 문서(한 줄에 1MB 넘음)까지 읽으면
+    쌓인 세션 수천 개가 서버 메모리를 넘긴다. 번호만 읽게 한다.
+    """
+    ids = list(ids)
+    deleted = 0
+    for start in range(0, len(ids), batch):
+        deleted += LumenSimulatorSession.objects.filter(id__in=ids[start:start + batch]).only('id').delete()[0]
     return deleted
+
+
+def cleanup_expired_simulator_sessions(now=None):
+    """만료된 세션을 백업 없이 지운다. 백업하고 지우려면 ``archive_simulator_sessions`` 명령을 쓴다."""
+    now = now or timezone.now()
+    return delete_simulator_sessions(
+        LumenSimulatorSession.objects.filter(expires_at__lte=now).order_by('id').values_list('id', flat=True),
+    )
