@@ -22,7 +22,12 @@ LIVE_WINDOW = timedelta(minutes=10)
 CANDIDATE_LIMIT = 60
 
 
-def _candidates(user=None, now=None):
+def _live_session_ids(user=None, now=None):
+    """진행 중인 게임의 세션 번호. 최근에 움직인 순.
+
+    세션 문서는 한 줄에 1MB가 넘으므로 여기서는 읽지 않는다. 문서까지 함께 고르면 조건에 맞지 않는 오래된
+    기록의 문서도 모두 읽어, 로비를 연 사람마다 5초에 한 번씩 1초 넘게 걸렸다.
+    """
     from .models import LumenSimulatorSession, SimulatorGameRecord
 
     now = now or timezone.now()
@@ -30,19 +35,24 @@ def _candidates(user=None, now=None):
         SimulatorGameRecord.objects.filter(status=SimulatorGameRecord.STATUS_PLAYING, session__isnull=False)
         .filter(session__mode=LumenSimulatorSession.MODE_AUTOMATIC, session__updated_at__gte=now - LIVE_WINDOW)
         .filter(Q(session__expires_at__isnull=True) | Q(session__expires_at__gt=now))
-        .select_related('session')
         .order_by('-session__updated_at')
     )
     if user is not None and getattr(user, 'is_authenticated', False):
         # 내가 앉은 게임은 관전 대상이 아니다(이어하기는 진행 중인 대전 목록이 맡는다).
         records = records.exclude(player1_user=user).exclude(player2_user=user)
-    seen = set()
+    return list(dict.fromkeys(records.values_list('session_id', flat=True)[:CANDIDATE_LIMIT]))
+
+
+def _candidates(user=None, now=None):
+    from .models import LumenSimulatorSession
+
+    ids = _live_session_ids(user, now)
+    sessions = LumenSimulatorSession.objects.in_bulk(ids)
     rows = []
-    for record in records[:CANDIDATE_LIMIT]:
-        session = record.session
-        if session.id in seen:
+    for session_id in ids:
+        session = sessions.get(session_id)
+        if session is None:
             continue
-        seen.add(session.id)
         document = session.document or {}
         if (document.get('practice') or {}).get('enabled') or document.get('tutorial'):
             continue
@@ -55,7 +65,11 @@ def _candidates(user=None, now=None):
 
 
 def live_count(user=None):
-    return len(_candidates(user))
+    """로비에 보일 진행 중인 게임 수. 자주 불리므로 문서를 읽지 않고 센다.
+
+    끝난 게임은 전적이 닫히고 훈련장·튜토리얼은 전적이 없어, 기록만 세어도 고를 수 있는 게임 수와 같다.
+    """
+    return len(_live_session_ids(user))
 
 
 def _player(session, document, side):

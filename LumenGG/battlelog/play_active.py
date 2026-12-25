@@ -56,9 +56,15 @@ def active_games(user, limit=ACTIVE_LIMIT):
     if user is None or not getattr(user, 'is_authenticated', False):
         return []
     now = timezone.now()
-    sessions = (
+    # 세션 문서는 한 줄에 1MB가 넘고, document를 쓰는 조회는 조건에 맞지 않는 줄의 문서까지 디스크에서 읽는다
+    # (쌓인 세션 3GB를 매번 읽어 20초 넘게 걸렸다). 문서 없이 살아 있는 세션을 먼저 고르고 그 줄만 읽는다.
+    alive = list(
         LumenSimulatorSession.objects.filter(mode=LumenSimulatorSession.MODE_AUTOMATIC)
         .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        .order_by().values_list('id', flat=True)
+    )
+    sessions = (
+        LumenSimulatorSession.objects.filter(id__in=alive)
         .filter(Q(document__seat_users__p1=user.id) | Q(document__seat_users__p2=user.id))
         .order_by('-updated_at', '-id')[:limit * 2]
     )
