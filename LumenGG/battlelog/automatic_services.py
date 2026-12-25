@@ -1332,7 +1332,7 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                 # 대회처럼 좌석마다 다른 AI 덱이면 `ai_decks`에 좌석별 설정이 있다.
                 seat_profiles = (session.document or {}).get('ai_decks') or {}
                 from . import ai_client
-                from .ai_compute import choose_ai_decision
+                from .ai_compute import AIComputeStopping, choose_ai_decision
 
                 for role in _ai_roles(session):
                     job = _ai_decision_job(session, role, weights, seat_profiles.get(role) or profile)
@@ -1348,7 +1348,11 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
                             decision = ai_client.ask(session, job, ai_ready_wait(state, role, ai_client.WAIT_SECONDS), kind)
                     if decision is None:
                         # 무거운 계산(엔진 평가)은 작업 프로세스에서 한다(ai_compute).
-                        decision = choose_ai_decision(job)
+                        try:
+                            decision = choose_ai_decision(job)
+                        except AIComputeStopping:
+                            # 서버가 꺼지는 중이다. 자동 모드를 그대로 두면 다시 접속할 때 AI가 이어서 둔다.
+                            return session
                     if decision:
                         if decision.action.get('type') == 'ready_card':
                             ready_picks[ready_key] = decision

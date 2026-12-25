@@ -25,6 +25,7 @@ import multiprocessing
 import os
 import threading
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 from django.conf import settings
 
@@ -34,6 +35,10 @@ SHED_QUEUE_FACTOR = 2
 _pool = None
 _pool_guard = threading.Lock()
 _pending = 0
+
+
+class AIComputeStopping(Exception):
+    """서버가 꺼지는 중이라 계산을 맡길 수 없다. 대전의 고장이 아니므로 다시 접속하면 이어서 둔다."""
 
 
 def worker_count():
@@ -65,6 +70,34 @@ def _get_pool():
                 initargs=(os.environ.get('DJANGO_SETTINGS_MODULE', 'LumenGG.settings'),),
             )
         return _pool
+
+
+def _discard_pool(pool):
+    global _pool
+    with _pool_guard:
+        if _pool is pool:
+            _pool = None
+
+
+def _compute_in_pool(job):
+    """작업 프로세스에서 계산한다.
+
+    워커가 죽은 풀은 다시 쓸 수 없으므로 버리고 새 풀에서 한 번 더 계산한다. 서버를 재시작하면
+    워커가 먼저 종료 신호를 받아 계산이 끊긴다(자동 판정 오류 #65·#66).
+    """
+    for attempt in range(2):
+        pool = _get_pool()
+        try:
+            return pool.submit(compute_decision, job).result()
+        except BrokenProcessPool:
+            _discard_pool(pool)
+            if attempt:
+                raise
+        except RuntimeError as exc:
+            message = str(exc)
+            if 'cannot schedule new futures' in message or 'interpreter shutdown' in message:
+                raise AIComputeStopping(message) from exc
+            raise
 
 
 def pending_decisions():
@@ -137,7 +170,7 @@ def choose_ai_decision(job):
     with _pool_guard:
         _pending += 1
     try:
-        return _get_pool().submit(compute_decision, job).result()
+        return _compute_in_pool(job)
     finally:
         with _pool_guard:
             _pending -= 1

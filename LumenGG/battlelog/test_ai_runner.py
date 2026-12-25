@@ -55,6 +55,19 @@ class AIRunnerTests(TestCase):
         self.assertGreaterEqual(calls['count'], 2)
         self.assertGreater(advanced.version, session.version)
 
+    def test_stopping_server_keeps_the_match_automatic(self):
+        """재시작 중에 끊긴 계산은 고장이 아니다. 다시 접속하면 AI가 이어서 둔다(오류 #66)."""
+        from .ai_compute import AIComputeStopping
+
+        session = self.human_pass(self.new_ai_session())
+        with patch('battlelog.ai_compute.choose_ai_decision', side_effect=AIComputeStopping('stopping')):
+            stopped = automatic_services.advance_ai_session(session)
+
+        self.assertEqual(stopped.mode, LumenSimulatorSession.MODE_AUTOMATIC)
+        self.assertFalse(stopped.issue_reports.exists())
+        resumed = automatic_services.advance_ai_session(stopped)
+        self.assertGreater(resumed.version, session.version)
+
     def test_synchronous_kick_broadcasts_every_ai_command(self):
         session = self.human_pass(self.new_ai_session())
 

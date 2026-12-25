@@ -1,6 +1,7 @@
 """AI 결정 계산을 작업 프로세스로 보내는 경로(ai_compute)와 부하 시 엔진 평가 생략."""
 
 from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
@@ -73,3 +74,40 @@ class AIComputeTests(SimpleTestCase):
 
         self.assertEqual(job['ready_eval'], 'engine')
         self.assertTrue(job['table_engine_cells'])
+
+
+class RestartingPoolTests(SimpleTestCase):
+    """서버 재시작으로 계산이 끊겨도 대전을 수동 모드로 넘기지 않는다(자동 판정 오류 #65·#66)."""
+
+    class BrokenPool:
+        def submit(self, fn, job):
+            future = Future()
+            future.set_exception(BrokenProcessPool('terminated abruptly'))
+            return future
+
+    class ClosedPool:
+        def submit(self, fn, job):
+            raise RuntimeError('cannot schedule new futures after shutdown')
+
+    @override_settings(LUMEN_AI_PROCESS_POOL=True)
+    def test_broken_pool_is_replaced_and_retried_once(self):
+        broken = self.BrokenPool()
+        with patch.object(ai_compute, '_pool', broken), \
+                patch.object(ai_compute, 'ProcessPoolExecutor', return_value=ImmediatePool()) as created, \
+                patch.object(ai_compute, 'compute_decision', return_value='decided'):
+            self.assertEqual(ai_compute.choose_ai_decision({'role': 'p2'}), 'decided')
+        created.assert_called_once()
+        self.assertEqual(ai_compute.pending_decisions(), 0)
+
+    @override_settings(LUMEN_AI_PROCESS_POOL=True)
+    def test_repeated_crash_is_still_reported(self):
+        with patch.object(ai_compute, '_pool', None), \
+                patch.object(ai_compute, 'ProcessPoolExecutor', side_effect=lambda **_: self.BrokenPool()):
+            with self.assertRaises(BrokenProcessPool):
+                ai_compute.choose_ai_decision({'role': 'p2'})
+
+    @override_settings(LUMEN_AI_PROCESS_POOL=True)
+    def test_closed_pool_means_the_server_is_stopping(self):
+        with patch.object(ai_compute, '_pool', self.ClosedPool()):
+            with self.assertRaises(ai_compute.AIComputeStopping):
+                ai_compute.choose_ai_decision({'role': 'p2'})
