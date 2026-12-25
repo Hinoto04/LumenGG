@@ -101,21 +101,10 @@ def index(req, template_name='deck/list.html'):
         cnt=Count('id')
     ).values('cnt')
     
-    data = Deck.objects.filter(q).select_related('author__data', 'character', 'trait_card').annotate(
+    likecount = Subquery(like_subquery, output_field=models.IntegerField())
+    data = Deck.objects.filter(q).annotate(
         cardcount=Count('cids', distinct=True),
-        likecount=Subquery(like_subquery, output_field=models.IntegerField()),
-        )
-    if req.user.is_authenticated:
-        data = data.annotate(is_bookmarked=Exists(
-            DeckLike.objects.filter(deck=OuterRef('pk'), author=req.user, bookmark=True)
-        ))
-    
-    if template_name == 'deck/list_v2.html':
-        ultimate_cards = CardInDeck.objects.select_related('card').filter(
-            card__ultimate=True
-        ).order_by('card__name')
-        data = data.prefetch_related(
-            Prefetch('cids', queryset=ultimate_cards, to_attr='ultimate_cards')
+        likecount=likecount,
         )
         
     trait_filter = req.GET.get('trait_card_id', '')
@@ -149,8 +138,27 @@ def index(req, template_name='deck/list.html'):
         data = data.order_by('-created')
     
     per_page = 18 if template_name == 'deck/list_v2.html' else 20
-    paginator = Paginator(data, per_page)
+    # 작성자·캐릭터·카드까지 붙인 채 덱 전체를 묶고 정렬하면 1초가 넘게 걸린다.
+    # 보일 덱의 번호만 먼저 고르고, 화면에 쓸 정보는 그 덱들만 읽는다.
+    paginator = Paginator(data.values_list('pk', flat=True), per_page)
     page_data = paginator.get_page(page)
+    page_ids = list(page_data.object_list)
+    decks = Deck.objects.filter(pk__in=page_ids).select_related(
+        'author__data', 'character', 'trait_card',
+    ).annotate(likecount=likecount)
+    if req.user.is_authenticated:
+        decks = decks.annotate(is_bookmarked=Exists(
+            DeckLike.objects.filter(deck=OuterRef('pk'), author=req.user, bookmark=True)
+        ))
+    if template_name == 'deck/list_v2.html':
+        ultimate_cards = CardInDeck.objects.select_related('card').filter(
+            card__ultimate=True
+        ).order_by('card__name')
+        decks = decks.prefetch_related(
+            Prefetch('cids', queryset=ultimate_cards, to_attr='ultimate_cards')
+        )
+    decks = {deck.pk: deck for deck in decks}
+    page_data.object_list = [decks[pk] for pk in page_ids if pk in decks]
     
     search_characters = list(form.fields['char'].queryset.prefetch_related('translations'))
 

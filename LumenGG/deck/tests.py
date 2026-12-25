@@ -2,6 +2,7 @@ from django.contrib.auth.models import User
 from django.apps import apps
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from datetime import date
 import importlib
 
@@ -156,6 +157,38 @@ class DeckBuilderV2Tests(TestCase):
         response = self.client.get(reverse('deck:index'), {'regulation_version_id': version.pk})
         self.assertNotContains(response, unrestricted.name)
         self.assertContains(response, regulated.name)
+
+    def test_deck_list_picks_the_page_before_loading_deck_details(self):
+        from datetime import timedelta
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        cards = [Card.objects.create(name=f'List card {i}', character=self.character, type='공격') for i in range(15)]
+        voters = [User.objects.create_user(f'voter{i}') for i in range(2)]
+        decks = []
+        for number in range(20):
+            deck = Deck.objects.create(name=f'목록 덱 {number}', author=self.user, character=self.character, version='AAA' if number % 2 else 'BBB')
+            Deck.objects.filter(pk=deck.pk).update(created=timezone.now() - timedelta(days=number))
+            CardInDeck.objects.bulk_create([CardInDeck(deck=deck, card=card) for card in cards])
+            decks.append(deck.pk)
+        DeckLike.objects.bulk_create([DeckLike(deck_id=decks[19], author=voter, like=True) for voter in voters])
+        DeckLike.objects.create(deck_id=decks[5], author=voters[0], like=True)
+        self.client.logout()
+
+        def shown(**query):
+            response = self.client.get(reverse('deck:index'), query)
+            self.assertEqual(response.context['decks'].paginator.count, 20)
+            return [deck.pk for deck in response.context['decks']]
+
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(shown(), decks[:18])
+        # 덱 전체를 묶는 조회에는 작성자·캐릭터·카드의 긴 열이 붙지 않는다.
+        grouped = [q['sql'] for q in queries if 'GROUP BY' in q['sql'] and 'HAVING' in q['sql']]
+        self.assertTrue(grouped)
+        self.assertFalse([sql for sql in grouped if 'card_character' in sql or 'auth_user' in sql])
+        self.assertEqual(shown(page='2'), decks[18:])
+        self.assertEqual(shown(sort='like')[:3], [decks[19], decks[5], decks[0]])
+        self.assertEqual(shown(sort='version'), (decks[0::2] + decks[1::2])[:18])
 
     def test_bookmark_filter_and_mark_in_deck_list(self):
         other = User.objects.create_user('other_builder', password='test-password')
