@@ -12,6 +12,7 @@ from django.utils.dateparse import parse_datetime
 
 from deck import test_regulations as fixtures
 from deck.models import ReserveCardInDeck
+from deck.regulations import DEFAULT_RULES
 from deck.validation import baseline, setup_sizes, snapshot_deck, validate
 
 from . import preparation_timer, sudden_death
@@ -93,7 +94,7 @@ class SuddenDeathSetupTests(TestCase):
         active = copy.deepcopy(session.document['preparation']['players'][side]['active'])
         order = list(reversed(active['cards']))
         for index, row in enumerate(order):
-            row.update(hand=int(index < 9 - skip), side=int(index >= 18))
+            row.update(hand=int(index < 9 - skip), side=int(index >= 14))
         return active
 
     def test_double_knock_out_reopens_the_setup_of_the_same_game(self):
@@ -105,7 +106,7 @@ class SuddenDeathSetupTests(TestCase):
         self.assertEqual((preparation['status'], preparation['game_number']), ('editing', 1))
         self.assertFalse(any(player['ready'] for player in preparation['players'].values()))
         payload = serialize_simulator_session(session, 'p1', session.player1_token)
-        self.assertEqual(payload['preparation']['sudden_death'], {'hand': {'p1': 9, 'p2': 9}})
+        self.assertEqual(payload['preparation']['sudden_death'], {'hand': {'p1': 9, 'p2': 9}, 'list': {'p1': 5, 'p2': 5}})
         self.assertEqual(payload['legal_actions'], [])
         self.assertFalse(payload['can_submit_commands'])
         # 하던 게임의 판을 보내므로 상대의 비공개 카드는 계속 가린다.
@@ -134,7 +135,7 @@ class SuddenDeathSetupTests(TestCase):
             player = state['players'][side]
             self.assertEqual((player['hp'], player['fp']), (1000, 0))
             self.assertEqual(sorted(card['card_id'] for card in player['zones']['hand']), hands[side])
-            self.assertEqual([len(player['zones'][zone]) for zone in ('list', 'side', 'battle', 'break')], [9, 2, 0, 0])
+            self.assertEqual([len(player['zones'][zone]) for zone in ('list', 'side', 'battle', 'break')], [5, 6, 0, 0])
 
     def test_game_start_effects_run_again_after_both_check_the_opening_hands(self):
         session = self.start()
@@ -172,6 +173,7 @@ class SuddenDeathSetupTests(TestCase):
             session = preparation_timer.expire_preparation(session, now=deadline + timedelta(seconds=5))
         self.assertTrue(session.document['state']['engine']['sudden_death'])
         self.assertEqual([len(session.document['state']['players'][s]['zones']['hand']) for s in ('p1', 'p2')], [9, 9])
+        self.assertEqual([len(session.document['state']['players'][s]['zones']['side']) for s in ('p1', 'p2')], [6, 6])
 
     def test_ai_seat_is_ready_at_once(self):
         session = self.start()
@@ -182,7 +184,7 @@ class SuddenDeathSetupTests(TestCase):
         human, ai = (document['preparation']['players'][side] for side in ('p1', 'p2'))
         self.assertFalse(human['ready'])
         self.assertTrue(ai['ready'])
-        self.assertEqual(sum(row['hand'] for row in ai['active']['cards']), 9)
+        self.assertEqual([sum(row[key] for row in ai['active']['cards']) for key in ('hand', 'side')], [9, 6])
         self.assertTrue(validate(ai['registered'], stage='setup', active=ai['active'], sudden_death=True)['is_valid'])
 
     def test_one_record_covers_the_game_and_its_sudden_death(self):
@@ -219,15 +221,33 @@ class SuddenDeathSetupTests(TestCase):
         session.document['practice'] = {'enabled': True}
         self.assertFalse(sudden_death.players_set_up(session.document))
 
+    def test_side_deck_keeps_its_normal_size(self):
+        registered = {**snapshot_deck(self.deck), 'regulation_rules': {**DEFAULT_RULES, 'reserve_limit': 1}}
+
+        def setup(side_count):
+            active = baseline(registered)
+            for index, row in enumerate(active['cards']):
+                row.update(hand=int(index < 9), side=int(index >= 20 - side_count))
+            return validate(registered, stage='setup', active=active, sudden_death=True)
+
+        self.assertTrue(setup(6)['is_valid'], setup(6)['issues'])
+        # 리스트를 9장으로 채우고 사이드를 2장으로 줄이면 안 된다.
+        self.assertEqual(
+            [issue['message'] for issue in setup(2)['issues']], ['시작 리스트는 정확히 5장이어야 합니다. (현재 9장)'],
+        )
+
     def test_hand_size_follows_the_limit_and_the_cards_that_can_be_placed(self):
         registered = snapshot_deck(self.deck)
         active = baseline(registered)
         self.assertEqual(setup_sizes(registered, active), (5, 9))
-        self.assertEqual(setup_sizes(registered, active, sudden_death=True), (9, 9))
-        # 특수 기술은 사이드에만 둘 수 있다. 모자라면 리스트가 줄어든다.
+        self.assertEqual(setup_sizes(registered, active, sudden_death=True), (9, 5))
+        # 특수 기술은 사이드에만 둘 수 있다. 사이드에 다 들어가면 그대로이고, 넘치면 리스트가 줄어든다.
         for row in active['cards'][:5]:
             registered['catalog'][str(row['card_id'])]['type'] = '특수'
-        self.assertEqual(setup_sizes(registered, active, sudden_death=True), (9, 6))
+        self.assertEqual(setup_sizes(registered, active, sudden_death=True), (9, 5))
+        for row in active['cards'][5:8]:
+            registered['catalog'][str(row['card_id'])]['type'] = '특수'
+        self.assertEqual(setup_sizes(registered, active, sudden_death=True), (9, 3))
         self.assertTrue(validate(
             registered, stage='setup', sudden_death=True,
             active=preparation_timer.fill_setup(registered, active, sudden_death=True),
@@ -238,7 +258,7 @@ class HeadlessSuddenDeathTests(SimpleTestCase):
     """준비 화면이 없는 대전(훈련장·수읽기)에서도 게임 시작부터 다시 진행한다."""
 
     def engine(self):
-        cards = {side: [attack(f'{side}-{n}', side) for n in range(15)] for side in ('p1', 'p2')}
+        cards = {side: [attack(f'{side}-{n}', side) for n in range(20)] for side in ('p1', 'p2')}
         rules = ruleset(*cards['p1'], *cards['p2'])
         rules['cards']['TRAIT'] = {
             'code': 'TRAIT', 'name': '특성', 'type': '특성',
@@ -266,6 +286,8 @@ class HeadlessSuddenDeathTests(SimpleTestCase):
         player = engine.state['players']['p1']
         self.assertEqual((player['hp'], player['fp']), (1000, 0))
         self.assertEqual(player['passive_state']['test_mark']['count'], 2)
+        limit = len(player['zones']['hand'])
+        self.assertEqual([len(player['zones'][zone]) for zone in ('list', 'side')], [14 - limit, 6])
         self.assertEqual(engine.engine_state['modifiers'], [])
         self.assertEqual(engine.engine_state['shields']['p1'], [])
         self.assertFalse(any(

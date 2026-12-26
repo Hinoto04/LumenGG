@@ -425,8 +425,8 @@ export interface PreparationView {
   status: "editing" | "playing";
   /** 준비 제한 시간(방·퀵 매치). 없으면 제한이 없다. */
   clock?: PreparationClock | null;
-  /** 서든 데스 준비(하던 게임을 새로 시작한다). hand: 자리마다 골라야 할 시작 패 장수 */
-  sudden_death?: { hand: Partial<Record<Side, number>> } | null;
+  /** 서든 데스 준비(하던 게임을 새로 시작한다). hand·list: 자리마다 맞춰야 할 시작 패·리스트 장수(나머지가 사이드) */
+  sudden_death?: { hand: Partial<Record<Side, number>>; list?: Partial<Record<Side, number>> } | null;
   players: Record<Side, PrepPlayer>;
 }
 

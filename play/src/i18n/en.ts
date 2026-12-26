@@ -60,7 +60,7 @@ export const EN: Record<string, string> = {
   "가리기": "Hide",
   "거절": "Decline",
   "서든 데스 준비": "Sudden death setup",
-  "양쪽 HP가 동시에 0이 되어 서든 데스로 다시 시작합니다. HP 1000·FP 0으로 3턴을 겨룹니다. 시작 패 {n}장을 고르고, 사이드도 조정할 수 있습니다.": "Both players hit 0 HP at once, so the game restarts as sudden death: HP 1000, FP 0, 3 turns. Choose your {n}-card opening hand; you may also adjust your side deck.",
+  "양쪽 HP가 동시에 0이 되어 서든 데스로 다시 시작합니다. HP 1000·FP 0으로 3턴을 겨룹니다. 시작 패 {n}장을 고르세요. 사이드 매수는 처음 준비와 같습니다.": "Both players hit 0 HP at once, so the game restarts as sudden death: HP 1000, FP 0, 3 turns. Choose your {n}-card opening hand. Your side deck stays the same size as in the normal setup.",
   "양쪽 HP가 0이 되어 서든 데스를 준비합니다": "Both players are at 0 HP: preparing sudden death",
   "서든 데스 시작: HP 1000, {n}턴": "Sudden death begins: HP 1000, {n} turns",
   "게임 {n} 준비": "Game {n} setup",

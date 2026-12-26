@@ -35663,7 +35663,9 @@ class AutomaticEngineTests(SimpleTestCase):
         for side in ('p1', 'p2'):
             zones = engine.state['players'][side]['zones']
             self.assertEqual(len(zones['hand']), 2)
-            self.assertEqual(len(zones['list']), 9)
+            # 사이드 매수는 보통 준비와 같다(15장이면 1장). 패가 달라진 만큼 리스트가 달라진다.
+            self.assertEqual(len(zones['list']), 12)
+            self.assertEqual(len(zones['side']), 1)
             self.assertEqual(len(zones['lumen']), 0)
 
     def test_skipped_recovery_still_advances_sudden_death_turn(self):

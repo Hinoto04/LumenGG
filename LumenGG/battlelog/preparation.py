@@ -100,8 +100,10 @@ def preparation_view(preparation, side='viewer', *, operator=False):
     if clock:
         result['clock'] = clock
     if preparation.get('sudden_death') and preparation['status'] == 'editing':
-        # 서든 데스 준비: 이 게임을 새로 시작한다. ``hand``는 자리마다 골라야 할 시작 패 장수.
-        result['sudden_death'] = {'hand': copy.deepcopy(preparation['sudden_death'].get('hand') or {})}
+        # 서든 데스 준비: 이 게임을 새로 시작한다. ``hand``·``list``는 자리마다 맞춰야 할 시작 패·리스트 장수(나머지가 사이드).
+        result['sudden_death'] = {
+            key: copy.deepcopy(preparation['sudden_death'].get(key) or {}) for key in ('hand', 'list')
+        }
     result['players'] = {}
     for target, player in preparation['players'].items():
         row = {'ready': player['ready']}

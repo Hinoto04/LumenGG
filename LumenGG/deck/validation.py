@@ -90,8 +90,9 @@ def _hand_limit_at(character_data, hp):
 def setup_sizes(registered, active, ruleset=None, *, sudden_death=False):
     """시작 손패·리스트 장수(캐릭터·카드의 덱 규칙 포함).
 
-    ``sudden_death``: 서든 데스의 시작 패는 체력 1000에서의 패 상한만큼이다(룰 5.2.2). 손패·리스트에 둘 수
-    있는 기술(특수 기술·얼티밋 제외)이 모자라면 있는 만큼만 손패, 리스트 순으로 채운다.
+    ``sudden_death``: 서든 데스의 시작 패는 체력 1000에서의 패 상한만큼이다(룰 5.2.2). 사이드 덱은 보통 준비와
+    같은 장수(20장 덱이면 6장)이므로 패가 늘어난 만큼 리스트가 줄어든다. 손패·리스트에 둘 수 있는 기술(특수
+    기술·얼티밋 제외)이 모자라면 있는 만큼만 손패, 리스트 순으로 채운다.
     """
     from .game_validation import _card_definition, _character_deck_rules, merge_deck_rules
 
@@ -124,8 +125,9 @@ def setup_sizes(registered, active, ruleset=None, *, sudden_death=False):
         card = catalog[str(row['card_id'])]
         if not card.get('ultimate') and '특수' not in str(card.get('type') or '') and isinstance(row.get('count'), int):
             placeable += row['count']
+    placed = min(hand + listed, placeable)
     hand = min(_hand_limit_at(data, SUDDEN_DEATH_HP), placeable)
-    return hand, min(listed, placeable - hand)
+    return hand, max(placed - hand, 0)
 
 
 def validate(snapshot, *, stage='registration', active=None, ruleset=None, sudden_death=False):

@@ -439,11 +439,18 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
   const ultimateIds = repeat(ultimateRows.map((row) => ({ card_id: row.card_id, n: row.count })));
   const reserveIds = repeat(spare.map(([id, left]) => ({ card_id: id, n: left })));
   const hasReserve = registered.reserve_cards.length > 0;
+  // 서든 데스는 맞춰야 할 장수가 보통 준비와 달라 칸마다 "지금/목표"로 보인다. 사이드는 손패·리스트를 뺀 나머지다.
+  const suddenHand = suddenDeath?.hand[me];
+  const suddenList = suddenDeath?.list?.[me];
+  const targets: Partial<Record<PrepZone, number>> = { hand: suddenHand, list: suddenList };
+  if (suddenHand != null && suddenList != null) {
+    targets.side = listIds.length + handIds.length + sideIds.length - suddenHand - suddenList;
+  }
   const zone = (id: PrepZone, ids: number[], extra = "") => (
     <section className={`prep-zone prep-zone-${id} ${zoneClass(id)} ${extra}`} data-prep-zone={id}>
       <header className="prep-zone-head">
         <h2>{ZONE_LABELS[id]}</h2>
-        <span>{id === "hand" && suddenDeath?.hand[me] ? `${ids.length}/${cardCount(suddenDeath.hand[me])}` : cardCount(ids.length)}</span>
+        <span>{targets[id] != null ? `${ids.length}/${cardCount(targets[id])}` : cardCount(ids.length)}</span>
       </header>
       <div className={`prep-zone-cards is-${id}`}>
         {copies(id, ids)}
@@ -537,7 +544,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
 
       {suddenDeath && (
         <p className="prep-sudden">
-          {t("양쪽 HP가 동시에 0이 되어 서든 데스로 다시 시작합니다. HP 1000·FP 0으로 3턴을 겨룹니다. 시작 패 {n}장을 고르고, 사이드도 조정할 수 있습니다.", {
+          {t("양쪽 HP가 동시에 0이 되어 서든 데스로 다시 시작합니다. HP 1000·FP 0으로 3턴을 겨룹니다. 시작 패 {n}장을 고르세요. 사이드 매수는 처음 준비와 같습니다.", {
             n: suddenDeath.hand[me] ?? 0,
           })}
         </p>

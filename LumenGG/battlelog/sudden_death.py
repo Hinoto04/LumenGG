@@ -4,7 +4,8 @@
 (``preparation.status = editing``, ``preparation.sudden_death``). 양쪽이 준비를 마치면 같은 엔진·기록에
 이어서 서든 데스를 시작하므로 게임 번호, 우선권, 대전 기록이 끊기지 않는다.
 
-시작 패는 체력 1000에서의 패 상한만큼이다(대부분 9장). 등록한 교체 덱과의 교체는 보통 준비와 같은
+시작 패는 체력 1000에서의 패 상한만큼이고(대부분 9장), 사이드 덱은 보통 준비와 같은 장수다(20장 덱이면 6장).
+그래서 리스트가 패가 늘어난 만큼 줄어든다(대부분 5장). 등록한 교체 덱과의 교체는 보통 준비와 같은
 한도로 할 수 있고, 덱 자체는 바꿀 수 없다.
 
 덱 준비가 없는 대전(훈련장·시나리오·예전 형식)과 AI 수읽기·학습은 엔진이 바로 패를 나눠 시작한다.
@@ -48,7 +49,7 @@ def open_setup(session, document, ruleset):
     preparation = copy.deepcopy(document['preparation'])
     for key in ('deadline', 'duration_seconds', 'extended'):
         preparation.pop(key, None)
-    hands = {}
+    hands, lists = {}, {}
     for side in SIDES:
         player = preparation['players'][side]
         player['ready'] = getattr(session, 'player1_controller' if side == 'p1' else 'player2_controller') == 'ai'
@@ -58,8 +59,8 @@ def open_setup(session, document, ruleset):
                 logger.warning('서든 데스: AI의 시작 배치를 만들지 못했습니다. session=%s side=%s', session.pk, side)
             else:
                 player['active'] = active
-        hands[side] = setup_sizes(player['registered'], player['active'], ruleset, sudden_death=True)[0]
-    preparation['sudden_death'] = {'hand': hands}
+        hands[side], lists[side] = setup_sizes(player['registered'], player['active'], ruleset, sudden_death=True)
+    preparation['sudden_death'] = {'hand': hands, 'list': lists}
     preparation['status'] = 'editing'
     preparation['version'] += 1
     # 되감기로 서든 데스 전 상태에 돌아가면 준비 상태와 어긋난다.

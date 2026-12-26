@@ -46,6 +46,8 @@ DEFENSE_OVER_RESET_EVENTS = frozenset({'damage_dealt', 'hp_changed', 'fp_changed
 DEFENSE_OVER_FP_CORRECTION_SOURCES = frozenset({'battle_speed'})
 # 서든 데스(룰 5.2): 체력 1000으로 새 게임을 시작해 3턴 동안 겨룬다.
 SUDDEN_DEATH_HP = 1000
+# 보통 준비의 시작 패(5장)와 리스트(9장)를 더한 장수
+OPENING_HAND_AND_LIST = 14
 SUDDEN_DEATH_TURNS = 3
 # 제한 시간은 그 차례의 플레이어 화면에 표시된 뒤(clock_seen)부터 흐른다.
 # 화면이 알려 오지 않으면(연결 끊김·AI) 이만큼 더 기다렸다가 정산한다.
@@ -13085,8 +13087,9 @@ class AutomaticGameEngine:
                 (hand_table[threshold] for threshold in sorted(hand_table) if SUDDEN_DEATH_HP <= threshold),
                 hand_table[max(hand_table)],
             )
+        # 사이드 덱은 보통 준비와 같은 장수로 두므로(20장 덱이면 6장), 패가 늘어난 만큼 리스트가 줄어든다.
         for index, card in enumerate(normal):
-            zone = 'hand' if index < hand_limit else 'list' if index < hand_limit + 9 else 'side'
+            zone = 'hand' if index < hand_limit else 'list' if index < OPENING_HAND_AND_LIST else 'side'
             card['face_up'] = zone == 'list'
             player['zones'][zone].append(card)
         for card in specials:
