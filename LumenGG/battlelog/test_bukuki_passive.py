@@ -26,8 +26,19 @@ class BukukiPassiveTests(TestCase):
         self.assertTrue(supports_shield(self.character))
         controls = native_passive(self.character)['controls']
         self.assertEqual([(c['type'], c['key']) for c in controls], [('toggle', 'frost')])
-        self.assertEqual(controls[0]['labels'], {'ko': '서리', 'en': 'Frost', 'ja': '霜'})
+        self.assertEqual(controls[0]['label'], '상대 서리 상태')
+        self.assertEqual(controls[0]['labels'], {'ko': '상대 서리 상태', 'en': 'Opponent Frost', 'ja': '相手の霜状態'})
         self.assertEqual(initial_passive_state_for_character(self.character)[SHIELD_KEY]['value'], 0)
+
+    def test_calculator_without_selected_trait_shows_frost_instead_of_trait_name_counter(self):
+        for language, label in (('ko', '상대 서리 상태'), ('en', 'Opponent Frost'), ('ja', '相手の霜状態')):
+            with self.subTest(language=language):
+                controls = native_passive(self.bukuki, language)['controls']
+                self.assertEqual([(c['type'], c['key'], c['label']) for c in controls], [('toggle', 'frost', label)])
+        session = create_standalone_session('A', 'B', self.bukuki, self.other)
+        session = perform_session_action(
+            session, {'action': 'passive', 'target': 'p1', 'key': 'frost', 'value': True}, control_token=session.control_token)
+        self.assertIs(session.player1_passive_state['frost']['value'], True)
 
     def test_migration_keeps_manual_values_and_is_idempotent(self):
         manual = {'supports_shield': False, 'initial_hp': 5000}

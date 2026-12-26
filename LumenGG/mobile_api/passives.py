@@ -7,6 +7,10 @@ from battlelog.shields import SHIELD_KEY
 
 def native_passive(character, language='ko', with_tokens=True):
     ui = _passive_ui(character, language)
+    if not ui:
+        resolved = _with_only_trait(character)
+        if resolved:
+            return native_passive(resolved, language, with_tokens)
     options = copy.deepcopy(ui.get('options') or {})
     if not isinstance(options, dict):
         options = {}
@@ -39,6 +43,9 @@ def native_passive(character, language='ko', with_tokens=True):
     for control in options.get('controls') or []:
         if isinstance(control, dict) and control.get('key') in COUNTER_MAX_OVERRIDES:
             control['max'] = COUNTER_MAX_OVERRIDES[control['key']]
+        if isinstance(control, dict) and control.get('key') in LABEL_OVERRIDES:
+            labels = LABEL_OVERRIDES[control['key']]
+            control['label'], control['labels'] = labels[language], dict(labels)
     if with_tokens:
         _attach_token_cards(options, character, language)
     options['schema_version'] = 1
@@ -47,7 +54,23 @@ def native_passive(character, language='ko', with_tokens=True):
 
 # 계산기에서 다루기 쉬운 최대 개수(불빛 수). 실제 값은 ± 버튼으로 이 안에서 조정한다.
 COUNTER_MAX_OVERRIDES = {'foresight_counter': 5}
+# 부쿠키의 서리는 상대에게 거는 상태인데 부쿠키 쪽 패시브 칸에서 켜고 끄므로, 누구의 상태인지 이름에 적는다.
+LABEL_OVERRIDES = {'frost': {'ko': '상대 서리 상태', 'en': 'Opponent Frost', 'ja': '相手の霜状態'}}
 _TOKEN_NAME_NOISE = re.compile(r'[「」『』【】\[\]()\s]|토큰')
+
+
+def _with_only_trait(character):
+    """
+    특성을 고르지 않은 계산기(예전 세션·대회 등)에서 캐릭터에 패시브 구성이 없으면 하나뿐인 특성의 구성을 쓴다.
+    그러지 않으면 부쿠키처럼 특성 카드에만 구성이 있는 캐릭터가 특성 이름의 카운터로 보인다.
+    """
+    if not getattr(character, 'id', None) or hasattr(character, 'trait_card_id'):
+        return None
+    from deck.traits import selected_trait, setup_character
+    trait = selected_trait(character.id)
+    if not trait or not (trait.trait_config or {}).get('battle_passive_ui'):
+        return None
+    return setup_character(character, trait)
 
 
 def _token_name(text):
