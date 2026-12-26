@@ -1,0 +1,1 @@
+{% load lumen_admin %}{% if not tally or tally.rate is None %}<span class="la-muted">–</span>{% else %}<span class="la-rate-small{% if tally.few %} is-few{% endif %}" title="{{ tally.wins }}승 {{ tally.losses }}패{% if tally.few %} · 표본이 적습니다{% endif %}"><b>{{ tally.rate|percent }}</b> <small>{{ tally.games }}판</small></span>{% endif %}

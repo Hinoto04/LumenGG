@@ -6,7 +6,7 @@
     {% include "admin/stats/_tile.html" with label="사람끼리" value=summary.pvp unit="판" %}
     {% include "admin/stats/_tile.html" with label="AI 상대" value=summary.ai_games unit="판" %}
     {% include "admin/stats/_tile.html" with label="대전한 회원" value=summary.players unit="명" change=summary.players_change note="앞 기간보다" %}
-    {% include "admin/stats/_tile.html" with label="AI 승률" rate=summary.ai.rate gap=summary.ai_change note="앞 기간보다" %}
+    {% include "admin/stats/_tile.html" with label="모든 AI의 승률" rate=summary.ai.rate gap=summary.ai_change note="앞 기간보다" %}
     {% include "admin/stats/_tile.html" with label="평균 턴" value=summary.turns|floatformat:1 %}
 </div>
 {% if summary.games %}
@@ -15,20 +15,23 @@
     <div class="la-chart" data-chart="daily"></div>
     {{ daily|json_script:"daily" }}
 </div>
+<div class="la-card">
+    <h2>많이 고른 캐릭터</h2>
+    <p class="la-sub">{% if filters.kind == 'pvp' %}사람끼리 한 대전만 셉니다. AI 상대 대전은 들어 있지 않습니다.{% elif filters.kind == 'ai' %}AI를 상대한 대전만 셉니다. 플레이어가 고른 캐릭터이고, AI가 쓴 캐릭터는 세지 않습니다.{% else %}사람끼리 한 대전과 AI를 상대한 대전을 합친 횟수이고, 오른쪽에 둘을 나눠 적었습니다. AI가 쓴 캐릭터는 세지 않습니다.{% endif %} 승률은 같은 캐릭터끼리의 판을 뺍니다.</p>
+    <div class="la-table-wrap"><table class="la-table" data-sortable>
+        <thead><tr><th>캐릭터</th><th class="num">고른 횟수</th><th class="num">비중</th>
+            {% if filters.kind != 'ai' %}<th class="num"><i class="la-key is-1"></i>사람 상대</th><th>사람 상대 승률</th>{% endif %}
+            {% if filters.kind != 'pvp' %}<th class="num"><i class="la-key is-2"></i>AI 상대</th><th>AI 상대 승률</th>{% endif %}</tr></thead>
+        <tbody>{% for row in picks %}
+        <tr><td><a href="{% url 'admin:stats_character' row.id %}?{{ filters.query }}">{{ row.name }}</a></td>
+            <td class="num" data-value="{{ row.count }}"><span class="la-bar is-split" title="사람 상대 {{ row.pvp }}, AI 상대 {{ row.ai }}">{% if row.pvp %}<i style="width: {{ row.pvp_width|css_percent }}"></i>{% endif %}{% if row.ai %}<i class="is-2" style="width: {{ row.ai_width|css_percent }}"></i>{% endif %}</span><span class="la-figure">{{ row.count }}</span></td>
+            <td class="num" data-value="{{ row.share|css_percent }}">{{ row.share|percent }}</td>
+            {% if filters.kind != 'ai' %}<td class="num">{{ row.pvp }}</td><td data-value="{{ row.pvp_tally.rate|css_percent }}">{% rate_bar row.pvp_tally %}</td>{% endif %}
+            {% if filters.kind != 'pvp' %}<td class="num">{{ row.ai }}</td><td data-value="{{ row.ai_tally.rate|css_percent }}">{% rate_bar row.ai_tally %}</td>{% endif %}</tr>
+        {% endfor %}</tbody>
+    </table></div>
+</div>
 <div class="la-columns">
-    <div class="la-card">
-        <h2>많이 고른 캐릭터</h2>
-        <p class="la-sub">사람이 고른 자리만 셉니다. 승률은 같은 캐릭터끼리의 판을 뺍니다.</p>
-        <div class="la-table-wrap"><table class="la-table" data-sortable>
-            <thead><tr><th>캐릭터</th><th class="num">고른 자리</th><th class="num">비중</th><th>승률</th></tr></thead>
-            <tbody>{% for row in picks %}
-            <tr><td><a href="{% url 'admin:stats_character' row.id %}?{{ filters.query }}">{{ row.name }}</a></td>
-                <td class="num" data-value="{{ row.count }}"><span class="la-bar"><i style="width: {{ row.width|css_percent }}"></i></span>{{ row.count }}</td>
-                <td class="num" data-value="{{ row.share|css_percent }}">{{ row.share|percent }}</td>
-                <td data-value="{{ row.tally.rate|css_percent }}">{% rate_bar row.tally %}</td></tr>
-            {% endfor %}</tbody>
-        </table></div>
-    </div>
     <div class="la-card">
         <h2>끝난 까닭</h2>
         <p class="la-sub">이 기간에 끝내지 않고 그만둔 판은 {{ unfinished }}판입니다(위의 어떤 숫자에도 들어가지 않습니다).</p>

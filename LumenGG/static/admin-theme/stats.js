@@ -279,8 +279,9 @@
         const body = node.tBodies[0];
         if (!head || !body || body.rows.length < 2) return;
         [...head.cells].forEach((cell, index) => {
-            const button = html('button', '', cell.textContent);
+            const button = html('button');
             button.type = 'button';
+            button.append(...cell.childNodes);
             cell.replaceChildren(button);
             button.addEventListener('click', () => {
                 const rows = [...body.rows];

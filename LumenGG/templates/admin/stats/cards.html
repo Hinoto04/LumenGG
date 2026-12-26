@@ -43,7 +43,7 @@
                 <thead><tr><th>캐릭터</th><th class="num">넣은 덱</th><th class="num">전체 덱</th><th class="num">채용률</th></tr></thead>
                 <tbody>{% for row in focus.characters %}
                 <tr><td>{{ row.name }}</td><td class="num">{{ row.used }}</td><td class="num">{{ row.total }}</td>
-                    <td class="num" data-value="{{ row.rate|css_percent }}"><span class="la-bar"><i style="width: {{ row.rate|css_percent }}"></i></span>{{ row.rate|percent }}</td></tr>
+                    <td class="num" data-value="{{ row.rate|css_percent }}"><span class="la-bar"><i style="width: {{ row.rate|css_percent }}"></i></span><span class="la-figure">{{ row.rate|percent }}</span></td></tr>
                 {% empty %}<tr><td colspan="4" class="la-muted">넣은 덱이 없습니다.</td></tr>{% endfor %}</tbody>
             </table>
         </div>
@@ -75,7 +75,7 @@
         <tr data-kind="{{ item.kind }}"{% if row.card.id == card_id %} class="is-picked"{% endif %}>
             <td><a href="?{{ filters.query }}&amp;source={{ source }}&amp;character={{ character_id|default:'' }}&amp;card={{ row.card.id }}{% if options.public_only %}&amp;public=yes{% endif %}{% if options.latest_only %}&amp;latest=yes{% endif %}">{{ row.card.name }}</a> <small class="la-muted">{{ row.card.code|default:'' }}</small></td>
             <td>{{ item.kind }}</td>
-            <td class="num" data-value="{{ row.rate|css_percent }}"><span class="la-bar"><i style="width: {{ row.rate|css_percent }}"></i></span>{{ row.rate|percent }}</td>
+            <td class="num" data-value="{{ row.rate|css_percent }}"><span class="la-bar"><i style="width: {{ row.rate|css_percent }}"></i></span><span class="la-figure">{{ row.rate|percent }}</span></td>
             {% if previous_decks %}<td class="num" data-value="{{ row.change|points }}">{{ row.change|points }}</td>{% endif %}
             <td class="num">{{ row.decks }}</td><td class="num">{{ row.average|floatformat:2 }}</td>
             <td><small>{% for count, number in row.copies %}{{ count }}장 {{ number }}{% if not forloop.last %} · {% endif %}{% endfor %}</small></td>

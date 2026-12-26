@@ -1,6 +1,10 @@
 {% extends "admin/stats/base.html" %}
 {% load lumen_admin %}
+{% block more_filters %}
+<label class="la-check"><input type="checkbox" name="old" value="yes"{% if filters.old_ai %} checked{% endif %}><span>예전 AI 포함</span></label>
+{% endblock %}
 {% block stats %}
+{% if only_current %}<p class="la-sub">지금 등록된 AI {{ ai_count }}개가 둔 판만 셉니다.{% if hidden %} 이름이 바뀌었거나 빠진 예전 AI의 {{ hidden|grouped }}판은 뺐습니다.{% endif %}</p>{% endif %}
 {% with tally=summary.ai %}
 <div class="la-tiles">
     {% include "admin/stats/_tile.html" with label="AI 승률" rate=tally.rate gap=summary.ai_change note="앞 기간보다" %}
@@ -13,7 +17,7 @@
 {% if summary.games %}
 <div class="la-card">
     <h2>난이도별 AI 승률</h2>
-    {% if no_levels %}<p class="la-sub">“기록 없음”은 난이도를 전적에 남기기 전의 판입니다.</p>{% endif %}
+    {% if no_levels %}<p class="la-sub">“기록 없음”은 난이도가 생기기 전의 판입니다.</p>{% endif %}
     <div class="la-table-wrap"><table class="la-table" data-sortable>
         <thead><tr><th>난이도</th><th class="num">판</th><th class="num">AI 승</th><th class="num">AI 패</th><th>AI 승률</th><th class="num">자동으로 고른 판</th><th class="num">평균 턴</th></tr></thead>
         <tbody>{% for row in levels %}
@@ -27,20 +31,23 @@
     <div class="la-chart" data-chart="ai-trend"></div>
     {{ trend|json_script:"ai-trend" }}
 </div>
-<div class="la-columns">
-    <div class="la-card">
-        <h2>AI 덱별 승률</h2>
-        <div class="la-table-wrap"><table class="la-table" data-sortable>
-            <thead><tr><th>AI</th><th>캐릭터</th><th class="num">판</th><th>AI 승률</th></tr></thead>
-            <tbody>{% for row in opponents %}
-            <tr><td>{{ row.key.0 }}</td><td>{{ row.key.1 }}</td><td class="num">{{ row.tally.games }}</td><td data-value="{{ row.tally.rate|css_percent }}">{% rate_bar row.tally %}</td></tr>
-            {% endfor %}</tbody>
-        </table></div>
-    </div>
-    <div class="la-card">
-        <h2>상대한 플레이어의 캐릭터별 AI 승률</h2>
-        {% include "admin/stats/_rates.html" with rows=against heading="플레이어 캐릭터" rate_name="AI 승률" %}
-    </div>
+<div class="la-card">
+    <h2>AI마다의 승률</h2>
+    <div class="la-table-wrap"><table class="la-table" data-sortable>
+        <thead><tr><th>AI</th><th>캐릭터</th><th class="num">판</th><th>{% if columns %}전체{% else %}AI 승률{% endif %}</th>{% for name in columns %}<th>{{ name }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in opponents %}
+        <tr><td>{{ row.name }}{% if row.gone and current %} <span class="la-tag">예전</span>{% endif %}</td><td>{{ row.character }}</td>{% include "admin/stats/_level_cells.html" %}</tr>
+        {% endfor %}</tbody>
+    </table></div>
+</div>
+<div class="la-card">
+    <h2>상대한 플레이어의 캐릭터별 AI 승률</h2>
+    <div class="la-table-wrap"><table class="la-table" data-sortable>
+        <thead><tr><th>플레이어 캐릭터</th><th class="num">판</th><th>{% if columns %}전체{% else %}AI 승률{% endif %}</th>{% for name in columns %}<th>{{ name }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in against %}
+        <tr><td>{{ row.name }}</td>{% include "admin/stats/_level_cells.html" %}</tr>
+        {% endfor %}</tbody>
+    </table></div>
 </div>
 {% else %}{% include "admin/stats/_empty.html" %}{% endif %}
 {% endblock %}

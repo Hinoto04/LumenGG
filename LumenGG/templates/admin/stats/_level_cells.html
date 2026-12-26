@@ -1,0 +1,1 @@
+{% load lumen_admin %}{# 전체와 난이도별 승률 칸. row #}<td class="num">{{ row.tally.games }}</td><td data-value="{{ row.tally.rate|css_percent }}">{% rate_bar row.tally %}</td>{% for tally in row.levels %}<td data-value="{{ tally.rate|css_percent }}">{% rate_small tally %}</td>{% endfor %}

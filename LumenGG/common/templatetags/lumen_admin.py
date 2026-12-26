@@ -37,6 +37,12 @@ def rate_bar(tally):
     }
 
 
+@register.inclusion_tag('admin/stats/_rate_small.html')
+def rate_small(tally):
+    """좁은 칸에 쓰는 승률과 판 수. 막대는 없다."""
+    return {'tally': tally}
+
+
 @register.filter
 def css_percent(value):
     """막대 길이로 쓸 ``52.31%``. 언어 설정에 따라 소수점이 바뀌지 않게 글자로 만든다."""

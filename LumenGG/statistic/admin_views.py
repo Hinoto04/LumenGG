@@ -81,6 +81,7 @@ class Filters:
         self.kind = _choice(query.get('kind'), KINDS, kind) if 'kind' in fields else kind
         self.level = _choice(query.get('level'), LEVEL_CHOICES, '') if 'level' in fields else ''
         self.exclude_staff = 'staff' in fields and query.get('staff') == 'no'
+        self.old_ai = 'old' in fields and query.get('old') == 'yes'
 
     periods = PERIODS
     kinds = KINDS
@@ -118,6 +119,8 @@ class Filters:
             values['level'] = self.level
         if self.exclude_staff:
             values['staff'] = 'no'
+        if self.old_ai:
+            values['old'] = 'yes'
         return urlencode(values)
 
 
@@ -173,32 +176,64 @@ def _character_names():
     return dict(Character.objects.values_list('id', 'name'))
 
 
+def _picked_characters(games, names):
+    """사람이 고른 캐릭터를 사람 상대와 AI 상대로 나눠 센다. AI가 쓴 캐릭터는 세지 않는다."""
+    people, _mirrors, people_picks = play_stats.character_totals([game for game in games if not game.is_ai_game])
+    against_ai, _mirrors, ai_picks = play_stats.character_totals([game for game in games if game.is_ai_game], humans_only=True)
+    picks = people_picks + ai_picks
+    most, total = max(picks.values(), default=0), sum(picks.values())
+    return [
+        {
+            'id': key, 'name': names.get(key, key), 'count': count, 'share': count / total,
+            'pvp': people_picks[key], 'pvp_width': people_picks[key] / most, 'pvp_tally': people.get(key, Tally()),
+            'ai': ai_picks[key], 'ai_width': ai_picks[key] / most, 'ai_tally': against_ai.get(key, Tally()),
+        }
+        for key, count in picks.most_common()
+    ]
+
+
 def overview(request):
     filters = Filters(request)
     games = filters.games()
-    totals, _mirrors, picks = play_stats.character_totals(games, humans_only=True)
-    names = _character_names()
-    most = max(picks.values(), default=0)
     unfinished = filters.period.filter(
         play_stats.SimulatorGameRecord.objects.filter(status=play_stats.SimulatorGameRecord.STATUS_ABANDONED), 'started_at',
     ).count()
     reasons = play_stats.reasons(games)
     return 'overview', _page(
         '대전 현황', filters, summary=_summary(games, filters.previous_games()), daily=_daily_chart(filters.period, games),
-        picks=[
-            {'id': key, 'name': names.get(key, key), 'count': count, 'share': count / sum(picks.values()), 'width': count / most,
-             'tally': totals.get(key, Tally())}
-            for key, count in picks.most_common()
-        ],
+        picks=_picked_characters(games, _character_names()),
         reasons=[{'name': name, 'count': count, 'share': count / len(games)} for name, count in reasons],
         unfinished=unfinished,
     )
 
 
+def _current_ai():
+    """지금 로비에서 고를 수 있는 AI의 ``{이름: 캐릭터 이름}``. 전적에는 이름만 남으므로 이름으로 잇는다."""
+    from battlelog.models import SimulatorAIDeck
+
+    return dict(SimulatorAIDeck.objects.filter(is_active=True).values_list('name', 'deck__character__name'))
+
+
+def _level_rows(groups, columns, name_of, extra=()):
+    """열쇠마다 전체와 난이도별 승률을 담은 표의 줄(판이 많은 순서). ``extra``는 판이 없어도 보일 열쇠들이다."""
+    rows = [
+        {'key': key, 'name': name_of(key), 'tally': groups[key][0], 'levels': [groups[key][1].get(level) for level, _name in columns]}
+        for key in [*groups, *(key for key in extra if key not in groups)]
+    ]
+    return sorted(rows, key=lambda row: (-row['tally'].games, str(row['name'])))
+
+
 def ai(request):
-    filters = Filters(request, kind='ai', fields=('level', 'staff'))
-    games = [game for game in filters.games() if game.ai and game.human]
+    filters = Filters(request, kind='ai', fields=('level', 'staff', 'old'))
+    current = _current_ai()
+    every_game = [game for game in filters.games() if game.ai and game.human]
     before = filters.previous_games()
+    games = every_game
+    # 등록된 AI가 하나도 없으면 가릴 기준이 없으므로 모두 보인다.
+    only_current = bool(current) and not filters.old_ai
+    if only_current:
+        games = [game for game in every_game if game.ai.name in current]
+        before = before and [game for game in before if game.ai and game.ai.name in current]
     by_level = play_stats.tally_by((game.ai_level, game.ai.won) for game in games)
     level_games = {level: [game for game in games if game.ai_level == level] for level in by_level}
     trend = play_stats.rate_trend(filters.period, [
@@ -210,8 +245,14 @@ def ai(request):
     for series in trend['series']:
         series['slot'] = slots[series['name']] if series['name'] != LEVEL_NAMES[UNKNOWN_LEVEL] else 'muted'
     names = _character_names()
+    # 난이도 하나로 거르면 나눌 것이 없다.
+    columns = [] if filters.level else [
+        (level, LEVEL_NAMES[level]) for level in (*LEVELS, UNKNOWN_LEVEL) if level != UNKNOWN_LEVEL or level in by_level
+    ]
+    characters_of = {**{game.ai.name: game.ai.character_name for game in games}, **current}
     return 'ai', _page(
-        'AI 승률', filters, summary=_summary(games, before),
+        'AI 승률', filters, summary=_summary(games, before), only_current=only_current, ai_count=len(current),
+        hidden=len(every_game) - len(games), columns=[name for _level, name in columns], current=current,
         levels=[
             {
                 'level': level, 'name': LEVEL_NAMES[level], 'tally': by_level[level],
@@ -221,12 +262,16 @@ def ai(request):
             for level in (*LEVELS, UNKNOWN_LEVEL) if level in by_level
         ],
         trend={**trend, 'type': 'lines', 'format': 'percent', 'reference': 0.5, 'reference_name': '반반 50%'},
-        opponents=_rows(play_stats.tally_by(
-            ((game.ai.name, game.ai.character_name), game.ai.won) for game in games
-        )),
-        against=_rows(play_stats.tally_by(
-            (game.human.character_id, game.ai.won) for game in games if game.human.character_id
-        ), names),
+        opponents=[
+            {**row, 'character': characters_of.get(row['key'], ''), 'gone': row['key'] not in current}
+            for row in _level_rows(
+                play_stats.tally_by_level((game.ai.name, game.ai_level, game.ai.won) for game in games), columns, str,
+                extra=current,
+            )
+        ],
+        against=_level_rows(play_stats.tally_by_level(
+            (game.human.character_id, game.ai_level, game.ai.won) for game in games if game.human.character_id
+        ), columns, lambda key: names.get(key, key)),
         no_levels=UNKNOWN_LEVEL in by_level,
     )
 

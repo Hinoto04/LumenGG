@@ -214,6 +214,16 @@ def ai_tally(games):
     return tally
 
 
+def tally_by_level(rows):
+    """``(열쇠, 난이도, 이겼는지)``를 열쇠마다 ``(전체, {난이도: Tally})``로 센다."""
+    result = defaultdict(lambda: (Tally(), defaultdict(Tally)))
+    for key, level, won in rows:
+        total, levels = result[key]
+        total.add(won)
+        levels[level].add(won)
+    return result
+
+
 def reasons(games):
     counted = Counter(game.reason for game in games)
     return [(REASON_NAMES.get(reason, reason), count) for reason, count in counted.most_common()]

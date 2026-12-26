@@ -533,7 +533,18 @@ textarea { line-height: 1.55; }
 .la-table-tools input[type=search] { width: 15em; margin: 0; }
 
 .la-bar { display: inline-block; width: 72px; height: 6px; margin-right: 10px; overflow: hidden; border-radius: 3px; background: var(--viz-track); vertical-align: middle; }
+.la-figure { display: inline-block; min-width: 3.7em; text-align: right; }
 .la-bar i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--viz-1); }
+.la-bar.is-split { display: inline-flex; gap: 2px; width: 132px; background: none; }
+.la-bar.is-split i { border-radius: 0; }
+.la-bar.is-split i:first-child { border-radius: 3px 0 0 3px; }
+.la-bar.is-split i:last-child { border-radius: 0 3px 3px 0; }
+.la-bar i.is-2, .la-key.is-2 { background: var(--viz-2); }
+.la-key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--viz-1); }
+.la-rate-small { white-space: nowrap; }
+.la-rate-small b { font-weight: 600; }
+.la-rate-small small { color: var(--la-muted); }
+.la-rate-small.is-few { opacity: .6; }
 .la-rate { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
 .la-rate b { min-width: 3.4em; font-weight: 600; text-align: right; }
 .la-rate-track { position: relative; width: 96px; height: 6px; border-radius: 3px; background: var(--viz-track); }

@@ -8,7 +8,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from battlelog.models import SimulatorGameRecord
+from battlelog.models import SimulatorAIDeck, SimulatorGameRecord
 from card.models import Card, Character
 from deck.models import CardInDeck, Deck
 
@@ -220,7 +220,7 @@ class StatsPageTests(StatsData):
 
     def test_broken_queries_fall_back(self):
         self.fill()
-        for query in ('?period=abc&kind=zzz&level=none', '?period=custom&from=어제', '?card=99999999999999999999&character=x&source=?', '?min=-3&q=%00', '?card=²'):
+        for query in ('?period=abc&kind=zzz&level=none', '?period=custom&from=어제', '?card=99999999999999999999&character=x&source=?', '?min=-3&q=%00', '?card=²', '?old=yes&level=easy'):
             for url in self.pages():
                 with self.subTest(url=url, query=query):
                     self.assertEqual(self.client.get(url + query).status_code, 200)
@@ -231,6 +231,62 @@ class StatsPageTests(StatsData):
         self.assertEqual(page.context['summary']['ai'].rate, 1.0)
         self.assertEqual([(row['name'], row['auto']) for row in page.context['levels']], [('어려움', 1)])
         self.assertContains(page, 'ROUTE')
+
+    def ai_deck(self, name, **values):
+        deck = Deck.objects.create(name=name, author=self.staff, character=self.lev)
+        return SimulatorAIDeck.objects.create(name=name, deck=deck, **values)
+
+    def test_ai_page_keeps_only_the_registered_ai(self):
+        self.ai_deck('ROUTE')
+        self.ai_deck('NEW')
+        self.ai_deck('OLD', is_active=False)
+        self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p2', level='hard')
+        self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p1', level='normal')
+        self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p1')
+        self.game(self.kim, self.rita, 'OLD', self.lev, 'p1')
+        self.game(self.kim, self.rita, 'ROUTE - PS', self.lev, 'p1')
+        url = reverse('admin:stats_ai')
+        page = self.client.get(url)
+        # 위의 숫자와 표가 같은 판을 센다. 아직 겨룬 적 없는 AI도 줄은 있다.
+        self.assertEqual((page.context['summary']['games'], page.context['hidden']), (3, 2))
+        self.assertEqual([(row['name'], row['tally'].games) for row in page.context['opponents']], [('ROUTE', 3), ('NEW', 0)])
+        self.assertContains(page, '예전 AI의 2판은 뺐습니다')
+        page = self.client.get(url, {'old': 'yes'})
+        self.assertEqual(page.context['summary']['games'], 5)
+        self.assertEqual({row['name'] for row in page.context['opponents'] if row['gone']}, {'OLD', 'ROUTE - PS'})
+
+    def test_ai_page_without_registered_ai_shows_every_game(self):
+        self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p2')
+        page = self.client.get(reverse('admin:stats_ai'))
+        self.assertEqual((page.context['summary']['games'], page.context['hidden']), (1, 0))
+
+    def test_ai_rates_are_split_by_level(self):
+        self.ai_deck('ROUTE')
+        for winner, level in (('p2', 'hard'), ('p2', 'hard'), ('p1', 'hard'), ('p1', 'easy'), ('p2', '')):
+            self.game(self.kim, self.rita, 'ROUTE', self.lev, winner, level=level)
+        page = self.client.get(reverse('admin:stats_ai'))
+        self.assertEqual(page.context['columns'], ['쉬움', '보통', '어려움', '기록 없음'])
+        for table in ('opponents', 'against'):
+            row = page.context[table][0]
+            self.assertEqual((row['tally'].wins, row['tally'].losses), (3, 2))
+            self.assertEqual([tally and (tally.wins, tally.losses) for tally in row['levels']], [(0, 1), None, (2, 1), (1, 0)])
+        # 난이도 하나로 거르면 나눌 칸이 없다.
+        self.assertEqual(self.client.get(reverse('admin:stats_ai'), {'level': 'hard'}).context['columns'], [])
+
+    def test_picked_characters_tell_people_and_ai_apart(self):
+        self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p1')
+        self.game(self.kim, self.rita, 'ROUTE', self.rita, 'p2')
+        self.game(self.kim, self.rita, self.lee, self.lev, 'p2')
+        url = reverse('admin:stats')
+        rows = {row['name']: row for row in self.client.get(url).context['picks']}
+        rita, lev = rows['리타'], rows['레브']
+        self.assertEqual((rita['count'], rita['pvp'], rita['ai'], lev['count'], lev['ai']), (3, 1, 2, 1, 0))
+        self.assertEqual((rita['pvp_tally'].losses, rita['ai_tally'].wins, rita['ai_tally'].losses, lev['pvp_tally'].wins), (1, 1, 0, 1))
+        self.assertContains(self.client.get(url), '사람 상대 승률')
+        page = self.client.get(url, {'kind': 'pvp'})
+        self.assertContains(page, 'AI 상대 대전은 들어 있지 않습니다')
+        self.assertNotContains(page, 'AI 상대 승률')
+        self.assertNotContains(self.client.get(url, {'kind': 'ai'}), '사람 상대 승률')
 
     def test_player_search_and_detail(self):
         self.fill()
