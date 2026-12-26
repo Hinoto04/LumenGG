@@ -90,9 +90,10 @@ export default function Characters() {
   }, [key, online, attempt]);
   const data = info?.key === key ? info.data : null;
   const images: Record<string, string[]> = {
-    skins: data?.skins ?? [],
+    // 기본 그림이 스킨 목록에도 들어 있어 같은 주소는 한 번만 보인다.
+    skins: [...new Set(data?.skins ?? [])],
     passives: data?.passives.map((item) => item.img).filter(Boolean) ?? [],
-    tokens: data?.tokens ?? [],
+    tokens: [...new Set(data?.tokens ?? [])],
   };
   const arts = [
     { key: "skins", label: "스킨" },
