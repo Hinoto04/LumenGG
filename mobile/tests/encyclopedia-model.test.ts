@@ -4,6 +4,8 @@ import {
   classifyRulesNavigation,
   relatedCards,
   ruleLabPath,
+  rulesFailureCode,
+  rulesRetryDelay,
   rulesUrl,
   scoresToSend,
 } from "../src/encyclopedia-model";
@@ -81,4 +83,20 @@ test("0점은 미평가로 보낸다", () => {
       tempo: 1,
     },
   );
+});
+
+test("룰북은 잠깐의 실패를 세 번까지 다시 시도하고 없는 주소는 바로 알린다", () => {
+  const lost = {
+    kind: "network",
+    code: -2,
+    description: "net::ERR_CONNECTION_RESET",
+  } as const;
+  const delays = [1, 2, 3, 4].map((attempt) => rulesRetryDelay(lost, attempt));
+  assert.ok(delays.slice(0, 3).every((delay) => delay !== null && delay > 0));
+  assert.equal(delays[3], null);
+  assert.notEqual(rulesRetryDelay({ kind: "http", status: 502 }, 1), null);
+  assert.notEqual(rulesRetryDelay({ kind: "process", crashed: true }, 1), null);
+  assert.equal(rulesRetryDelay({ kind: "http", status: 404 }, 1), null);
+  assert.equal(rulesFailureCode(lost), "net::ERR_CONNECTION_RESET (-2)");
+  assert.equal(rulesFailureCode({ kind: "http", status: 502 }), "HTTP 502");
 });

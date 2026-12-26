@@ -50,6 +50,39 @@ export function classifyRulesNavigation(
   return { kind: "external" };
 }
 
+/** 룰북을 열지 못한 까닭. code는 실패 화면에 작게 보여 문의할 때 원인을 알 수 있게 한다. */
+export type RulesFailure =
+  | { kind: "http"; status: number }
+  | { kind: "network"; code: number; description?: string }
+  | { kind: "process"; crashed: boolean };
+
+const RETRY_DELAYS_MS = [500, 2000, 5000];
+
+/**
+ * attempt번째 실패 뒤 몇 ms 뒤에 다시 시도할지. null이면 그만두고 실패 화면을 보인다.
+ * 연결 끊김·서버 재시작·WebView 프로세스 종료는 잠깐이면 풀리므로 다시 시도하고, 없는 주소(404)는 하지 않는다.
+ */
+export function rulesRetryDelay(
+  failure: RulesFailure,
+  attempt: number,
+): number | null {
+  if (
+    failure.kind === "http" &&
+    (failure.status === 404 || failure.status === 410)
+  )
+    return null;
+  return RETRY_DELAYS_MS[attempt - 1] ?? null;
+}
+
+export function rulesFailureCode(failure: RulesFailure): string {
+  if (failure.kind === "http") return `HTTP ${failure.status}`;
+  if (failure.kind === "process")
+    return failure.crashed ? "WebView crashed" : "WebView stopped";
+  return [failure.description || "network error", `(${failure.code})`].join(
+    " ",
+  );
+}
+
 /**
  * 관련 카드: 이 카드가 찾는 태그(search)마다 그 태그를 가진(keyword) 카드를 모은다.
  * 웹 카드 상세(card/views/views.py detail)처럼 한국어 원문으로 찾고, 마지막 '/' 뒤는 버린다.
