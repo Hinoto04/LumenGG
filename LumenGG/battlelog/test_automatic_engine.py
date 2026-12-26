@@ -35609,6 +35609,7 @@ class AutomaticEngineTests(SimpleTestCase):
         engine.state['players']['p2']['hp'] = 0
 
         engine._check_victory()
+        engine._continue()
 
         self.assertEqual(engine.state['players']['p1']['hp'], 1000)
         self.assertEqual(engine.state['players']['p2']['hp'], 1000)

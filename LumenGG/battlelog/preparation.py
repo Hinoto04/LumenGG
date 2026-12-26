@@ -42,9 +42,12 @@ def apply_preparation(preparation, side, body, *, ruleset=None, finished=False, 
     action = body.get('preparation_action')
     result = copy.deepcopy(preparation)
     player = result['players'][side]
+    sudden_death = bool(result.get('sudden_death'))
     if action == 'cancel':
         player['ready'] = False
     elif action == 'select_deck':
+        if sudden_death:
+            raise ValueError('서든 데스에서는 덱을 바꿀 수 없습니다.')
         if registration is None or player['ready']:
             raise ValueError('준비 중에 제출 덱을 선택해주세요.')
         player.update(registered=copy.deepcopy(registration), active=baseline(registration))
@@ -58,7 +61,7 @@ def apply_preparation(preparation, side, body, *, ruleset=None, finished=False, 
         if player['ready']:
             raise ValueError('준비 완료를 철회한 뒤 수정해주세요.')
         candidate = body.get('active', player['active'])
-        report = validate(player['registered'], stage='setup' if action == 'ready' else 'draft', active=candidate, ruleset=ruleset)
+        report = validate(player['registered'], stage='setup' if action == 'ready' else 'draft', active=candidate, ruleset=ruleset, sudden_death=sudden_death)
         if not report['is_valid']:
             # This response is sent only to the authenticated player making it.
             raise ValueError('; '.join(i['message'] for i in report['issues'] if i['severity'] == 'error'))
@@ -70,7 +73,7 @@ def apply_preparation(preparation, side, body, *, ruleset=None, finished=False, 
     if start:
         # Revalidate both players using the same immutable policy and release.
         for p in result['players'].values():
-            report = validate(p['registered'], stage='setup', active=p['active'], ruleset=ruleset)
+            report = validate(p['registered'], stage='setup', active=p['active'], ruleset=ruleset, sudden_death=sudden_death)
             if not report['is_valid']:
                 raise ValueError('확정할 수 없는 준비 상태입니다.')
         result['status'] = 'playing'
@@ -96,6 +99,9 @@ def preparation_view(preparation, side='viewer', *, operator=False):
     clock = preparation_clock(preparation)
     if clock:
         result['clock'] = clock
+    if preparation.get('sudden_death') and preparation['status'] == 'editing':
+        # 서든 데스 준비: 이 게임을 새로 시작한다. ``hand``는 자리마다 골라야 할 시작 패 장수.
+        result['sudden_death'] = {'hand': copy.deepcopy(preparation['sudden_death'].get('hand') or {})}
     result['players'] = {}
     for target, player in preparation['players'].items():
         row = {'ready': player['ready']}

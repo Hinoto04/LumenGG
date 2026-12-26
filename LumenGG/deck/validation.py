@@ -71,7 +71,64 @@ def snapshot_candidate(data, user):
             'regulation_version_id': version.pk if version else None, 'regulation_rules': version.rules if version else None}
 
 
-def validate(snapshot, *, stage='registration', active=None, ruleset=None):
+SUDDEN_DEATH_HP = 1000
+
+
+def _hand_limit_at(character_data, hp):
+    """체력 ``hp``에서의 패 상한. 표가 없으면 기본 시작 패 5장."""
+    table = {}
+    for threshold, limit in ((character_data or {}).get('hand') or {}).items():
+        try:
+            table[int(threshold)] = int(limit)
+        except (TypeError, ValueError):
+            continue
+    if not table:
+        return 5
+    return next((table[key] for key in sorted(table) if hp <= key), table[max(table)])
+
+
+def setup_sizes(registered, active, ruleset=None, *, sudden_death=False):
+    """시작 손패·리스트 장수(캐릭터·카드의 덱 규칙 포함).
+
+    ``sudden_death``: 서든 데스의 시작 패는 체력 1000에서의 패 상한만큼이다(룰 5.2.2). 손패·리스트에 둘 수
+    있는 기술(특수 기술·얼티밋 제외)이 모자라면 있는 만큼만 손패, 리스트 순으로 채운다.
+    """
+    from .game_validation import _card_definition, _character_deck_rules, merge_deck_rules
+
+    catalog = registered['catalog']
+    trait = catalog.get(str(active.get('trait_card_id')))
+    deck = SimpleNamespace(
+        character_id=registered['character_id'], character=SimpleNamespace(**registered['character']),
+        schema_version=2, trait_card=SimpleNamespace(**trait) if trait else None,
+    )
+    rows = [row for row in active.get('cards') or [] if str(row['card_id']) in catalog]
+    rules = merge_deck_rules(
+        _character_deck_rules(deck, ruleset),
+        *(
+            (_card_definition(SimpleNamespace(**catalog[str(row['card_id'])]), ruleset) or {}).get(
+                'deck_rules_when_included',
+            ) or {}
+            for row in rows
+        ),
+    )
+    hand, listed = int(rules.get('opening_hand_size', 5)), int(rules.get('opening_list_size', 9))
+    if not sudden_death:
+        return hand, listed
+    released = ((ruleset or {}).get('characters') or {}).get(str(registered['character_id'])) or {}
+    data = {
+        **((released.get('datas') if released else registered['character'].get('datas')) or {}),
+        **((trait or {}).get('trait_config') or {}),
+    }
+    placeable = 0
+    for row in rows:
+        card = catalog[str(row['card_id'])]
+        if not card.get('ultimate') and '특수' not in str(card.get('type') or '') and isinstance(row.get('count'), int):
+            placeable += row['count']
+    hand = min(_hand_limit_at(data, SUDDEN_DEATH_HP), placeable)
+    return hand, min(listed, placeable - hand)
+
+
+def validate(snapshot, *, stage='registration', active=None, ruleset=None, sudden_death=False):
     if stage not in ('draft', 'registration', 'replacement', 'setup'):
         raise ValueError('Invalid validation stage.')
     issues = []
@@ -163,15 +220,22 @@ def validate(snapshot, *, stage='registration', active=None, ruleset=None):
                 if matched and (key == 'bans' or len(matched) == len(rule['card_ids'])):
                     names = ' + '.join((catalog.get(str(pk)) or {}).get('name', str(pk)) for pk in matched)
                     issue(code, f'{"금지 카드" if key == "bans" else "제한 조합"}: {names}', matched)
+    readable = not any(i['code'] in ('invalid_count', 'unknown_card', 'invalid_entry', 'invalid_entries', 'invalid_placement') for i in issues)
+    sizes = setup_sizes(snapshot, current, ruleset, sudden_death=True) if sudden_death and readable else None
     if not unrestricted and not any(i['code'] in ('invalid_count', 'unknown_card', 'invalid_entry', 'invalid_entries', 'invalid_placement', 'unreleased_card') for i in issues):
         from .game_validation import validate_automatic_deck
         character = SimpleNamespace(**snapshot['character'])
         trait = SimpleNamespace(**catalog[str(trait_id)]) if str(trait_id) in catalog else None
         deck = SimpleNamespace(character_id=snapshot['character_id'], character=character, schema_version=2, trait_card=trait)
         rows = [SimpleNamespace(card=SimpleNamespace(**catalog[str(row['card_id'])]), count=row['count'], hand=row.get('hand', 0), side=row.get('side', 0)) for row in current.get('cards', [])]
-        report = validate_automatic_deck(deck, entries=rows, ruleset=ruleset, check_setup=stage == 'setup')
+        report = validate_automatic_deck(deck, entries=rows, ruleset=ruleset, check_setup=stage == 'setup', setup_sizes=sizes)
         for message in report.errors:
             issue('deck_composition', message, [int(pk) for pk, c in catalog.items() if c.get('name') and c['name'] in message])
+    if unrestricted and stage == 'setup' and sizes:
+        # 보통 시작 패 장수는 무금제에서 따지지 않지만, 서든 데스의 시작 패는 체력 1000의 패 상한이다.
+        hand = sum(int(row.get('hand') or 0) for row in current['cards'] if not (catalog.get(str(row['card_id'])) or {}).get('ultimate'))
+        if hand != sizes[0]:
+            issue('setup_hand', f'공개할 시작 패는 정확히 {sizes[0]}장이어야 합니다. (현재 {hand}장)')
     if unrestricted and stage == 'setup':
         # 무금제여도 시작 배치 규칙(룰북 p20)은 적용한다.
         for row in current.get('cards', []) if isinstance(current.get('cards'), list) else []:

@@ -8,7 +8,7 @@ from .models import LumenSimulatorSession
 from .preparation import apply_preparation
 
 
-def state_from_preparation(preparation, names):
+def state_from_preparation(preparation, names, *, card_label='card'):
     from .simulator_services import _player_skeleton, _character_payload, _card_payload, _initial_turn_changes, _initial_counter_revisions
     state = {'turn': 1, 'phase': 'lumen', 'priority_player': secrets.choice(('p1', 'p2')),
              'timer': {'started_at': None, 'duration_seconds': 10}, 'turn_changes': _initial_turn_changes(), 'counter_revisions': _initial_counter_revisions(), 'players': {}}
@@ -32,7 +32,7 @@ def state_from_preparation(preparation, names):
             for n in range(row['count']):
                 zone = 'ultimate' if card.ultimate else 'hand' if n < row.get('hand', 0) else 'side' if n < row.get('hand', 0) + row.get('side', 0) else 'list'
                 index += 1
-                player['zones'][zone].append(_card_payload(card, side, f'{side}-card-{index}', face_up=zone in ('list', 'ultimate')))
+                player['zones'][zone].append(_card_payload(card, side, f'{side}-{card_label}-{index}', face_up=zone in ('list', 'ultimate')))
         state['players'][side] = player
     return state
 
@@ -45,7 +45,7 @@ def _next_game_registration(locked, preparation, side, body, user):
     from deck.validation import snapshot_deck, validate
     from .simulator_services import can_view_deck_for_simulator, seat_user
 
-    if (preparation.get('game_number') or 1) < 2:
+    if (preparation.get('game_number') or 1) < 2 or preparation.get('sudden_death'):
         raise ValueError('덱은 게임이 끝난 뒤 다음 게임을 준비할 때 바꿀 수 있습니다.')
     try:
         deck = Deck.objects.select_related('character').get(id=int(body.get('deck_id')), deleted=False)
@@ -124,6 +124,10 @@ def _store_preparation(locked, document, preparation, updated, start):
         document['initial_state'] = copy.deepcopy(document['state'])
         from .preparation_timer import arm_preparation
         arm_preparation(document, updated)
+    if start and updated.get('sudden_death'):
+        from . import sudden_death
+        sudden_death.begin(locked, document, updated)
+        start = False
     if start and document.pop('judge_manual', False) and locked.ruleset_release_id:
         # 운영자가 수동 모드로 바꾼 것은 그 게임에만 적용한다. 다음 게임은 다시 자동 판정이다.
         locked.mode = 'automatic'
@@ -169,7 +173,7 @@ def advance_ai_only_preparation(session):
             if not all(player['ready'] for player in preparation['players'].values()):
                 return None
             for player in preparation['players'].values():
-                if not validate(player['registered'], stage='setup', active=player['active'], ruleset=ruleset)['is_valid']:
+                if not validate(player['registered'], stage='setup', active=player['active'], ruleset=ruleset, sudden_death=bool(preparation.get('sudden_death')))['is_valid']:
                     raise ValueError('확정할 수 없는 준비 상태입니다.')
             updated = copy.deepcopy(preparation)
             updated['status'] = 'playing'

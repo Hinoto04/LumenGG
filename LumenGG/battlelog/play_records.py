@@ -26,7 +26,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import ai_habits, play_thoughts
+from . import ai_habits, play_thoughts, sudden_death
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ def _recordable(session):
         return False
     if (document.get('practice') or {}).get('enabled'):
         return False
-    if (document.get('preparation') or {}).get('status') != 'playing':
+    if (document.get('preparation') or {}).get('status') != 'playing' and not sudden_death.is_setup(document):
         return False
     seat_users = document.get('seat_users') or {}
     return any(seat_users.get(side) for side in _human_seats(session))
@@ -103,6 +103,8 @@ def _frame_envelope(session, side, new_events):
     preparation = envelope.get('preparation')
     if isinstance(preparation, dict):
         envelope['preparation'] = {key: preparation.get(key) for key in ('version', 'game_number', 'status')}
+        # 서든 데스 준비로 넘어간 장면도 하던 게임의 판을 보여 준다(준비 화면은 재생하지 않는다).
+        envelope['preparation']['status'] = 'playing'
     return envelope
 
 

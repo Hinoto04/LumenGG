@@ -2654,7 +2654,13 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
             for index, event in enumerate(limited_events)
         ]
         payload['event_limit'] = _event_limit(event_limit)
-    if session.mode == LumenSimulatorSession.MODE_AUTOMATIC and document.get('preparation', {}).get('status') != 'editing':
+    from .sudden_death import is_setup as is_sudden_death_setup
+
+    if session.mode == LumenSimulatorSession.MODE_AUTOMATIC and (
+        document.get('preparation', {}).get('status') != 'editing'
+        # 서든 데스 준비 중에는 하던 게임의 판이 남아 있다. 대전 중과 똑같이 걸러서 보낸다.
+        or is_sudden_death_setup(document)
+    ):
         from .automatic_services import (
             _ruleset,
             automatic_observation,

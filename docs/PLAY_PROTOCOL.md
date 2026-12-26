@@ -287,6 +287,12 @@ cd play; npm run build:django   # → LumenGG/static/play/play.js, play.css
   (`preparation_services._next_game_registration`). 준비 완료 상태에서는 바꿀 수 없고, 바꾸면 상대(사람)의 준비 완료도 풀린다.
   앱 WebView처럼 로그인 없이 좌석 토큰으로 들어온 플레이어는, 대전을 시작할 때 세션 문서에 남긴 자리 계정
   (`document.seat_users = {p1, p2}`, envelope에는 싣지 않는다)으로 덱 권한을 보고 내 덱 목록(`preparation/decks/`)을 받는다.
+- **서든 데스 준비**(`battlelog/sudden_death.py`, 룰 5.2, Q&A 46): 양쪽 HP가 동시에 0이 되면 엔진이 멈추고 같은 게임의 준비 화면을 다시 연다.
+  `preparation.status`가 `editing`으로 돌아가고 `preparation.sudden_death {hand: {p1, p2}}`(골라야 할 시작 패 장수)가 온다. 게임 번호·기록·이벤트 순번은 그대로 이어진다.
+  시작 패는 체력 1000에서의 패 상한(대부분 9장), 리스트는 9장이고, 둘 수 있는 기술이 모자라면 있는 만큼이다. 교체 덱과의 교체는 보통 준비와 같은 한도로 되고 덱 바꾸기는 안 된다.
+  준비 제한 시간은 보통 준비와 같다(있는 대전만 90초). AI 좌석은 바로 준비 완료다. 양쪽이 마치면 서로의 시작 패를 확인하고 게임 시작 효과부터 다시 처리한다(HP 1000, FP 0, 3턴, 우선권 유지).
+  이 동안 envelope의 `state`는 하던 게임의 판이고, 클라이언트는 남은 연출을 재생한 뒤 준비 화면으로 간다(`entersSuddenDeath`).
+  덱 준비가 없는 대전(훈련장·시나리오)과 AI 수읽기는 준비 화면 없이 엔진이 패를 나눠 시작한다.
 - 진행 방식(`match`, `battlelog/play_match.py`): 퀵 매치로 만든 대전은 envelope에 `match`가 온다.
   `{format: single|bo3|endless, game_number, wins: {p1, p2}, wins_needed, over, winner}`. 승수는 끝난 게임만 세고 무승부는 넣지 않는다.
   단판은 한 판, 3판 2선승은 누가 2승하면 `over`이고 서버가 `next_game`을 거절한다. 종료 화면은 전적을 보여 주고,

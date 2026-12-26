@@ -127,8 +127,11 @@ def unreleased_card_message(names):
     return '자동 모드를 지원하지 않는 카드가 있습니다: ' + ', '.join(names)
 
 
-def validate_automatic_deck(deck, *, side='', ruleset=None, entries=None, check_setup=True):
-    """Validate the rulebook setup constraints before automatic play."""
+def validate_automatic_deck(deck, *, side='', ruleset=None, entries=None, check_setup=True, setup_sizes=None):
+    """Validate the rulebook setup constraints before automatic play.
+
+    ``setup_sizes``: 시작 (손패, 리스트) 장수. 서든 데스처럼 보통 시작과 다를 때 준다.
+    """
     if entries is None:
         entries = list(CardInDeck.objects.filter(deck=deck).select_related('card', 'card__character'))
     report = DeckValidationReport(side=side)
@@ -160,6 +163,8 @@ def validate_automatic_deck(deck, *, side='', ruleset=None, entries=None, check_
     character_minimum = int(rules.get('character_card_minimum', 10))
     hand_size = int(rules.get('opening_hand_size', 5))
     list_size = int(rules.get('opening_list_size', 9))
+    if setup_sizes:
+        hand_size, list_size = setup_sizes
 
     technique_count = 0
     character_count = 0

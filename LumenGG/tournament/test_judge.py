@@ -115,6 +115,12 @@ class JudgeTests(OnlineTournamentFixture, TestCase):
 
     def test_sudden_death_and_bulk_sudden_death(self):
         self.judge('sudden_death')
+        # 새 게임처럼 패·리스트·사이드 덱을 다시 고른다.
+        self.assertEqual(self.session.document['preparation']['status'], 'editing')
+        for action in ('sudden_death', 'manual_mode'):
+            with self.assertRaisesMessage(JudgeError, '준비 중'):
+                self.judge(action)
+        self.session = self.ready(self.session)
         state = self.state()
         self.assertTrue(state['engine']['sudden_death'])
         self.assertEqual([state['players'][s]['hp'] for s in ('p1', 'p2')], [1000, 1000])
@@ -133,7 +139,8 @@ class JudgeTests(OnlineTournamentFixture, TestCase):
         self.client.force_login(self.organizer)
         response = self.client.post(reverse('tournament:roundSuddenDeath', kwargs={'id': self.event.id, 'round_id': self.round.id}), follow=True)
         self.assertContains(response, '서든 데스로 전환했습니다')
-        self.assertTrue(self.state()['engine']['sudden_death'])
+        self.assertTrue(self.state()['engine']['sudden_death_setup'])
+        self.assertTrue(self.session.document['preparation']['sudden_death'])
 
     def test_ready_limit_warns_once_then_ends_in_a_double_loss(self):
         self.judge('ready_limit', seconds='30')

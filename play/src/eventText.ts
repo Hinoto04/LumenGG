@@ -18,6 +18,10 @@ export function eventText(event: GameEvent, me: Side): string | null {
   switch (event.type) {
     case "automatic_game_started":
       return t("대전 시작");
+    case "sudden_death_setup_started":
+      return t("양쪽 HP가 0이 되어 서든 데스를 준비합니다");
+    case "sudden_death_started":
+      return t("서든 데스 시작: HP 1000, {n}턴", { n: String(p.turns ?? 3) });
     case "opening_review_started":
       return t("서로 상대의 시작 패를 확인합니다");
     case "opening_review_confirmed":

@@ -13,7 +13,6 @@
 import copy
 import logging
 from datetime import timedelta
-from types import SimpleNamespace
 
 from django.db import transaction
 from django.utils import timezone
@@ -102,7 +101,8 @@ def _left_after_game(session, document):
     from .presence import simulator_presence_counts
 
     preparation = document['preparation']
-    if (preparation.get('game_number') or 1) < 2:
+    if (preparation.get('game_number') or 1) < 2 or preparation.get('sudden_death'):
+        # 서든 데스는 하던 게임의 계속이다. 나갔어도 그대로 진행한다.
         return False
     if (document.get('match') or {}).get('format') not in (None, MATCH_ENDLESS):
         return False
@@ -117,33 +117,13 @@ def _is_special(card):
     return '특수' in str(card.get('type') or '')
 
 
-def _setup_sizes(registered, active, ruleset):
-    """시작 손패·리스트 장수(캐릭터·카드의 덱 규칙 포함)."""
-    from deck.game_validation import _card_definition, _character_deck_rules, merge_deck_rules
-
-    catalog = registered['catalog']
-    trait = catalog.get(str(active.get('trait_card_id')))
-    deck = SimpleNamespace(
-        character_id=registered['character_id'], character=SimpleNamespace(**registered['character']),
-        schema_version=2, trait_card=SimpleNamespace(**trait) if trait else None,
-    )
-    rules = merge_deck_rules(
-        _character_deck_rules(deck, ruleset),
-        *(
-            (_card_definition(SimpleNamespace(**catalog[str(row['card_id'])]), ruleset) or {}).get(
-                'deck_rules_when_included',
-            ) or {}
-            for row in active.get('cards') or []
-        ),
-    )
-    return int(rules.get('opening_hand_size', 5)), int(rules.get('opening_list_size', 9))
-
-
-def fill_setup(registered, active, ruleset=None):
+def fill_setup(registered, active, ruleset=None, *, sudden_death=False):
     """고른 배치를 되도록 지키면서 손패·리스트 장수를 규칙에 맞춘 구성."""
+    from deck.validation import setup_sizes
+
     result = copy.deepcopy(active)
     catalog = registered['catalog']
-    hand_size, list_size = _setup_sizes(registered, result, ruleset)
+    hand_size, list_size = setup_sizes(registered, result, ruleset, sudden_death=sudden_death)
     rows = []
     for row in result.get('cards') or []:
         card = catalog[str(row['card_id'])]
@@ -184,7 +164,7 @@ def fill_setup(registered, active, ruleset=None):
     return result
 
 
-def _final_active(player, ruleset):
+def final_active(player, ruleset, *, sudden_death=False):
     """시간이 지난 플레이어가 쓸 구성. 시작할 수 있는 구성을 만들지 못하면 None."""
     from deck.validation import baseline, validate
 
@@ -192,13 +172,13 @@ def _final_active(player, ruleset):
     for candidate in (player.get('active'), baseline(registered)):
         if not candidate:
             continue
-        if validate(registered, stage='setup', active=candidate, ruleset=ruleset)['is_valid']:
+        if validate(registered, stage='setup', active=candidate, ruleset=ruleset, sudden_death=sudden_death)['is_valid']:
             return copy.deepcopy(candidate)
         try:
-            filled = fill_setup(registered, candidate, ruleset)
+            filled = fill_setup(registered, candidate, ruleset, sudden_death=sudden_death)
         except (KeyError, TypeError, ValueError):
             continue
-        if validate(registered, stage='setup', active=filled, ruleset=ruleset)['is_valid']:
+        if validate(registered, stage='setup', active=filled, ruleset=ruleset, sudden_death=sudden_death)['is_valid']:
             return filled
     return None
 
@@ -222,7 +202,7 @@ def expire_preparation(session, *, now=None):
         for side, player in updated['players'].items():
             if player['ready']:
                 continue
-            active = _final_active(player, ruleset)
+            active = final_active(player, ruleset, sudden_death=bool(updated.get('sudden_death')))
             if active is None:
                 logger.warning('준비 시간 초과: 시작할 수 있는 구성을 만들지 못했습니다. session=%s side=%s', locked.pk, side)
                 start = False

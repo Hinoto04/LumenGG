@@ -228,6 +228,8 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
   const rivalProfile = profileOf(envelope, opp);
   const rivalName = rivalProfile?.name || opponentName(envelope, opp);
   const flash = usePlay((s) => s.flash);
+  const suddenDeath = preparation.sudden_death ?? null;
+  const title = suddenDeath ? t("서든 데스 준비") : t("게임 {n} 준비", { n: preparation.game_number });
   const registered = mine?.registered;
   const [draft, setDraft] = useState<PrepActive | null>(mine?.active ?? null);
   const [report, setReport] = useState<ValidationReport | null>(null);
@@ -296,7 +298,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
     return (
       <main className="prep">
         <header className="prep-head">
-          <h1>{t("게임 {n} 준비", { n: preparation.game_number })}</h1>
+          <h1>{title}</h1>
           <p className="muted">
             {viewerName(envelope, "p1")} {preparation.players.p1.ready ? t("준비 완료") : t("준비 중")} · {viewerName(envelope, "p2")}{" "}
             {preparation.players.p2.ready ? t("준비 완료") : t("준비 중")}
@@ -441,7 +443,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
     <section className={`prep-zone prep-zone-${id} ${zoneClass(id)} ${extra}`} data-prep-zone={id}>
       <header className="prep-zone-head">
         <h2>{ZONE_LABELS[id]}</h2>
-        <span>{cardCount(ids.length)}</span>
+        <span>{id === "hand" && suddenDeath?.hand[me] ? `${ids.length}/${cardCount(suddenDeath.hand[me])}` : cardCount(ids.length)}</span>
       </header>
       <div className={`prep-zone-cards is-${id}`}>
         {copies(id, ids)}
@@ -454,7 +456,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
     <main className="prep">
       <header className="prep-head">
         <div>
-          <h1>{t("게임 {n} 준비", { n: preparation.game_number })}</h1>
+          <h1>{title}</h1>
           <p className="muted">
             {registered.character?.name} · {registered.name}
           </p>
@@ -494,7 +496,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
 
       {/* 게임이 끝난 뒤 다음 게임 준비에서만 덱을 바꿀 수 있다(첫 게임은 고른 덱으로 시작한다). */}
       {/* 대회 대전은 제출한 덱으로만 겨룬다(서버도 거절한다) */}
-      {preparation.game_number > 1 && !ready && !envelope.tournament && <DeckChange key={registered.deck_id} envelope={envelope} disabled={sending} />}
+      {preparation.game_number > 1 && !suddenDeath && !ready && !envelope.tournament && <DeckChange key={registered.deck_id} envelope={envelope} disabled={sending} />}
 
       <section className="prep-summary">
         <span className={over(derived.swaps.technique, rules?.technique_swap_limit) ? "is-over" : ""}>
@@ -533,6 +535,13 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
         </section>
       )}
 
+      {suddenDeath && (
+        <p className="prep-sudden">
+          {t("양쪽 HP가 동시에 0이 되어 서든 데스로 다시 시작합니다. HP 1000·FP 0으로 3턴을 겨룹니다. 시작 패 {n}장을 고르고, 사이드도 조정할 수 있습니다.", {
+            n: suddenDeath.hand[me] ?? 0,
+          })}
+        </p>
+      )}
       <p className="prep-help muted">
         {hasReserve
             ? t("카드를 끌어서 리스트·손패·사이드로 옮기세요. 교체 덱과도 주고받을 수 있습니다. 누르면 크게 봅니다.")

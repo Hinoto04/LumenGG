@@ -38,7 +38,7 @@ from .game.deck_rules import (
 from .game.effects import card_matches
 from .game.spec import EFFECT_SCHEMA_VERSION, PHASES, RULEBOOK_SHA256
 from .game.engine import AutomaticGameEngine, EngineError, IllegalAction, StaleState
-from . import ai_habits, play_thoughts, tutorial
+from . import ai_habits, play_thoughts, sudden_death, tutorial
 from .models import (
     AutomaticIssueComment,
     AutomaticIssueReport,
@@ -865,6 +865,7 @@ def perform_automatic_command(session, body, *, allow_ai=False):
                 state_before, _ruleset(locked), version=locked.version,
                 now=command_now, events=events_before, seed=f'session:{locked.id}',
             )
+            engine.sudden_death_by_players = sudden_death.players_set_up(document)
             action = next((item for item in engine.player_actions(role) if item.get('action_id') == action_id), None)
             legal_at = time.perf_counter()
             if expected_version != locked.version and not action:
@@ -966,6 +967,7 @@ def perform_automatic_command(session, body, *, allow_ai=False):
             document['command_log'] = command_log
             _compact_automatic_events(document)
             _compact_command_log(document)
+            sudden_death.open_setup(locked, document, engine.ruleset)
             locked.document = document
             locked.version += 1
             locked.expires_at = command_now + timedelta(hours=1)
@@ -1080,6 +1082,7 @@ def reconcile_automatic_session(session, *, both_players_disconnected=False, rec
                 version=locked.version, now=timezone.now(),
                 events=document.get('events') or [], seed=f'session:{locked.id}',
             )
+            engine.sudden_death_by_players = sudden_death.players_set_up(document)
             reconciled = engine.reconcile_clock(
                 both_disconnected=both_players_disconnected, at=received_at,
             ) if clock_due else False
@@ -1096,6 +1099,7 @@ def reconcile_automatic_session(session, *, both_players_disconnected=False, rec
 
                 record_turn_snapshot(document, engine.state, _archived_event_count(document) + len(engine.events))
             _compact_automatic_events(document)
+            sudden_death.open_setup(locked, document, engine.ruleset)
             locked.document = document
             locked.version += 1
             locked.save(update_fields=['document', 'version', 'updated_at'])
@@ -1163,7 +1167,7 @@ def perform_settled_automatic_command(
 def automatic_observation(session, role, *, include_state=True, include_memory=False, include_card_changes=False):
     if session.mode != LumenSimulatorSession.MODE_AUTOMATIC:
         return None
-    if (session.document or {}).get('preparation', {}).get('status') == 'editing':
+    if (session.document or {}).get('preparation', {}).get('status') == 'editing' and not sudden_death.is_setup(session.document):
         return {'legal_actions': [], 'engine_status': 'preparing', 'version': session.version}
     engine = _session_engine(session)
     observation = engine.observe(role, include_state=include_state, include_memory=include_memory)
@@ -1323,6 +1327,8 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
             session.ai_thoughts = thoughts
             if session.mode != LumenSimulatorSession.MODE_AUTOMATIC:
                 return session
+            if sudden_death.is_setup(session.document):
+                return session  # 플레이어가 서든 데스의 패·사이드 덱을 고르는 중이다.
             state = (session.document or {}).get('state') or {}
             if (state.get('engine') or {}).get('status') != 'running':
                 return session

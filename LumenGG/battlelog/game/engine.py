@@ -44,6 +44,9 @@ PER_PLAYER_SKIP_PHASES = frozenset({'lumen', 'recovery'})
 DEFENSE_OVER_RESET_EVENTS = frozenset({'damage_dealt', 'hp_changed', 'fp_changed', 'effect_resolved'})
 # 배틀 속도 계산에 쓴 FP를 0으로 돌리는 것은 FP 보정이라 디펜스 오버를 막지 않는다.
 DEFENSE_OVER_FP_CORRECTION_SOURCES = frozenset({'battle_speed'})
+# 서든 데스(룰 5.2): 체력 1000으로 새 게임을 시작해 3턴 동안 겨룬다.
+SUDDEN_DEATH_HP = 1000
+SUDDEN_DEATH_TURNS = 3
 # 제한 시간은 그 차례의 플레이어 화면에 표시된 뒤(clock_seen)부터 흐른다.
 # 화면이 알려 오지 않으면(연결 끊김·AI) 이만큼 더 기다렸다가 정산한다.
 CLOCK_ACK_WAIT_SECONDS = 15
@@ -433,6 +436,9 @@ class AutomaticGameEngine:
         self.now = _as_datetime(now) or _utc_now()
         self.events = fast_deepcopy(events or [])
         self.seed = str(self.state.get('random_seed') or seed or 'lumen-automatic')
+        # 서든 데스의 패·사이드 덱을 플레이어가 준비 화면에서 고르는 대전(battlelog/sudden_death.py)만 켠다.
+        # 끄면(수읽기·학습·검수) 엔진이 바로 덱을 나눠 서든 데스를 시작한다.
+        self.sudden_death_by_players = False
         self._ensure_state()
         self.resolver = EffectResolver(self)
 
@@ -451,7 +457,56 @@ class AutomaticGameEngine:
             first = PLAYER_SIDES[digest[0] % 2]
         state['priority_player'] = first
         state['random_seed'] = str(seed or 'lumen-automatic')
-        state['engine'] = {
+        state['engine'] = cls._initial_engine_state(state.get('players') or {}, settings)
+        engine = cls(state, ruleset, version=1, now=now, seed=seed)
+        engine._reconcile_trait_states()
+        engine._replenish_token_supplies()
+        if run_startup:
+            engine._emit_setup_completed()
+            engine.emit('automatic_game_started', 'system', {
+                'ruleset_version': ruleset.get('version') or ruleset.get('content_hash'),
+                'priority_player': first,
+            })
+            if (settings or {}).get('opening_review'):
+                # Both players inspect each other's revealed opening hand
+                # before any game-start effect (e.g. a hand selection) runs.
+                engine.engine_state['startup_stage'] = 'opening_review'
+                engine.engine_state['opening_review'] = {'confirmed': []}
+                engine.emit('opening_review_started', 'system', {})
+            else:
+                engine._fire('game_start', {'turn': 1})
+            engine._continue()
+        else:
+            # Scenario sessions import a board which already represents the
+            # result of setup/game-start timings. Replaying those timings
+            # would mutate the deliberately arranged HP, counters and zones.
+            engine.engine_state.pop('startup_stage', None)
+        return engine
+
+    def _emit_setup_completed(self):
+        """시작 배치를 기록한다. 최종 시작 패는 서로에게 공개된다."""
+        self.emit('setup_completed', 'system', {
+            side: {
+                'character': [card.get('character_id') for card in self._zone(side, 'character')],
+                'passives': [card.get('code') for card in self._zone(side, 'passive')],
+                'ultimate': [card.get('code') for card in self._zone(side, 'ultimate')],
+                # The rulebook requires the final five-card hand to be shown
+                # after exchange; the live zone becomes private immediately.
+                'revealed_hand': [card.get('code') for card in self._zone(side, 'hand')],
+                # 기록 창이 카드 그림·이름을 보여 줄 수 있게(공개된 최종 손패)
+                'revealed_hand_cards': [
+                    {key: card.get(key) for key in ('card_id', 'code', 'name')}
+                    for card in self._zone(side, 'hand')
+                ],
+                'list': [card.get('code') for card in self._zone(side, 'list')],
+            }
+            for side in PLAYER_SIDES
+        })
+
+    @staticmethod
+    def _initial_engine_state(players, settings):
+        """새 게임(서든 데스 포함)을 시작할 때의 엔진 상태."""
+        return {
             'schema_version': ENGINE_SCHEMA_VERSION,
             'status': 'running',
             'step': 'phase_actions',
@@ -488,7 +543,7 @@ class AutomaticGameEngine:
             'reason': '',
             'settings': fast_deepcopy(settings or {}),
             'initial_passive_states': {
-                side: fast_deepcopy(((state.get('players') or {}).get(side) or {}).get('passive_state') or {})
+                side: fast_deepcopy((players.get(side) or {}).get('passive_state') or {})
                 for side in PLAYER_SIDES
             },
             'command_count': 0,
@@ -500,46 +555,6 @@ class AutomaticGameEngine:
             # trigger to be collected against stale state.
             'startup_stage': 'after_game_start',
         }
-        engine = cls(state, ruleset, version=1, now=now, seed=seed)
-        engine._reconcile_trait_states()
-        engine._replenish_token_supplies()
-        if run_startup:
-            engine.emit('setup_completed', 'system', {
-                side: {
-                    'character': [card.get('character_id') for card in engine._zone(side, 'character')],
-                    'passives': [card.get('code') for card in engine._zone(side, 'passive')],
-                    'ultimate': [card.get('code') for card in engine._zone(side, 'ultimate')],
-                    # The rulebook requires the final five-card hand to be shown
-                    # after exchange; the live zone becomes private immediately.
-                    'revealed_hand': [card.get('code') for card in engine._zone(side, 'hand')],
-                    # 기록 창이 카드 그림·이름을 보여 줄 수 있게(공개된 최종 손패)
-                    'revealed_hand_cards': [
-                        {key: card.get(key) for key in ('card_id', 'code', 'name')}
-                        for card in engine._zone(side, 'hand')
-                    ],
-                    'list': [card.get('code') for card in engine._zone(side, 'list')],
-                }
-                for side in PLAYER_SIDES
-            })
-            engine.emit('automatic_game_started', 'system', {
-                'ruleset_version': ruleset.get('version') or ruleset.get('content_hash'),
-                'priority_player': first,
-            })
-            if (settings or {}).get('opening_review'):
-                # Both players inspect each other's revealed opening hand
-                # before any game-start effect (e.g. a hand selection) runs.
-                engine.engine_state['startup_stage'] = 'opening_review'
-                engine.engine_state['opening_review'] = {'confirmed': []}
-                engine.emit('opening_review_started', 'system', {})
-            else:
-                engine._fire('game_start', {'turn': 1})
-            engine._continue()
-        else:
-            # Scenario sessions import a board which already represents the
-            # result of setup/game-start timings. Replaying those timings
-            # would mutate the deliberately arranged HP, counters and zones.
-            engine.engine_state.pop('startup_stage', None)
-        return engine
 
     def _ensure_state(self):
         self.state.setdefault('players', {})
@@ -710,6 +725,7 @@ class AutomaticGameEngine:
             self.engine_state.get('pending_decision')
             or clock.get('paused')
             or self.engine_state.get('rewind_request')
+            or self.engine_state.get('sudden_death_setup')
         )
 
     def emit(self, event_type, actor, payload=None, *, visibility='public'):
@@ -840,6 +856,8 @@ class AutomaticGameEngine:
         조합을 찾으면 그것만 돌려준다. 목록 자체를 화면에 보내는 곳에서는 쓰지 않는다.
         """
         if role not in PLAYER_SIDES or self.engine_state.get('status') != 'running':
+            return []
+        if self.engine_state.get('sudden_death_setup'):
             return []
         self._refresh_continuous_rules()
         engine = self.engine_state
@@ -1064,6 +1082,8 @@ class AutomaticGameEngine:
         검수가 그 목록을 그대로 쓴다). 사람은 그 사이에도 항복할 수 있어야 하므로 화면과 명령 접수만 이 목록을 쓴다.
         """
         actions = self.legal_actions(role)
+        if self.engine_state.get('sudden_death_setup'):
+            return actions
         if (
             role in PLAYER_SIDES and self.engine_state.get('status') == 'running'
             and not any(action.get('type') == 'concede' for action in actions)
@@ -1455,6 +1475,8 @@ class AutomaticGameEngine:
     def _continue_steps(self):
         state_checks = 0
         for _ in range(MAX_RESOLUTION_STEPS):
+            if self.engine_state.get('status') == 'running' and self.engine_state.get('sudden_death_pending'):
+                self._open_sudden_death()
             if self.engine_state.get('status') != 'running' or self.is_waiting:
                 return
             self._replenish_token_supplies()
@@ -7707,11 +7729,10 @@ class AutomaticGameEngine:
             count = _number(self.engine_state.get('defense_over_count')) + 1
         else:
             count = 0
+        # 횟수를 0으로 되돌리지 않는다. 같은 상황이 네 번째 이후로 이어지면 배틀마다 다시
+        # 디펜스 오버다(룰 9.4.2, Q&A 45).
         self.engine_state['defense_over_count'] = count
-        if count >= 3:
-            self.engine_state['defense_over_count'] = 0
-            return True
-        return False
+        return count >= 3
 
     def _get_card(self, role, instance_id):
         if role != self.engine_state.get('current_actor'):
@@ -12971,6 +12992,8 @@ class AutomaticGameEngine:
     def _check_victory(self):
         if self.engine_state.get('status') != 'running' or self.engine_state.get('suspend_victory_check'):
             return
+        if self.engine_state.get('sudden_death_pending') or self.engine_state.get('sudden_death_setup'):
+            return
         dead = [side for side in PLAYER_SIDES if self.state['players'][side]['hp'] <= 0]
         if self.engine_state.get('sudden_death'):
             if len(dead) == 1:
@@ -12981,80 +13004,141 @@ class AutomaticGameEngine:
         if len(dead) == 1:
             self._finish(opponent(dead[0]), 'hp_zero')
         elif len(dead) == 2:
-            self._start_sudden_death()
+            self._request_sudden_death()
 
-    def _start_sudden_death(self):
+    def _request_sudden_death(self):
+        """서든 데스를 예약한다. 처리 중이던 효과를 빠져나온 뒤 ``_continue_steps``가 연다.
+
+        여기서 바로 판을 새로 짜면, 처리 중이던 효과의 나머지가 새 게임에 적용된다.
+        """
         engine = self.engine_state
-        self.state['turn'] = 1
-        engine['sudden_death'] = True
-        engine['sudden_death_turns_remaining'] = 3
+        engine['sudden_death_pending'] = True
         engine['pending_decision'] = None
-        engine['clock'] = None
         engine['resolution_queue'] = []
         engine['resolution_order_groups'] = {}
         engine['deferred_effects'] = []
-        for side in PLAYER_SIDES:
-            player = self.state['players'][side]
-            player['hp'] = 1000
-            player['fp'] = 0
-            player['passive_state'] = fast_deepcopy(
-                (engine.get('initial_passive_states') or {}).get(side) or {}
-            )
-            pool = []
-            for zone in ('hand', 'list', 'side', 'break', 'battle', 'lumen'):
-                # 생성 대기 토큰은 덱의 카드가 아니다.
-                pool.extend(
-                    card for card in player['zones'][zone]
-                    if not card.get('token_supply')
-                )
-                player['zones'][zone] = []
-            normal = [card for card in pool if not _is_special(card) and not card.get('ultimate') and not card.get('virtual')]
-            specials = [card for card in pool if _is_special(card) and not card.get('ultimate')]
-            ultimates = [card for card in pool if card.get('ultimate')]
-            rng = random.Random(f'{self.seed}:sudden-death:{side}:{engine.get("random_counter", 0)}')
-            rng.shuffle(normal)
-            raw_hand_table = (player.get('character') or {}).get('hand_table') or {}
-            hand_table = {}
-            for threshold, limit in raw_hand_table.items():
-                try:
-                    hand_table[int(threshold)] = int(limit)
-                except (TypeError, ValueError):
-                    continue
-            hand_limit = 5
-            if hand_table:
-                hand_limit = next(
-                    (hand_table[threshold] for threshold in sorted(hand_table) if 1000 <= threshold),
-                    hand_table[max(hand_table)],
-                )
-            for index, card in enumerate(normal):
-                zone = 'hand' if index < hand_limit else 'list' if index < hand_limit + 9 else 'side'
-                card['face_up'] = zone == 'list'
-                player['zones'][zone].append(card)
-            for card in specials:
-                card['face_up'] = False
-                player['zones']['side'].append(card)
-            for card in ultimates:
-                card['face_up'] = True
-                player['zones']['ultimate'].append(card)
-            self.emit('sudden_death_rebuilt', side, {
-                'order': [card.get('instance_id') for card in normal],
-                'hand_count': min(hand_limit, len(normal)),
-                'list_count': min(9, max(0, len(normal) - hand_limit)),
-            }, visibility='private')
-        self.emit('sudden_death_started', 'system', {'turns': 3})
-        self._fire('sudden_death_start', {})
-        self.state['phase'] = 'lumen'
-        engine['step'] = 'phase_actions'
-        engine['phase_passes'] = []
+        engine['domain_queue'] = []
+
+    def _open_sudden_death(self):
+        if not self.sudden_death_by_players:
+            self._start_sudden_death()
+            return
+        # 플레이어가 준비 화면에서 패·리스트·사이드 덱을 다시 고를 때까지 멈춘다.
+        # 준비가 끝나면 서버가 ``begin_sudden_death``를 부른다.
+        self._request_sudden_death()
+        engine = self.engine_state
+        engine.pop('sudden_death_pending', None)
+        engine['sudden_death_setup'] = True
+        engine['step'] = 'sudden_death_setup'
         engine['pipeline'] = None
-        engine['battle'] = {}
-        engine['ready_cards'] = {}
-        engine['modifiers'] = []
-        engine['scheduled'] = []
-        engine['usage'] = {}
-        engine['skip_phases'] = {}
-        engine['no_response'] = {side: 0 for side in PLAYER_SIDES}
-        engine['defense_over_count'] = 0
+        engine['rewind_request'] = None
+        engine['hand_adjustment_queue'] = []
+        engine['deferred_hand_adjustments'] = []
+        engine.pop('break_replenishment_queue', None)
+        engine.pop('catch_chain', None)
+        engine['clock'] = None
+        self.emit('sudden_death_setup_started', 'system', {})
+
+    def _start_sudden_death(self):
+        """준비 화면 없이 시작한다: 시작 패·리스트·사이드를 엔진이 나눈다."""
+        self.begin_sudden_death({side: self._dealt_sudden_death_player(side) for side in PLAYER_SIDES})
+
+    def _dealt_sudden_death_player(self, side):
+        engine = self.engine_state
+        player = self.state['players'][side]
+        player['passive_state'] = fast_deepcopy(
+            (engine.get('initial_passive_states') or {}).get(side) or {}
+        )
+        pool = []
+        for zone in ('hand', 'list', 'side', 'break', 'battle', 'lumen', 'ultimate'):
+            # 효과로 생긴 토큰(생성 대기분 포함)은 덱의 카드가 아니다.
+            pool.extend(
+                card for card in player['zones'][zone]
+                if not card.get('token_supply') and card.get('kind') != 'token'
+            )
+            player['zones'][zone] = []
+        for card in pool:
+            for transient in (
+                'attached_to', 'attachment_expires', 'return_to_hand_on_attachment_expiry',
+                'set_order', 'move_to_hand_blocked_until', 'publicly_known',
+                'hide_after_get', 'hide_after_battle',
+            ):
+                card.pop(transient, None)
+        ultimates = [card for card in pool if card.get('ultimate')]
+        specials = [card for card in pool if _is_special(card) and not card.get('ultimate')]
+        normal = [
+            card for card in pool
+            if not _is_special(card) and not card.get('ultimate') and not card.get('virtual')
+        ]
+        rng = random.Random(f'{self.seed}:sudden-death:{side}:{engine.get("random_counter", 0)}')
+        rng.shuffle(normal)
+        raw_hand_table = (player.get('character') or {}).get('hand_table') or {}
+        hand_table = {}
+        for threshold, limit in raw_hand_table.items():
+            try:
+                hand_table[int(threshold)] = int(limit)
+            except (TypeError, ValueError):
+                continue
+        hand_limit = 5
+        if hand_table:
+            hand_limit = next(
+                (hand_table[threshold] for threshold in sorted(hand_table) if SUDDEN_DEATH_HP <= threshold),
+                hand_table[max(hand_table)],
+            )
+        for index, card in enumerate(normal):
+            zone = 'hand' if index < hand_limit else 'list' if index < hand_limit + 9 else 'side'
+            card['face_up'] = zone == 'list'
+            player['zones'][zone].append(card)
+        for card in specials:
+            card['face_up'] = False
+            player['zones']['side'].append(card)
+        for card in ultimates:
+            card['face_up'] = True
+            player['zones']['ultimate'].append(card)
+        return player
+
+    def begin_sudden_death(self, players, *, opening_review=False):
+        """새로 짠 두 플레이어로 서든 데스를 시작한다(룰 5.2, Q&A 46).
+
+        새 게임이므로 게임 시작·턴 시작 효과를 다시 처리하고 루멘 페이즈부터 3턴을 진행한다.
+        우선권은 갖고 있던 플레이어가 유지하고, 체력은 1000, FP는 0이다. 기록과 명령 번호는 이어진다.
+        ``opening_review``면 먼저 서로의 시작 패를 확인한다.
+        """
+        engine = self.engine_state
+        kept = {
+            key: engine[key] for key in ('settings', 'command_count', 'random_counter', 'id_counter')
+            if key in engine
+        }
+        for side in PLAYER_SIDES:
+            player = players[side]
+            player['hp'] = SUDDEN_DEATH_HP
+            player['fp'] = 0
+            self.state['players'][side] = player
+        self.state['turn'] = 1
+        self.state['phase'] = 'lumen'
+        engine.clear()
+        engine.update(self._initial_engine_state(self.state['players'], None))
+        engine.update(kept)
+        engine['sudden_death'] = True
+        engine['sudden_death_turns_remaining'] = SUDDEN_DEATH_TURNS
+        self._ensure_state()
+        self._reconcile_trait_states()
+        self._replenish_token_supplies()
+        for side in PLAYER_SIDES:
+            self.emit('sudden_death_rebuilt', side, {
+                'order': [card.get('instance_id') for card in self._zone(side, 'hand')],
+                'hand_count': len(self._zone(side, 'hand')),
+                'list_count': len(self._zone(side, 'list')),
+            }, visibility='private')
+        self.emit('sudden_death_started', 'system', {'turns': SUDDEN_DEATH_TURNS})
+        self._emit_setup_completed()
+        self._fire('sudden_death_start', {})
+        if opening_review:
+            engine['startup_stage'] = 'opening_review'
+            engine['opening_review'] = {'confirmed': []}
+            self.emit('opening_review_started', 'system', {})
+        else:
+            self._fire('game_start', {'turn': 1})
 
     def _resolve_sudden_death(self):
         hp = {side: _number(self.state['players'][side].get('hp')) for side in PLAYER_SIDES}
@@ -13111,9 +13195,12 @@ class AutomaticGameEngine:
             raise EngineError('진행 중인 게임이 아닙니다.')
         if self.engine_state.get('sudden_death'):
             raise EngineError('이미 서든 데스 중입니다.')
-        self._start_sudden_death()
-        if not self.is_waiting:
-            self._continue()
+        self._request_sudden_death()
+        engine = self.engine_state
+        # 저지가 여는 서든 데스는 멈춰 있던 타이머·되돌리기 요청과 상관없이 시작한다.
+        engine['clock'] = None
+        engine['rewind_request'] = None
+        self._continue()
 
     def judge_finish(self, winner, reason):
         """운영자가 정한 결과로 게임을 끝낸다. ``winner``가 None이면 무승부·쌍방 패배."""

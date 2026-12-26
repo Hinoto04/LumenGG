@@ -271,6 +271,10 @@ def _manual_mode(session, document, data):
 
     if not _is_automatic(session):
         raise JudgeError('이미 수동 모드입니다.')
+    from .sudden_death import is_setup
+
+    if is_setup(document):
+        raise JudgeError('서든 데스 준비 중에는 바꿀 수 없습니다. 양쪽이 준비를 마친 뒤 사용해주세요.')
     state = copy.deepcopy(document.get('state') or {})
     if (state.get('engine') or {}).get('status') == 'finished':
         raise JudgeError('끝난 게임은 수동 모드로 바꿀 수 없습니다.')
@@ -480,9 +484,13 @@ def _create_card(session, document, data):
 def _sudden_death(session, document, data):
     text = '운영자가 서든 데스를 시작했습니다. 양쪽 체력 1000, FP 0으로 3턴 동안 겨룹니다.'
     if _is_automatic(session):
+        from . import sudden_death
+
         engine = _running_engine(session, document)
+        engine.sudden_death_by_players = sudden_death.players_set_up(document)
         engine.judge_start_sudden_death()
         _store_engine(document, engine, text)
+        sudden_death.open_setup(session, document, engine.ruleset)
         return text
     from .play_match import game_finished
 

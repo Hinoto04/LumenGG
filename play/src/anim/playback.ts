@@ -258,9 +258,21 @@ function stageKey(envelope: PlayEnvelope): string {
   return preparation ? `${preparation.game_number}:${preparation.status}` : "";
 }
 
+/** 하던 게임이 서든 데스 준비로 넘어가는 상태. 양쪽 HP가 0이 되는 장면까지 보여 주고 준비 화면으로 간다. */
+function entersSuddenDeath(current: PlayEnvelope, envelope: PlayEnvelope): boolean {
+  return (
+    !!envelope.preparation?.sudden_death &&
+    current.preparation?.status === "playing" &&
+    current.preparation.game_number === envelope.preparation.game_number
+  );
+}
+
 export function pushEnvelope(envelope: PlayEnvelope) {
   const current = displayed();
-  if (!current || current.id !== envelope.id || current.role !== envelope.role || stageKey(current) !== stageKey(envelope)) {
+  if (
+    !current || current.id !== envelope.id || current.role !== envelope.role ||
+    (stageKey(current) !== stageKey(envelope) && !entersSuddenDeath(current, envelope))
+  ) {
     resetPlayback(envelope);
     return;
   }
@@ -339,6 +351,11 @@ async function run(runGeneration: number) {
         continue;
       }
       const final = target;
+      if (final.preparation?.sudden_death) {
+        // 준비 화면으로 넘어간다. 판에 남은 연출은 지운다.
+        resetPlayback(final);
+        return;
+      }
       target = null;
       useFx.setState({ behind: false });
       showServer(final);

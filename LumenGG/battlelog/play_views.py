@@ -325,6 +325,7 @@ def play_preparation_check(req, view_token):
         report = validate(
             player['registered'], stage='setup',
             active=body.get('active', player['active']), ruleset=ruleset,
+            sudden_death=bool(preparation.get('sudden_death')),
         )
     except (TypeError, ValueError, KeyError) as exc:
         return JsonResponse({'ok': False, 'error': str(exc)}, status=400)

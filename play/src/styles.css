@@ -4350,6 +4350,15 @@ body.play-lobby-page #root.play-embedded {
 /* ------------------------------------------------------------------ 덱 준비: 덱 화면 같은 배치판 */
 /* 덱 상세(detail_v2)처럼 리스트·손패는 왼쪽, 사이드는 오른쪽 세로 줄, 교체 덱은 아래 가로 줄 */
 
+.prep-sudden {
+  margin: 0;
+  padding: 0.7em 0.9em;
+  border-left: 3px solid #e0564a;
+  border-radius: 0.4em;
+  background: rgb(224 86 74 / 14%);
+  line-height: 1.5;
+}
+
 .prep-help {
   margin: 0;
   font-size: 0.85em;
