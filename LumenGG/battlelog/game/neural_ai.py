@@ -39,8 +39,9 @@ POLICY_OPTIONS = {
     # 레디는 1순위만 내지 않고 확률대로 뽑는다(온도 0.3, 5% 미만 선택지는 뺌). 같은 국면에 늘 같은 패를 내면 사람이 읽는다.
     'ready_sample': True,
 }
-# 레디 수읽기(``look``): 상대의 유력한 카드 세 장에는 내 카드를 모두 붙여 보고, 그중 나은 다섯 장만 남겨 상대 카드 여섯 장까지 붙인다. 그리고 한 번에 쓸 시간(초).
-LOOK_SIZE = (5, 6, 3)
+# 레디 수읽기(``look``): 내 카드를 모두, 상대의 유력한 카드 여섯 장까지 붙여 본다. 결정을 바꿀 만한 칸부터 재고, 시간이 모자라 못 잰 칸은 어림으로 메운다
+# (``ready_lookahead.ready_table``, docs/CLIENT_AI.md 「시간이 모자랄 때」). 그리고 한 번에 쓸 시간(초).
+LOOK_RIVALS = 6
 LOOK_SECONDS = 4.0
 # 레디를 고를 때 상대가 내 방식을 읽고 받아치는 경우를 셈하는 비중(0 = 예측만 믿고 가장 나은 카드에 몰기, 1 = 누가 읽어도 손해가 가장 적게 섞기)과
 # 상대의 버릇을 처음에 믿는 정도(맞아 온 만큼 스스로 커진다).
@@ -180,7 +181,7 @@ def _agent(model, search, look=0.0):
             from .neural.export.light_agent import LightweightLumenAgent
 
             options = SEARCH_OPTIONS if search else {
-                **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_size': LOOK_SIZE, 'look_seconds': LOOK_SECONDS,
+                **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_rivals': LOOK_RIVALS, 'look_seconds': LOOK_SECONDS,
                 'look_worst': LOOK_WORST, 'look_habit': LOOK_HABIT, 'look_get': LOOK_GET if look else 0.0,
                 'look_effect': LOOK_EFFECT if look else 0.0, 'look_outside': True, 'look_vary': LOOK_VARY, 'look_spread': LOOK_SPREAD,
                 'look_fear': LOOK_FEAR, 'look_whole': LOOK_WHOLE,

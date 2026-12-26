@@ -22,7 +22,7 @@ from django.urls import reverse
 from . import ai_client, ai_client_files, automatic_services
 from . import test_automatic_engine as engine_tests
 from .ai_compute import choose_ai_decision
-from .game import ai_job
+from .game import ai_job, neural_ai
 from .game.neural.play_ai import ready_lookahead
 from .game.ai_difficulty import HARD_NEURAL
 from .models import LumenSimulatorSession
@@ -102,15 +102,17 @@ class ClientFileTests(SimpleTestCase):
         self.assertEqual(answer['thought'], json.loads(json.dumps(expected.thought)))      # 리플레이에 남길 확률도 같다
 
     def test_workers_that_share_the_table_choose_like_one(self):
-        """코어가 넉넉한 브라우저는 워커 여럿이 내 카드를 나눠 맡아 표를 만들고, 하나가 합쳐서 고른다."""
+        """코어가 넉넉한 브라우저는 워커 여럿이 표를 나눠 만들고, 하나가 합쳐서 고른다."""
         engine = ready_engine()
         job = ready_job(engine)
-        expected, text = ai_job.decide_job(json.loads(json.dumps(job)), engine.ruleset), ai_job.pack(job)
-        with patch.dict(ai_job._rulesets, {'release': engine.ruleset}):
+        # 느린 컴퓨터에서도 표를 다 채우게 시간을 넉넉히 준다. 모자라면 합친 뒤에 남은 칸을 더 재므로 하나가 둔 것과 견줄 수 없다.
+        with patch.object(neural_ai, 'LOOK_SECONDS', 60.0), patch.dict(ai_job._rulesets, {'release': engine.ruleset}):
+            expected, text = ai_job.decide_job(json.loads(json.dumps(job)), engine.ruleset), ai_job.pack(job)
             shares = [json.loads(ai_job.run_part('release', text, part, 2)) for part in range(2)]
             self.assertEqual([list(share) for share in shares], [['table'], ['table']])
             tables = [share['table'] for share in shares]
-            self.assertEqual(sorted(tables[0]['rows'] + tables[1]['rows']), list(range(len(tables[0]['ids']))))
+            seen = sorted((line, column) for table in tables for line, column, *_rest in table['seen'])
+            self.assertEqual(seen, [(line, column) for line in range(len(tables[0]['ids'])) for column in range(len(tables[0]['rivals']))])      # 겹치지 않고 빠짐없이
             with patch.object(ready_lookahead, 'play_battle', side_effect=AssertionError('표를 다시 만들었다')):
                 answer = json.loads(ai_job.run_packed('release', text, json.dumps(tables)))
 

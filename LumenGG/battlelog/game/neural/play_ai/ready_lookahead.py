@@ -14,6 +14,7 @@ from typing import Any, Callable, Iterator
 
 import numpy as np
 
+from battlelog.game.neural.play_ai import ready_guess
 from battlelog.game.neural.play_ai.effect_usual import usual_choice
 
 STEP_LIMIT = 60
@@ -484,6 +485,52 @@ def left_over(observation: dict[str, Any], role: str) -> tuple[float, ...]:
     return (float(me.get('hp') or 0), float(me.get('fp') or 0), float(foe.get('hp') or 0), float(foe.get('fp') or 0), hand(me), hand(foe))
 
 
+class _Board:
+    """내 카드 × 상대 카드의 표. 칸마다 엔진으로 맞붙여 보고, 끝난 국면은 모았다가 한꺼번에 ``value``(관측 목록 → 승률)로 잰다."""
+
+    def __init__(
+        self, bases: list[Any], card_ids: list[str], foes: list[dict[str, Any]], role: str, weights: Any, value: Callable[[list[dict[str, Any]]], np.ndarray],
+        judge: Callable[[Any], float | None] | None = None,
+    ) -> None:
+        self.bases, self.card_ids, self.foes, self.role, self.weights, self.value, self.judge = bases, card_ids, foes, role, weights, value, judge
+        self.grid = np.full((len(card_ids), len(foes)), np.nan)
+        self.after = np.full((*self.grid.shape, len(LEFT)), np.nan)          # 배틀 뒤에 남은 것. 그 배틀에서 게임이 끝난 칸은 비워 둔다
+        self.tried = np.zeros(self.grid.shape, bool)
+        self.waiting: list[tuple[int, int, dict[str, Any]]] = []
+        self.memo: dict[Any, Any] = {}
+
+    def see(self, a: int, b: int) -> None:
+        """칸 하나를 둬 본다. 낼 수 없는 카드이거나 가정이 규칙과 맞지 않으면 빈칸으로 남는다."""
+        self.tried[a, b] = True
+        try:
+            sim = self.bases[a].ready_position(self.card_ids[a], self.foes[b]['instance_id'])
+            if sim is None:
+                return
+            sim = play_battle(sim, self.role, self.weights, memo=self.memo)
+        except Exception:
+            return
+        winner = sim.engine_state.get('winner')
+        if sim.engine_state.get('status') != 'running':
+            self.grid[a, b] = 0.5 if winner is None else float(winner == self.role)
+            return
+        deeper = self.judge(sim) if self.judge else None
+        if deeper is not None:
+            self.grid[a, b] = deeper
+        else:
+            self.waiting.append((a, b, {**sim.observe(self.role, include_memory=True), 'get_skipped': get_skipped(sim)}))
+
+    def settle(self) -> None:
+        if self.waiting:
+            for (a, b, seen), v in zip(self.waiting, self.value([seen for _a, _b, seen in self.waiting])):
+                self.grid[a, b], self.after[a, b] = float(v), left_over(seen, self.role)
+            self.waiting = []
+
+    def share(self) -> list[list[Any]]:
+        """나눠 맡은 몫을 JSON으로: 둬 본 칸마다 [줄, 열, 승률(못 냈으면 None), 배틀 뒤에 남은 것]."""
+        clean = lambda v: None if np.isnan(v) else float(v)
+        return [[int(a), int(b), clean(self.grid[a, b]), None if np.isnan(self.after[a, b, 0]) else [float(v) for v in self.after[a, b]]] for a, b in np.argwhere(self.tried)]
+
+
 def ready_values(
     engine: Any, observation: dict[str, Any], role: str, card_ids: list[str], rivals: list[dict[str, Any]], q: np.ndarray,
     value: Callable[[list[dict[str, Any]]], np.ndarray], *, weights: Any = None, max_rivals: int = 5, cover: float = 0.9, seconds: float = 6.0,
@@ -503,28 +550,18 @@ def ready_values(
     joined = _join(how[1], *names, full if narrow else len(keep)) if how[0] == 'whole' else None
     bases = [] if joined else [_evaluator(e, role, weights) for e in engines] if engines else [_evaluator(engine, role, weights)] * len(card_ids)
     t0 = time.monotonic()
-    grid = np.full((len(card_ids), len(keep)), np.nan)
-    after = np.full((*grid.shape, len(LEFT)), np.nan)          # 배틀 뒤에 남은 것. 그 배틀에서 게임이 끝난 칸은 비워 둔다
+    board = _Board(bases, card_ids, [rivals[j] for j in keep], role, weights, value, judge)
+    grid, after, settle = board.grid, board.after, board.settle
     rows = list(range(len(card_ids)))
     if how[0] == 'part':
         rows = rows[how[1]::how[2]]
         narrow = narrow and -(-narrow // how[2]) + 1        # 좋은 카드가 한 몫에 몰릴 수 있어 하나씩 더 남긴다
     mine, cols = list(rows), 0
-    waiting: list[dict[str, Any]] = []
-    cells: list[tuple[int, int]] = []
-    memo: dict[Any, Any] = {}
     cut, hurried, tried = False, False, 0
     low = 1 if how[0] == 'part' and how[2] > 1 else 2         # 적어도 두 장은 남겨 섞을 수 있게 한다. 나눠 맡으면 워커마다 한 장
     flexible = bool(narrow) and not engines        # 레디는 뺀 카드를 내지 않으면 그만이다. 겟은 뺀 후보에도 값을 매겨야 해서 서둘러 빼지 않는다
 
-    def settle() -> None:
-        if waiting:
-            for (a, b), v, seen in zip(cells, value(waiting), waiting):
-                grid[a, b], after[a, b] = float(v), left_over(seen, role)
-            waiting.clear()
-            cells.clear()
-
-    for b, j in enumerate([] if joined else keep):            # 가장 그럴듯한 상대 카드부터 잰다
+    for b in range(0 if joined else len(keep)):            # 가장 그럴듯한 상대 카드부터 잰다
         spent = time.monotonic() - t0
         if b >= 2 and not flexible and spent * (b + 1) / b > seconds:      # 하나를 더 재면 제한 시간을 넘긴다. 한 장에만 맞추면 위험하므로 두 장까지는 잰다
             break
@@ -544,23 +581,7 @@ def ready_values(
                 cut = True
                 break
             tried += 1
-            try:
-                sim = bases[a].ready_position(card_ids[a], rivals[j]['instance_id'])
-                if sim is None:
-                    continue
-                sim = play_battle(sim, role, weights, memo=memo)
-            except Exception:               # 가정이 규칙과 맞지 않는 칸만 버린다
-                continue
-            winner = sim.engine_state.get('winner')
-            if sim.engine_state.get('status') != 'running':
-                grid[a, b] = 0.5 if winner is None else float(winner == role)
-                continue
-            deeper = judge(sim) if judge else None
-            if deeper is not None:
-                grid[a, b] = deeper
-            else:
-                waiting.append({**sim.observe(role, include_memory=True), 'get_skipped': get_skipped(sim)})
-                cells.append((a, b))
+            board.see(a, b)
         cols += not cut
     settle()
     if how[0] == 'part':
@@ -578,6 +599,102 @@ def ready_values(
         out[rows] = grid[np.ix_(rows, np.flatnonzero(done))] @ (w[done] / w[done].sum())
     return out, {'grid': grid, 'after': after, 'rivals': [rivals[j]['code'] for j in keep], 'q': w, 'done': done, 'cut': cut, 'hurried': hurried, 'cells': tried,
                  'sec': time.monotonic() - t0}
+
+
+def _gather(tables: list[dict[str, Any]], ids: list[str], rivals: list[str], board: _Board) -> bool:
+    """나눠 맡은 몫들을 ``board``에 옮겨 적는다. 같은 국면의 것이 아니면 ``False``."""
+    for t in tables:
+        if not isinstance(t, dict) or t.get('ids') != ids or t.get('rivals') != rivals or 'seen' not in t:
+            return False
+    for t in tables:
+        for a, b, win, left in t['seen']:
+            board.tried[a, b] = True
+            board.grid[a, b] = np.nan if win is None else win
+            if left:
+                board.after[a, b] = left
+    return bool(board.tried.any())
+
+
+# 나눠 맡으면 서로 무엇을 쟀는지 모른다. 시간의 이만큼은 남겨 두었다가, 합친 표로 고르려는 카드의 약점을 확인하는 데 쓴다.
+CHECK_SHARE = 0.25
+# 확인할 때 남은 칸의 값어치(``ready_guess.worth_seeing``, 표 전체의 합이 1)가 모두 이보다 작으면 시간이 남아도 그만둔다.
+CHECKED = 0.01
+
+
+def ready_table(
+    engine: Any, observation: dict[str, Any], role: str, actions: list[dict[str, Any]], rivals: list[dict[str, Any]], q: np.ndarray,
+    value: Callable[[list[dict[str, Any]]], np.ndarray], mix: Callable[[np.ndarray, np.ndarray], np.ndarray], *, weights: Any = None, max_rivals: int = 6,
+    cover: float = 0.97, seconds: float = 4.0, read: Callable[[dict[str, Any]], np.ndarray] | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """레디의 표를 ``ready_values``와 같은 꼴로 만든다. 시간이 모자라도 내 카드나 상대 카드를 버리지 않는다.
+
+    가장 그럴듯한 상대 카드에 내 카드를 모두 붙여 본 뒤, 결정을 바꿀 만한 칸부터 시간이 되는 데까지 재고(``ready_guess.worth_seeing``) 나머지는 어림으로
+    메운다(``ready_guess.filled_wins``). ``mix``는 (표, 상대 카드의 확률) → 내 카드의 확률이고, 어느 칸이 중요한지 볼 때만 쓴다. 나눠 맡으면 바둑판 무늬로 나눠서
+    몫마다 모든 줄과 열을 조금씩 보고, 합친 뒤에 남은 시간으로 중요한 칸을 더 본다. ``read``를 주면 표를 보고 상대 카드의 확률을 고친다(심리 읽기,
+    ``info``와 같은 꼴 → 확률). 배틀 뒤에 남는 것(``info['after']``)도 메운다. ``info['seen']``은 실제로 둬 본 칸만 남긴 승률표다.
+    """
+    order = np.argsort(-q)
+    keep = [int(j) for n, j in enumerate(order) if n == 0 or (n < max_rivals and q[order[:n]].sum() < cover)]
+    foes, w = [rivals[j] for j in keep], q[keep] / q[keep].sum()
+    ids, codes = [str((a.get('payload') or {}).get('card_instance_id')) for a in actions], [str(c['code']) for c in foes]
+    t0, how = time.monotonic(), _split or ('all',)
+    guess, left_guess = ready_guess.rough(engine, observation, role, actions, foes, weights=weights)
+    board = _Board([], ids, foes, role, weights, value)
+
+    def look() -> tuple[np.ndarray, dict[str, Any]]:
+        """지금까지 잰 것으로 메운 표와 카드마다의 기대 승률. 둬 본 칸이 모두 안 된 카드는 낼 수 없는 카드로 보고 뺀다."""
+        known = ~np.isnan(board.grid)
+        done = known.any(axis=0) | ~board.tried.any(axis=0)
+        able = known[:, done].any(axis=1) | ~board.tried[:, done].any(axis=1)
+        after = board.after
+        if not known.all():
+            gone = known & np.isnan(after[..., 0])          # 그 배틀에서 게임이 끝난 칸. 남은 것이 없으므로 비워 둔다
+            after = np.stack([ready_guess.filled(after[..., k], left_guess[..., k]) for k in range(len(LEFT))], -1)
+            after[gone] = np.nan
+        out, odds = np.full(len(ids), np.nan), np.where(done, w, 0.0) / max(1e-12, w[done].sum())
+        info = {'grid': np.where(able[:, None] & done, ready_guess.filled_wins(board.grid, guess), np.nan), 'seen': board.grid, 'after': after,
+                'rivals': [c['code'] for c in foes], 'q': odds, 'done': done}
+        if read is not None and done.sum() > 1:
+            info['q'] = read(info)
+        if known.any():
+            out[able] = info['grid'][able][:, done] @ info['q'][done]
+        return out, info
+
+    def explore(mine: np.ndarray, until: float, enough: float = 0.0) -> None:
+        """``mine`` 가운데 중요한 칸부터 ``until``초까지 잰다."""
+        while True:
+            board.settle()
+            left = mine & ~board.tried
+            if not left.any() or time.monotonic() - t0 > until:
+                return
+            _values, info = look()
+            table = np.where(np.isnan(info['grid']), 0.0, info['grid'])
+            want = np.where(left, ready_guess.worth_seeing(table, info['q'], mix), -1.0)
+            if want.max() < enough:
+                return
+            for k in np.argsort(-want, axis=None)[:ready_guess.BATCH]:
+                a, b = divmod(int(k), len(foes))
+                if left[a, b] and time.monotonic() - t0 <= until:
+                    board.see(a, b)
+
+    part, parts = how[1:] if how[0] == 'part' else (0, 1)
+    mine = np.add.outer(np.arange(len(ids)), np.arange(len(foes))) % parts == part
+    joined = how[0] == 'whole' and _gather(how[1], ids, codes, board)
+    board.bases = [_evaluator(engine, role, weights)] * len(ids)
+    if joined:
+        explore(mine, seconds * CHECK_SHARE, CHECKED)
+    else:
+        until = seconds * (1.0 - CHECK_SHARE) if parts > 1 else seconds
+        for a in np.flatnonzero(mine[:, 0]):
+            if board.tried.any() and time.monotonic() - t0 > until:
+                break
+            board.see(int(a), 0)
+        explore(mine, until)
+    if how[0] == 'part':
+        raise PartDone({'ids': ids, 'rivals': codes, 'seen': board.share(), 'cells': int(board.tried.sum()), 'cols': len(foes), 'cut': bool((mine & ~board.tried).any())})
+    out, info = look()
+    whole = bool(board.tried.all())
+    return out, {**info, 'cut': not whole, 'hurried': not whole, 'cells': int(board.tried.sum()), 'sec': time.monotonic() - t0}
 
 
 GET_TYPES = frozenset({'select_get_card', 'select_ultimate'})

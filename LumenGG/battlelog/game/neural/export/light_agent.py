@@ -29,8 +29,8 @@ from battlelog.game.neural.features.state_encoder import STATE_FEAT_SLICE
 from battlelog.game.neural.lumen_bridge.fast_engine import AgentDecision
 from battlelog.game.neural.play_ai.guess_bayes import solve_hand_guess
 from battlelog.game.neural.play_ai.ready_lookahead import (
-    GET_TYPES, HAND_LIMIT, SKIP_FLAGS, discard_values, effect_values, fp_lead, get_values, guard_scores, habit_distribution, look_rows, look_scores,
-    own_habit, plan_values, ready_values, rival_distribution, rival_pool, seat_distribution,
+    GET_TYPES, HAND_LIMIT, SKIP_FLAGS, discard_values, effect_values, foreseen_mix, fp_lead, get_values, guard_scores, guarded_mix, habit_distribution, look_rows,
+    look_scores, own_habit, plan_values, ready_table, rival_distribution, rival_pool, seat_distribution,
 )
 from battlelog.game.neural.play_ai.ready_solver import ReadySolver
 from battlelog.game.neural.play_ai.rival_mind import opened_before, reread
@@ -439,7 +439,7 @@ class LightweightLumenAgent:
         lookahead_k: int = 4,
         ready_sample: bool = False,
         ready_look: float = 0.0,
-        look_size: tuple[int, int] = (4, 4),
+        look_rivals: int = 6,
         look_seconds: float = 3.0,
         look_prior: float = 0.0,
         look_habit: float = 0.0,
@@ -475,9 +475,9 @@ class LightweightLumenAgent:
         # True면 정책만 쓰는 레디(ready_mode='policy')에서 1순위만 내지 않고 확률대로 뽑는다(사람이 수를 읽지 못하게).
         self.ready_sample = ready_sample
         # 0보다 크면 레디마다 맞붙여 본 기대 승률에 이 세기로 비례해 고른다(play_ai/ready_lookahead).
-        # look_size = (먼저 모두 붙여 본 뒤 남길 내 카드 수, 붙여 볼 상대 카드 수[, 내 카드를 모두 붙여 볼 상대 카드 수(기본 2)])
+        # look_rivals = 레디의 표에 넣을 상대 카드 수(내 카드는 모두 넣는다)
         self.ready_look = float(ready_look)
-        self.look_size = look_size
+        self.look_rivals = look_rivals
         self.look_seconds = look_seconds
         # 수읽기를 한 레디에서 정책 점수를 믿는 정도(0이면 맞붙여 본 값만)와, 이번 대전에서 본 상대의 버릇을 처음에 믿는 정도.
         self.look_prior, self.look_habit = look_prior, look_habit
@@ -639,27 +639,25 @@ class LightweightLumenAgent:
             return None
         usual = self._usual_odds(engine, side, rivals, opp_logits)
         q = self._rival_odds(engine, observation, side, rivals, usual=usual)
-        ids = [str((candidates[i].action.get('payload') or {}).get('card_instance_id')) for i in rows]
-        values, info = ready_values(
-            engine, observation, side, ids, rivals, q, lambda items: self._state_values(engine, side, items),
-            weights=self._rule_weights(), max_rivals=self.look_size[1], seconds=self._look_seconds(), narrow=self.look_size[0],
-            full=(*self.look_size, 2)[2], cover=0.97 if self.look_worst > 0 else 0.9,
-        )
         codes = [(candidates[i].card_codes or ('',))[0] for i in rows]
         history = (observation.get('memory') or {}).get('battle_history') or []
         # 첫 턴에는 이번 판의 기록이 없다. 이 사람과 둔 지난 판들의 첫 카드를 버릇으로 친다
         habit = own_habit(codes, history, -fp_lead(observation, side)) if history else opened_before(codes, self.look_known)
+        worst, spread, pull = self.look_fear if self.look_pull > 0 else self.look_worst, self.look_spread, self.look_pull
+        mix = lambda table, odds: foreseen_mix(table, odds, pull, worst, spread, rounds=10) if pull > 0 else guarded_mix(table, odds, worst, rounds=30, spread=spread)
+        read = None
         if self.look_mind and self.rival_model is not None:
             players, foe = observation['state']['players'], 'p2' if side == 'p1' else 'p1'
-            people = self._human_scores(observation, side, [candidates[i] for i in rows], engine)
-            values, info = reread(
-                values, info, hp=tuple(float(players[s].get('hp') or 0) for s in (foe, side)), fp=tuple(float(players[s].get('fp') or 0) for s in (foe, side)),
-                cards=engine.ruleset.get('cards') or {}, beliefs={'정책': _softmax(logits[rows]), '흔한 사람': _softmax(people), '버릇': habit}, history=history,
-                habits=self.look_known,
-            )
+            now = lambda key: tuple(float(players[s].get(key) or 0) for s in (foe, side))
+            beliefs = {'정책': _softmax(logits[rows]), '흔한 사람': _softmax(self._human_scores(observation, side, [candidates[i] for i in rows], engine)), '버릇': habit}
+            read = lambda info: reread(np.zeros(len(rows)), info, hp=now('hp'), fp=now('fp'), cards=engine.ruleset.get('cards') or {}, beliefs=beliefs, history=history,
+                                       habits=self.look_known)[1]['q']
+        values, info = ready_table(
+            engine, observation, side, [candidates[i].action for i in rows], rivals, q, lambda items: self._state_values(engine, side, items), mix,
+            weights=self._rule_weights(), max_rivals=self.look_rivals, seconds=self._look_seconds(), cover=0.97 if self.look_worst > 0 else 0.9, read=read,
+        )
         fade = self.look_vary * habit if self.look_vary else None
-        scores = guard_scores(len(logits), rows, values, info, self.look_fear if self.look_pull > 0 else self.look_worst, spread=self.look_spread, fade=fade,
-                              pull=self.look_pull) if self.look_worst > 0 else look_scores(
+        scores = guard_scores(len(logits), rows, values, info, worst, spread=spread, fade=fade, pull=pull) if self.look_worst > 0 else look_scores(
             logits, rows, values, self.ready_look, self.look_prior)
         if scores is None:
             return None
