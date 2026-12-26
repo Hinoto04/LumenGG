@@ -4,7 +4,7 @@ const config: ExpoConfig = {
   name: "LumenDB",
   icon: "./assets/icon.png",
   slug: "lumendb",
-  version: "1.9.3",
+  version: "1.10.0",
   scheme: "lumendb",
   orientation: "default",
   userInterfaceStyle: "dark",
@@ -15,7 +15,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: "kr.hinoto.lumen",
-    versionCode: 33,
+    versionCode: 34,
     // Android 13–15 must deliver Back to React Native's navigation handlers.
     // React Native registers the Android 16 dispatcher callback itself.
     predictiveBackGestureEnabled: false,
