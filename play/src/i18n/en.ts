@@ -239,10 +239,6 @@ export const EN: Record<string, string> = {
   "편의성 세부": "Convenience details",
   "메뉴로 돌아가기": "Back to menu",
   "편의성을 켜면 체크한 항목의 선택을 묻지 않고 바로 고릅니다. 다른 선택은 지금처럼 직접 고릅니다.": "With Convenience on, the checked items are decided for you without asking. Everything else is still up to you.",
-  "세이프티 디스턴스": "Safety Distance",
-  "배틀 페이즈에 자신만 히트 또는 카운터하게 되면 효과를 \"발동하지 않기\"로 고릅니다.": "In the Battle Phase, if only you hit or counter, its effect is set to \"Don't activate\".",
-  "자신이 방어나 회피에 성공하게 되어도 효과를 \"발동하지 않기\"로 고릅니다.": "Also set to \"Don't activate\" when your guard or dodge would succeed.",
-  "이렇게 \"발동하지 않기\"를 고른 턴에는, 다른 효과와 동시에 발동하지 않는 한 그 턴 동안 계속 \"발동하지 않기\"로 고릅니다.": "Once it has been set to \"Don't activate\" this way, it stays \"Don't activate\" for the rest of that turn unless it triggers together with other effects.",
   "판도라 박스": "Pandora Box",
   "음양순환극 무진 자동 스킵": "Yin-Yang Cycle Mujin auto-skip",
   "루멘 페이즈와 배틀 페이즈 외의 페이즈에서 음양순환극 무진이 자동으로 발동하지 않기로 선택됩니다.":

@@ -43,42 +43,13 @@ class SafetyDistanceConvenienceTests(SimpleTestCase):
     def pending(self, engine, role='p1'):
         return engine.observe(role, include_state=False)['pending_decision'] or {}
 
-    def test_only_me_counter_declines(self):
-        engine = safety_distance_engine(5, 6)
-        decision = self.pending(engine)
-        self.assertEqual(decision.get('kind'), 'optional_effect')
-        self.assertEqual(decision.get('convenience'), 'decline')
-        self.assertEqual(decision.get('convenience_rule'), 'safety_distance')
-        # 미리 판정해 본 것이 실제 대전 상태를 바꾸지 않는다.
-        self.assertNotIn('result', engine.engine_state['battle'])
-
-    def test_opponent_counter_leaves_choice(self):
-        decision = self.pending(safety_distance_engine(7, 6))
-        self.assertEqual(decision.get('kind'), 'optional_effect')
-        self.assertNotIn('convenience', decision)
-
-    def test_trade_hit_leaves_choice(self):
-        decision = self.pending(safety_distance_engine(6, 6))
-        self.assertNotIn('convenience', decision)
-
-    def test_own_guard_declines(self):
-        decision = self.pending(safety_distance_engine(5, 6, ready='spare'))
-        self.assertEqual(decision.get('kind'), 'optional_effect')
-        self.assertEqual(decision.get('convenience'), 'decline')
-
-    def test_own_dodge_declines(self):
-        decision = self.pending(safety_distance_engine(5, 6, ready='spare', spare_top='회피'))
-        self.assertEqual(decision.get('kind'), 'optional_effect')
-        self.assertEqual(decision.get('convenience'), 'decline')
-
-    def test_failed_defense_leaves_choice(self):
-        decision = self.pending(safety_distance_engine(5, 6, ready='spare', spare_top=None))
-        self.assertEqual(decision.get('kind'), 'optional_effect')
-        self.assertNotIn('convenience', decision)
-
-    def test_opponent_never_sees_the_hint(self):
-        engine = safety_distance_engine(5, 6)
-        self.assertNotIn('convenience', self.pending(engine, 'p2'))
+    def test_safety_distance_is_always_left_to_the_player(self):
+        """세이프티 디스턴스는 편의성 항목이 아니다. "이번 턴 발동하지 않기"로 넘긴다."""
+        for mine, ready in ((5, 'mine'), (6, 'mine'), (7, 'mine'), (5, 'spare')):
+            decision = self.pending(safety_distance_engine(mine, 6, ready=ready))
+            self.assertEqual(decision.get('kind'), 'optional_effect')
+            self.assertNotIn('convenience', decision)
+            self.assertNotIn('convenience_rule', decision)
 
 
 class PandoraBoxConvenienceTests(SimpleTestCase):
@@ -192,62 +163,6 @@ class GameStartConvenienceTests(SimpleTestCase):
         decision = self.pending(game_start_engine(['mandatory', 'mandatory'], event='phase_start'))
         self.assertEqual(decision.get('kind'), 'effect_order')
         self.assertTrue(all(o.get('trigger_event') != 'game_start' for o in decision['options']))
-
-
-class SafetyDistanceTurnDeclineTests(SimpleTestCase):
-    """편의성으로 발동하지 않기를 고른 턴에는 그 뒤의 세이프티 디스턴스도 발동하지 않는다."""
-
-    MUTUAL_HIT = {'p1': 'hit', 'p2': 'hit'}
-
-    def decline(self, engine):
-        decision = engine.engine_state['pending_decision']
-        engine._submit_decision('p1', decision['id'], ['decline'])
-
-    def later_decision(self, *, from_order_group=False):
-        """같은 턴의 다음 세이프티 디스턴스(단독 유발 또는 동시 유발 후 단독으로 남은 것)."""
-        return {
-            'kind': 'optional_effect', 'owner': 'p1',
-            'source': {'card_code': 'CB03-AT-034'},
-            'options': [{'id': 'accept'}, {'id': 'decline'}],
-            'continuation': {
-                'type': 'optional_effect',
-                'item': {'from_order_group': True} if from_order_group else {},
-            },
-        }
-
-    def mutual_hit_later(self, engine, **kwargs):
-        engine._projected_battle_result = lambda: dict(self.MUTUAL_HIT)
-        return engine._convenience_choice(self.later_decision(**kwargs))
-
-    def test_auto_decline_carries_over_the_turn(self):
-        engine = safety_distance_engine(5, 6)
-        self.decline(engine)
-        turn = engine.state['turn']
-        self.assertEqual(engine.engine_state['safety_distance_auto_declined'], {'p1': turn})
-        # 상호 히트라 원래는 직접 고르지만, 이번 턴에는 발동하지 않기를 이어 간다.
-        self.assertEqual(self.mutual_hit_later(engine), 'decline')
-
-    def test_simultaneous_trigger_is_left_to_the_player(self):
-        engine = safety_distance_engine(5, 6)
-        self.decline(engine)
-        self.assertIsNone(self.mutual_hit_later(engine, from_order_group=True))
-
-    def test_next_turn_starts_fresh(self):
-        engine = safety_distance_engine(5, 6)
-        self.decline(engine)
-        engine.state['turn'] += 1
-        self.assertIsNone(self.mutual_hit_later(engine))
-
-    def test_manual_decline_without_hint_is_not_remembered(self):
-        engine = safety_distance_engine(7, 6)
-        self.decline(engine)
-        self.assertNotIn('safety_distance_auto_declined', engine.engine_state)
-
-    def test_accept_is_not_remembered(self):
-        engine = safety_distance_engine(5, 6)
-        decision = engine.engine_state['pending_decision']
-        engine._submit_decision('p1', decision['id'], ['accept'])
-        self.assertNotIn('safety_distance_auto_declined', engine.engine_state)
 
 
 X05_TEXT = (

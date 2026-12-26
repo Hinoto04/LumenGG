@@ -168,7 +168,7 @@ class _PlanEngine(AutomaticGameEngine):
         return None
 
     def _convenience_choice(self, decision):
-        return None      # 화면에만 쓰는 힌트다. 배틀을 한 번 더 판정해 보느라 비싸다
+        return None      # 화면에만 쓰는 힌트다
 
     def _simulate_combo_first_card(self, role, card_id, speed, ignore, speed_ignore, combo=None):
         """콤보의 첫 카드를 처리해 본 사본. 고를 때, 고른 뒤, 이을 카드를 늘어놓을 때마다 같은 것을 다시 만들지 않는다."""

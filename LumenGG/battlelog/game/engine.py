@@ -347,7 +347,6 @@ def _mark_card_rules(value, unguardable):
 
 # 설정 · 편의성 항목(화면의 세부 설정 키)과 그 힌트를 주는 카드
 CONVENIENCE_RULES = {
-    'CB03-AT-034': 'safety_distance',
     'CRS-AT-020': 'pandora_box',
     'CB01-AT-025': 'mujin_skip',
     'CB02-AT-002': 'providence_auto',
@@ -1299,7 +1298,7 @@ class AutomaticGameEngine:
     def _advance_catch_chain(self):
         """이어서 캐치하기를 한 걸음 진행한다. 진행했으면 True.
 
-        편의성이 답을 정해 둔 선택(세이프티 디스턴스 등)은 대신 답하고, 누군가 직접 골라야 할
+        편의성이 답을 정해 둔 선택은 대신 답하고, 누군가 직접 골라야 할
         선택이 생기면 기다렸다가 그 답 뒤에 남은 장수를 이어 간다. 더 캐치할 수 없으면 끝난다.
         """
         chain = self.engine_state.get('catch_chain')
@@ -8132,7 +8131,6 @@ class AutomaticGameEngine:
                 raise IllegalAction('서로 다른 값의 카드를 선택해야 합니다.')
         if not decision.get('minimum', 1) <= len(selected) <= decision.get('maximum', 1):
             raise IllegalAction('선택 수가 허용 범위를 벗어났습니다.')
-        self._note_convenience_decline(decision, selected)
         self._resolve_decision(decision, selected, timed_out=False)
 
     def effect_muted(self, item):
@@ -8181,19 +8179,6 @@ class AutomaticGameEngine:
             decision, ['decline'] if kind == 'optional_effect' else [],
             timed_out=False, reoffer=True,
         )
-
-    def _note_convenience_decline(self, decision, selected):
-        """편의성 힌트대로 세이프티 디스턴스를 발동하지 않았으면 그 턴을 기억한다."""
-        if (
-            decision.get('kind') != 'optional_effect'
-            or (decision.get('source') or {}).get('card_code') != 'CB03-AT-034'
-            or selected != ['decline']
-            or self._convenience_choice(decision) != 'decline'
-        ):
-            return
-        self.engine_state.setdefault('safety_distance_auto_declined', {})[
-            decision.get('owner')
-        ] = self.state.get('turn')
 
     def _decision_timeout(self, owner):
         decision = self.engine_state.get('pending_decision') or {}
@@ -13224,35 +13209,10 @@ class AutomaticGameEngine:
         self._finish(winner, str(reason or 'card_effect'))
         return True
 
-    def _projected_battle_result(self):
-        """판정 전(사용 시)에 지금 상태 그대로 판정하면 나올 결과. 사본에서 계산한다."""
-        pipeline = self.engine_state.get('pipeline') or {}
-        battle = self.engine_state.get('battle') or {}
-        if pipeline.get('kind') != 'battle' or not all(
-            (battle.get(side) or {}).get('card') for side in PLAYER_SIDES
-        ):
-            return None
-        if battle.get('result'):
-            return dict(battle['result'])
-        sim = type(self)(
-            self.state, self.ruleset, version=self.version,
-            now=self.now, events=[], seed=self.seed, share_history=True,
-        )
-        try:
-            sim._capture_battle_speed()
-            sim._resolve_battle_judgment()
-        except (EngineError, KeyError, TypeError, ValueError, IndexError):
-            return None
-        return dict(sim.engine_state['battle'].get('result') or {}) or None
-
     def _convenience_choice(self, decision):
         """설정 · 편의성: 발동 여부를 묻는 선택에 화면이 대신 고를 답("accept"/"decline").
 
         선택 자체는 그대로 두고 힌트만 준다. 화면은 플레이어가 편의성을 켰을 때만 따른다.
-        - 세이프티 디스턴스(CB03-AT-034): 배틀에서 자신만 히트·카운터하게 되거나 자신이
-          방어·회피에 성공하게 되면 발동하지 않는다. 이렇게 발동하지 않기를 고른 턴에는
-          그 뒤의 세이프티 디스턴스도 발동하지 않는다. 다른 효과와 동시에 유발되어 순서를
-          고른 경우는 직접 고른다.
         - 판도라 박스(CRS-AT-020): 사이드 덱의 효과는 발동한다. 루멘 존의 효과는
           디제스터 원 상태가 아니면 발동하고, 이미 디제스터 원이면 발동하지 않는다.
         - 음양순환극 무진(CB01-AT-025): 루멘 페이즈와 배틀 페이즈 외에는 발동하지 않는다.
@@ -13276,24 +13236,6 @@ class AutomaticGameEngine:
                 return 'accept'
             if code == 'CB01-AT-025':
                 return 'decline' if self._mujin_skipped(accept) else None
-            if code == 'CB03-AT-034':
-                item = (decision.get('continuation') or {}).get('item') or {}
-                declined_turn = (
-                    self.engine_state.get('safety_distance_auto_declined') or {}
-                ).get(owner)
-                if (
-                    declined_turn is not None
-                    and declined_turn == self.state.get('turn')
-                    and not item.get('from_order_group')
-                ):
-                    return 'decline'
-                result = self._projected_battle_result() or {}
-                success = {'hit', 'counter'}
-                if result.get(owner) in success and result.get(opponent(owner)) not in success:
-                    return 'decline'
-                if result.get(owner) in {'guard', 'dodge'}:
-                    return 'decline'
-                return None
             if code == 'CRS-AT-020':
                 zone = accept.get('source_zone')
                 if zone == 'side':

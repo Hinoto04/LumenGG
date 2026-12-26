@@ -14,7 +14,6 @@ GWISEOM_TEXT = (
     '②사용 후, 이 기술을 사이드 덱으로 보낸다.\n'
     '그 후, 1FP를 얻는다.'
 )
-AUTO = ['safety_distance']
 
 
 def chain_engine(*, my_frame=5, their_frame=6, distance=True, gwiseom=5, hp=5000, battle_end=False):
@@ -68,8 +67,8 @@ def act(engine, role, kind, pick=None, **selections):
     )['action_id'], selections)
 
 
-def decide(engine, choice, role='p1'):
-    act(engine, role, 'submit_decision', selected=[choice])
+def decide(engine, choice, mute=False, role='p1'):
+    act(engine, role, 'submit_decision', selected=[choice], **({'mute_turn': True} if mute else {}))
 
 
 def pending(engine):
@@ -92,25 +91,22 @@ def blades(engine, name='lumen'):
 
 
 class CatchChainTests(SimpleTestCase):
-    def opened(self, **kwargs):
-        """첫 기술의 세이프티 디스턴스를 넘기고 캐치 창까지 간다."""
+    def opened(self, *, mute=True, **kwargs):
+        """첫 기술의 세이프티 디스턴스를 넘기고(mute면 이번 턴 발동하지 않기) 캐치 창까지 간다."""
         engine = chain_engine(**kwargs)
         if pending(engine):
-            decide(engine, 'decline')
+            decide(engine, *(('accept', True) if mute else ('decline',)))
         self.assertEqual(engine.engine_state['step'], 'catch')
         return engine
 
     def test_safety_distance_asks_on_every_catch(self):
-        engine = self.opened()
+        engine = self.opened(mute=False)
         act(engine, 'p1', 'play_catch_card', 'gwiseom-0')
         self.assertEqual(pending(engine)['source']['card_code'], 'CB03-AT-034')
-        self.assertEqual(
-            engine.observe('p1', include_state=False)['pending_decision']['convenience'], 'decline',
-        )
 
     def test_one_command_catches_the_chosen_number(self):
         engine = self.opened()
-        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 3, 'auto': AUTO})
+        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 3})
         self.assertEqual(len(catches(engine)), 3)
         self.assertEqual((len(blades(engine)), len(blades(engine, 'side'))), (2, 3))
         # 고른 장수를 다 쓰면 다음 캐치는 다시 직접 고른다.
@@ -121,12 +117,10 @@ class CatchChainTests(SimpleTestCase):
 
     def test_result_equals_catching_one_by_one(self):
         chained = self.opened(battle_end=True)
-        act(chained, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 5, 'auto': AUTO})
+        act(chained, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 5})
         single = self.opened(battle_end=True)
         for index in range(5):
             act(single, 'p1', 'play_catch_card', f'gwiseom-{index}')
-            self.assertEqual(pending(single)['source']['card_code'], 'CB03-AT-034')
-            decide(single, 'decline')
         # 마지막 귀섬까지 처리한 뒤 배틀 종료 시 효과를 똑같이 묻는다.
         for engine in (chained, single):
             self.assertEqual(pending(engine)['source']['card_code'], 'MINE')
@@ -144,9 +138,9 @@ class CatchChainTests(SimpleTestCase):
         self.assertEqual(log(chained), log(single))
 
     def test_waits_for_a_real_choice_then_goes_on(self):
-        # 세이프티 디스턴스 자동 선택을 끄면 매번 묻고, 답하면 남은 장수를 이어 간다.
-        engine = self.opened()
-        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 3, 'auto': []})
+        # 세이프티 디스턴스는 캐치마다 묻고, 답하면 남은 장수를 이어 간다.
+        engine = self.opened(mute=False)
+        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 3})
         for made in (1, 2, 3):
             self.assertEqual(len(catches(engine)), made)
             self.assertEqual(pending(engine)['source']['card_code'], 'CB03-AT-034')
@@ -155,12 +149,19 @@ class CatchChainTests(SimpleTestCase):
         self.assertEqual(engine.engine_state['step'], 'catch')
         self.assertNotIn('catch_chain', engine.engine_state)
 
-    def test_mutual_hit_leaves_safety_distance_to_the_player(self):
-        engine = self.opened(my_frame=6, distance=True)
-        engine.engine_state.pop('safety_distance_auto_declined', None)
-        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 3, 'auto': AUTO})
+    def test_muting_in_the_middle_finishes_the_rest(self):
+        engine = self.opened(mute=False)
+        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 3})
         self.assertEqual(len(catches(engine)), 1)
-        self.assertEqual(pending(engine)['source']['card_code'], 'CB03-AT-034')
+        decide(engine, 'accept', True)
+        self.assertEqual(len(catches(engine)), 3)
+        self.assertFalse(pending(engine))
+        self.assertIn('p1-distance', zone(engine, 'lumen'))
+
+    def test_accepting_in_the_middle_goes_on(self):
+        engine = self.opened(mute=False)
+        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 3})
+        self.assertEqual(len(catches(engine)), 1)
         decide(engine, 'accept')
         while pending(engine):
             decide(engine, pending(engine)['options'][0]['id'])
@@ -168,18 +169,18 @@ class CatchChainTests(SimpleTestCase):
 
     def test_lethal_catch_ends_the_game(self):
         engine = self.opened(hp=600)
-        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 5, 'auto': AUTO})
+        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 5})
         self.assertEqual(engine.engine_state['status'], 'finished')
         self.assertEqual(len(catches(engine)), 2)
         self.assertNotIn('catch_chain', engine.engine_state)
 
     def test_count_is_limited_and_bad_requests_play_one(self):
         engine = self.opened(gwiseom=2)
-        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 99, 'auto': AUTO})
+        act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain={'count': 99})
         started = next(event for event in engine.events if event['type'] == 'catch_chain_started')
         self.assertEqual(started['payload'], {'card_code': 'RFS-AT-002', 'count': 2})
         self.assertEqual(len(catches(engine)), 2)
-        for bad in ({'count': 1}, {'count': 'x'}, 3, {'auto': AUTO}):
+        for bad in ({'count': 1}, {'count': 'x'}, 3, {'auto': []}):
             engine = self.opened(distance=False)
             act(engine, 'p1', 'play_catch_card', 'gwiseom-0', catch_chain=bad)
             self.assertEqual(len(catches(engine)), 1, bad)

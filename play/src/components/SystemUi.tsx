@@ -413,15 +413,6 @@ const CONVENIENCE_ITEMS: { key: ConvenienceItem; card: string; rules: string[] }
     rules: ["게임 시작 시 유발된 효과들을 순서를 묻지 않고 모두 자동으로 발동합니다."],
   },
   {
-    key: "safety_distance",
-    card: "세이프티 디스턴스",
-    rules: [
-      "배틀 페이즈에 자신만 히트 또는 카운터하게 되면 효과를 \"발동하지 않기\"로 고릅니다.",
-      "자신이 방어나 회피에 성공하게 되어도 효과를 \"발동하지 않기\"로 고릅니다.",
-      "이렇게 \"발동하지 않기\"를 고른 턴에는, 다른 효과와 동시에 발동하지 않는 한 그 턴 동안 계속 \"발동하지 않기\"로 고릅니다.",
-    ],
-  },
-  {
     key: "pandora_box",
     card: "판도라 박스",
     rules: [

@@ -254,7 +254,7 @@ export interface PendingDecision {
   unavailable_options?: { id: string; label: string; reason: string }[];
   /** 설정 · 편의성을 켰을 때 화면이 대신 고를 답(발동 여부 선택, 선택자 본인에게만 온다) */
   convenience?: "accept" | "decline";
-  /** 그 힌트가 속한 편의성 세부 항목(safety_distance·pandora_box·x05_parts·mujin_skip·providence_auto) */
+  /** 그 힌트가 속한 편의성 세부 항목(pandora_box·x05_parts·mujin_skip·providence_auto) */
   convenience_rule?: string;
   /** 편의성을 켰을 때 화면이 대신 고를 선택지 id 목록(X-05 자동 장착, 섭리의 궤를 먼저 발동) */
   convenience_select?: string[];

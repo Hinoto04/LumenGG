@@ -28,7 +28,7 @@ export function gwiseomCatches(envelope: PlayEnvelope): LegalAction[] {
   return [...found.values()];
 }
 
-/** 고른 장수만큼 이어서 캐치한다. 켜 둔 편의성 항목(세이프티 디스턴스 등)은 서버가 대신 답한다. */
+/** 고른 장수만큼 이어서 캐치한다. 켜 둔 편의성 항목은 서버가 대신 답한다. */
 export function sendCatchChain(envelope: PlayEnvelope, count: number) {
   const first = gwiseomCatches(envelope)[0];
   if (!first) return;
