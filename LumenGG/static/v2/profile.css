@@ -394,6 +394,24 @@
     font-size: .88rem;
 }
 
+.v2-achievement-mark,
+.v2-achievement-footnotes sup {
+    margin-left: 3px;
+    color: var(--v2-accent);
+    font-size: .72em;
+    font-weight: 800;
+}
+
+.v2-achievement-footnotes {
+    display: grid;
+    gap: 3px;
+    margin: 12px 0 0;
+    padding: 0;
+    color: var(--v2-muted);
+    list-style: none;
+    font-size: .82rem;
+}
+
 .v2-achievement-rewards,
 .v2-achievement-stages {
     display: flex;

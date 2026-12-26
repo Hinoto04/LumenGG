@@ -25,7 +25,7 @@
             <tbody>{% for stage in row.stages %}
                 <tr>
                     {% if forloop.first %}<th scope="rowgroup" rowspan="{{ row.stages|length }}">{{ row.name }}{% if row.limited %} <span class="la-tag">끝난 행사</span>{% endif %}<small class="la-muted">{{ row.key }}</small></th>{% endif %}
-                    <td>{% if row.stages|length > 1 %}<span class="la-tag">{{ stage.number }}단계</span> {% endif %}{{ stage.description }}</td>
+                    <td>{% if row.stages|length > 1 %}<span class="la-tag">{{ stage.number }}단계</span> {% endif %}{{ stage.description }}{% if row.notes %} <sup>{{ row.notes|join:" " }}</sup>{% endif %}</td>
                     <td><ul class="la-rewards">
                         {% for reward in stage.rewards %}<li>{% if reward.background %}<i class="is-{{ reward.kind }}" style="background: {{ reward.background }}"></i>{% endif %}<span><small class="la-muted">{{ reward.kind_label }}</small> {{ reward.name }}</span></li>{% endfor %}
                         {% for kind, name, file in stage.waiting %}<li><span><small class="la-muted">{{ kind }}</small> {{ name }} <span class="la-tag" title="{{ file }}">그림 준비 중</span></span></li>{% endfor %}
@@ -37,6 +37,7 @@
             {% endfor %}</tbody>
             {% endfor %}
         </table></div>
+        {% if group.footnotes %}<p class="la-note">{% for item in group.footnotes %}<sup>{{ item.number }}</sup> {{ item.text }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
     </section>
     {% empty %}<p class="la-empty">찾는 업적이 없습니다. 다른 말로 찾아보세요.</p>
     {% endfor %}

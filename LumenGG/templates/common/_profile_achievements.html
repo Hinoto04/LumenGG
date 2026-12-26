@@ -21,7 +21,7 @@
             </div>
             <div class="v2-achievement-body">
                 <h3>{{ row.name }}{% if row.stage_count > 1 %} <span class="v2-achievement-stage">{{ row.stage }}/{{ row.stage_count }}</span>{% endif %}</h3>
-                <p>{{ row.description }}</p>
+                <p>{{ row.description }}{% if row.notes %}<sup class="v2-achievement-mark">{{ row.notes|join:" " }}</sup>{% endif %}</p>
                 {% if row.rewards %}
                 <ul class="v2-achievement-rewards">
                     {% for reward in row.rewards %}<li class="is-{{ reward.kind }}"><small>{{ reward.kind_label }}</small> {{ reward.name }}</li>{% endfor %}
@@ -47,6 +47,11 @@
         </article>
         {% endfor %}
     </div>
+    {% if group.footnotes %}
+    <ol class="v2-achievement-footnotes">
+        {% for item in group.footnotes %}<li><sup>{{ item.number }}</sup> {{ item.text }}</li>{% endfor %}
+    </ol>
+    {% endif %}
 </section>
 {% endfor %}
 </div>

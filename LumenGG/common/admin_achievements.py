@@ -8,7 +8,7 @@ from django.db.models import Count
 
 from .achievements import (
     ACHIEVEMENTS, GROUPS, HUNT, KIND_LABELS, MISSION, TUTOR, WIN, _character_spec, _spec, characters_with_cosmetics, has_sleeve,
-    ratio_text,
+    number_notes, ratio_text,
 )
 from .cosmetics import BOARDS, CHARACTER_COLORS, FRAMES, PANELS, PICTURE_PANELS, PICTURES, hunt_key, hunt_panel_key
 from .models import UserAchievement
@@ -61,9 +61,12 @@ def achievements(request):
             *(reward['name'] for stage in stages for reward in stage['rewards']), *(row[1] for stage in stages for row in stage['waiting']),
         ])
         if query.casefold() in text.casefold():
-            groups[spec['group']].append({**spec, 'stages': stages, 'limited': bool(item and item.limited)})
+            groups[spec['group']].append({**spec, 'stages': stages, 'limited': bool(item and item.limited), 'notes': spec.get('notes', ())})
     shown = [
-        {'key': key, 'title': title, 'rows': groups[key], 'stage_count': sum(len(row['stages']) for row in groups[key])}
+        {
+            'key': key, 'title': title, 'rows': groups[key], 'stage_count': sum(len(row['stages']) for row in groups[key]),
+            'footnotes': number_notes(groups[key], 'ko'),
+        }
         for key, title, _ in GROUPS if groups[key]
     ]
     return 'achievements', {

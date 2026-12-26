@@ -67,6 +67,8 @@ class Achievement:
     limited: bool = False
     # 이루기 전에는 보이지 않는 업적
     hidden: bool = False
+    # 설명에 각주로 붙는 조건(``FOOTNOTES``). 업적 화면에서는 묶음 아래에 한 번만 적는다.
+    notes: tuple[str, ...] = ()
     # 캐릭터 도전. ``stat`` 대신 이 업적의 key로 남은 게임 기록(battlelog.play_feats)을 센다.
     feat: bool = False
 
@@ -85,10 +87,13 @@ def _feat(key, name, description, goal=1):
     return _single(key, name, description, '', goal, name, hidden=True, feat=True)
 
 
-# 플레이 도전의 설명 끝에 붙는 말
+# 여러 업적에 똑같이 붙는 조건. 설명에 적으면 길어지므로 각주로 뺀다.
 RATED = '어려움 AI나 로그인한 다른 플레이어를 상대한 대전만 셉니다.'
 # COUNT_SINCE를 알리는 말
 SINCE = '2026년 12월 27일부터 셉니다.'
+NO_QUIT = '상대의 항복이나 미응답으로 끝난 대전은 세지 않습니다.'
+# 각주 번호는 묶음마다 이 순서로 붙인다.
+FOOTNOTES = (RATED, SINCE, NO_QUIT)
 
 ACHIEVEMENTS = {item.key: item for item in (
     _single('first_deck', '첫 설계', '덱을 1개 작성하기', 'decks'),
@@ -119,27 +124,27 @@ ACHIEVEMENTS = {item.key: item for item in (
     _single('tournament_win', '챔피언', '4명 이상이 참가한 대회에서 우승하기', 'tournaments_won', title='챔피언'),
     _single('new_lcdcs_1', '대문을 연 사람', 'NEW LCDCS 1회에 참가하기', 'new_lcdcs_1', title='대문을 연 사람', limited=True),
     _staged(
-        'human_era', '인간 시대의 끝이 도래했다', f'AI(어려움)를 상대로 {{count}}번 이기기. {SINCE}', 'hard_ai_wins',
-        (10, '저항군'), (25, ''), (50, '인류의 마지막 희망'),
+        'human_era', '인간 시대의 끝이 도래했다', 'AI(어려움)를 상대로 {count}번 이기기', 'hard_ai_wins',
+        (10, '저항군'), (25, ''), (50, '인류의 마지막 희망'), notes=(SINCE,),
     ),
     _single(
-        'champion_killer', '챔피언 킬러', f'대회에서 우승한 적이 있는 서로 다른 플레이어 {{count}}명을 이기기. {SINCE}', 'champions_beaten', 5,
-        '챔피언 킬러',
+        'champion_killer', '챔피언 킬러', '대회에서 우승한 적이 있는 서로 다른 플레이어 {count}명을 이기기', 'champions_beaten', 5,
+        '챔피언 킬러', notes=(SINCE,),
     ),
     _single(
-        'blitz', '속전속결', f'{BLITZ_TURNS}턴 이내에 이기기(상대의 항복·미응답 제외). {RATED} {SINCE}', 'blitz_wins', title='속전속결',
+        'blitz', '속전속결', f'{BLITZ_TURNS}턴 이내에 이기기', 'blitz_wins', title='속전속결', notes=(RATED, SINCE, NO_QUIT),
     ),
     _staged(
-        'iron_wall', '텟-카이', f'보호막으로 데미지를 모두 합쳐 {{count:,}} 이상 막기. {RATED}', 'blocked',
-        (5000, '텟-카이'), (10000, ''), (30000, '금강불괴'),
+        'iron_wall', '텟-카이', '보호막으로 데미지를 모두 합쳐 {count:,} 이상 막기', 'blocked',
+        (5000, '텟-카이'), (10000, ''), (30000, '금강불괴'), notes=(RATED,),
     ),
     _staged(
-        'total_damage', '누적 데미지량', f'상대에게 데미지를 모두 합쳐 {{count:,}} 이상 주기. {RATED}', 'dealt',
-        (100000, '파괴자'), (500000, ''), (2000000, ''), (10000000, '천만의 일격'),
+        'total_damage', '누적 데미지량', '상대에게 데미지를 모두 합쳐 {count:,} 이상 주기', 'dealt',
+        (100000, '파괴자'), (500000, ''), (2000000, ''), (10000000, '천만의 일격'), notes=(RATED,),
     ),
     _staged(
-        'total_heal', '누적 회복량', f'체력을 모두 합쳐 {{count:,}} 이상 회복하기. {RATED}', 'healed',
-        (5000, '응급 처치'), (20000, ''), (100000, ''), (500000, '불사조'),
+        'total_heal', '누적 회복량', '체력을 모두 합쳐 {count:,} 이상 회복하기', 'healed',
+        (5000, '응급 처치'), (20000, ''), (100000, ''), (500000, '불사조'), notes=(RATED,),
     ),
     _single('all_rounder', '팔방미인', '서로 다른 캐릭터 10명으로 한 번씩 이기기', 'winning_characters', 10, '팔방미인', hidden=True),
     _single('mirror_match', '거울 속의 나', '같은 캐릭터끼리 겨루는 대전에서 5번 이기기', 'mirror_wins', 5, '거울 속의 나', hidden=True),
@@ -148,20 +153,20 @@ ACHIEVEMENTS = {item.key: item for item in (
     _single('one_shot', '한 방', '콤보가 이어진 배틀 한 번에 4000 이상의 데미지 주기', 'best_combo', 4000, '한 방 승부사', hidden=True),
     _single('finale', '피날레', '얼티밋으로 상대의 체력을 0으로 만들어 이기기', 'ultimate_finishes', title='피날레', hidden=True),
     _staged(
-        'anyone_there', '거기 누구 없나요?', '퀵 매치에서 상대를 만나지 못한 채 {count}분 동안 이어서 기다리기. 2026년 12월 27일부터 셉니다.', 'quick_wait_minutes',
-        (10, '거기 누구 없나요?'), (30, '메아리의 주인'), (60, '대합실의 망부석'), hidden=True,
+        'anyone_there', '거기 누구 없나요?', '퀵 매치에서 상대를 만나지 못한 채 {count}분 동안 이어서 기다리기', 'quick_wait_minutes',
+        (10, '거기 누구 없나요?'), (30, '메아리의 주인'), (60, '대합실의 망부석'), hidden=True, notes=(SINCE,),
     ),
     _single(
-        'mind_control', '마인드 컨트롤', f'요한으로 상대 패를 맞히는 효과를 한 번 이상 쓰고, 한 번도 틀리지 않고 이기기. {RATED}',
-        'mind_controls', title='마인드 컨트롤', hidden=True,
+        'mind_control', '마인드 컨트롤', '요한으로 상대 패를 맞히는 효과를 한 번 이상 쓰고, 한 번도 틀리지 않고 이기기',
+        'mind_controls', title='마인드 컨트롤', hidden=True, notes=(RATED,),
     ),
     _single(
-        'full_frame_catch', '풀 프레임 캐치', f'13FP를 가진 상태에서 13속도 기술로 캐치하기. {RATED}', 'full_frame_catches',
-        title='풀 프레임 캐치', hidden=True,
+        'full_frame_catch', '풀 프레임 캐치', '13FP를 가진 상태에서 13속도 기술로 캐치하기', 'full_frame_catches',
+        title='풀 프레임 캐치', hidden=True, notes=(RATED,),
     ),
     _staged(
-        'scene_stealer', '씬 스틸러', f'「씬 녹턴」이나 「쉐프레파라시옹」의 효과로 콤보를 {{count}}번 진행하기. {RATED}', 'scenes',
-        (1, '씬 스틸러'), (5, ''), (20, '주연 배우'), (50, ''), hidden=True,
+        'scene_stealer', '씬 스틸러', '「씬 녹턴」이나 「쉐프레파라시옹」의 효과로 콤보를 {count}번 진행하기', 'scenes',
+        (1, '씬 스틸러'), (5, ''), (20, '주연 배우'), (50, ''), hidden=True, notes=(RATED,),
     ),
     _feat('over_max', '오버 맥스', '니아로 루멘 존에 니아 기술을 {count}장 이상 모으기', 10),
     _feat('all_in_charge', '올 인 차지', '루트로 배틀에서 「스톰브링거」를 히트 또는 카운터시키기'),
@@ -198,7 +203,7 @@ CHARACTER_DESCRIPTIONS = {
     WIN: '{name} 캐릭터로 시뮬레이터 대전에서 {count}번 이기기',
     MISSION: '{name} 캐릭터로 로그인한 다른 플레이어를 {count}번 이기기',
     TUTOR: '{name} 튜토리얼 만들기',
-    HUNT: '{name} 캐릭터를 쓰는 어려움 AI나 로그인한 다른 플레이어를 {count}번 이기기',
+    HUNT: '{name} 캐릭터를 쓰는 상대를 {count}번 이기기',
 }
 CHARACTER_KEY = re.compile(rf'^({WIN}|{MISSION}|{TUTOR}|{HUNT})-(\d{{1,9}})(?:_\d{{1,6}})?$')
 SLEEVE_KEYS = {WIN: color_sleeve_key, MISSION: art_sleeve_key, TUTOR: tome_key}
@@ -234,7 +239,7 @@ GROUPS = (
     (TUTOR, '비전서', '캐릭터 튜토리얼을 만들어 주신 분께 드리는 기념 보상입니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
-    (HUNT, '캐릭터 사냥꾼', '캐릭터마다 그 캐릭터를 쓰는 상대를 이긴 판을 셉니다. 어려움 AI와 로그인한 다른 플레이어를 상대한 대전만, 2026년 12월 27일부터 셉니다.'),
+    (HUNT, '캐릭터 사냥꾼', '캐릭터마다 그 캐릭터를 쓰는 상대를 이긴 판을 셉니다.'),
 )
 
 # 이룬 것만 보이는 묶음. 전체 수를 적으면 다 찾은 것처럼 읽히므로 이룬 수만 센다.
@@ -626,7 +631,10 @@ def _spec(item, language):
             'key': tier.key, 'goal': tier.goal, 'rewards': rewards,
             'description': ui_text(item.description, language).format(count=tier.goal),
         })
-    return {'key': item.key, 'group': 'hidden' if item.hidden else 'general', 'name': ui_text(item.name, language), 'stages': stages}
+    return {
+        'key': item.key, 'group': 'hidden' if item.hidden else 'general', 'name': ui_text(item.name, language), 'stages': stages,
+        'notes': item.notes,
+    }
 
 
 def _character_spec(kind, character, language):
@@ -672,7 +680,10 @@ def _hunt_spec(character, language):
             'key': key, 'goal': goal, 'rewards': rewards,
             'description': ui_text(CHARACTER_DESCRIPTIONS[HUNT], language).format(name=name, count=goal),
         })
-    return {'key': hunt_key(character.pk), 'group': HUNT, 'name': ui_text(CHARACTER_NAMES[HUNT], language).format(name=name), 'stages': stages}
+    return {
+        'key': hunt_key(character.pk), 'group': HUNT, 'name': ui_text(CHARACTER_NAMES[HUNT], language).format(name=name), 'stages': stages,
+        'notes': (RATED, SINCE),
+    }
 
 
 def _specs(keys, language):
@@ -747,6 +758,8 @@ def _row(spec, earned, ratios, language, *, value=None, concealed=False):
         'key': spec['key'],
         'name': spec['name'],
         'description': hint if concealed else current['description'],
+        # 각주(원문). 번호는 묶음을 만들 때 붙인다(``number_notes``).
+        'notes': () if concealed else spec.get('notes', ()),
         'goal': current['goal'],
         'value': count,
         'percent': round(count * 100 / current['goal']),
@@ -769,8 +782,16 @@ def _row(spec, earned, ratios, language, *, value=None, concealed=False):
     }
 
 
+def number_notes(rows, language):
+    """줄의 각주(``notes``)를 이 묶음에서의 번호로 바꾸고, 묶음 아래에 적을 각주 ``[{number, text}]``를 돌려준다."""
+    used = [note for note in FOOTNOTES if any(note in row['notes'] for row in rows)]
+    for row in rows:
+        row['notes'] = [number for number, note in enumerate(used, start=1) if note in row['notes']]
+    return [{'number': number, 'text': ui_text(note, language)} for number, note in enumerate(used, start=1)]
+
+
 def achievement_groups(user, language, *, progress, viewer):
-    """업적 화면의 묶음 ``[{key, title, note, earned, total, rows}]``. 보일 줄이 없는 묶음은 뺀다.
+    """업적 화면의 묶음 ``[{key, title, note, footnotes, earned, total, rows}]``. 보일 줄이 없는 묶음은 뺀다.
 
     ``earned``와 ``total``은 단계마다 하나로 센 수다. 이룬 것만 보이는 묶음의 ``total``은 None이다.
 
@@ -806,6 +827,7 @@ def achievement_groups(user, language, *, progress, viewer):
     return [
         {
             'key': key, 'title': ui_text(title, language), 'note': ui_text(note, language),
+            'footnotes': number_notes(rows[key], language),
             'earned': sum(row['stage'] for row in rows[key]),
             'total': None if key in EARNED_ONLY_GROUPS else sum(row['stage_count'] for row in rows[key]),
             'rows': rows[key],

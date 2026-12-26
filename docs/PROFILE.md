@@ -66,6 +66,9 @@
 넓은 화면에서는 옆에, 980px 이하에서는 위에 붙는다. 고른 묶음은 주소 끝(`#achievements-win`)에 남는다. 앱도 같은 목차를 위에 붙인다(`profile-swatches.ts`).
 묶음마다 이룬 단계 수(`earned`)와 전체 수(`total`)를 보이는데, 이룬 것만 보이는 묶음(`EARNED_ONLY_GROUPS`: 히든·비전서)은 전체 수를 알리지 않는다.
 
+**각주**: 여러 업적에 똑같이 붙는 조건(`RATED`, `SINCE`, `NO_QUIT`)은 설명에 쓰지 않고 `notes=`로 단다. 업적 화면은 설명 끝에 번호를, 묶음 아래에 글을 한 번만 적는다(`number_notes`).
+앱 API는 번호와 글을 설명과 묶음의 안내에 붙여 보내므로 앱을 고치지 않아도 보인다. 달성 알림과 대표 업적에는 각주가 붙지 않는다.
+
 **업적 추가**: `ACHIEVEMENTS`에 한 줄을 넣고, 새 통계가 필요하면 `PlayerStats`에 속성을 더한다. 그림 보상은 `cosmetics.PANELS`·`PICTURES`에서 `achievement`에 **단계의 key**를 적어 잇는다.
 이름·설명·칭호의 번역은 `common/language.py`에 넣는다. key는 DB에 남으므로 바꾸지 않는다. 단계의 목표를 바꾸면 key도 바뀌어 새 단계가 된다.
 
@@ -93,7 +96,7 @@
 - 게임마다 세는 값은 전적의 `highlights`에 남는다(`battlelog/play_highlights.py`, `play_feats.py`의 `MARKS`). 배포한 뒤 `backfill_game_highlights --again --apply`,
   `evaluate_achievements --apply`를 차례로 한 번씩 돌려야 지난 게임이 들어간다. **리플레이가 있는 게임만** 채울 수 있다(전적은 2026-12-03부터 있고 리플레이는 30일 뒤 지워진다).
 - 퀵 매치를 기다린 시간은 대기실(`SimulatorRoom`)의 `waiting_since`(없으면 `created_at`)부터 `host_seen_at`까지다. 화면의 소식이 3분 넘게 끊기면 그동안은 뺀다.
-- `COUNT_SINCE`를 바꾸면 설명의 날짜(`SINCE`, 묶음 설명, `language.py`의 번역)도 함께 바꾼다.
+- `COUNT_SINCE`를 바꾸면 각주의 날짜(`SINCE`와 `language.py`의 번역)도 함께 바꾼다.
 - 보상 그림 17장은 `docs/gemini/PROFILE_ACHIEVEMENTS.md`를 제미나이에 넣어 만든다. 받은 그림을 `.temp/gemini-art/`에 넣고
   `scripts\build_profile_art.py --preview .temp\art.png`(대전판·테두리·패널)와 `scripts\build_hunt_art.py --preview .temp\hunt.png`(수배서, 캐릭터마다 한 장)를 돌린다.
 
@@ -198,7 +201,7 @@
 
 목록은 `cosmetics.PICTURES`다. **그림 파일이 있는 것만 살아난다.** 그림이 없으면 업적의 보상에도 꾸미기에도 나오지 않고,
 그림을 넣고 서버를 다시 시작하면 이미 조건을 이룬 사람도 바로 쓸 수 있다. 그림이 필요한 패널(`PICTURE_PANELS`)과 수배서도 같다.
-처음의 15장은 들어 있고 플레이 도전의 17장은 아직 없다. 새로 더하거나 바꿀 때 아래를 따른다.
+지금은 플레이 도전의 17장까지 모두 들어 있다. 새로 더하거나 바꿀 때 아래를 따른다.
 
 1. `docs/gemini/PROFILE_BOARDS.md`(대전판 7장), `docs/gemini/PROFILE_FRAMES.md`(테두리 8장)를 제미나이에 그대로 넣는다.
 2. 받은 그림을 `.temp/gemini-art/`에 `board_<key>.png`, `frame_<key>.png`로 넣는다.

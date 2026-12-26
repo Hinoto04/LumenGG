@@ -30,6 +30,23 @@ def _result_text(row, language):
     return ui_text(row['result'], language)
 
 
+SUPERSCRIPTS = str.maketrans('0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹')
+
+
+def _footnoted(group):
+    """각주를 앱이 이미 그리는 글(설명과 묶음의 안내)에 붙인다. 배포된 앱도 그대로 보여 준다."""
+    def mark(number):
+        return str(number).translate(SUPERSCRIPTS)
+
+    return {
+        **group,
+        'note': ' '.join([group['note'], *(f"{mark(item['number'])} {item['text']}" for item in group['footnotes'])]),
+        'rows': [
+            {**row, 'description': row['description'] + ''.join(f' {mark(number)}' for number in row['notes'])} for row in group['rows']
+        ],
+    }
+
+
 def _joined(row, user, language):
     attach_result(row, user)
     entry = row['entry']
@@ -76,7 +93,7 @@ def _view(user, language):
                 {**row, 'earned_at': timezone.localtime(row['earned_at']).date().isoformat() if row['earned_at'] else None}
                 for row in group['rows']
             ]}
-            for group in achievement_groups(user, language, progress=True, viewer=user)
+            for group in map(_footnoted, achievement_groups(user, language, progress=True, viewer=user))
         ],
         'tournaments': {
             'joined_count': len(joined),

@@ -422,11 +422,34 @@ class PlayChallengeTests(AchievementTestCase):
         texts += [item.name for item in (*PICTURES, *PICTURE_PANELS)]
         texts += [title for _, title in achievements.HUNT_STAGES if title]
         texts += [table[achievements.HUNT] for table in (achievements.CHARACTER_NAMES, achievements.CHARACTER_DESCRIPTIONS, achievements.LOOK_NAMES)]
+        texts += achievements.FOOTNOTES
         texts += [text for key, *group in achievements.GROUPS if key == achievements.HUNT for text in group]
         for text in texts:
             for language in ('en', 'ja'):
                 self.assertNotRegex(ui_text(text, language), '[가-힣]', (text, language))
                 self.assertEqual('{count' in ui_text(text, language), '{count' in text, text)
+
+
+class FootnoteTests(AchievementTestCase):
+    def groups(self, viewer=None):
+        rows = achievement_groups(self.user, 'ko', progress=viewer is None, viewer=viewer or self.user)
+        return {group['key']: group for group in rows}
+
+    def test_shared_conditions_are_footnotes_numbered_per_group(self):
+        UserAchievement.objects.create(user=self.user, key='anyone_there_10')
+        groups = self.groups()
+        self.assertEqual([item['text'] for item in groups['general']['footnotes']], list(achievements.FOOTNOTES))
+        rows = {row['key']: row for group in groups.values() for row in group['rows']}
+        self.assertEqual([rows[key]['notes'] for key in ('first_deck', 'iron_wall', 'human_era', 'blitz')], [[], [1], [2], [1, 2, 3]])
+        self.assertEqual(rows['blitz']['description'], '5턴 이내에 이기기')
+        # 묶음에서 쓰는 각주만 1번부터 적는다.
+        self.assertEqual(groups['hidden']['footnotes'], [{'number': 1, 'text': achievements.SINCE}])
+        self.assertEqual((rows['anyone_there']['notes'], groups['win']['footnotes']), ([1], []))
+
+    def test_a_secret_condition_has_no_footnote(self):
+        UserAchievement.objects.create(user=self.user, key='mind_control')
+        hidden = self.groups(viewer=self.other)['hidden']
+        self.assertEqual((hidden['footnotes'], hidden['rows'][0]['notes']), ([], []))
 
 
 class AdminListTests(AchievementTestCase):

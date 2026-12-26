@@ -44,6 +44,9 @@ class MobileProfileTests(TestCase):
         self.assertEqual([group['key'] for group in data['achievement_groups']], ['general', 'win', 'hunt'])
         rows = {row['key']: row for group in data['achievement_groups'] for row in group['rows']}
         self.assertEqual(rows['tournament_win']['reward']['key'], 'champion')
+        # 배포된 앱은 설명과 묶음의 안내만 그리므로 각주도 그 글에 넣어 보낸다.
+        self.assertEqual(rows['blitz']['description'], '5턴 이내에 이기기 ¹ ² ³')
+        self.assertIn('¹ 어려움 AI나', data['achievement_groups'][0]['note'])
         self.assertRegex(rows['first_deck']['earned_at'], r'^\d{4}-\d\d-\d\d$')
         sleeve = rows[f'win-{self.character.id}']
         self.assertEqual((sleeve['earned'], sleeve['value'], sleeve['goal']), (False, 2, 5))
