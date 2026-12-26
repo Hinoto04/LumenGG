@@ -150,6 +150,30 @@ class AdminSiteTests(TestCase):
                 if model_admin.has_add_permission(request):
                     self.assertEqual(self.client.get(reverse(f'{name}_add')).status_code, 200)
 
+    def test_deck_card_list_does_not_join_whole_decks_and_cards(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from deck.models import CardInDeck, Deck, ReserveCardInDeck
+
+        for number in range(3):
+            deck = Deck.objects.create(name=f'덱{number}', author=self.staff, character=self.character)
+            CardInDeck.objects.create(deck=deck, card=self.card, count=2)
+            ReserveCardInDeck.objects.create(deck=deck, card=self.card)
+        for name in ('cardindeck', 'reservecardindeck'):
+            with self.subTest(name=name), CaptureQueriesContext(connection) as queries:
+                page = self.client.get(reverse(f'admin:deck_{name}_changelist'))
+                self.assertContains(page, '덱2 by 운영자')
+                self.assertContains(page, 'AAA-001 / 숏클러치')
+            sql = [query['sql'] for query in queries.captured_queries]
+            rows = [text for text in sql if f'FROM "deck_{name}"' in text]
+            self.assertEqual([text for text in rows if 'JOIN' in text], [])
+            self.assertFalse([text for text in sql if 'effect_definition' in text])
+            # 줄마다 덱이나 카드를 다시 읽지 않는다.
+            self.assertEqual(sum('FROM "deck_deck"' in text for text in sql), 1)
+            self.assertEqual(sum('FROM "card_card"' in text for text in sql), 1)
+        self.assertEqual(self.client.get(reverse('admin:deck_cardindeck_changelist'), {'q': '덱1'}).context['cl'].result_count, 1)
+
     def test_no_list_needs_database_time_zones(self):
         """운영 MariaDB에는 시간대 표가 없어 시각 칸의 ``date_hierarchy``는 오류를 낸다. SQLite 테스트로는 드러나지 않는다."""
         broken = [
