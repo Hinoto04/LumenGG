@@ -483,8 +483,7 @@ class LightweightLumenAgent:
         self.look_prior, self.look_habit = look_prior, look_habit
         # 0보다 크면 겟과 패 한도 버리기를 다음 턴 수읽기로 고른다(정책 점수에 승률 차를 이만큼 곱해 더한다). ready_look과 사람 모방 정책이 있어야 한다.
         self.look_get = look_get
-        # 겟에서 "가져온 카드를 바로 냈을 때"가 아니라 "그 카드가 든 손패 전체"의 값(평가 신경망)을 보는 비중. 0보다 크면 버리기도 그 값으로 고른다.
-        # 선택지끼리의 차이가 승률 1%p 안팎이라 look_get을 3000쯤으로 크게 줘야 정책이 덮어쓰지 않는다.
+        # 겟에서 "가져온 카드를 바로 냈을 때"가 아니라 "그 카드가 든 손패 전체"의 값(평가 신경망)을 보는 비중. 버리기는 그대로다.
         self.look_whole = look_whole
         # 겟과 버리기 하나에 쓸 시간. 넘길 것 같으면 상대 카드를 두 장까지만 본다(라이브 기록으로 채점하면 세 장과 결과가 거의 같다).
         self.look_hand_seconds = look_hand_seconds
@@ -618,7 +617,7 @@ class LightweightLumenAgent:
         found = (discard_values if discard else get_values)(
             engine, side, candidates, logits, lambda ahead, obs, rivals: self._rival_odds(ahead, obs, side, rivals), self._human_scores,
             lambda items: self._state_values(engine, side, items), weights=self._rule_weights(), seconds=min(self._look_seconds(), self.look_hand_seconds),
-            whole=self.look_whole, **({'worst': self.look_worst or 0.5} if discard else {}),
+            **({'worst': self.look_worst or 0.5} if discard else {'whole': self.look_whole}),
         )
         if found is None:
             return None

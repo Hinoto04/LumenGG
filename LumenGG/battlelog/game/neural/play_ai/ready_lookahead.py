@@ -14,6 +14,8 @@ from typing import Any, Callable, Iterator
 
 import numpy as np
 
+from battlelog.game.neural.play_ai.effect_usual import usual_choice
+
 STEP_LIMIT = 60
 # 맞붙여 볼 때 콤보·캐치를 훑는 폭과 수. 라이브 128턴의 실제 피해와 견줘 정했다: 한 길만 훑으면 우리 콤보·캐치를 빠뜨리고, 더 넓히면 시간만 는다.
 PLAN_NODES = 40
@@ -275,7 +277,7 @@ def guard_scores(
 
 
 def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_NODES, memo: dict[Any, Any] | None = None) -> Any:
-    """이번 배틀이 끝날 때(겟 직전)까지 둔 엔진. 콤보·캐치는 좁게 훑는 콤보 계획기, 나머지 선택은 규칙 AI.
+    """이번 배틀이 끝날 때(겟 직전)까지 둔 엔진. 콤보·캐치는 좁게 훑는 콤보 계획기, 효과는 흔히 고르는 것(``effect_usual``), 나머지는 규칙 AI.
 
     맞는 쪽이 얼마 남지 않게 되면(``NEAR_FINISH``) 끝내는 콤보가 있는지 넓게 이어 찾는다. 이것을 놓치면 지는 칸을 이기는 칸으로 본다.
 
@@ -305,6 +307,10 @@ def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_
                               max_nodes=plan_nodes, passes=PLAN_PASSES, seconds=PLAN_SECONDS, near=NEAR_FINISH)
             if plan is not None:
                 break
+            usual = usual_choice(engine, side, actions[0], side == role) if actions[0]['type'] == 'submit_decision' else None
+            if usual is not None:
+                picks.append((0.0, side, actions[0], {'selected': usual}))
+                continue
             engine.chosen = every           # 관측을 만들 때 방금 구한 행동 목록을 다시 구하지 않게
             try:
                 obs = engine.observe(side, include_memory=True)
@@ -586,7 +592,8 @@ def next_ready(
 ) -> Any:
     """이 겟을 한 뒤 다음 턴 레디 직전까지 진행한 엔진. 판이 끝나거나 진행하지 못하면 ``None``.
 
-    상대의 겟은 사람 모방 정책(``score``, ``seat_distribution``과 같은 꼴)의 1순위로, 그 밖의 선택은 규칙 AI로 정한다.
+    상대의 겟은 사람 모방 정책(``score``, ``seat_distribution``과 같은 꼴)의 1순위로, 효과는 흔히 고르는 것(``effect_usual``)으로, 그 밖의 선택은
+    규칙 AI로 정한다.
     ``own_get``: 겟이 아닌 선택에서 시작했다. 내 겟이 남아 있으면 그것도 모방 정책이 고르고, 레디 앞에 남은 선택까지 마친다.
     ``ended``: 판이 끝났으면 끝난 엔진을 돌려준다. 루멘 단계(또는 레디 앞)의 선택에서 시작하면 같은 턴의 레디에서 멈춘다.
     """
@@ -613,6 +620,10 @@ def next_ready(
                 continue
             if len(actions) == 1 and actions[0]['type'] != 'submit_decision':
                 picks.append((0.0, side, actions[0], {}))
+                continue
+            usual = usual_choice(copied, side, actions[0], side == role) if actions[0]['type'] == 'submit_decision' else None
+            if usual is not None:
+                picks.append((0.0, side, actions[0], {'selected': usual}))
                 continue
             copied.chosen = every
             try:

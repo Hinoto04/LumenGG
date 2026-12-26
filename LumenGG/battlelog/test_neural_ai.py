@@ -135,7 +135,8 @@ class NeuralDecisionTests(SimpleTestCase):
                 self.assertTrue(decision.details['ai'].startswith(f'neural:{neural_ai.DEFAULT_MODEL}'))
 
     def look(self, engine, role='p1', **kwargs):
-        model = next((name for name in neural_ai.available_models() if (neural_ai.MODELS_DIR / name / 'critic_fp16.npz').is_file()), None)
+        # 평가 신경망이 든 모델 가운데 가장 새것(지금 "어려움"이 쓰는 것)
+        model = next((name for name in reversed(neural_ai.available_models()) if (neural_ai.MODELS_DIR / name / 'critic_fp16.npz').is_file()), None)
         if model is None:
             self.skipTest('평가 신경망이 든 모델이 없다')
         return neural_ai.choose_neural_action(

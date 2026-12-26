@@ -61,6 +61,9 @@ LOOK_FEAR = 0.1
 # 자가대국으로 배운 겟은 "아무거나"와 같았고, 버리기는 그보다 나빴다.
 LOOK_GET = 200.0
 LOOK_EFFECT = 200.0
+# 겟에서 "가져온 카드를 바로 냈을 때"의 값 대신 "그 카드가 든 손패 전체"의 값(평가 신경망)을 보는 비중. 1,600판을 맞붙여 51.0% ±1.4로
+# 조금 나은 쪽이다(그중 1,000판은 효과 표 ``effect_usual``과 함께 켰다).
+LOOK_WHOLE = 0.9
 
 _agents = {}
 
@@ -179,7 +182,7 @@ def _agent(model, search, look=0.0):
                 **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_size': LOOK_SIZE, 'look_seconds': LOOK_SECONDS,
                 'look_worst': LOOK_WORST, 'look_habit': LOOK_HABIT, 'look_get': LOOK_GET if look else 0.0,
                 'look_effect': LOOK_EFFECT if look else 0.0, 'look_outside': True, 'look_vary': LOOK_VARY, 'look_spread': LOOK_SPREAD,
-                'look_fear': LOOK_FEAR,
+                'look_fear': LOOK_FEAR, 'look_whole': LOOK_WHOLE,
             }
             agent = _with_bonus(LightweightLumenAgent)(MODELS_DIR / model, name=f'neural:{model}', **options)
         except Exception:
