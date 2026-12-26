@@ -10,8 +10,13 @@ stay in the server process.
 Settings
 - ``LUMEN_AI_PROCESS_POOL`` (default ``True``): use worker processes.
   Tests set it to ``False`` and compute in-process.
-- ``LUMEN_AI_WORKERS`` (default: half the CPUs, at least 1): pool size; at
-  most this many AI decisions are computed at once, the rest wait in line.
+- ``LUMEN_AI_WORKERS`` (default: half the CPUs, at least 1): how many AI
+  decisions the server takes on at once (``idle``, ``LUMEN_AI_SHED_QUEUE``).
+- ``LUMEN_AI_PARTS`` (default 2, never more than the CPUs): how many worker
+  processes share the look-ahead table of one Ready, Get or discard
+  (``split``) while no other decision is waiting. The pool has
+  ``LUMEN_AI_WORKERS`` times this many processes; decisions that are not
+  split use one each.
 - ``LUMEN_AI_ENGINE_READY_EVAL`` (default ``True``): engine-simulated Ready
   cells. Under load (more queued decisions than ``LUMEN_AI_SHED_QUEUE``
   times the pool size) a decision falls back to base-stat cells.
@@ -24,6 +29,7 @@ Settings
 import multiprocessing
 import os
 import threading
+import time
 from concurrent.futures import CancelledError, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
@@ -32,6 +38,7 @@ from django.conf import settings
 from .game.ai_value import get_bonus_setting
 
 SHED_QUEUE_FACTOR = 2
+PARTS = 2
 _pool = None
 _pool_guard = threading.Lock()
 _pending = 0
@@ -49,7 +56,19 @@ def worker_count():
     return max(1, (os.cpu_count() or 2) // 2)
 
 
+def part_count():
+    """수읽기 하나를 나눠 맡을 작업 프로세스 수.
+
+    라이브 서버에서 레디 하나에 4초를 다 써도 배틀을 가운데값 37칸(아래 10%는 17칸)만 봐서, 다 볼 때보다 레디마다 승률 0.25%p를 잃었다.
+    둘이 나누면 0.06%p다(실제 사람 레디 3,000번으로 셈, 2026-12-26).
+    """
+    configured = getattr(settings, 'LUMEN_AI_PARTS', None)
+    return max(1, min(PARTS if configured is None else int(configured), os.cpu_count() or 1))
+
+
 def _init_worker(settings_module):
+    if hasattr(os, 'nice'):
+        os.nice(5)          # 두 코어를 다 쓰는 몇 초 동안에도 웹 요청이 먼저다
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', settings_module)
     import django
 
@@ -67,7 +86,7 @@ def _get_pool():
             raise AIComputeStopping('server is shutting down')
         if _pool is None:
             _pool = ProcessPoolExecutor(
-                max_workers=worker_count(),
+                max_workers=worker_count() * part_count(),
                 mp_context=multiprocessing.get_context('spawn'),
                 initializer=_init_worker,
                 initargs=(os.environ.get('DJANGO_SETTINGS_MODULE', 'LumenGG.settings'),),
@@ -101,7 +120,24 @@ def stop_workers():
         process.kill()
 
 
-def _compute_in_pool(job):
+def _submit(pool, job, parts):
+    """``parts``가 둘 이상이면 수읽기 표를 나눠 만들고, 합쳐서 고른다."""
+    if parts < 2:
+        return pool.submit(compute_decision, job).result()
+    started, tables = time.monotonic(), []
+    for share in [pool.submit(compute_part, job, part, parts) for part in range(parts)]:
+        kind, found = share.result()
+        if kind == 'decision':          # 수읽기가 필요 없는 판단이었다. 나머지 몫도 같은 답이라 기다리지 않는다
+            return found
+        tables.append(found)
+    decision = pool.submit(compute_whole, job, tables).result()
+    look = ((decision.details or {}) if decision else {}).get('look')
+    if look:
+        look.update(sec=round(time.monotonic() - started, 2), workers=parts)
+    return decision
+
+
+def _compute_in_pool(job, parts=1):
     """작업 프로세스에서 계산한다.
 
     워커가 죽은 풀은 다시 쓸 수 없으므로 버리고 새 풀에서 한 번 더 계산한다. 서버를 재시작하면
@@ -110,7 +146,7 @@ def _compute_in_pool(job):
     for attempt in range(2):
         pool = _get_pool()
         try:
-            return pool.submit(compute_decision, job).result()
+            return _submit(pool, job, parts)
         except BrokenProcessPool:
             _discard_pool(pool)
             if _stopping:
@@ -178,10 +214,26 @@ def compute_decision(job):
     return decide_job(job, _worker_ruleset(job['release_id']))
 
 
-def choose_ai_decision(job):
+def compute_part(job, part, parts):
+    """One share of the look-ahead table (``game.ai_job.decide_part``)."""
+    from .game.ai_job import decide_part
+
+    return decide_part(job, _worker_ruleset(job['release_id']), part, parts)
+
+
+def compute_whole(job, tables):
+    """The decision from the shares (``game.ai_job.decide_whole``)."""
+    from .game.ai_job import decide_whole
+
+    return decide_whole(job, _worker_ruleset(job['release_id']), tables)
+
+
+def choose_ai_decision(job, *, split=False):
     """Decision for one AI seat; ``job`` holds only plain data.
 
-    Uses the process pool unless ``LUMEN_AI_PROCESS_POOL`` is off.
+    Uses the process pool unless ``LUMEN_AI_PROCESS_POOL`` is off. ``split``: the
+    caller knows this is a long look-ahead, so several workers may share it when
+    nothing else is waiting.
     """
     global _pending
     job = {
@@ -195,8 +247,9 @@ def choose_ai_decision(job):
         return compute_decision(job)
     with _pool_guard:
         _pending += 1
+        parts = part_count() if split and _pending <= worker_count() else 1
     try:
-        return _compute_in_pool(job)
+        return _compute_in_pool(job, parts)
     finally:
         with _pool_guard:
             _pending -= 1

@@ -110,7 +110,7 @@ class StopWorkersTests(SimpleTestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    @override_settings(LUMEN_AI_PROCESS_POOL=True, LUMEN_AI_WORKERS=1)
+    @override_settings(LUMEN_AI_PROCESS_POOL=True, LUMEN_AI_WORKERS=1, LUMEN_AI_PARTS=1)
     def test_running_and_queued_decisions_stop_without_a_new_worker(self):
         with tempfile.TemporaryDirectory() as directory:
             started = os.path.join(directory, 'started')

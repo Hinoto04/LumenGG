@@ -2,6 +2,7 @@
 
 from concurrent.futures import Future
 from concurrent.futures.process import BrokenProcessPool
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
@@ -15,10 +16,10 @@ class ImmediatePool:
     def __init__(self):
         self.pending_seen = []
 
-    def submit(self, fn, job):
+    def submit(self, fn, *args):
         self.pending_seen.append(ai_compute.pending_decisions())
         future = Future()
-        future.set_result(fn(job))
+        future.set_result(fn(*args))
         return future
 
 
@@ -74,6 +75,47 @@ class AIComputeTests(SimpleTestCase):
 
         self.assertEqual(job['ready_eval'], 'engine')
         self.assertTrue(job['table_engine_cells'])
+
+
+@override_settings(LUMEN_AI_PROCESS_POOL=True, LUMEN_AI_WORKERS=1, LUMEN_AI_PARTS=2)
+class SharedLookTests(SimpleTestCase):
+    """수읽기 하나를 작업 프로세스 둘이 나눠 계산한다."""
+
+    def compute(self, *, parts, split=True, pending=0):
+        calls, pool = [], ImmediatePool()
+
+        def part(job, index, count):
+            calls.append((index, count))
+            return parts[index]
+
+        def whole(job, tables):
+            calls.append(tables)
+            return SimpleNamespace(details={'look': {'cols': 6, 'cells': 50, 'sec': 0.0}})
+
+        with patch.object(ai_compute, '_get_pool', return_value=pool), patch('os.cpu_count', return_value=2), patch.object(ai_compute, '_pending', pending), \
+                patch.object(ai_compute, 'compute_part', part), patch.object(ai_compute, 'compute_whole', whole), \
+                patch.object(ai_compute, 'compute_decision', side_effect=lambda job: calls.append('alone') or SimpleNamespace(details={})):
+            return ai_compute.choose_ai_decision({'role': 'p2'}, split=split), calls
+
+    def test_two_shares_are_joined_and_the_time_is_noted(self):
+        decision, calls = self.compute(parts=[('table', 'one'), ('table', 'two')])
+        self.assertEqual(calls, [(0, 2), (1, 2), ['one', 'two']])
+        self.assertEqual(decision.details['look']['workers'], 2)
+        self.assertGreaterEqual(decision.details['look']['sec'], 0.0)
+
+    def test_a_decision_without_a_table_needs_no_joining(self):
+        decision, calls = self.compute(parts=[('decision', 'pass'), ('decision', 'pass')])
+        self.assertEqual((decision, calls), ('pass', [(0, 2), (1, 2)]))
+
+    def test_short_decisions_and_a_busy_server_use_one_worker(self):
+        self.assertEqual(self.compute(parts=[], split=False)[1], ['alone'])
+        self.assertEqual(self.compute(parts=[], pending=1)[1], ['alone'])          # 다른 대전의 계산이 기다리고 있다
+
+    def test_the_parts_never_outnumber_the_cpus(self):
+        with patch('os.cpu_count', return_value=1):
+            self.assertEqual(ai_compute.part_count(), 1)
+        with patch('os.cpu_count', return_value=8), override_settings(LUMEN_AI_PARTS=None):
+            self.assertEqual(ai_compute.part_count(), ai_compute.PARTS)
 
 
 class RestartingPoolTests(SimpleTestCase):

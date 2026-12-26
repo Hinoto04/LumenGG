@@ -1346,20 +1346,22 @@ def advance_ai_session(session, *, max_commands=100, on_command=None, think=Fals
 
                 for role in _ai_roles(session):
                     job = _ai_decision_job(session, role, weights, seat_profiles.get(role) or profile)
-                    decision, ready_key = None, (state.get('turn'), role)
+                    decision, ready_key, long = None, (state.get('turn'), role), False          # long: 여러 배틀을 미리 둬 보는 판단
                     if _awaiting_ready(state, role):
+                        long = ai_client.looks_ahead(session.document)
                         ready_seen.setdefault(ready_key, time.monotonic())      # 계산하는 시간도 생각하는 시간에 든다.
                         decision = ready_picks.get(ready_key)
                         if decision is None and think:
                             decision = ai_client.ask(session, job, ai_ready_wait(state, role, ai_client.WAIT_SECONDS))
-                    elif think and ai_client.looks_ahead(session.document):
+                    elif ai_client.looks_ahead(session.document):
                         kind = 'select_get_card' if _awaiting_get(state, role) else 'submit_decision' if _awaiting_discard(state, role) else ''
-                        if kind:
+                        long = bool(kind)
+                        if kind and think:
                             decision = ai_client.ask(session, job, ai_ready_wait(state, role, ai_client.WAIT_SECONDS), kind)
                     if decision is None:
                         # 무거운 계산(엔진 평가)은 작업 프로세스에서 한다(ai_compute).
                         try:
-                            decision = choose_ai_decision(job)
+                            decision = choose_ai_decision(job, split=long)
                         except AIComputeStopping:
                             # 서버가 꺼지는 중이다. 자동 모드를 그대로 두면 다시 접속할 때 AI가 이어서 둔다.
                             return session

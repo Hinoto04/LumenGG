@@ -426,10 +426,10 @@ class AIClientSessionTests(TestCase):
                 'selections': {}, 'seat': 'p1', 'seat_token': latest.player1_token,
             })
 
-        def count(job):
+        def count(job, **how):
             if automatic_services._awaiting_ready(job['state'], 'p2'):
                 ready_jobs.append(job['version'])
-            return choose_ai_decision(job)
+            return choose_ai_decision(job, **how)
 
         with patch('battlelog.ai_compute.choose_ai_decision', side_effect=count), \
                 patch('battlelog.automatic_services._ready_think_seconds', return_value=3.0), \

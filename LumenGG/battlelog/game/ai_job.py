@@ -45,6 +45,25 @@ def decide_job(job, ruleset):
     )
 
 
+def decide_part(job, ruleset, part, parts):
+    """수읽기 표를 ``parts``로 나눴을 때 ``part``번째 몫(0부터): ``('table', 표)``. 수읽기가 필요 없는 판단이면 끝난 결정 ``('decision', 결정)``."""
+    from .neural.play_ai.ready_lookahead import PartDone, split_look
+
+    try:
+        with split_look(('part', part, parts)):
+            return 'decision', decide_job(job, ruleset)
+    except PartDone as done:
+        return 'table', done.table
+
+
+def decide_whole(job, ruleset, tables):
+    """``decide_part``가 나눠 만든 표들을 합쳐 고른다. 표를 다시 만들지 않는다."""
+    from .neural.play_ai.ready_lookahead import split_look
+
+    with split_look(('whole', tables)):
+        return decide_job(job, ruleset)
+
+
 def neural_options(difficulty, profile=None):
     """이 대전의 AI가 쓰는 신경망 설정(``model``은 늘 채운다). 쓰지 않으면 ``None``."""
     from .ai_difficulty import neural_choice, power_options
@@ -88,10 +107,8 @@ def run_packed(key, text, tables=None):
 
     ``tables``는 ``run_part``가 나눠 만든 수읽기 표들의 JSON 글자(목록). 주면 표를 다시 만들지 않고 합쳐서 고른다.
     """
-    from .neural.play_ai.ready_lookahead import split_look
-
-    with split_look(('whole', json.loads(tables)) if tables else None):
-        return _answer(decide_job(unpack(text), _rulesets[key]))
+    job, ruleset = unpack(text), _rulesets[key]
+    return _answer(decide_whole(job, ruleset, json.loads(tables)) if tables else decide_job(job, ruleset))
 
 
 def run_part(key, text, part, parts):
@@ -99,14 +116,8 @@ def run_part(key, text, part, parts):
 
     수읽기가 필요 없는 판단이면 이미 끝난 결정을 ``{"decision": 결정}``으로 돌려준다.
     """
-    from .neural.play_ai.ready_lookahead import PartDone, split_look
-
-    try:
-        with split_look(('part', int(part), int(parts))):
-            decision = decide_job(unpack(text), _rulesets[key])
-    except PartDone as done:
-        return json.dumps({'table': done.table})
-    return f'{{"decision": {_answer(decision)}}}'
+    kind, found = decide_part(unpack(text), _rulesets[key], int(part), int(parts))
+    return json.dumps({'table': found}) if kind == 'table' else f'{{"decision": {_answer(found)}}}'
 
 
 def _answer(decision):
