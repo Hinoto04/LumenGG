@@ -105,55 +105,55 @@ NO_QUIT = '상대의 항복이나 미응답으로 끝난 대전은 세지 않습
 FOOTNOTES = (RATED, SINCE, NO_QUIT)
 
 ACHIEVEMENTS = {item.key: item for item in (
-    _single('first_deck', '첫 설계', '덱을 1개 작성하기', 'decks'),
-    _single('deck_characters', '다재다능', '서로 다른 캐릭터 5명의 덱을 작성하기', 'deck_characters', 5, '다재다능'),
-    _single('deck_likes', '인기 덱', '내 덱이 받은 추천 10개 모으기', 'deck_likes', 10, '덱 장인'),
-    _single('first_battle', '첫 대전', '시뮬레이터 대전 1판을 끝까지 마치기', 'battles'),
-    _single('battle_50', '백전노장', '시뮬레이터 대전 50판을 끝까지 마치기', 'battles', 50, '백전노장'),
-    _single('ai_wins', '기계 사냥꾼', 'AI를 상대로 10번 이기기', 'ai_wins', 10, '기계 사냥꾼'),
-    _single('pvp_wins', '호적수', '로그인한 다른 플레이어를 상대로 10번 이기기', 'pvp_wins', 10, '호적수'),
+    _single('first_deck', '첫 설계', '덱을 1개 작성하기', 'decks', group='deck'),
+    _single('deck_characters', '다재다능', '서로 다른 캐릭터 5명의 덱을 작성하기', 'deck_characters', 5, '다재다능', group='deck'),
+    _single('deck_likes', '인기 덱', '내 덱이 받은 추천 10개 모으기', 'deck_likes', 10, '덱 장인', group='deck'),
+    _single('first_battle', '첫 대전', '시뮬레이터 대전 1판을 끝까지 마치기', 'battles', group='battle'),
+    _single('battle_50', '백전노장', '시뮬레이터 대전 50판을 끝까지 마치기', 'battles', 50, '백전노장', group='battle'),
+    _single('ai_wins', '기계 사냥꾼', 'AI를 상대로 10번 이기기', 'ai_wins', 10, '기계 사냥꾼', group='battle'),
+    _single('pvp_wins', '호적수', '로그인한 다른 플레이어를 상대로 10번 이기기', 'pvp_wins', 10, '호적수', group='battle'),
     _staged(
         'win_streak', '연승가도', '로그인한 다른 플레이어를 상대로 {count}번 연속으로 이기기', 'win_streak',
-        (3, '기세 오른 자'), (5, '연승가도'), (10, '무패의 검'), (20, '꺾이지 않는 자'),
+        (3, '기세 오른 자'), (5, '연승가도'), (10, '무패의 검'), (20, '꺾이지 않는 자'), group='battle',
     ),
     _staged(
         'attendance', '개근상', '{count}일 연속으로 시뮬레이터 대전을 마치기', 'attendance',
-        (3, ''), (7, '개근상'), (14, ''), (30, '하루도 빠짐없이'),
+        (3, ''), (7, '개근상'), (14, ''), (30, '하루도 빠짐없이'), group='battle',
     ),
     _staged(
         'wide_circle', '발이 넓은 자', '서로 다른 로그인한 플레이어 {count}명과 대전을 마치기', 'opponents',
-        (5, ''), (10, '발이 넓은 자'), (20, ''), (50, '모두의 친구'),
+        (5, ''), (10, '발이 넓은 자'), (20, ''), (50, '모두의 친구'), group='battle',
     ),
-    _single('tournament_join', '출사표', '대회에 1번 참가하기', 'tournaments_joined'),
+    _single('tournament_join', '출사표', '대회에 1번 참가하기', 'tournaments_joined', group='tournament'),
     _staged(
         'tournament_regular', '대회 단골', '대회에 {count}번 참가하기', 'tournaments_joined',
-        (3, '대회 단골'), (5, ''), (10, '대회의 산증인'),
+        (3, '대회 단골'), (5, ''), (10, '대회의 산증인'), group='tournament',
     ),
-    _single('tournament_host', '판을 여는 자', '대회를 1번 주최해 끝까지 마치기', 'tournaments_hosted', title='판을 여는 자'),
-    _single('tournament_win', '챔피언', '4명 이상이 참가한 대회에서 우승하기', 'tournaments_won', title='챔피언'),
-    _single('new_lcdcs_1', '대문을 연 사람', 'NEW LCDCS 1회에 참가하기', 'new_lcdcs_1', title='대문을 연 사람', limited=True),
+    _single('tournament_host', '판을 여는 자', '대회를 1번 주최해 끝까지 마치기', 'tournaments_hosted', title='판을 여는 자', group='tournament'),
+    _single('tournament_win', '챔피언', '4명 이상이 참가한 대회에서 우승하기', 'tournaments_won', title='챔피언', group='tournament'),
+    _single('new_lcdcs_1', '대문을 연 사람', 'NEW LCDCS 1회에 참가하기', 'new_lcdcs_1', title='대문을 연 사람', limited=True, group='tournament'),
     _staged(
         'human_era', '인간 시대의 끝이 도래했다', 'AI(어려움)를 상대로 {count}번 이기기', 'hard_ai_wins',
-        (10, '저항군'), (25, ''), (50, '인류의 마지막 희망'), notes=(SINCE,),
+        (10, '저항군'), (25, ''), (50, '인류의 마지막 희망'), notes=(SINCE,), group='battle',
     ),
     _single(
         'champion_killer', '챔피언 킬러', '대회에서 우승한 적이 있는 서로 다른 플레이어 {count}명을 이기기', 'champions_beaten', 5,
-        '챔피언 킬러', notes=(SINCE,),
+        '챔피언 킬러', notes=(SINCE,), group='battle',
     ),
     _single(
-        'blitz', '속전속결', f'{BLITZ_TURNS}턴 이내에 이기기', 'blitz_wins', title='속전속결', notes=(RATED, SINCE, NO_QUIT),
+        'blitz', '속전속결', f'{BLITZ_TURNS}턴 이내에 이기기', 'blitz_wins', title='속전속결', notes=(RATED, SINCE, NO_QUIT), group='battle',
     ),
     _staged(
         'iron_wall', '텟-카이', '보호막으로 데미지를 모두 합쳐 {count:,} 이상 막기', 'blocked',
-        (5000, '텟-카이'), (10000, ''), (30000, '금강불괴'), notes=(RATED,),
+        (5000, '텟-카이'), (10000, ''), (30000, '금강불괴'), notes=(RATED,), group='battle',
     ),
     _staged(
         'total_damage', '누적 데미지량', '상대에게 데미지를 모두 합쳐 {count:,} 이상 주기', 'dealt',
-        (100000, '파괴자'), (500000, ''), (2000000, ''), (10000000, '천만의 일격'), notes=(RATED,),
+        (100000, '파괴자'), (500000, ''), (2000000, ''), (10000000, '천만의 일격'), notes=(RATED,), group='battle',
     ),
     _staged(
         'total_heal', '누적 회복량', '체력을 모두 합쳐 {count:,} 이상 회복하기', 'healed',
-        (5000, '응급 처치'), (20000, ''), (100000, ''), (500000, '불사조'), notes=(RATED,),
+        (5000, '응급 처치'), (20000, ''), (100000, ''), (500000, '불사조'), notes=(RATED,), group='battle',
     ),
     _single('all_rounder', '팔방미인', '서로 다른 캐릭터 10명으로 한 번씩 이기기', 'winning_characters', 10, '팔방미인', hidden=True),
     _single('mirror_match', '거울 속의 나', '같은 캐릭터끼리 겨루는 대전에서 5번 이기기', 'mirror_wins', 5, '거울 속의 나', hidden=True),
@@ -199,47 +199,47 @@ ACHIEVEMENTS = {item.key: item for item in (
     # 덱 빌딩 · 덱 생태계
     _staged(
         'deck_characters_ext', '그랜드 아키텍트', '서로 다른 캐릭터 {count}명의 공개 덱을 작성하기', 'public_deck_characters',
-        (10, '덱 설계사'), (15, '만능 설계사'), (19, '그랜드 아키텍트'),
+        (10, '덱 설계사'), (15, '만능 설계사'), (19, '그랜드 아키텍트'), group='deck',
     ),
     _staged(
         'deck_likes_ext', '국민 덱', '내 공개 덱이 받은 추천 {count}개 모으기', 'public_deck_likes',
-        (25, '화제의 설계사'), (50, '메타 메이커'), (100, '국민 덱 제작자'),
+        (25, '화제의 설계사'), (50, '메타 메이커'), (100, '국민 덱 제작자'), group='deck',
     ),
     _staged(
         'deck_bookmarks', '교과서', '내 공개 덱이 다른 사람에게 {count}번 북마크되기', 'deck_bookmarks_received',
-        (5, ''), (20, '필독서'), (50, '교과서'),
+        (5, ''), (20, '필독서'), (50, '교과서'), group='deck',
     ),
     _staged(
         'deck_curator', '안목 있는 큐레이터', '다른 사람의 공개 덱에 추천이나 북마크를 {count}번 남기기', 'deck_curations',
-        (10, ''), (50, '트렌드 헌터'),
+        (10, ''), (50, '트렌드 헌터'), group='deck',
     ),
     _staged(
         'deck_critic', '덱 평론가', '서로 다른 타인의 공개 덱에 10자 이상의 댓글을 {count}개 남기기', 'deck_comments_written',
-        (5, ''), (20, '덱 코치'), (50, '수석 평론가'),
+        (5, ''), (20, '덱 코치'), (50, '수석 평론가'), group='deck',
     ),
-    _single('deck_side_master', '사이드 장인', '교체 카드를 넣은 덱을 {count}개 이상 작성하기', 'reserve_decks', 3, '플랜 B'),
+    _single('deck_side_master', '사이드 장인', '교체 카드를 넣은 덱을 {count}개 이상 작성하기', 'reserve_decks', 3, '플랜 B', group='deck'),
     _staged(
         'deck_chronicle', '역사의 산증인', '서로 다른 레귤레이션이 지정된 덱을 {count}개 이상 작성하기', 'deck_regulations',
-        (2, ''), (3, '시대 기록관'),
+        (2, ''), (3, '시대 기록관'), group='deck',
     ),
-    _single('deck_share', '설계도 전달자', '덱 이미지 캡처·내보내기·가져오기 중 하나를 1번 이상 이용하기', 'deck_share', title='설계도 전달자'),
+    _single('deck_share', '설계도 전달자', '덱 이미지 캡처·내보내기·가져오기 중 하나를 1번 이상 이용하기', 'deck_share', title='설계도 전달자', group='deck'),
     _single('long_guide', '고봉밥 해설서', '설명이 500자 이상인 내 공개 덱이 다른 사람에게 추천 5개 이상 받기', 'long_popular_decks', title='장문 장인', hidden=True),
     _single('trendsetter', '시대를 앞서간 자', '내가 작성한 덱이 공식 대회 입상 기록에 등재되기', 'cs_authored_decks', title='선구자', hidden=True),
     # 대회 · 입상 기록
     _staged(
         'multi_champion', '연속 제패', '4명 이상이 참가한 대회에서 {count}번 우승하기', 'tournaments_won',
-        (2, '쌍관왕'), (3, '왕조의 주인'), (5, '전설의 챔피언'),
+        (2, '쌍관왕'), (3, '왕조의 주인'), (5, '전설의 챔피언'), group='tournament',
     ),
     _staged(
         'organizer_pro', '명문 오거나이저', '4명 이상이 참가한 대회를 {count}번 주최해 끝까지 마치기', 'tournaments_hosted_qualified',
-        (3, '대회 총괄'), (5, '리그 커미셔너'), (10, '전설의 주최자'),
+        (3, '대회 총괄'), (5, '리그 커미셔너'), (10, '전설의 주최자'), group='tournament',
     ),
-    _single('big_tournament', '흥행 보증수표', '내가 주최해 끝까지 마친 대회 하나에 사람 참가자 {count}명 이상 모으기', 'max_hosted_players', 16, '흥행 보증수표'),
-    _single('all_modes', '양면의 도전자', '오프라인 대회와 온라인 대회에 각각 1번 이상 참가하기', 'tournament_modes', 2, '양면의 도전자'),
-    _single('all_formats', '만능 선수', '스위스·토너먼트·하이브리드 3가지 포맷 대회에 모두 참가하기', 'tournament_formats', 3, '만능 선수'),
+    _single('big_tournament', '흥행 보증수표', '내가 주최해 끝까지 마친 대회 하나에 사람 참가자 {count}명 이상 모으기', 'max_hosted_players', 16, '흥행 보증수표', group='tournament'),
+    _single('all_modes', '양면의 도전자', '오프라인 대회와 온라인 대회에 각각 1번 이상 참가하기', 'tournament_modes', 2, '양면의 도전자', group='tournament'),
+    _single('all_formats', '만능 선수', '스위스·토너먼트·하이브리드 3가지 포맷 대회에 모두 참가하기', 'tournament_formats', 3, '만능 선수', group='tournament'),
     _staged(
         'cs_record', '역사의 한 페이지', '공식 오프라인 대회 입상 기록에 내 기록이 {count}번 오르기', 'cs_records',
-        (1, '명예의 전당'), (3, '시대의 강자'), (5, '살아 있는 전설'),
+        (1, '명예의 전당'), (3, '시대의 강자'), (5, '살아 있는 전설'), group='tournament',
     ),
     _staged(
         'runner_up', '영원한 2인자', '4명 이상이 참가한 대회에서 {count}번 준우승하기', 'tournaments_runner_up',
@@ -250,52 +250,52 @@ ACHIEVEMENTS = {item.key: item for item in (
     _single('undefeated_champ', '무패 우승', '4명 이상이 참가한 스위스·하이브리드 대회를 전승으로 우승하기', 'undefeated_wins', title='절대자', hidden=True),
     _single('full_set_winner', '심장 쫄깃', '4명 이상이 참가한 대회의 Bo3 이상 매치에서 풀세트로 승리하기', 'full_set_wins', title='심장 쫄깃', hidden=True),
     # 카드 백과 · 평가 · 리뷰
-    _single('first_review', '첫 평론', '카드 평가나 캐릭터 평가를 1번 작성하기', 'total_reviews'),
+    _single('first_review', '첫 평론', '카드 평가나 캐릭터 평가를 1번 작성하기', 'total_reviews', group='study'),
     _staged(
         'card_appraiser', '카드 감정사', '서로 다른 카드 {count}장에 10자 이상의 평가 작성하기', 'card_reviews',
-        (10, '카드 감별사'), (30, '카드 평론가'), (100, '대감정사'),
+        (10, '카드 감별사'), (30, '카드 평론가'), (100, '대감정사'), group='study',
     ),
     _staged(
         'character_scout', '스카우터', '서로 다른 캐릭터 {count}명에 능력치 5항목과 10자 이상의 코멘트 작성하기', 'character_reviews',
-        (5, '분석관'), (10, '전술 해설자'), (19, '올라운드 해설자'),
+        (5, '분석관'), (10, '전술 해설자'), (19, '올라운드 해설자'), group='study',
     ),
     _single('contrarian', '소신파', '다른 평가가 5개 이상인 카드에서 평균과 2점 이상 차이 나는 점수 주기', 'contrarian_reviews', title='소신파', hidden=True),
     _single('character_scholar', '한 우물 연구가', '한 캐릭터의 모든 카드에 10자 이상의 평가 작성하기', 'scholar_characters', title='한 우물 연구가', hidden=True),
     # 리플레이 큐레이션 · 콤보 연구실
     _staged(
         'replay_archive', '명경기 아카이브', '리플레이를 {count}개 저장하기', 'saved_replays',
-        (1, ''), (10, '기록관'), (30, '영상 사관'),
+        (1, ''), (10, '기록관'), (30, '영상 사관'), group='study',
     ),
-    _single('replay_spectator', '관전의 미학', '다른 사람의 대전 리플레이를 보관함에 저장하기', 'spectator_replays', title='관전 해설자'),
+    _single('replay_spectator', '관전의 미학', '다른 사람의 대전 리플레이를 보관함에 저장하기', 'spectator_replays', title='관전 해설자', group='study'),
     _staged(
         'replay_publisher', '하이라이트 제조기', '내 리플레이를 제목과 함께 {count}개 공개하기', 'published_replays',
-        (1, ''), (5, '명승부 큐레이터'), (10, '하이라이트 제조기'),
+        (1, ''), (5, '명승부 큐레이터'), (10, '하이라이트 제조기'), group='study',
     ),
     _staged(
         'combo_researcher', '콤보 연구가', '콤보 루트 연구를 {count}개 저장하기', 'combo_routes',
-        (1, ''), (5, '루트 연구원'), (20, '콤보 박사'),
+        (1, ''), (5, '루트 연구원'), (20, '콤보 박사'), group='study',
     ),
     _staged(
         'combo_lab', '연구소장', '서로 다른 캐릭터 {count}명의 공개 콤보 루트 작성하기', 'combo_route_characters',
-        (5, '콤보 분석가'), (10, '연구소장'),
+        (5, '콤보 분석가'), (10, '연구소장'), group='study',
     ),
     _single('theoretical_max', '이론상 최강', '콤보 루트 연구에 데미지 {count:,} 이상의 루트 저장하기', 'best_route_damage', 5000, '탁상공론가', hidden=True),
     # 계산기 · 프로필 · 활동
-    _single('profile_card_complete', '나만의 명함', '닉네임·선호 캐릭터·대표 카드 3장·칭호·프로필 패널을 모두 설정하기', 'profile_complete', title='꾸미기 입문'),
+    _single('profile_card_complete', '나만의 명함', '닉네임·선호 캐릭터·칭호·프로필 패널을 모두 설정하기', 'profile_complete', title='꾸미기 입문', group='activity'),
     _staged(
         'fashionista', '드레스룸 주인', '기본 꾸미기 외 패널·대전판·테두리·슬리브를 {count}개 이상 모으기', 'cosmetics_unlocked',
-        (10, '멋쟁이'), (25, '패셔니스타'), (50, '드레스룸 주인'),
+        (10, '멋쟁이'), (25, '패셔니스타'), (50, '드레스룸 주인'), group='activity',
     ),
     _staged(
         'account_age', 'LumenDB의 산증인', '가입한 지 {count}일 지나기', 'account_age_days',
-        (100, '단골 주민'), (365, '1주년 개척자'), (730, 'LumenDB 고인물'),
+        (100, '단골 주민'), (365, '1주년 개척자'), (730, 'LumenDB 고인물'), group='activity',
     ),
     _staged(
         'offline_duelist', '현장 파이터', '오프라인 계산기 세션을 {count}회 만들기', 'calculator_sessions',
-        (5, ''), (20, '현장 파이터'), (50, '오프라인의 강자'),
+        (5, ''), (20, '현장 파이터'), (50, '오프라인의 강자'), group='activity',
     ),
     _single('sudden_death_fan', '마지막 3턴', '오프라인 계산기에서 서든 데스를 {count}회 이상 진행하기', 'sudden_death_sessions', 3, '마지막 3턴', hidden=True),
-    _single('rule_scholar', '규칙 통달자', '가이드·종합 규칙·대회 플로어룰과 Q&A를 모두 열람하기', 'rules_read_count', 4, '저지 지망생'),
+    _single('rule_scholar', '규칙 통달자', '가이드·종합 규칙·대회 플로어룰과 Q&A를 모두 열람하기', 'rules_read_count', 4, '저지 지망생', group='activity'),
     _single('polyglot', '폴리글롯', '사이트 언어를 한국어·영어·일본어 3가지 모두 사용해 보기', 'languages_used', 3, '폴리글롯', hidden=True),
     _single('indecisive', '운명에 맡긴다', '앱의 캐릭터 추천을 {count}번 이상 뽑기', 'random_picks', 5, '운명에 맡긴다', hidden=True),
     # 기여 · 기념
@@ -351,7 +351,11 @@ TUTOR_TITLES = {
 
 # 업적 화면의 묶음 (종류, 제목, 설명). 웹과 앱이 함께 쓴다.
 GROUPS = (
-    ('general', '일반 업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
+    ('battle', '대전', '시뮬레이터 대전과 누적 기록을 통해 이루는 업적입니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
+    ('deck', '덱 빌딩', '덱 작성과 추천·북마크·댓글·공유 등 덱 생태계 업적입니다.'),
+    ('tournament', '대회', '대회 참가·주최·우승과 공식 오프라인 입상 기록 업적입니다.'),
+    ('study', '도감 · 연구', '카드·캐릭터 평가, 리플레이 보관함, 콤보 연구실 업적입니다.'),
+    ('activity', '프로필 · 활동', '프로필 꾸미기, 계정 연차, 오프라인 계산기와 규칙 열람 업적입니다.'),
     ('hidden', '히든 업적', '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.'),
     ('contrib', '기여 · 기념', '운영진이 직접 수여하거나 특별한 기록을 남긴 업적입니다.'),
     (TUTOR, '비전서', '캐릭터 튜토리얼을 만들어 주신 분께 드리는 기념 보상입니다.'),
@@ -877,9 +881,6 @@ class PlayerStats:
         filled = (
             bool((data.nickname or '').strip())
             and bool(data.character_id)
-            and bool(data.card1_id)
-            and bool(data.card2_id)
-            and bool(data.card3_id)
             and bool(data.title)
             and bool(data.panel)
             and data.panel != 'default'

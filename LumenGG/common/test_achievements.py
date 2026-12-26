@@ -438,7 +438,7 @@ class FootnoteTests(AchievementTestCase):
     def test_shared_conditions_are_footnotes_numbered_per_group(self):
         UserAchievement.objects.create(user=self.user, key='anyone_there_10')
         groups = self.groups()
-        self.assertEqual([item['text'] for item in groups['general']['footnotes']], list(achievements.FOOTNOTES))
+        self.assertEqual([item['text'] for item in groups['battle']['footnotes']], list(achievements.FOOTNOTES))
         rows = {row['key']: row for group in groups.values() for row in group['rows']}
         self.assertEqual([rows[key]['notes'] for key in ('first_deck', 'iron_wall', 'human_era', 'blitz')], [[], [1], [2], [1, 2, 3]])
         self.assertEqual(rows['blitz']['description'], '5턴 이내에 이기기')
@@ -720,6 +720,12 @@ class CommunityAchievementTests(AchievementTestCase):
             UserAchievement.objects.create(user=self.user, key=f'win-{self.characters[n].id}')
         self.assertIn('fashionista_10', evaluate(self.user))
 
+    def test_profile_card_complete_does_not_require_signature_cards(self):
+        UserData.objects.create(
+            user=self.user, nickname='명함테스트', character=self.characters[0], title='first_deck', panel='blueprint',
+        )
+        self.assertIn('profile_card_complete', evaluate(self.user))
+
     def test_all_new_achievements_and_rewards_are_translated(self):
         keys = (
             'deck_characters_ext', 'deck_likes_ext', 'deck_bookmarks', 'deck_curator', 'deck_critic',
@@ -736,7 +742,11 @@ class CommunityAchievementTests(AchievementTestCase):
         items = [ACHIEVEMENTS[key] for key in keys]
         texts = [text for item in items for text in (item.name, item.description, *(tier.title for tier in item.tiers)) if text]
         texts += [item.name for item in (*PICTURES, *PICTURE_PANELS)]
-        texts += [text for key, *group in achievements.GROUPS if key == 'contrib' for text in group]
+        texts += [text for key, *group in achievements.GROUPS if key in ('battle', 'deck', 'tournament', 'study', 'activity', 'contrib') for text in group]
+        known_groups = {key for key, _, _ in achievements.GROUPS}
+        for item in ACHIEVEMENTS.values():
+            target_group = item.group or ('hidden' if item.hidden else 'general')
+            self.assertIn(target_group, known_groups, item.key)
         for text in texts:
             for language in ('en', 'ja'):
                 self.assertNotRegex(ui_text(text, language), '[가-힣]', (text, language))
