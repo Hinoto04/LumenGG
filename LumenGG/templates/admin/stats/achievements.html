@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+
+{% block bodyclass %}{{ block.super }} la-stats{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">홈</a> &rsaquo; {{ title }}</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+    <form class="la-filters" method="get">
+        <label class="la-field"><span>찾기</span><input type="search" name="q" value="{{ query }}" placeholder="이름·조건·보상"></label>
+        <button type="submit" class="button">찾기</button>
+        <nav class="la-jump" aria-label="업적 분류">
+            {% for group in groups %}<a href="#group-{{ group.key }}">{{ group.title }} <small>{{ group.rows|length }}</small></a>{% endfor %}
+        </nav>
+    </form>
+    <p class="la-sub">업적 {{ achievement_count }}개, 단계 {{ stage_count }}개입니다. 비율은 쓸 수 있는 회원 {{ people }}명 가운데 그 단계를 이룬 사람입니다.</p>
+    {% for group in groups %}
+    <section class="la-card" id="group-{{ group.key }}">
+        <h2>{{ group.title }} <small>업적 {{ group.rows|length }}개, 단계 {{ group.stage_count }}개</small></h2>
+        <div class="la-table-wrap"><table class="la-table la-achievements">
+            <thead><tr><th>업적</th><th>조건</th><th>보상</th><th class="num">이룬 사람</th><th class="num">비율</th></tr></thead>
+            {% for row in group.rows %}
+            <tbody>{% for stage in row.stages %}
+                <tr>
+                    {% if forloop.first %}<th scope="rowgroup" rowspan="{{ row.stages|length }}">{{ row.name }}{% if row.limited %} <span class="la-tag">끝난 행사</span>{% endif %}<small class="la-muted">{{ row.key }}</small></th>{% endif %}
+                    <td>{% if row.stages|length > 1 %}<span class="la-tag">{{ stage.number }}단계</span> {% endif %}{{ stage.description }}</td>
+                    <td><ul class="la-rewards">
+                        {% for reward in stage.rewards %}<li>{% if reward.background %}<i class="is-{{ reward.kind }}" style="background: {{ reward.background }}"></i>{% endif %}<span><small class="la-muted">{{ reward.kind_label }}</small> {{ reward.name }}</span></li>{% endfor %}
+                        {% for kind, name, file in stage.waiting %}<li><span><small class="la-muted">{{ kind }}</small> {{ name }} <span class="la-tag" title="{{ file }}">그림 준비 중</span></span></li>{% endfor %}
+                        {% if not stage.rewards and not stage.waiting %}<li class="la-muted">없음</li>{% endif %}
+                    </ul></td>
+                    <td class="num">{% if stage.count %}<a href="{% url 'admin:common_userachievement_changelist' %}?key={{ stage.key|urlencode }}">{{ stage.count }}명</a>{% else %}<span class="la-muted">0명</span>{% endif %}</td>
+                    <td class="num">{{ stage.ratio_text }}</td>
+                </tr>
+            {% endfor %}</tbody>
+            {% endfor %}
+        </table></div>
+    </section>
+    {% empty %}<p class="la-empty">찾는 업적이 없습니다. 다른 말로 찾아보세요.</p>
+    {% endfor %}
+    {% if unknown %}
+    <p class="la-note">지금은 없는 업적의 달성 기록: {% for key, count in unknown %}<a href="{% url 'admin:common_userachievement_changelist' %}?key={{ key|urlencode }}">{{ key }}</a> {{ count }}명{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+    {% endif %}
+</div>
+{% endblock %}

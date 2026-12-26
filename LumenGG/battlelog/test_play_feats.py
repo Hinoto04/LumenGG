@@ -4,7 +4,7 @@ from django.test import TestCase
 
 from battlelog.play_feats import (
     CALLING_CARDS, ENDLESS_BALLARE, FEATS, LIGHT_LUMEN, NABI, NEW_SINGLE, NIGHT_OF_EXECUTION, OVERWHELMING_RELEASE, SPIDER,
-    STORMBRINGER, character_feats,
+    STORMBRINGER, character_feats, play_marks,
 )
 from battlelog.play_highlights import game_highlights
 from card.models import Card, Character
@@ -213,6 +213,49 @@ class FeatTests(TestCase):
         self.assertEqual(self.feat(24, view(24, gain, turn(2), turn(3), turn(4), turn(5))), 5)
         self.assertEqual(self.feat(24, view(24, gain, turn(2), lose, turn(3), gain, turn(4))), 2)
         self.assertEqual(self.feat(24, view(24, state('state_gained', 'frost'), turn(2))), 0)
+
+    def test_full_frame_catch_needs_thirteen_fp_and_a_speed_thirteen_card(self):
+        def catch(fp, frame, source='catch_declared', side='p1'):
+            technique = card(f'{side}-card-1', frame=frame)
+            zones = {'hand': [technique]} if side == 'p1' else {'foe_battle': [technique]}
+            _, _, payload = move(technique['instance_id'], '', 'hand', 'battle', side)
+            return play_marks([view(2, **zones), view(
+                2, ('fp_changed', side, {'before': fp, 'after': 0, 'source': source}), ('card_moved', side, {**payload, 'reason': 'catch'}),
+            )], 'p1').get('full_frame', 0)
+
+        self.assertEqual(catch(13, 13), 1)
+        self.assertEqual([catch(12, 13), catch(14, 13), catch(13, 12), catch(13, None), catch(13, 13, 'effect'), catch(13, 13, side='p2')], [0] * 6)
+
+    def test_mind_control_needs_every_guess_right_and_a_win(self):
+        def guess(correct, side='p1'):
+            return 'card_guess_resolved', side, {'controller': side, 'correct': correct}
+
+        def marks(*events, character=12, winner='p1'):
+            return play_marks([view(character, *events)], 'p1', winner).get('mind_control', 0)
+
+        self.assertEqual(marks(guess(True), guess(True), guess(False, 'p2')), 1)
+        self.assertEqual([marks(), marks(guess(True), guess(False)), marks(guess(True), winner='p2'), marks(guess(True), character=13)], [0] * 4)
+
+    def test_scene_stealer_counts_combos_that_were_played(self):
+        def start(instance, special=True, side='p1'):
+            return 'combo_started', side, {'source_card_instance_id': instance, 'special': special}
+
+        use, end = ('combo_card_used', 'p1', {}), ('combo_ended', 'p1', {})
+        zones = {'hand': [card('n', 'UNC-AT-036', 7, '수비'), card('c', 'ST6-010', 7, '수비'), card('x', 'OTHER', 7)]}
+
+        def scenes(*events):
+            return play_marks([view(7, *events, **zones)], 'p1').get('scenes', 0)
+
+        self.assertEqual(scenes(start('n'), use, use, use, end, start('c'), use, use, end), 2)
+        self.assertEqual([scenes(start('n'), end, use), scenes(start('x'), use), scenes(start('n', False), use), scenes(start('n', side='p2'), use)], [0] * 4)
+
+    def test_totals_of_a_game(self):
+        heal = 'hp_changed', 'p1', {'before': 3000, 'after': 3400, 'amount': 400, 'source': 'effect'}
+        shield = 'shield_absorbed', 'p1', {'amount': 300}
+        facts = game_highlights([view(2, damage(), damage(actor='p2', amount=50), heal, heal, shield, shield, damage('p1', 70, 'p2'))])
+        self.assertEqual({key: facts['p1'].get(key) for key in ('dealt', 'healed', 'blocked', 'taken')}, {'dealt': 100, 'healed': 800, 'blocked': 600, 'taken': 70})
+        self.assertEqual((facts['p2']['dealt'], facts['p2']['taken']), (70, 150))
+        self.assertNotIn('healed', facts['p2'])
 
     def test_highlights_keep_only_what_the_seat_saw(self):
         frames = [view(16, damage())]

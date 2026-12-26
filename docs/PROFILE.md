@@ -47,6 +47,7 @@
 | 캐릭터 도전(`_feat`) | `over_max` 등 | 히든 업적이다. 캐릭터마다 하나씩, 그 캐릭터로만 이룬다. 칭호는 업적의 이름과 같다 |
 | 캐릭터 숙련 | `win-<캐릭터 id>` | 그 캐릭터로 5승(상대를 가리지 않음) → 단색 슬리브 `color-<id>` |
 | 캐릭터 달인 | `mission-<캐릭터 id>` | 그 캐릭터로 **로그인한 다른 플레이어** 상대 50승 → 일러스트 슬리브 `art-<id>`와 칭호 |
+| 캐릭터 사냥꾼 | `hunt-<캐릭터 id>_<승 수>` | 그 캐릭터를 쓰는 상대를 5·10·25·50번 이기기 → 칭호, 50승에 수배서 패널 `hunt-<id>` |
 | 비전서 | `tutor-<캐릭터 id>` | 그 캐릭터의 튜토리얼을 만든 사람에게 운영진이 준다 → 칭호, 패널·슬리브 `tome-<id>`. 받은 사람에게만 보인다 |
 
 - 아직 이루지 못한 것만 다시 센다(`evaluate`). 예전 덱·대전·대회도 포함된다. 한 번 이루면 거두지 않는다.
@@ -55,6 +56,7 @@
 - 기사회생·완벽한 승리·한 방·피날레는 전적의 `highlights`를 쓴다. 게임이 끝날 때 리플레이 장면에서 뽑는다(`battlelog/play_highlights.py`).
 - 캐릭터 도전은 전적의 `highlights`에 자리별로 남은 `feats`를 쓴다. 상대를 가리지 않고(AI 포함) 끝까지 마친 게임만 센다. 아래 "캐릭터 도전" 참고.
 - `limited` 업적은 이미 끝난 행사처럼 새로 이룰 수 없는 것이다. 이룬 사람에게만 보인다. `new_lcdcs_1`은 NEW LCDCS 1회(대회 번호 31)에서 경기를 치른 참가자에게 준다.
+- 플레이 도전은 어려움 AI와 로그인한 다른 플레이어를 상대한 대전만 센다. 아래 "플레이 도전" 참고.
 - 우승은 사람이 4명 이상 참가한 대회만 센다(`CHAMPION_MINIMUM_PLAYERS`).
 
 **달성 비율**(`achievement_ratios`)은 쓸 수 있는 모든 계정 가운데 그 단계를 이룬 사람의 비율이다. 단계 업적은 보는 사람이 지금까지 이룬 단계(없으면 첫 단계)의 것을 보여 준다.
@@ -66,6 +68,34 @@
 
 **업적 추가**: `ACHIEVEMENTS`에 한 줄을 넣고, 새 통계가 필요하면 `PlayerStats`에 속성을 더한다. 그림 보상은 `cosmetics.PANELS`·`PICTURES`에서 `achievement`에 **단계의 key**를 적어 잇는다.
 이름·설명·칭호의 번역은 `common/language.py`에 넣는다. key는 DB에 남으므로 바꾸지 않는다. 단계의 목표를 바꾸면 key도 바뀌어 새 단계가 된다.
+
+**관리자 화면의 업적 목록**(`/admin/achievements/`, `common/admin_achievements.py`): 히든·비전서까지 모든 업적의 조건, 보상, 이룬 사람 수와 비율을 본다.
+이름·조건·보상으로 찾고, 이룬 사람 수를 누르면 그 단계를 이룬 회원이 나온다. 그림이 없어 아직 나오지 않는 보상은 "그림 준비 중"으로 보인다.
+
+### 플레이 도전
+
+어려움 AI(실제로 둔 단계가 `hard`)와 로그인한 다른 플레이어를 상대한 대전만 센다(`PlayerStats._rated`). "자동 맞춤"(`fit`)과, 난이도를 남기기 전(2026-12-23 19:13 전)의 AI 대전은 세지 않는다.
+
+| 업적 | key | 세는 것 | 언제부터 |
+|---|---|---|---|
+| 인간 시대의 끝이 도래했다 | `human_era` | 어려움 AI 상대 10·25·50승 | `COUNT_SINCE` |
+| 캐릭터 사냥꾼 | `hunt-<id>` | 그 캐릭터 상대 5·10·25·50승 | `COUNT_SINCE` |
+| 챔피언 킬러 | `champion_killer` | 이긴 상대 가운데 "챔피언" 업적을 이룬 사람 5명(같은 사람은 한 번) | `COUNT_SINCE` |
+| 속전속결 | `blitz` | 5턴 이내 승리. 항복·미응답으로 끝난 판은 뺀다(`QUIT_REASONS`) | `COUNT_SINCE` |
+| 거기 누구 없나요?(히든) | `anyone_there` | 퀵 매치 한 번에 상대 없이 이어서 기다린 10·30·60분 | `COUNT_SINCE` |
+| 텟-카이 | `iron_wall` | `blocked` 합 5천·1만·3만 | 지난 게임 포함 |
+| 누적 데미지량 | `total_damage` | `dealt` 합 10만·50만·200만·1000만 | 지난 게임 포함 |
+| 누적 회복량 | `total_heal` | `healed` 합 5천·2만·10만·50만(최대 체력을 넘긴 몫은 빼고) | 지난 게임 포함 |
+| 마인드 컨트롤(히든) | `mind_control` | 요한으로 추측을 한 번 이상 하고 모두 맞힌 채 승리 | 지난 게임 포함 |
+| 풀 프레임 캐치(히든) | `full_frame_catch` | 정확히 13FP일 때 카드에 적힌 속도가 13인 기술로 캐치 | 지난 게임 포함 |
+| 씬 스틸러(히든) | `scene_stealer` | 씬 녹턴·쉐프레파라시옹이 연 콤보 타임에서 콤보를 낸 횟수 1·5·20·50 | 지난 게임 포함 |
+
+- 게임마다 세는 값은 전적의 `highlights`에 남는다(`battlelog/play_highlights.py`, `play_feats.py`의 `MARKS`). 배포한 뒤 `backfill_game_highlights --again --apply`,
+  `evaluate_achievements --apply`를 차례로 한 번씩 돌려야 지난 게임이 들어간다. **리플레이가 있는 게임만** 채울 수 있다(전적은 2026-12-03부터 있고 리플레이는 30일 뒤 지워진다).
+- 퀵 매치를 기다린 시간은 대기실(`SimulatorRoom`)의 `waiting_since`(없으면 `created_at`)부터 `host_seen_at`까지다. 화면의 소식이 3분 넘게 끊기면 그동안은 뺀다.
+- `COUNT_SINCE`를 바꾸면 설명의 날짜(`SINCE`, 묶음 설명, `language.py`의 번역)도 함께 바꾼다.
+- 보상 그림 17장은 `docs/gemini/PROFILE_ACHIEVEMENTS.md`를 제미나이에 넣어 만든다. 받은 그림을 `.temp/gemini-art/`에 넣고
+  `scripts\build_profile_art.py --preview .temp\art.png`(대전판·테두리·패널)와 `scripts\build_hunt_art.py --preview .temp\hunt.png`(수배서, 캐릭터마다 한 장)를 돌린다.
 
 ### 비전서(튜토리얼 제작자 보상)
 
@@ -167,7 +197,8 @@
 ### 대전판과 초상 테두리
 
 목록은 `cosmetics.PICTURES`다. **그림 파일이 있는 것만 살아난다.** 그림이 없으면 업적의 보상에도 꾸미기에도 나오지 않고,
-그림을 넣고 서버를 다시 시작하면 이미 조건을 이룬 사람도 바로 쓸 수 있다. 지금은 15장이 모두 들어 있고, 새로 더하거나 바꿀 때 아래를 따른다.
+그림을 넣고 서버를 다시 시작하면 이미 조건을 이룬 사람도 바로 쓸 수 있다. 그림이 필요한 패널(`PICTURE_PANELS`)과 수배서도 같다.
+처음의 15장은 들어 있고 플레이 도전의 17장은 아직 없다. 새로 더하거나 바꿀 때 아래를 따른다.
 
 1. `docs/gemini/PROFILE_BOARDS.md`(대전판 7장), `docs/gemini/PROFILE_FRAMES.md`(테두리 8장)를 제미나이에 그대로 넣는다.
 2. 받은 그림을 `.temp/gemini-art/`에 `board_<key>.png`, `frame_<key>.png`로 넣는다.

@@ -1,5 +1,5 @@
 {% load static %}
-{% load language_tags %}
+{% load humanize language_tags %}
 <div class="v2-achievement-layout" id="v2Achievements">
 {# 고른 분류만 남긴다(achievements.js). 스크립트가 없으면 그 분류로 넘어가는 목차다. #}
 <nav class="v2-achievement-toc" aria-label="{% tr "업적 분류" %}">
@@ -31,14 +31,14 @@
                 <span class="v2-achievement-state">{% tr "달성" %} · {{ row.earned_at|date:"Y-m-d" }}</span>
                 {% elif own %}
                 <div class="v2-achievement-progress" role="progressbar" aria-valuemin="0" aria-valuemax="{{ row.goal }}" aria-valuenow="{{ row.value }}"><i style="width: {{ row.percent }}%"></i></div>
-                <span class="v2-achievement-state">{{ row.value }} / {{ row.goal }}</span>
+                <span class="v2-achievement-state">{{ row.value|intcomma }} / {{ row.goal|intcomma }}</span>
                 {% elif not row.stage %}
                 <span class="v2-achievement-state">{% tr "미달성" %}</span>
                 {% endif %}
                 {% if row.stage_count > 1 %}
                 <ol class="v2-achievement-stages">
                     {% for stage in row.stages %}
-                    <li class="{% if stage.earned %}is-earned{% endif %}"><b>{{ stage.goal }}</b>{% for reward in stage.rewards %}<span><small>{{ reward.kind_label }}</small> {{ reward.name }}</span>{% endfor %}</li>
+                    <li class="{% if stage.earned %}is-earned{% endif %}"><b>{{ stage.goal|intcomma }}</b>{% for reward in stage.rewards %}<span><small>{{ reward.kind_label }}</small> {{ reward.name }}</span>{% endfor %}</li>
                     {% endfor %}
                 </ol>
                 {% endif %}

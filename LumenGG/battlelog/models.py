@@ -622,6 +622,9 @@ class SimulatorRoom(models.Model):
     )
     host_ready = models.BooleanField(default=False)
     host_seen_at = models.DateTimeField(default=timezone.now)
+    # 퀵 매치를 기다린 시간은 여기부터 host_seen_at까지다(업적 common.achievements가 쓴다). 대기 화면의 소식이 오래 끊기면
+    # 그만큼 뒤로 민다. NULL이면 줄에 선 때(created_at)부터다.
+    waiting_since = models.DateTimeField('기다리기 시작한 때', null=True, blank=True)
     # 공개 방(kind=room만): 로비의 공개 방 목록에 보이고 퀵 매치가 빈자리로 배정한다.
     # 비공개 방은 초대 링크·코드로만 들어온다.
     is_public = models.BooleanField(default=False)
@@ -738,7 +741,7 @@ class SimulatorGameRecord(models.Model):
     winner = models.CharField(max_length=2, blank=True, default='')
     reason = models.CharField(max_length=60, blank=True, default='')
     turns = models.PositiveIntegerField(default=0)
-    # 자리별 특징 {"p1": {"taken": 1200, "low": 300, "combo": 2400, "ultimate": true, "feats": {"over_max": 7}}} (play_highlights.py).
+    # 자리별 특징 {"p1": {"taken": 1200, "low": 300, "dealt": 5000, "feats": {"over_max": 7}}} (play_highlights.py).
     # 업적이 쓴다. 계산하기 전이거나 중단된 게임은 NULL이다.
     highlights = models.JSONField(null=True, blank=True, default=None)
     # 통계(statistic.play_stats)가 쓰는 AI 난이도: 실제로 둔 단계(easy·normal·hard·fit)와 플레이어가 고른 값(auto 포함).

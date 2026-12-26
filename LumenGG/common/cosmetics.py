@@ -11,6 +11,8 @@
   플레이어 상대로 50승을 하면 열린다.
 - 비전서(``tome-<캐릭터 id>``): 그 캐릭터의 튜토리얼을 만든 사람에게 운영진이 주는 패널과 슬리브. 대전판처럼 그림이 있는
   캐릭터 것만 살아난다(scripts/build_tome_art.py, docs/gemini/PROFILE_TOME.md).
+- 수배서(``hunt-<캐릭터 id>``): 그 캐릭터를 상대로 50승을 하면 열리는 패널. 이것과 ``PICTURE_PANELS``도 그림이 있는 것만 살아난다
+  (scripts/build_hunt_art.py, scripts/build_profile_art.py, docs/gemini/PROFILE_ACHIEVEMENTS.md).
 - 열지 못한 것은 꾸미기 화면에 나오지 않고, 업적 화면에서 달성 보상으로만 보인다.
 - 계정에는 key만 저장한다(``UserData.panel``·``UserData.sleeve``). 사라진 key는 기본값으로 본다.
 """
@@ -30,6 +32,7 @@ FREE_SLEEVES = (DEFAULT_SLEEVE, LUMEN_SLEEVE)
 COLOR_SLEEVE = re.compile(r'^color-(\d{1,9})$')
 ART_SLEEVE = re.compile(r'^art-(\d{1,9})$')
 TOME = re.compile(r'^tome-(\d{1,9})$')
+HUNT_POSTER = re.compile(r'^hunt-(\d{1,9})$')
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,27 @@ PANELS = {panel.key: panel for panel in (
 )}
 
 
+def _picture_panel(key, name, accent, color, achievement):
+    return Panel(key, name, accent, _panel_bg(f'{key}.webp', color), achievement)
+
+
+# 그림을 만들어 넣으면 살아나는 패널. 이름과 조건을 바꾸면 docs/gemini/PROFILE_ACHIEVEMENTS.md도 맞춘다.
+PICTURE_PANELS = (
+    _picture_panel('waiting_room', '텅 빈 대합실', '#bcd3ea', '#0a0f16', 'anyone_there_60'),
+    _picture_panel('rush', '질주', '#ffd27a', '#140b06', 'blitz'),
+    _picture_panel('freeze_frame', '멈춘 순간', '#a8ecff', '#061017', 'full_frame_catch'),
+    _picture_panel('doomsday', '종말의 태양', '#ffb08a', '#140604', 'total_damage_10000000'),
+    _picture_panel('phoenix', '불사조의 깃털', '#ffe0a3', '#120a0c', 'total_heal_500000'),
+)
+
+
+def panel_ready(key):
+    return (Path(settings.BASE_DIR) / 'static' / 'common' / 'panels' / f'{key}.webp').is_file()
+
+
+PANELS |= {panel.key: panel for panel in PICTURE_PANELS if panel_ready(panel.key)}
+
+
 @dataclass(frozen=True)
 class Picture:
     """그림 한 장으로 된 꾸미기(대전판 board, 초상 테두리 frame). 그림은 ``static/common/<kind>s/<key>.webp``."""
@@ -112,6 +136,11 @@ PICTURES = (
     Picture('board', 'kaleidoscope', '만화경', 'all_rounder'),
     Picture('board', 'dawn', '새벽 폐허', 'comeback'),
     Picture('board', 'crater', '갈라진 대지', 'one_shot'),
+    Picture('board', 'server_ruins', '멈춘 서버실', 'human_era_50'),
+    Picture('board', 'fortress', '철벽 요새', 'iron_wall_30000'),
+    Picture('board', 'theater', '막이 오른 극장', 'scene_stealer_50'),
+    Picture('board', 'meteor', '유성 낙하지', 'total_damage_2000000'),
+    Picture('board', 'spring', '생명의 샘', 'total_heal_100000'),
     Picture('frame', 'flame', '불꽃', 'win_streak_5'),
     Picture('frame', 'crown', '왕관', 'win_streak_20'),
     Picture('frame', 'vine', '새싹 덩굴', 'attendance_7'),
@@ -120,6 +149,12 @@ PICTURES = (
     Picture('frame', 'mirror', '은빛 거울', 'mirror_match'),
     Picture('frame', 'crystal', '흠 없는 수정', 'flawless'),
     Picture('frame', 'fireworks', '불꽃놀이', 'finale'),
+    Picture('frame', 'gear', '멈춘 톱니바퀴', 'human_era_25'),
+    Picture('frame', 'broken_crown', '부서진 왕관', 'champion_killer'),
+    Picture('frame', 'hypnosis', '최면 나선', 'mind_control'),
+    Picture('frame', 'shield', '강철 방패', 'iron_wall_10000'),
+    Picture('frame', 'magma', '용암 균열', 'total_damage_500000'),
+    Picture('frame', 'dewdrop', '생명의 이슬', 'total_heal_20000'),
 )
 
 
@@ -161,13 +196,13 @@ CHARACTER_COLORS = {
 }
 
 
-def _tomes(folder):
-    """비전서 그림(``static/common/<folder>/tome-<캐릭터 id>.webp``)이 있는 캐릭터."""
-    found = (TOME.match(path.stem) for path in (Path(settings.BASE_DIR) / 'static' / 'common' / folder).glob('tome-*.webp'))
+def _characters_with_picture(pattern, folder):
+    """``static/common/<folder>``에 ``pattern``대로 이름 붙인 그림(비전서·수배서)이 있는 캐릭터."""
+    found = (pattern.match(path.stem) for path in (Path(settings.BASE_DIR) / 'static' / 'common' / folder).glob('*-*.webp'))
     return frozenset(int(match.group(1)) for match in found if match) & CHARACTER_COLORS.keys()
 
 
-TOME_SLEEVES = _tomes('sleeves')
+TOME_SLEEVES = _characters_with_picture(TOME, 'sleeves')
 
 # 카드 일러스트 슬리브 그림(static/common/sleeves/char-<id>.webp)이 있는 캐릭터. scripts/build_character_sleeves.py로 만든다.
 ART_SLEEVE_CHARACTERS = frozenset(CHARACTER_COLORS)
@@ -197,12 +232,30 @@ def tome_key(character_id):
     return f'tome-{character_id}'
 
 
+def hunt_key(character_id):
+    return f'hunt-{character_id}'
+
+
+def hunt_panel_key(character_id):
+    """수배서를 여는 업적(``common.achievements``의 HUNT) 단계의 key"""
+    return f'{hunt_key(character_id)}_50'
+
+
+def _hunt_panel(character_id):
+    color = CHARACTER_COLORS[character_id]
+    return Panel(
+        hunt_key(character_id), '수배서', _mix(color, '#ffffff', .5),
+        _panel_bg(f'{hunt_key(character_id)}.webp', _mix(color, '#000000', .88)), hunt_panel_key(character_id), character_id,
+    )
+
+
 def tutor_key(character_id):
     """비전서를 여는 업적(``common.achievements``의 TUTOR)의 key"""
     return f'tutor-{character_id}'
 
 
-PANELS |= {panel.key: panel for panel in map(_tome_panel, sorted(_tomes('panels')))}
+PANELS |= {panel.key: panel for panel in map(_tome_panel, sorted(_characters_with_picture(TOME, 'panels')))}
+PANELS |= {panel.key: panel for panel in map(_hunt_panel, sorted(_characters_with_picture(HUNT_POSTER, 'panels')))}
 
 
 def readable_color(color):

@@ -8,7 +8,7 @@ from django_summernote.widgets import SummernoteWidget
 from card.models import Character
 
 from .admin_base import LumenModelAdmin, LumenStackedInline, LumenTabularInline
-from .achievements import MISSION, TUTOR, TUTOR_TITLE, TUTOR_TITLES, WIN, character_key, split_character_key
+from .achievements import HUNT, MISSION, TUTOR, TUTOR_TITLE, TUTOR_TITLES, WIN, character_key, describe
 from .cosmetics import NEUTRAL_CHARACTER_ID
 from .models import (
     Rule,
@@ -78,17 +78,34 @@ class AchievementKindFilter(admin.SimpleListFilter):
     parameter_name = 'kind'
 
     def lookups(self, request, model_admin):
-        return [(TUTOR, '비전서'), (WIN, '캐릭터 숙련'), (MISSION, '캐릭터 달인')]
+        return [(TUTOR, '비전서'), (WIN, '캐릭터 숙련'), (MISSION, '캐릭터 달인'), (HUNT, '캐릭터 사냥꾼')]
 
     def queryset(self, request, queryset):
         return queryset.filter(key__startswith=f'{self.value()}-') if self.value() else queryset
 
 
+class AchievementFilter(admin.SimpleListFilter):
+    title = '업적'
+    parameter_name = 'key'
+
+    def lookups(self, request, model_admin):
+        keys = list(UserAchievement.objects.order_by('key').values_list('key', flat=True).distinct())
+        names = achievement_names(keys)
+        return sorted(((key, names.get(key, key)) for key in keys), key=lambda choice: choice[1])
+
+    def queryset(self, request, queryset):
+        return queryset.filter(key=self.value()) if self.value() else queryset
+
+
+def achievement_names(keys):
+    return {row['key']: row['name'] for row in describe(keys, 'ko')}
+
+
 class UserAchievementAdmin(LumenModelAdmin):
     """추가는 비전서를 주는 화면이다. 잘못 줬으면 그 줄을 지운다."""
 
-    list_display = ('user', 'key', 'character', 'earned_at', 'seen_at')
-    list_filter = (AchievementKindFilter, 'key')
+    list_display = ('user', 'name', 'earned_at', 'seen_at')
+    list_filter = (AchievementKindFilter, AchievementFilter)
     list_select_related = ('user',)
     search_fields = ('user__username', 'user__data__nickname')
     autocomplete_fields = ('user',)
@@ -101,15 +118,15 @@ class UserAchievementAdmin(LumenModelAdmin):
     def get_fields(self, request, obj=None):
         return ('user', 'character') if obj is None else ('user', 'key', 'seen_at')
 
-    @admin.display(description='캐릭터')
-    def character(self, achievement):
-        part = split_character_key(achievement.key)
-        return self._names.get(part[1], '') if part else ''
+    @admin.display(description='업적', ordering='key')
+    def name(self, achievement):
+        return self._names.get(achievement.key, achievement.key)
 
     def get_queryset(self, request):
-        # 목록의 캐릭터 이름. 줄마다 조회하지 않게 한 번에 읽어 둔다.
-        self._names = dict(Character.objects.values_list('pk', 'name'))
-        return super().get_queryset(request)
+        # 목록의 업적 이름. 줄마다 조회하지 않게 한 번에 읽어 둔다.
+        queryset = super().get_queryset(request)
+        self._names = achievement_names(list(queryset.order_by().values_list('key', flat=True).distinct()))
+        return queryset
 
 
 admin.site.register(UserAchievement, UserAchievementAdmin)

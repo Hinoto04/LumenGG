@@ -6,13 +6,17 @@
 자리별 값(없던 일은 넣지 않는다)
 
 - ``taken``: 받은 데미지의 합. 비용으로 낸 체력은 넣지 않는다.
+- ``dealt``: 상대에게 준 데미지의 합. 상대가 스스로 받은 데미지는 넣지 않는다.
+- ``healed``: 회복한 체력의 합. 최대 체력을 넘겨 버려진 몫은 넣지 않는다.
+- ``blocked``: 보호막이 막은 데미지의 합
 - ``low``: 상대보다 체력이 적었을 때의 가장 낮은 체력(0은 뺀다)
 - ``combo``: 콤보가 이어진 배틀 한 번에 상대에게 준 데미지의 최댓값(콤보를 연 공격과 도중의 효과 포함)
 - ``ultimate``: 마지막 데미지를 준 카드가 자신의 얼티밋이면 True
-- ``feats``: 캐릭터 도전의 기록 (``play_feats``). 이것만 그 자리에서 본 장면으로 센다.
+- ``feats``: 캐릭터 도전의 기록, ``full_frame``·``mind_control``·``scenes``: 플레이 도전의 기록 (``play_feats``).
+  이것들만 그 자리에서 본 장면으로 센다.
 """
 
-from .play_feats import character_feats
+from .play_feats import character_feats, play_marks
 
 SIDES = ('p1', 'p2')
 
@@ -26,6 +30,11 @@ def _number(value):
 
 def _other(side):
     return 'p2' if side == 'p1' else 'p1'
+
+
+def _add(facts, key, amount):
+    if amount > 0:
+        facts[key] = facts.get(key, 0) + amount
 
 
 def _views(frames):
@@ -68,6 +77,7 @@ def game_highlights(frames, winner=''):
                 hp[side] = _number(payload.get('after'))
                 if hp[side] and hp[side] < hp[_other(side)]:
                     result[side]['low'] = min(hp[side], result[side].get('low', hp[side]))
+                _add(result[side], 'healed', _number(payload.get('amount')))
                 if _number(payload.get('amount')) < 0:
                     card = payload.get('source_card_instance_id')
                     if not card and payload.get('source') in ('battle', 'clash', 'combo'):
@@ -78,6 +88,10 @@ def game_highlights(frames, winner=''):
                 side, amount = payload['target'], _number(payload.get('amount'))
                 result[side]['taken'] += amount
                 dealt[_other(side)] += amount
+                if event.get('actor') == _other(side):
+                    _add(result[_other(side)], 'dealt', amount)
+            elif kind == 'shield_absorbed' and event.get('actor') in SIDES:
+                _add(result[event['actor']], 'blocked', _number(payload.get('amount')))
             elif kind == 'battle_revealed':
                 dealt, combo_side = dict.fromkeys(SIDES, 0), None
                 played = {side: (payload.get(side) or {}).get('card_instance_id') for side in SIDES}
@@ -97,4 +111,5 @@ def game_highlights(frames, winner=''):
         feats = character_feats(frames, side, winner)
         if feats:
             result[side]['feats'] = feats
+        result[side].update(play_marks(frames, side, winner))
     return result

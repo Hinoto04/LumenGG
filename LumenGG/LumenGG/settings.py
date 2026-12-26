@@ -49,6 +49,7 @@ CANONICAL_ORIGIN = os.environ.get('LUMENGG_CANONICAL_ORIGIN', 'https://lumen.hin
 # Application definition
 
 INSTALLED_APPS = [
+    'django.contrib.humanize',
     'daphne',
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',

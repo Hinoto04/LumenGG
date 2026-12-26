@@ -1,6 +1,7 @@
-"""캐릭터 도전(캐릭터마다 하나씩 있는 업적)의 기록을 끝난 게임 하나에서 뽑는다.
+"""캐릭터 도전(캐릭터마다 하나씩 있는 업적)과 플레이 도전의 기록을 끝난 게임 하나에서 뽑는다.
 
-``play_highlights.game_highlights``가 자리마다 부르고 ``highlights[자리]['feats']``에 ``{업적 key: 기록}``으로 남긴다.
+``play_highlights.game_highlights``가 자리마다 부른다. 캐릭터 도전은 ``highlights[자리]['feats']``에 ``{업적 key: 기록}``으로,
+플레이 도전(``MARKS``)은 ``highlights[자리]``에 바로 남긴다.
 목표와 이름은 ``common.achievements``의 ``FEATS``가 정한다. 여기서는 그 게임의 가장 좋은 기록만 센다.
 
 - 기록은 수다. 여러 게임에 걸쳐 모으는 것(예고장)만 모은 것의 목록으로 남긴다. 0과 빈 목록은 남기지 않는다.
@@ -20,13 +21,17 @@ OVERWHELMING_RELEASE = 'UNC-AT-007'  # 패왕포효권-동-
 LIGHT_LUMEN = 'LMI-AT-001'
 NABI = 'DFR-AT-033'
 SPIDER = 'PMP-AT-053'
+SCENE_STEALERS = frozenset({'UNC-AT-036', 'ST6-010'})  # 씬 녹턴, 쉐프레파라시옹
 NEW_SINGLE = 'DFR-TK-001'
 
 # 처형의 밤은 상대 체력이 2500 이하여야 쓸 수 있다. 업적은 그 가장 높은 체력에서 쓴 것만 센다.
 EXECUTION_HP = 2500
 # 트러블 메이커가 놓는 뉴 싱글 토큰의 수
 NEW_SINGLES = 10
+# 풀 프레임 캐치: 이 FP로, 카드에 적힌 속도가 이 속도인 기술을 캐치에 쓴 것
+FULL_FRAME = 13
 NEUTRAL_CHARACTER_ID = 1
+YOHAN = 12
 
 
 def _number(value):
@@ -379,6 +384,56 @@ def _dealt(game, kind, actor, payload):
     return kind == 'damage_dealt' and actor == game.me and payload.get('target') == game.foe and _number(payload.get('amount')) > 0
 
 
+class FullFrameCatch(Feat):
+    """13FP를 가진 채 13속도 기술로 캐치한 횟수. 캐치를 선언하면 FP가 먼저 0이 되고, 이어서 그 기술이 배틀 존으로 간다."""
+
+    fp = 0
+
+    def event(self, kind, actor, payload):
+        if actor != self.game.me:
+            return
+        if kind == 'fp_changed':
+            self.fp = _number(payload.get('before')) if payload.get('source') == 'catch_declared' else 0
+        elif kind == 'card_moved' and payload.get('reason') == 'catch':
+            card = self.game.cards.get(payload.get('card_instance_id')) or {}
+            self.value += self.fp == FULL_FRAME and _number(card.get('frame')) == FULL_FRAME
+            self.fp = 0
+
+
+class MindControl(Feat):
+    """요한: 상대 패를 맞히는 추측을 한 번 이상 하고, 한 번도 틀리지 않고 이겼는지"""
+
+    right = wrong = 0
+
+    def event(self, kind, actor, payload):
+        if kind == 'card_guess_resolved' and payload.get('controller') == self.game.me:
+            self.right += bool(payload.get('correct'))
+            self.wrong += not payload.get('correct')
+
+    def finish(self):
+        if self.game.character == YOHAN and self.game.won and self.right and not self.wrong:
+            self.reach(1)
+
+
+class SceneStealer(Feat):
+    """씬 녹턴·쉐프레파라시옹의 효과로 연 콤보 타임에서 실제로 콤보를 낸 횟수"""
+
+    opened = False
+
+    def event(self, kind, actor, payload):
+        if kind == 'combo_started':
+            source = self.game.cards.get(payload.get('source_card_instance_id')) or {}
+            self.opened = actor == self.game.me and bool(payload.get('special')) and source.get('code') in SCENE_STEALERS
+        elif kind == 'combo_card_used' and actor == self.game.me and self.opened:
+            self.value += 1
+            self.opened = False
+        elif kind == 'combo_ended':
+            self.opened = False
+
+
+# 캐릭터를 가리지 않고 남기는 기록 {highlights의 이름: 기록을 세는 것}
+MARKS = {'full_frame': FullFrameCatch, 'mind_control': MindControl, 'scenes': SceneStealer}
+
 # 캐릭터 id → (업적 key, 기록을 세는 것)
 FEATS = {
     2: ('over_max', OverMax),
@@ -403,15 +458,31 @@ FEATS = {
 }
 
 
+def _game(frames, side, winner):
+    """그 자리에서 본 게임. 그 자리에서 본 장면이 없으면(AI) None."""
+    views = [frame[side] for frame in frames if isinstance(frame.get(side), dict)]
+    return Game(views, side, winner) if views else None
+
+
+def play_marks(frames, side, winner=''):
+    """플레이 도전의 기록 ``{이름: 수}``. 없던 일은 넣지 않는다."""
+    values = {}
+    for name, mark in MARKS.items():
+        game = _game(frames, side, winner)
+        value = game.read(mark(game)) if game else 0
+        if value:
+            values[name] = value
+    return values
+
+
 def character_feats(frames, side, winner=''):
     """그 자리의 캐릭터가 남긴 기록 ``{업적 key: 기록}``. 기록이 없거나 그 자리에서 본 장면이 없으면(AI) 빈 dict.
 
     ``winner``는 이긴 자리다. 마지막 장면이 게임이 끝나기 직전에 멈춘 기록이 있어 장면에서 읽지 않는다.
     """
-    views = [frame[side] for frame in frames if isinstance(frame.get(side), dict)]
-    if not views:
+    game = _game(frames, side, winner)
+    if game is None:
         return {}
-    game = Game(views, side, winner)
     if game.character not in FEATS:
         return {}
     key, feat = FEATS[game.character]

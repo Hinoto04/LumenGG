@@ -4,8 +4,11 @@
 - 달성 기록(``UserAchievement.key``)과 보상은 **단계**의 key로 잇는다. 단계가 하나면 업적의 key와 같다.
 - 일반 업적은 ``ACHIEVEMENTS``에 적는다. 캐릭터마다 저절로 생기는 업적도 둘 있다.
   숙련 ``win-<캐릭터 id>``(그 캐릭터로 5승 → 단색 슬리브), 달인 ``mission-<캐릭터 id>``(플레이어 상대 50승 → 일러스트 슬리브)
+- 사냥꾼 ``hunt-<캐릭터 id>_<승 수>``도 캐릭터마다 저절로 생긴다. 그 캐릭터를 상대로 이긴 판을 센다.
 - 비전서 ``tutor-<캐릭터 id>``는 그 캐릭터의 튜토리얼을 만든 사람에게 주는 기념 업적이다. 세지 않고 운영진이 관리자 화면에서 준다.
 - 캐릭터 도전(``_feat``)은 캐릭터마다 하나씩 있는 히든 업적이다. 게임마다 남는 기록은 ``battlelog.play_feats``가 센다.
+- 플레이 도전(사냥꾼, 인간 시대의 끝 등 2026-12-27에 더한 것)은 어려움 AI와 로그인한 다른 플레이어를 상대한 판(``RATED``)만 센다.
+  그 가운데 일부는 ``COUNT_SINCE`` 뒤에 시작한 판만 센다.
 - ``hidden`` 업적은 이룬 사람에게만 보인다. 다른 사람의 프로필에서는 이름만 보이고 조건은 가린다.
 
 정의는 코드에, 달성 기록은 DB에 둔다. 한 번 이룬 것은 나중에 덱을 지우거나 해도 거두지 않는다.
@@ -16,7 +19,7 @@
 import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as fixed_timezone
 from functools import cached_property
 
 from django.contrib.auth.models import User
@@ -25,7 +28,7 @@ from django.utils import timezone
 
 from .cosmetics import (
     ART_SLEEVE_CHARACTERS, BOARDS, FRAMES, FREE_SLEEVES, NEUTRAL_CHARACTER_ID, PANELS, TOME_SLEEVES, art_sleeve_key,
-    character_color, color_sleeve_key, sleeve_for, tome_key,
+    character_color, color_sleeve_key, hunt_key, sleeve_for, tome_key,
 )
 from .language import translated_character_field, ui_text
 
@@ -35,6 +38,11 @@ CHAMPION_MINIMUM_PLAYERS = 4
 NEW_LCDCS_1_TOURNAMENT_ID = 31
 # 기사회생: 상대보다 체력이 적은 채로 이 아래까지 내려갔다가 이긴 게임
 COMEBACK_HP = 1000
+# "업데이트 이후로만" 세는 업적이 보는 가장 이른 시각(한국 시간). 한 번 배포한 뒤에는 바꾸지 않는다.
+COUNT_SINCE = datetime(2026, 12, 27, tzinfo=fixed_timezone(timedelta(hours=9)))
+# 속전속결: 이 턴 안에 이긴 판. 상대가 항복하거나 응답하지 않아 끝난 판은 세지 않는다.
+BLITZ_TURNS = 5
+QUIT_REASONS = {'concede', 'no_response_disqualification'}
 
 
 @dataclass(frozen=True)
@@ -77,6 +85,11 @@ def _feat(key, name, description, goal=1):
     return _single(key, name, description, '', goal, name, hidden=True, feat=True)
 
 
+# 플레이 도전의 설명 끝에 붙는 말
+RATED = '어려움 AI나 로그인한 다른 플레이어를 상대한 대전만 셉니다.'
+# COUNT_SINCE를 알리는 말
+SINCE = '2026년 12월 27일부터 셉니다.'
+
 ACHIEVEMENTS = {item.key: item for item in (
     _single('first_deck', '첫 설계', '덱을 1개 작성하기', 'decks'),
     _single('deck_characters', '다재다능', '서로 다른 캐릭터 5명의 덱을 작성하기', 'deck_characters', 5, '다재다능'),
@@ -105,12 +118,51 @@ ACHIEVEMENTS = {item.key: item for item in (
     _single('tournament_host', '판을 여는 자', '대회를 1번 주최해 끝까지 마치기', 'tournaments_hosted', title='판을 여는 자'),
     _single('tournament_win', '챔피언', '4명 이상이 참가한 대회에서 우승하기', 'tournaments_won', title='챔피언'),
     _single('new_lcdcs_1', '대문을 연 사람', 'NEW LCDCS 1회에 참가하기', 'new_lcdcs_1', title='대문을 연 사람', limited=True),
+    _staged(
+        'human_era', '인간 시대의 끝이 도래했다', f'AI(어려움)를 상대로 {{count}}번 이기기. {SINCE}', 'hard_ai_wins',
+        (10, '저항군'), (25, ''), (50, '인류의 마지막 희망'),
+    ),
+    _single(
+        'champion_killer', '챔피언 킬러', f'대회에서 우승한 적이 있는 서로 다른 플레이어 {{count}}명을 이기기. {SINCE}', 'champions_beaten', 5,
+        '챔피언 킬러',
+    ),
+    _single(
+        'blitz', '속전속결', f'{BLITZ_TURNS}턴 이내에 이기기(상대의 항복·미응답 제외). {RATED} {SINCE}', 'blitz_wins', title='속전속결',
+    ),
+    _staged(
+        'iron_wall', '텟-카이', f'보호막으로 데미지를 모두 합쳐 {{count:,}} 이상 막기. {RATED}', 'blocked',
+        (5000, '텟-카이'), (10000, ''), (30000, '금강불괴'),
+    ),
+    _staged(
+        'total_damage', '누적 데미지량', f'상대에게 데미지를 모두 합쳐 {{count:,}} 이상 주기. {RATED}', 'dealt',
+        (100000, '파괴자'), (500000, ''), (2000000, ''), (10000000, '천만의 일격'),
+    ),
+    _staged(
+        'total_heal', '누적 회복량', f'체력을 모두 합쳐 {{count:,}} 이상 회복하기. {RATED}', 'healed',
+        (5000, '응급 처치'), (20000, ''), (100000, ''), (500000, '불사조'),
+    ),
     _single('all_rounder', '팔방미인', '서로 다른 캐릭터 10명으로 한 번씩 이기기', 'winning_characters', 10, '팔방미인', hidden=True),
     _single('mirror_match', '거울 속의 나', '같은 캐릭터끼리 겨루는 대전에서 5번 이기기', 'mirror_wins', 5, '거울 속의 나', hidden=True),
     _single('comeback', '기사회생', '상대보다 체력이 적은 채로 체력 1000 이하까지 몰렸다가 이기기', 'comebacks', title='기사회생', hidden=True),
     _single('flawless', '완벽한 승리', '데미지를 한 번도 받지 않고 상대의 체력을 0으로 만들어 이기기', 'flawless_wins', title='완벽주의자', hidden=True),
     _single('one_shot', '한 방', '콤보가 이어진 배틀 한 번에 4000 이상의 데미지 주기', 'best_combo', 4000, '한 방 승부사', hidden=True),
     _single('finale', '피날레', '얼티밋으로 상대의 체력을 0으로 만들어 이기기', 'ultimate_finishes', title='피날레', hidden=True),
+    _staged(
+        'anyone_there', '거기 누구 없나요?', '퀵 매치에서 상대를 만나지 못한 채 {count}분 동안 이어서 기다리기. 2026년 12월 27일부터 셉니다.', 'quick_wait_minutes',
+        (10, '거기 누구 없나요?'), (30, '메아리의 주인'), (60, '대합실의 망부석'), hidden=True,
+    ),
+    _single(
+        'mind_control', '마인드 컨트롤', f'요한으로 상대 패를 맞히는 효과를 한 번 이상 쓰고, 한 번도 틀리지 않고 이기기. {RATED}',
+        'mind_controls', title='마인드 컨트롤', hidden=True,
+    ),
+    _single(
+        'full_frame_catch', '풀 프레임 캐치', f'13FP를 가진 상태에서 13속도 기술로 캐치하기. {RATED}', 'full_frame_catches',
+        title='풀 프레임 캐치', hidden=True,
+    ),
+    _staged(
+        'scene_stealer', '씬 스틸러', f'「씬 녹턴」이나 「쉐프레파라시옹」의 효과로 콤보를 {{count}}번 진행하기. {RATED}', 'scenes',
+        (1, '씬 스틸러'), (5, ''), (20, '주연 배우'), (50, ''), hidden=True,
+    ),
     _feat('over_max', '오버 맥스', '니아로 루멘 존에 니아 기술을 {count}장 이상 모으기', 10),
     _feat('all_in_charge', '올 인 차지', '루트로 배틀에서 「스톰브링거」를 히트 또는 카운터시키기'),
     _feat('teabagging', '티배깅', '델피로 한 턴에 「다운 스탠스」를 {count}번 발생시키거나 {count}번 해제하기', 3),
@@ -136,17 +188,21 @@ ACHIEVEMENTS = {item.key: item for item in (
 WIN = 'win'  # 숙련
 MISSION = 'mission'  # 달인
 TUTOR = 'tutor'  # 비전서. 운영진이 준다.
+HUNT = 'hunt'  # 사냥꾼. 단계가 있어 달성 기록의 key가 ``hunt-<캐릭터 id>_<승 수>``다.
 # 그 캐릭터로 이겨야 하는 대전 수
 CHARACTER_WINS = {WIN: 5, MISSION: 50}
-CHARACTER_NAMES = {WIN: '{name} 숙련', MISSION: '{name} 달인', TUTOR: '{name}의 비전서'}
+# 사냥꾼의 단계 (이긴 판 수, 칭호)
+HUNT_STAGES = ((5, '{name} 사냥꾼'), (10, ''), (25, '{name}의 천적'), (50, ''))
+CHARACTER_NAMES = {WIN: '{name} 숙련', MISSION: '{name} 달인', TUTOR: '{name}의 비전서', HUNT: '{name} 사냥꾼'}
 CHARACTER_DESCRIPTIONS = {
     WIN: '{name} 캐릭터로 시뮬레이터 대전에서 {count}번 이기기',
     MISSION: '{name} 캐릭터로 로그인한 다른 플레이어를 {count}번 이기기',
     TUTOR: '{name} 튜토리얼 만들기',
+    HUNT: '{name} 캐릭터를 쓰는 어려움 AI나 로그인한 다른 플레이어를 {count}번 이기기',
 }
-CHARACTER_KEY = re.compile(rf'^({WIN}|{MISSION}|{TUTOR})-(\d{{1,9}})$')
+CHARACTER_KEY = re.compile(rf'^({WIN}|{MISSION}|{TUTOR}|{HUNT})-(\d{{1,9}})(?:_\d{{1,6}})?$')
 SLEEVE_KEYS = {WIN: color_sleeve_key, MISSION: art_sleeve_key, TUTOR: tome_key}
-SLEEVE_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트', TUTOR: '{name} 비전서'}
+LOOK_NAMES = {WIN: '{name} 단색', MISSION: '{name} 일러스트', TUTOR: '{name} 비전서', HUNT: '{name} 수배서'}
 # 비전서의 칭호. 목록에 없는 새 캐릭터는 "{name} 교관"이다.
 TUTOR_TITLE = '{name} 교관'
 TUTOR_TITLES = {
@@ -178,6 +234,7 @@ GROUPS = (
     (TUTOR, '비전서', '캐릭터 튜토리얼을 만들어 주신 분께 드리는 기념 보상입니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
+    (HUNT, '캐릭터 사냥꾼', '캐릭터마다 그 캐릭터를 쓰는 상대를 이긴 판을 셉니다. 어려움 AI와 로그인한 다른 플레이어를 상대한 대전만, 2026년 12월 27일부터 셉니다.'),
 )
 
 # 이룬 것만 보이는 묶음. 전체 수를 적으면 다 찾은 것처럼 읽히므로 이룬 수만 센다.
@@ -190,15 +247,26 @@ def character_key(kind, character_id):
     return f'{kind}-{character_id}'
 
 
+def hunt_stage_key(character_id, goal):
+    return f'{hunt_key(character_id)}_{goal}'
+
+
+def achievement_key(key):
+    """단계의 key → 그 단계가 있는 업적의 key"""
+    if key.startswith(f'{HUNT}-'):
+        return key.split('_')[0]
+    return next((item.key for item in ACHIEVEMENTS.values() if any(tier.key == key for tier in item.tiers)), key)
+
+
 def split_character_key(key):
-    """캐릭터 업적 key → ``(종류, 캐릭터 id)``. 캐릭터 업적이 아니면 None."""
+    """캐릭터 업적(이나 그 단계)의 key → ``(종류, 캐릭터 id)``. 캐릭터 업적이 아니면 None."""
     match = CHARACTER_KEY.match(key)
     return (match.group(1), int(match.group(2))) if match else None
 
 
 def has_sleeve(kind, character_id):
     """그 종류의 슬리브가 있는 캐릭터인지. 일러스트와 비전서는 그림이 준비된 캐릭터에게만 있다."""
-    return kind == WIN or character_id in {MISSION: ART_SLEEVE_CHARACTERS, TUTOR: TOME_SLEEVES}[kind]
+    return kind == WIN or character_id in {MISSION: ART_SLEEVE_CHARACTERS, TUTOR: TOME_SLEEVES}.get(kind, ())
 
 
 def _picture_rewards():
@@ -262,22 +330,87 @@ class PlayerStats:
                 .order_by()
                 .values_list(
                     'started_at', 'winner', 'reason', 'highlights', f'{mine}_character', f'{other}_character',
-                    f'{other}_controller', f'{other}_user',
+                    f'{other}_controller', f'{other}_user', 'ai_level', 'turns',
                 )
             )
             games += [
                 {
                     'at': at, 'won': winner == side, 'knockout': reason == 'hp_zero', 'facts': (highlights or {}).get(side) or {},
                     'character': character(me), 'against': character(them), 'ai': controller == 'ai',
-                    'rival': rival if controller == 'human' else None,
+                    'rival': rival if controller == 'human' else None, 'reason': reason, 'turns': turns,
+                    'hard': controller == 'ai' and level == 'hard',
                 }
-                for at, winner, reason, highlights, me, them, controller, rival in rows
+                for at, winner, reason, highlights, me, them, controller, rival, level, turns in rows
             ]
         return sorted(games, key=lambda game: game['at'])
 
     @cached_property
     def _wins(self):
         return [game for game in self._games if game['won']]
+
+    # 플레이 도전은 어려움 AI나 로그인한 다른 플레이어를 상대한 판만 센다. 난이도를 남기기 전(2026-12-23 전)의 AI 대전은 알 수 없어 뺀다.
+    @cached_property
+    def _rated(self):
+        return [game for game in self._games if game['rival'] or game['hard']]
+
+    @cached_property
+    def _new_wins(self):
+        """플레이 도전 가운데 업데이트 이후로만 세는 것이 보는 이긴 판"""
+        return [game for game in self._rated if game['won'] and game['at'] >= COUNT_SINCE]
+
+    @cached_property
+    def hard_ai_wins(self):
+        return sum(game['hard'] for game in self._new_wins)
+
+    @cached_property
+    def blitz_wins(self):
+        return sum(0 < game['turns'] <= BLITZ_TURNS and game['reason'] not in QUIT_REASONS for game in self._new_wins)
+
+    @cached_property
+    def champions_beaten(self):
+        """이긴 상대 가운데 우승 업적을 이룬 사람의 수"""
+        from .models import UserAchievement
+
+        rivals = {game['rival'] for game in self._new_wins} - {None}
+        return UserAchievement.objects.filter(user__in=rivals, key='tournament_win').count() if rivals else 0
+
+    @cached_property
+    def hunts(self):
+        """상대 캐릭터 id → 이긴 판 수"""
+        return Counter(game['against'] for game in self._new_wins if game['against'] not in (None, NEUTRAL_CHARACTER_ID))
+
+    @cached_property
+    def quick_wait_minutes(self):
+        from battlelog.play_rooms import longest_quick_wait
+
+        return int(longest_quick_wait(self.user, COUNT_SINCE).total_seconds() // 60)
+
+    def _sum(self, fact):
+        return sum(game['facts'].get(fact, 0) for game in self._rated)
+
+    @cached_property
+    def dealt(self):
+        return self._sum('dealt')
+
+    @cached_property
+    def healed(self):
+        return self._sum('healed')
+
+    @cached_property
+    def blocked(self):
+        return self._sum('blocked')
+
+    @cached_property
+    def scenes(self):
+        return self._sum('scenes')
+
+    @cached_property
+    def full_frame_catches(self):
+        return self._sum('full_frame')
+
+    @cached_property
+    def mind_controls(self):
+        return self._sum('mind_control')
 
     @cached_property
     def battles(self):
@@ -422,6 +555,10 @@ def newly_earned(user, held):
         character_key(kind, pk) for kind, goal in CHARACTER_WINS.items() for pk, wins in sorted(stats.character_wins[kind].items())
         if wins >= goal and has_sleeve(kind, pk) and character_key(kind, pk) not in held
     ]
+    fresh += [
+        hunt_stage_key(pk, goal) for pk, wins in sorted(stats.hunts.items()) for goal, _ in HUNT_STAGES
+        if wins >= goal and hunt_stage_key(pk, goal) not in held
+    ]
     return fresh
 
 
@@ -448,7 +585,7 @@ def characters_with_cosmetics(ids=None):
 
 def character_look_name(kind, character, language):
     """캐릭터 꾸미기의 이름. 비전서는 패널과 슬리브의 이름이 같다."""
-    return ui_text(SLEEVE_NAMES[kind], language).format(name=translated_character_field(character, language, 'name'))
+    return ui_text(LOOK_NAMES[kind], language).format(name=translated_character_field(character, language, 'name'))
 
 
 def character_sleeve(kind, character, language):
@@ -493,14 +630,13 @@ def _spec(item, language):
 
 
 def _character_spec(kind, character, language):
+    if kind == HUNT:
+        return _hunt_spec(character, language)
     # 비전서는 세지 않고 준다. 이룬 사람에게만 보이므로 목표는 언제나 1/1이다.
     goal = CHARACTER_WINS.get(kind, 1)
     values = {'name': translated_character_field(character, language, 'name'), 'count': goal}
     key, name = character_key(kind, character.pk), ui_text(CHARACTER_NAMES[kind], language).format(**values)
-    rewards = [
-        _reward(item_kind, look.payload() | {'name': character_look_name(kind, character, language)}, language)
-        for item_kind, look in PICTURE_REWARDS.get(key, ())
-    ]
+    rewards = _character_pictures(kind, key, character, language)
     if has_sleeve(kind, character.pk):
         rewards.append(_reward('sleeve', character_sleeve(kind, character, language), language))
     if kind == MISSION:
@@ -517,6 +653,28 @@ def _character_spec(kind, character, language):
     }
 
 
+def _character_pictures(kind, key, character, language):
+    return [
+        _reward(item_kind, look.payload() | {'name': character_look_name(kind, character, language)}, language)
+        for item_kind, look in PICTURE_REWARDS.get(key, ())
+    ]
+
+
+def _hunt_spec(character, language):
+    name = translated_character_field(character, language, 'name')
+    stages = []
+    for goal, title in HUNT_STAGES:
+        key = hunt_stage_key(character.pk, goal)
+        rewards = _character_pictures(HUNT, key, character, language)
+        if title:
+            rewards.append(_title_reward(key, ui_text(title, language).format(name=name), language))
+        stages.append({
+            'key': key, 'goal': goal, 'rewards': rewards,
+            'description': ui_text(CHARACTER_DESCRIPTIONS[HUNT], language).format(name=name, count=goal),
+        })
+    return {'key': hunt_key(character.pk), 'group': HUNT, 'name': ui_text(CHARACTER_NAMES[HUNT], language).format(name=name), 'stages': stages}
+
+
 def _specs(keys, language):
     """업적 key나 단계 key의 목록 → ``{그 key: spec}``. 지금은 없는 것은 뺀다."""
     owners = {tier.key: item for item in ACHIEVEMENTS.values() for tier in item.tiers} | ACHIEVEMENTS
@@ -527,7 +685,7 @@ def _specs(keys, language):
     for key, part in parts.items():
         if key in owners:
             found[key] = _spec(owners[key], language)
-        elif part and part[1] in characters and (part[0] == TUTOR or has_sleeve(*part)):
+        elif part and part[1] in characters and (part[0] in (TUTOR, HUNT) or has_sleeve(*part)):
             found[key] = _character_spec(part[0], characters[part[1]], language)
     return found
 
@@ -638,6 +796,9 @@ def achievement_groups(user, language, *, progress, viewer):
             if has_sleeve(kind, character.pk):
                 value = (lambda: stats.character_wins[kind][character.pk]) if progress else None
                 rows[kind].append(_row(_character_spec(kind, character, language), earned, ratios, language, value=value))
+    for character in characters:
+        value = (lambda: stats.hunts[character.pk]) if progress else None
+        rows[HUNT].append(_row(_hunt_spec(character, language), earned, ratios, language, value=value))
     rows[TUTOR] = [
         _row(_character_spec(TUTOR, character, language), earned, ratios, language)
         for character in characters if character_key(TUTOR, character.pk) in earned
@@ -666,7 +827,7 @@ def unlocked_cosmetics(user):
         'sleeve': {*FREE_SLEEVES, *(SLEEVE_KEYS[kind](pk) for kind, pk in parts if has_sleeve(kind, pk))},
         'title': (titled & held) | {
             character_key(kind, pk) for kind, pk in parts if kind == TUTOR or kind == MISSION and has_sleeve(kind, pk)
-        },
+        } | {key for key in held if key.startswith(f'{HUNT}-') and key.endswith(tuple(f'_{goal}' for goal, title in HUNT_STAGES if title))},
     }
 
 
@@ -682,10 +843,8 @@ def title_choices(keys, language):
 
 def featured_choices(user, language):
     """대표 업적으로 고를 수 있는(한 단계라도 이룬) 업적 ``[{key, name}]``. 단계가 오르면 대표 업적도 함께 오른다."""
-    held = earned_keys(user)
-    owners = {tier.key: item.key for item in ACHIEVEMENTS.values() for tier in item.tiers}
     order = {key: n for n, key in enumerate(ACHIEVEMENTS)}
-    keys = sorted({owners.get(key, key) for key in held}, key=lambda key: (order.get(key, len(order)), key))
+    keys = sorted(set(map(achievement_key, earned_keys(user))), key=lambda key: (order.get(key, len(order)), key))
     return [{'key': key, 'name': spec['name']} for key, spec in _specs(keys, language).items()]
 
 

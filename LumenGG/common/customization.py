@@ -8,7 +8,7 @@ from card.models import Character
 
 from .achievements import (
     MISSION, SLEEVE_KEYS, TUTOR, WIN, character_look_name, character_sleeve, characters_with_cosmetics, featured_choices,
-    title_choices, unlocked_cosmetics,
+    split_character_key, title_choices, unlocked_cosmetics,
 )
 from .cosmetics import BOARDS, DEFAULT_BOARD, DEFAULT_FRAME, DEFAULT_PANEL, DEFAULT_SLEEVE, FRAMES, FREE_SLEEVES, PANELS, sleeve_for, user_data
 from .language import translated_character_field, ui_text
@@ -37,7 +37,7 @@ def options(user, language):
 
     def name(item):
         character = known.get(getattr(item, 'character', 0))
-        return character_look_name(TUTOR, character, language) if character else ui_text(item.name, language)
+        return character_look_name(split_character_key(item.achievement)[0], character, language) if character else ui_text(item.name, language)
 
     return {
         **{

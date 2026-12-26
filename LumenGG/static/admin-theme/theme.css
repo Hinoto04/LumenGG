@@ -651,6 +651,21 @@ textarea { line-height: 1.55; }
     .la-tiles, .la-tasks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* 업적 목록 */
+.la-jump { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-left: auto; font-size: .875rem; }
+.la-achievements tbody { border-top: 1px solid var(--la-line); }
+.la-achievements tbody th { width: 190px; font-size: .9375rem; text-align: left; vertical-align: top; }
+.la-achievements tbody th small { display: block; margin-top: 2px; font-weight: 400; }
+.la-achievements td { vertical-align: top; }
+.la-achievements td:nth-last-child(4) { min-width: 260px; }
+.la-achievements td:nth-last-child(3) { min-width: 210px; }
+.la-achievements td.num { white-space: nowrap; }
+.la-rewards { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.la-rewards li { display: flex; align-items: center; gap: 8px; list-style: none; }
+.la-rewards i { flex: none; width: 64px; height: 24px; border-radius: 4px; }
+.la-rewards i.is-frame { width: 36px; height: 36px; }
+.la-rewards i.is-sleeve { width: 24px; height: 33px; font-size: 24px; }
+
 @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
 }

@@ -1,7 +1,7 @@
-"""제미나이에서 받은 대전판·초상 테두리 그림 → LumenGG/static/common/boards, frames/<이름>.webp
+"""제미나이에서 받은 대전판·초상 테두리·프로필 패널 그림 → LumenGG/static/common/boards, frames, panels/<이름>.webp
 
-받은 그림을 .temp/gemini-art/에 board_<이름>.png, frame_<이름>.png(jpg·webp도 된다)로 넣고 돌린다.
-프롬프트는 docs/gemini/PROFILE_BOARDS.md, PROFILE_FRAMES.md이고 이름은 common/cosmetics.py의 PICTURES와 같다.
+받은 그림을 .temp/gemini-art/에 board_<이름>.png, frame_<이름>.png, panel_<이름>.png(jpg·webp도 된다)로 넣고 돌린다.
+프롬프트는 docs/gemini/PROFILE_BOARDS.md, PROFILE_FRAMES.md, PROFILE_ACHIEVEMENTS.md이고 이름은 common/cosmetics.py의 PICTURES, PICTURE_PANELS와 같다.
 그림이 들어간 것만 사이트에 나타난다(서버를 다시 시작해야 읽는다).
 
   .venv\\Scripts\\python.exe scripts\\build_profile_art.py                      # 있는 것 전부
@@ -12,6 +12,7 @@
   그림마다 크게 다른 밝기를 비슷하게 맞춘다(어두운 그림은 대전 화면에서 보이지 않는다).
 - 테두리: 바탕색(네 귀퉁이의 색)을 투명하게 지우고, 가운데 구멍을 찾아 지름이 그림 너비의 64%가 되도록 맞춘다.
   화면은 이 비율을 믿고 얼굴 둘레에 겹친다(static/v2/profile.css, play/src/styles.css, mobile/src/profile-swatches.ts).
+- 패널: 가운데 높이만 4:1로 잘라 1440x360으로 줄인다.
 """
 
 import argparse
@@ -31,6 +32,7 @@ STATIC = ROOT / 'LumenGG' / 'static' / 'common'
 COSMETICS = ROOT / 'LumenGG' / 'common' / 'cosmetics.py'
 BOARD_SIZE = (1600, 686)
 BOARD_BRIGHT = 60
+PANEL_SIZE = (1440, 360)
 FRAME_SIZE = 384
 FRAME_WORK = 1024
 HOLE = .64
@@ -42,17 +44,26 @@ class ArtError(ValueError):
     pass
 
 
-def build_board(path):
+def _wide(path, size):
+    """21:9 그림에서 Gemini 표시를 지우고 가운데를 ``size``의 비율로 자른다."""
     image = remove_sparkle(Image.open(path).convert('RGB'), **BOARD_SPARKLE)
     width, height = image.size
-    ratio = BOARD_SIZE[0] / BOARD_SIZE[1]
+    ratio = size[0] / size[1]
     if width / height > ratio:
         crop = round(height * ratio)
         image = image.crop(((width - crop) // 2, 0, (width - crop) // 2 + crop, height))
     else:
         crop = round(width / ratio)
         image = image.crop((0, (height - crop) // 2, width, (height - crop) // 2 + crop))
-    image = image.resize(BOARD_SIZE, Image.Resampling.LANCZOS)
+    return image.resize(size, Image.Resampling.LANCZOS)
+
+
+def build_panel(path):
+    return _wide(path, PANEL_SIZE)
+
+
+def build_board(path):
+    image = _wide(path, BOARD_SIZE)
     bright = np.percentile(np.asarray(image.convert('L')), 90)
     gain = min(max(BOARD_BRIGHT / max(bright, 1), .5), 2.3)
     return image.point(lambda value: min(255, round(value * gain)))
@@ -119,14 +130,23 @@ def build_frame(path):
     return Image.fromarray(pixels, 'RGBA').crop(box).resize((FRAME_SIZE, FRAME_SIZE), Image.Resampling.LANCZOS)
 
 
-KINDS = {'board': (build_board, 'boards', {'quality': 74}), 'frame': (build_frame, 'frames', {'quality': 86})}
+KINDS = {
+    'board': (build_board, 'boards', {'quality': 74}), 'frame': (build_frame, 'frames', {'quality': 86}),
+    'panel': (build_panel, 'panels', {'quality': 86}),
+}
 
 
 def preview(built, path):
     boards = [image for name, image in built if name.startswith('board_')]
     frames = [image for name, image in built if name.startswith('frame_')]
-    sheet = Image.new('RGB', (1040, 40 + 240 * len(boards) + 200 * ((len(frames) + 4) // 5)), '#141414')
+    panels = [image for name, image in built if name.startswith('panel_')]
+    sheet = Image.new('RGB', (1040, 40 + 240 * len(boards) + 180 * len(panels) + 200 * ((len(frames) + 4) // 5)), '#141414')
     y = 20
+    for image in panels:
+        # 전체와, 마이페이지 배너처럼 위아래가 잘린 모습
+        sheet.paste(image.resize((520, 130)), (20, y))
+        sheet.paste(image.crop((0, 60, 1440, 300)).resize((460, 77)), (560, y))
+        y += 180
     for image in boards:
         shade = Image.blend(image, Image.new('RGB', image.size, '#101014'), .3)
         sheet.paste(shade.resize((520, 223)), (20, y))
@@ -148,7 +168,7 @@ def preview(built, path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('names', nargs='*', help='board_<이름>, frame_<이름>. 비우면 있는 것 전부')
+    parser.add_argument('names', nargs='*', help='board_<이름>, frame_<이름>, panel_<이름>. 비우면 있는 것 전부')
     parser.add_argument('--source', type=Path, default=SOURCE)
     parser.add_argument('--out', type=Path, default=STATIC)
     parser.add_argument('--preview', type=Path)
@@ -159,8 +179,10 @@ def main():
         and (not args.names or path.stem in args.names)
     ) if args.source.is_dir() else []
     if not paths:
-        sys.exit(f'{args.source}에 board_*.png나 frame_*.png가 없습니다.')
-    known = {'_'.join(pair) for pair in re.findall(r"Picture\('(\w+)', '(\w+)'", COSMETICS.read_text(encoding='utf-8'))}
+        sys.exit(f'{args.source}에 board_*.png, frame_*.png, panel_*.png가 없습니다.')
+    cosmetics = COSMETICS.read_text(encoding='utf-8')
+    known = {'_'.join(pair) for pair in re.findall(r"Picture\('(\w+)', '(\w+)'", cosmetics)}
+    known |= {f'panel_{key}' for key in re.findall(r"_picture_panel\('(\w+)'", cosmetics)}
     built, failed = [], 0
     for path in paths:
         kind, name = path.stem.split('_', 1)

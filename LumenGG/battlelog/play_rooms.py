@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 ROOM_LIFETIME = timedelta(hours=2)
 # 대기 화면이 살아 있는 동안은 갱신마다 늘어난다.
 QUICK_LIFETIME = timedelta(minutes=15)
+# 대기 화면의 소식이 이보다 오래 끊겼으면 그동안은 기다린 시간으로 세지 않는다. 다른 탭에 가려진 화면은 1분에 한 번만 소식을 보낸다.
+QUICK_WAIT_GAP = timedelta(minutes=3)
 # 퀵 매치 대기자는 화면이 이만큼 소식이 없으면 떠난 것으로 본다(짝을 짓지 않는다).
 QUICK_STALE = timedelta(seconds=20)
 # 공개 방도 방장 화면이 이만큼 소식이 없으면 목록·퀵 매치에서 뺀다(대기실은 1.5초마다 갱신한다).
@@ -165,9 +167,21 @@ def _touch(room, seat):
         and room.expires_at > now
     ):
         changes['expires_at'] = now + QUICK_LIFETIME  # 화면을 켜고 기다리는 동안은 만료되지 않는다
+    gap = now - room.host_seen_at
+    if room.kind == SimulatorRoom.KIND_QUICK and seat == 'host' and ('expires_at' not in changes or gap > QUICK_WAIT_GAP):
+        # 끊겼던 동안이나 이미 닫힌 줄을 보고 있는 동안은 기다린 시간이 아니다.
+        changes['waiting_since'] = (room.waiting_since or room.created_at) + gap
     for name, value in changes.items():
         setattr(room, name, value)
     SimulatorRoom.objects.filter(pk=room.pk).update(**changes)
+
+
+def longest_quick_wait(user, since):
+    """``since`` 뒤에 줄을 선 퀵 매치에서 상대 없이 이어서 기다린 가장 긴 시간."""
+    rows = SimulatorRoom.objects.filter(
+        kind=SimulatorRoom.KIND_QUICK, host_user=user, created_at__gte=since,
+    ).values_list('created_at', 'waiting_since', 'host_seen_at')
+    return max((seen - (start or created) for created, start, seen in rows), default=timedelta(0))
 
 
 def create_room(user, body):

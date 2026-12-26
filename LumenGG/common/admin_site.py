@@ -38,12 +38,14 @@ MENU_NAMES = {
 # (이름, 주소 이름, 함께 켜질 주소 이름들, 필요한 권한)
 GAME_PERMISSION = 'battlelog.view_simulatorgamerecord'
 DECK_PERMISSION = 'deck.view_deck'
+ACHIEVEMENT_PERMISSION = 'common.view_userachievement'
 STATS_NAV = [
     ('대전 현황', 'stats', (), GAME_PERMISSION),
     ('AI 승률', 'stats_ai', (), GAME_PERMISSION),
     ('플레이어', 'stats_players', ('stats_player',), GAME_PERMISSION),
     ('캐릭터 상성', 'stats_characters', ('stats_character',), GAME_PERMISSION),
     ('카드 채용률', 'stats_cards', (), DECK_PERMISSION),
+    ('업적 목록', 'achievements', (), ACHIEVEMENT_PERMISSION),
 ]
 
 
@@ -54,6 +56,8 @@ class LumenAdminSite(admin.AdminSite):
 
     def get_urls(self):
         from statistic import admin_views
+
+        from .admin_achievements import achievements
 
         def view(function, permission):
             return self.admin_view(admin_views.stats_page(self, function, permission))
@@ -66,6 +70,7 @@ class LumenAdminSite(admin.AdminSite):
             path('stats/characters/', view(admin_views.characters, GAME_PERMISSION), name='stats_characters'),
             path('stats/characters/<int:character_id>/', view(admin_views.character, GAME_PERMISSION), name='stats_character'),
             path('stats/cards/', view(admin_views.cards, DECK_PERMISSION), name='stats_cards'),
+            path('achievements/', view(achievements, ACHIEVEMENT_PERMISSION), name='achievements'),
         ] + super().get_urls()
 
     def each_context(self, request):

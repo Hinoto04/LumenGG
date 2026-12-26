@@ -17,7 +17,7 @@ from common import achievements, cosmetics, customization, unlocks
 from common.achievements import (
     ACHIEVEMENTS, PlayerStats, achievement_groups, evaluate, featured_row, ratio_text, unlocked_cosmetics,
 )
-from common.cosmetics import BOARDS, FRAMES, PANELS, PICTURES, Picture, player_card, player_card_view
+from common.cosmetics import BOARDS, FRAMES, PANELS, PICTURE_PANELS, PICTURES, Picture, player_card, player_card_view
 from common.language import ui_text
 from common.models import UserAchievement, UserData
 
@@ -33,13 +33,13 @@ class AchievementTestCase(TestCase):
             Character.objects.create(id=9000 + n, name=f'캐릭터{n}', description='', color='#336699', datas={}) for n in range(11)
         ]
 
-    def game(self, won=True, rival=None, day=0, mine=0, theirs=1, reason='hp_zero', **facts):
-        """하루에 한 판. ``rival``이 없으면 AI 대전이다."""
+    def game(self, won=True, rival=None, day=0, mine=0, theirs=1, reason='hp_zero', level='', turns=0, **facts):
+        """하루에 한 판. ``rival``이 없으면 AI 대전이고 ``level``이 그 난이도다."""
         record = SimulatorGameRecord.objects.create(
             token=f'game-{SimulatorGameRecord.objects.count()}', player1_user=self.user, player2_user=rival,
             player2_controller='human' if rival else 'ai', winner='p1' if won else 'p2', status='finished', reason=reason,
             player1_character={'id': self.characters[mine].id}, player2_character={'id': self.characters[theirs].id},
-            highlights={'p1': facts, 'p2': {}} if facts else None,
+            highlights={'p1': facts, 'p2': {}} if facts else None, ai_level=level, turns=turns,
         )
         # auto_now_add라 만든 뒤에 시간을 옮긴다. 같은 날의 판은 만든 순서대로 둔다.
         SimulatorGameRecord.objects.filter(pk=record.pk).update(started_at=NOON + timedelta(days=day, seconds=record.pk))
@@ -231,7 +231,7 @@ class PictureTests(AchievementTestCase):
 
     def test_every_picture_belongs_to_an_existing_stage(self):
         stages = {tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers}
-        for item in (*PICTURES, *(panel for panel in PANELS.values() if panel.achievement and not panel.character)):
+        for item in (*PICTURES, *PICTURE_PANELS, *(panel for panel in PANELS.values() if panel.achievement and not panel.character)):
             self.assertIn(item.achievement, stages, item.key)
         self.assertEqual(len({(item.kind, item.key) for item in PICTURES}), len(PICTURES))
 
@@ -322,6 +322,142 @@ class CharacterChallengeTests(AchievementTestCase):
                     self.assertNotRegex(ui_text(text, language), '[가-힣]', (item.key, language))
 
 
+class PlayChallengeTests(AchievementTestCase):
+    """어려움 AI와 로그인한 다른 플레이어를 상대한 대전만 세는 업적."""
+
+    NEW = 30  # NOON에서 이만큼 지난 날은 COUNT_SINCE 뒤다
+
+    @property
+    def stats(self):
+        return PlayerStats(self.user)
+
+    def test_only_hard_ai_and_players_count_even_in_the_past(self):
+        for options in ({'level': 'hard'}, {'rival': self.other}, {'level': 'normal'}, {'level': 'fit'}, {}):
+            self.game(won=False, dealt=3000, healed=200, blocked=100, scenes=2, full_frame=1, mind_control=1, **options)
+        stats = self.stats
+        self.assertEqual((stats.dealt, stats.healed, stats.blocked, stats.scenes), (6000, 400, 200, 4))
+        self.assertEqual((stats.full_frame_catches, stats.mind_controls), (2, 2))
+        fresh = evaluate(self.user)
+        self.assertEqual({'mind_control', 'full_frame_catch', 'scene_stealer_1'} & set(fresh), {'mind_control', 'full_frame_catch', 'scene_stealer_1'})
+        self.assertNotIn('scene_stealer_5', fresh)
+        self.assertIn('100,000', self.row('total_damage')['description'])
+
+    def test_new_wins_start_at_the_update(self):
+        self.game(level='hard', turns=3)
+        self.assertEqual((self.stats.hard_ai_wins, self.stats.blitz_wins, dict(self.stats.hunts)), (0, 0, {}))
+        self.game(level='hard', turns=6, day=self.NEW)
+        self.game(level='normal', turns=3, day=self.NEW)
+        self.game(level='hard', turns=3, day=self.NEW, reason='concede')
+        self.game(level='hard', won=False, turns=3, day=self.NEW)
+        self.assertEqual((self.stats.hard_ai_wins, self.stats.blitz_wins), (2, 0))
+        self.game(rival=self.other, turns=5, day=self.NEW, theirs=2)
+        self.assertEqual((self.stats.hard_ai_wins, self.stats.blitz_wins), (2, 1))
+        self.assertEqual(dict(self.stats.hunts), {self.characters[1].id: 2, self.characters[2].id: 1})
+
+    def test_champions_are_counted_once_each(self):
+        champions = [User.objects.create_user(f'champion{n}') for n in range(5)]
+        for user in champions:
+            UserAchievement.objects.create(user=user, key='tournament_win')
+        for rival in (champions[0], *champions[:4], self.other):
+            self.game(rival=rival, day=self.NEW)
+        self.assertEqual(self.stats.champions_beaten, 4)
+        self.assertNotIn('champion_killer', evaluate(self.user))
+        self.game(rival=champions[4], day=self.NEW)
+        self.assertIn('champion_killer', evaluate(self.user))
+
+    def test_hunter_stages_titles_and_names(self):
+        target = self.characters[3]
+        for _ in range(5):
+            self.game(level='hard', theirs=3, day=self.NEW)
+        key = f'hunt-{target.id}'
+        self.assertEqual([item for item in evaluate(self.user) if item.startswith('hunt')], [f'{key}_5'])
+        row = self.row(key)
+        self.assertEqual((row['name'], row['stage'], row['value'], row['goal']), (f'{target.name} 사냥꾼', 1, 5, 10))
+        customization.save(self.user, title=f'{key}_5', featured=key)
+        self.assertEqual(unlocks.pending(self.user, 'ko')[-1]['name'], f'{target.name} 사냥꾼 1단계')
+        self.assertEqual(featured_row(self.user, key, 'ko', viewer=self.other)['stage'], 1)
+        self.assertContains(self.client.get(reverse('common:userpage', args=[self.user.id])), f'{target.name} 사냥꾼')
+        # 칭호가 없는 단계는 칭호로 고를 수 없다.
+        UserAchievement.objects.create(user=self.user, key=f'{key}_10')
+        self.assertEqual({item for item in unlocked_cosmetics(self.user)['title'] if item.startswith('hunt')}, {f'{key}_5'})
+
+    def test_hunter_poster_opens_at_the_last_stage(self):
+        viola = Character.objects.filter(pk=7).first() or Character.objects.create(id=7, name='비올라', description='', color='#fff', datas={})
+        panel = cosmetics._hunt_panel(viola.id)
+        self.assertEqual(panel.achievement, achievements.hunt_stage_key(viola.id, achievements.HUNT_STAGES[-1][0]))
+        with patch.dict(PANELS, {panel.key: panel}), patch.dict(achievements.PICTURE_REWARDS, {panel.achievement: [('panel', panel)]}):
+            self.assertEqual(self.row(f'hunt-{viola.id}')['stages'][-1]['rewards'][0]['name'], f'{viola.name} 수배서')
+            UserAchievement.objects.create(user=self.user, key=panel.achievement)
+            choices = {item['key']: item['name'] for item in customization.options(self.user, 'ko')['panels']}
+            self.assertEqual(choices[panel.key], f'{viola.name} 수배서')
+
+    def test_waiting_for_a_quick_match(self):
+        from battlelog.models import SimulatorRoom
+
+        def wait(minutes, start=self.NEW, **fields):
+            room = SimulatorRoom.objects.create(
+                code=f'Q{SimulatorRoom.objects.count()}', kind=fields.pop('kind', 'quick'), host_token=str(SimulatorRoom.objects.count()),
+                host_user=self.user, expires_at=NOON,
+            )
+            begun = NOON + timedelta(days=start)
+            SimulatorRoom.objects.filter(pk=room.pk).update(created_at=begun, host_seen_at=begun + timedelta(minutes=minutes), **fields)
+
+        self.assertEqual(self.stats.quick_wait_minutes, 0)
+        wait(45, start=0)
+        wait(45, kind='room')
+        wait(9)
+        wait(20, waiting_since=NOON + timedelta(days=self.NEW, minutes=15))
+        self.assertEqual(self.stats.quick_wait_minutes, 9)
+        self.assertNotIn('anyone_there_10', evaluate(self.user))
+        wait(30)
+        self.assertEqual([key for key in evaluate(self.user) if key.startswith('anyone')], ['anyone_there_10', 'anyone_there_30'])
+
+    def test_names_and_conditions_are_translated(self):
+        keys = (
+            'human_era', 'champion_killer', 'blitz', 'iron_wall', 'total_damage', 'total_heal', 'anyone_there', 'mind_control',
+            'full_frame_catch', 'scene_stealer',
+        )
+        items = [ACHIEVEMENTS[key] for key in keys]
+        texts = [text for item in items for text in (item.name, item.description, *(tier.title for tier in item.tiers)) if text]
+        texts += [item.name for item in (*PICTURES, *PICTURE_PANELS)]
+        texts += [title for _, title in achievements.HUNT_STAGES if title]
+        texts += [table[achievements.HUNT] for table in (achievements.CHARACTER_NAMES, achievements.CHARACTER_DESCRIPTIONS, achievements.LOOK_NAMES)]
+        texts += [text for key, *group in achievements.GROUPS if key == achievements.HUNT for text in group]
+        for text in texts:
+            for language in ('en', 'ja'):
+                self.assertNotRegex(ui_text(text, language), '[가-힣]', (text, language))
+                self.assertEqual('{count' in ui_text(text, language), '{count' in text, text)
+
+
+class AdminListTests(AchievementTestCase):
+    def test_every_achievement_is_listed(self):
+        url = reverse('admin:achievements')
+        self.client.force_login(self.user)
+        self.assertNotEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(User.objects.create_superuser('staff'))
+        for key in ('comeback', f'hunt-{self.characters[0].id}_5', 'gone_key'):
+            UserAchievement.objects.create(user=self.user, key=key)
+        page = self.client.get(url)
+        listed = {stage['key'] for group in page.context['groups'] for row in group['rows'] for stage in row['stages']}
+        self.assertLessEqual({tier.key for item in ACHIEVEMENTS.values() for tier in item.tiers}, listed)
+        self.assertIn(f'win-{self.characters[0].id}', listed)
+        # 히든 업적의 조건도 보이고, 이룬 사람은 목록으로 이어진다.
+        self.assertContains(page, '체력 1000 이하까지 몰렸다가')
+        self.assertContains(page, '?key=comeback')
+        self.assertContains(page, 'gone_key')
+        found = self.client.get(url, {'q': '텟-카이'}).context['groups']
+        self.assertEqual([row['key'] for group in found for row in group['rows']], ['iron_wall'])
+        people = self.client.get(reverse('admin:common_userachievement_changelist'), {'key': f'hunt-{self.characters[0].id}_5'})
+        self.assertContains(people, f'{self.characters[0].name} 사냥꾼 1단계')
+        self.assertEqual(people.context['cl'].result_count, 1)
+
+    def test_missing_pictures_are_pointed_out(self):
+        self.client.force_login(User.objects.create_superuser('staff'))
+        with patch.dict(BOARDS):
+            BOARDS.pop('theater', None)
+            self.assertContains(self.client.get(reverse('admin:achievements'), {'q': 'scene_stealer'}), '그림 준비 중')
+
+
 class CommandTests(AchievementTestCase):
     def test_evaluate_everyone(self):
         self.game()
@@ -384,14 +520,15 @@ class PictureRequestTests(TestCase):
     """제미나이에 넣는 문서와 코드의 목록이 어긋나지 않는지."""
 
     def test_every_picture_has_a_prompt(self):
+        import re
         from pathlib import Path
 
         from django.conf import settings
 
         folder = Path(settings.BASE_DIR).parent / 'docs' / 'gemini'
-        for kind, name in (('board', 'PROFILE_BOARDS.md'), ('frame', 'PROFILE_FRAMES.md')):
-            text = (folder / name).read_text(encoding='utf-8')
-            keys = [item.key for item in PICTURES if item.kind == kind]
-            self.assertEqual([key for key in keys if f'`{kind}_{key}`: ' not in text], [])
-            self.assertIn(f'({len(keys)} images)', text)
-            self.assertEqual(text.count('\n## '), len(keys) + 1)
+        texts = [(folder / name).read_text(encoding='utf-8') for name in ('PROFILE_BOARDS.md', 'PROFILE_FRAMES.md', 'PROFILE_ACHIEVEMENTS.md')]
+        asked = [re.findall(r'^## \d+\. `(\w+)`: ', text, re.M) for text in texts]
+        for text, names in zip(texts, asked):
+            self.assertIn(f'({len(names)} images)', text.splitlines()[0])
+        wanted = [f'{item.kind}_{item.key}' for item in (*PICTURES, *PICTURE_PANELS)] + ['hunt_poster']
+        self.assertEqual(sorted(name for names in asked for name in names), sorted(wanted))

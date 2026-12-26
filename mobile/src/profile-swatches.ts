@@ -267,6 +267,9 @@ nav.addEventListener("click",(event)=>{
   window.scrollTo(0,0);
 });`;
 
+/** 1,000,000처럼 자릿수를 나눈 수 */
+const grouped = (value: number) => String(Number(value) || 0).replace(/\B(?=(\d{3})+$)/g, ",");
+
 const rewardText = (reward: Reward) => `${reward.kind_label} · ${reward.name}`;
 
 function achievementHtml(item: Achievement, t: (key: string) => string): string {
@@ -280,7 +283,7 @@ function achievementHtml(item: Achievement, t: (key: string) => string): string 
     ? `<div class="stages">${item.stages
         .map(
           (stage) =>
-            `<span${stage.earned ? ' class="on"' : ""}>${escapeHtml(`${stage.earned ? "●" : "○"} ${stage.goal}  ${stage.rewards.map(rewardText).join(", ")}`)}</span>`,
+            `<span${stage.earned ? ' class="on"' : ""}>${escapeHtml(`${stage.earned ? "●" : "○"} ${grouped(stage.goal)}  ${stage.rewards.map(rewardText).join(", ")}`)}</span>`,
         )
         .join("")}</div>`
     : "";
@@ -293,7 +296,7 @@ function achievementHtml(item: Achievement, t: (key: string) => string): string 
       .join("") +
     (item.earned
       ? `<small class="state">✓ ${escapeHtml(`${t("달성")} · ${item.earned_at ?? ""}`)}</small>`
-      : `<span class="bar"><i style="width:${Number(item.percent) || 0}%"></i></span><small class="state">${Number(item.value)} / ${Number(item.goal)}</small>`) +
+      : `<span class="bar"><i style="width:${Number(item.percent) || 0}%"></i></span><small class="state">${grouped(item.value)} / ${grouped(item.goal)}</small>`) +
     stages +
     `<small>${escapeHtml(`${t(staged && item.stage ? "이룬 단계까지 달성한 유저" : "달성한 유저")} ${item.ratio_text}`)}</small>` +
     `</div></li>`

@@ -202,6 +202,35 @@ class PlayRoomTests(TestCase):
         self.poll(entry)
         self.assertGreater(SimulatorRoom.objects.get(code=entry[0]).expires_at, timezone.now() + timedelta(minutes=10))
 
+    def test_waited_time_leaves_out_silence_and_closed_lines(self):
+        start = timezone.now()
+        entry = self.enqueue(0, user=self.user)
+        rooms = SimulatorRoom.objects.filter(code=entry[0])
+
+        def pass_time(minutes):
+            # 그만큼 시간이 흐른 것처럼 지난 시각을 모두 앞으로 당긴다.
+            room = rooms.get()
+            back = timedelta(minutes=minutes)
+            rooms.update(
+                created_at=room.created_at - back, host_seen_at=room.host_seen_at - back,
+                waiting_since=room.waiting_since and room.waiting_since - back,
+            )
+            self.poll(entry)
+
+        def waited():
+            return round(play_rooms.longest_quick_wait(self.user, start - timedelta(days=1)).total_seconds() / 60)
+
+        for minutes in (1, 2, 1):
+            pass_time(minutes)
+        self.assertEqual(waited(), 4)
+        pass_time(10)  # 화면이 꺼져 있었다
+        self.assertEqual(waited(), 4)
+        pass_time(2)
+        self.assertEqual(waited(), 6)
+        rooms.update(status=SimulatorRoom.STATUS_CLOSED)
+        pass_time(2)
+        self.assertEqual(waited(), 6)
+
     def test_one_account_waits_only_once(self):
         client = Client()
         client.force_login(self.user)
