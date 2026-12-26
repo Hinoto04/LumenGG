@@ -5,7 +5,7 @@
 
   .venv\\Scripts\\python.exe scripts\\build_hunt_art.py --preview .temp\\hunt.png
   .venv\\Scripts\\python.exe scripts\\build_hunt_art.py --only 7 24                 # 캐릭터 일부만
-  .venv\\Scripts\\python.exe scripts\\build_hunt_art.py --emblem .84 .5 .1          # 문양 자리: 가로, 세로, 지름(다 자른 그림 기준)
+  .venv\\Scripts\\python.exe scripts\\build_hunt_art.py --emblem .875 .51 .085       # 문양 자리: 가로, 세로, 지름(다 자른 그림 기준)
 
 - 색이 없는 회색(벽·어둠·쇠)만 캐릭터 색으로 물들이고, 종이에는 카드의 캐릭터 마크(scripts/assets/marks)를 잉크로 찍는다.
   물들이는 방법과 마크는 비전서(build_tome_art.py)와 같다.
@@ -23,7 +23,7 @@ from build_profile_art import build_panel as prepare  # noqa: E402
 from build_tome_art import MARKS, SOURCE, STATIC, _blur, _finish, _place, _rgb, character_colors, emblem, find, tint_light  # noqa: E402
 
 PANEL_SIZE = (1440, 360)
-EMBLEM = (.84, .5, .1)
+EMBLEM = (.875, .51, .085)
 
 
 def stamp_ink(pixels, mask, color):

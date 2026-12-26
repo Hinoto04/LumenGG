@@ -12,7 +12,8 @@
   그림마다 크게 다른 밝기를 비슷하게 맞춘다(어두운 그림은 대전 화면에서 보이지 않는다).
 - 테두리: 바탕색(네 귀퉁이의 색)을 투명하게 지우고, 가운데 구멍을 찾아 지름이 그림 너비의 64%가 되도록 맞춘다.
   화면은 이 비율을 믿고 얼굴 둘레에 겹친다(static/v2/profile.css, play/src/styles.css, mobile/src/profile-swatches.ts).
-- 패널: 가운데 높이만 4:1로 잘라 1440x360으로 줄인다.
+- 패널: 높이를 다 쓰고, 4:1에 모자라는 너비는 이름이 놓이는 왼쪽에 어둠을 이어 붙인다.
+- 테두리의 고리가 두꺼워 구멍이 너무 작으면 고리를 바깥으로 얇게 눌러 구멍을 넓힌다.
 """
 
 import argparse
@@ -36,34 +37,48 @@ PANEL_SIZE = (1440, 360)
 FRAME_SIZE = 384
 FRAME_WORK = 1024
 HOLE = .64
-# 21:9 그림의 Gemini 표시는 16:9 배경 그림보다 조금 크다.
+# 구멍이 이보다 작으면 얼굴을 너무 가린다. 그럴 때 넓힐 크기
+HOLE_MINIMUM, HOLE_WIDENED = .5, .6
+# 큰 그림(21:9는 너비 2986)의 Gemini 표시 자리. 작은 그림(1493, 1024)에서는 오른쪽·아래에서 120픽셀 들어온 곳에 있다.
 BOARD_SPARKLE = {'from_edge': 112 / 2986, 'half': 62 / 2986}
+SMALL_WIDTH, SMALL_SPARKLE_EDGE, SMALL_SPARKLE_HALF = 2000, 120, 27
 
 
 class ArtError(ValueError):
     pass
 
 
-def _wide(path, size):
-    """21:9 그림에서 Gemini 표시를 지우고 가운데를 ``size``의 비율로 자른다."""
-    image = remove_sparkle(Image.open(path).convert('RGB'), **BOARD_SPARKLE)
+def _open_wide(path):
+    """21:9 그림을 열어 Gemini 표시를 지운다."""
+    image = Image.open(path).convert('RGB')
+    if image.width < SMALL_WIDTH:
+        return remove_sparkle(image, SMALL_SPARKLE_EDGE / image.width, SMALL_SPARKLE_HALF / image.width)
+    return remove_sparkle(image, **BOARD_SPARKLE)
+
+
+def build_panel(path):
+    image = _open_wide(path)
     width, height = image.size
-    ratio = size[0] / size[1]
+    full = round(height * PANEL_SIZE[0] / PANEL_SIZE[1])
+    edge = np.asarray(image)[:, :max(1, width // 50)]
+    canvas = Image.new('RGB', (max(full, width), height), tuple(int(value) for value in np.median(edge, axis=(0, 1))))
+    fade = np.clip(np.arange(width) / (width * .3), 0, 1)
+    fade = Image.fromarray((fade * fade * (3 - 2 * fade) * 255).astype(np.uint8)[None]).resize((width, height))
+    canvas.paste(image, (canvas.width - width, 0), fade)
+    return canvas.crop((canvas.width - full, 0, canvas.width, height)).resize(PANEL_SIZE, Image.Resampling.LANCZOS)
+
+
+def build_board(path):
+    image = _open_wide(path)
+    width, height = image.size
+    ratio = BOARD_SIZE[0] / BOARD_SIZE[1]
     if width / height > ratio:
         crop = round(height * ratio)
         image = image.crop(((width - crop) // 2, 0, (width - crop) // 2 + crop, height))
     else:
         crop = round(width / ratio)
         image = image.crop((0, (height - crop) // 2, width, (height - crop) // 2 + crop))
-    return image.resize(size, Image.Resampling.LANCZOS)
-
-
-def build_panel(path):
-    return _wide(path, PANEL_SIZE)
-
-
-def build_board(path):
-    image = _wide(path, BOARD_SIZE)
+    image = image.resize(BOARD_SIZE, Image.Resampling.LANCZOS)
     bright = np.percentile(np.asarray(image.convert('L')), 90)
     gain = min(max(BOARD_BRIGHT / max(bright, 1), .5), 2.3)
     return image.point(lambda value: min(255, round(value * gain)))
@@ -116,18 +131,45 @@ def _hole(alpha):
     return cx, cy, radius
 
 
+def _widen_hole(image, radius):
+    """가운데에서 ``radius``까지인 구멍을 ``HOLE_WIDENED``로 넓힌다. 바깥 끝은 그대로 두고 그 사이의 고리와 장식만 눌린다."""
+    size = image.width
+    half = size / 2
+    y, x = np.mgrid[:size, :size] + .5 - half
+    distance = np.maximum(np.hypot(x, y), 1e-3)
+    source = np.interp(distance / half, (0, HOLE_WIDENED, 1, 2), (0, radius / half, 1, 2)) * half
+    pixels = np.asarray(image, dtype=np.float32)
+    # 투명한 점의 색이 섞이지 않게 알파를 곱한 채로 가까운 네 점을 섞는다.
+    pixels = np.dstack([pixels[..., :3] * pixels[..., 3:] / 255, pixels[..., 3]])
+    sx, sy = np.clip(x / distance * source + half - .5, 0, size - 1.001), np.clip(y / distance * source + half - .5, 0, size - 1.001)
+    left, top = sx.astype(int), sy.astype(int)
+    fx, fy = (sx - left)[..., None], (sy - top)[..., None]
+    mixed = (
+        (pixels[top, left] * (1 - fx) + pixels[top, left + 1] * fx) * (1 - fy)
+        + (pixels[top + 1, left] * (1 - fx) + pixels[top + 1, left + 1] * fx) * fy
+    )
+    color = mixed[..., :3] * 255 / np.maximum(mixed[..., 3:], 1)
+    return Image.fromarray(np.dstack([color, mixed[..., 3]]).round().clip(0, 255).astype(np.uint8), 'RGBA')
+
+
 def build_frame(path):
-    source = Image.open(path).convert('RGB').resize((FRAME_WORK, FRAME_WORK), Image.Resampling.LANCZOS)
+    original = Image.open(path).convert('RGB')
+    source = original.resize((FRAME_WORK, FRAME_WORK), Image.Resampling.LANCZOS)
     pixels = np.asarray(_cut_background(source)).copy()
     # 오른쪽 아래의 Gemini 표시(✦)를 비운다. 둥근 테두리는 이 귀퉁이에 닿지 않는다.
-    pixels[-FRAME_WORK // 12:, -FRAME_WORK // 12:] = 0
+    corner = round(FRAME_WORK * ((SMALL_SPARKLE_EDGE + SMALL_SPARKLE_HALF) / original.width if original.width < SMALL_WIDTH else 1 / 12))
+    pixels[-corner:, -corner:] = 0
     cx, cy, radius = _hole(pixels[..., 3])
     # 구멍이 가운데에 오고 지름이 HOLE이 되도록 자른다. 장식이 더 뻗은 그림은 다 들어오도록 넓게 잡는다(그만큼 얼굴을 조금 덮는다).
     ys, xs = np.nonzero(pixels[..., 3] > 128)
     half = max(radius / HOLE, cx - xs.min(), xs.max() + 1 - cx, cy - ys.min(), ys.max() + 1 - cy)
     box = tuple(round(value) for value in (cx - half, cy - half, cx + half, cy + half))
     print(f'  {path.stem}: 구멍 {radius / half:.0%}')
-    return Image.fromarray(pixels, 'RGBA').crop(box).resize((FRAME_SIZE, FRAME_SIZE), Image.Resampling.LANCZOS)
+    image = Image.fromarray(pixels, 'RGBA').crop(box)
+    if radius / half < HOLE_MINIMUM:
+        image = _widen_hole(image, radius)
+        print(f'  {path.stem}: 구멍이 작아 {HOLE_WIDENED:.0%}로 넓혔습니다.')
+    return image.resize((FRAME_SIZE, FRAME_SIZE), Image.Resampling.LANCZOS)
 
 
 KINDS = {
