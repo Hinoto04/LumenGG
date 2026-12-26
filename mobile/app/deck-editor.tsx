@@ -68,6 +68,7 @@ import {
   styles,
   tapFeedback,
 } from "../src/ui";
+import { PageRules } from "../src/site-info";
 
 const KIMERA_CHARACTER_ID = 15;
 const CARD_RATIO = 1.4;
@@ -1398,6 +1399,7 @@ function InfoPage({
           </Text>
         </View>
       )}
+      <PageRules page="deck" />
       <EditorSection title="캐릭터">
         <CharacterGrid
           characters={catalog.characters}

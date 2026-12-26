@@ -24,7 +24,14 @@ from .forms import (
     UserDataForm,
     UserForm,
 )
-from .language import LANGUAGE_COOKIE_MAX_AGE, LANGUAGE_COOKIE_NAME, get_language, set_language
+from .language import (
+    LANGUAGE_COOKIE_MAX_AGE,
+    LANGUAGE_COOKIE_NAME,
+    LANGUAGE_SESSION_KEY,
+    SUPPORTED_LANGUAGE_CODES,
+    get_language,
+    set_language,
+)
 from .rule_contracts import rule_contract_diagnostics
 from .rulebooks import (
     get_rulebook,
@@ -205,7 +212,7 @@ def editProfile(req):
 
 @require_GET
 def rulebookIndex(req):
-    language = get_language(req)
+    language = _rulebook_language(req)
     return render(req, 'common/rulebook_index_v2.html', {
         'rulebooks': public_rulebook_summaries(language),
         'global_search_items': global_rulebook_search_items(language),
@@ -230,8 +237,16 @@ def rulebookTournament(req):
     return rulebookDetail(req, 'tournament')
 
 
+def _rulebook_language(req):
+    """룰북 언어. 앱 WebView는 ``?lang=ko|en|ja``로 앱 언어를 알린다(대전 화면처럼 세션에만 남긴다)."""
+    language = str(req.GET.get('lang') or '').strip().lower()[:2]
+    if language in SUPPORTED_LANGUAGE_CODES:
+        req.session[LANGUAGE_SESSION_KEY] = language
+    return get_language(req)
+
+
 def rulebookDetail(req, slug):
-    language = get_language(req)
+    language = _rulebook_language(req)
     try:
         rulebook = get_rulebook(
             slug,

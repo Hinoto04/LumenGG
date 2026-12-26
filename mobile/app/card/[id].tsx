@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  FlatList,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +11,8 @@ import {
 import { useLocalSearchParams, router, Stack } from "expo-router";
 import { useApp } from "../../src/provider";
 import { localized } from "../../src/core";
+import { relatedCards } from "../../src/encyclopedia-model";
+import { CardOnlineInfo } from "../../src/site-info";
 import {
   Badge,
   CachedImage,
@@ -53,6 +56,7 @@ export default function CardDetail() {
   const detail = localized(card, language, "detail_text");
   const character = catalog?.characters.find((c) => c.id === card.character_id);
   const qna = catalog?.qna.filter((q) => q.card_ids.includes(card.id)) || [];
+  const related = catalog ? relatedCards(card, catalog.cards) : [];
   const printings = catalog ? cardPrintings(card.id, catalog) : [];
   const today = new Date(Date.now() + 9 * 60 * 60 * 1000)
     .toISOString()
@@ -200,6 +204,7 @@ export default function CardDetail() {
               <RichText text={detail} />
             </Section>
           )}
+          <CardOnlineInfo id={card.id} />
         </View>
       </View>
 
@@ -245,6 +250,47 @@ export default function CardDetail() {
             </View>
           );
         })
+      )}
+
+      {related.length > 0 && (
+        <>
+          <Text style={detailStyles.heading}>{t("관련 카드")}</Text>
+          {related.map((group) => (
+            <View key={group.keyword} style={{ marginBottom: space.md }}>
+              <Text style={[styles.muted, { marginBottom: space.xs }]}>
+                {t(group.keyword) + " · " + group.cards.length}
+              </Text>
+              <FlatList
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                data={group.cards}
+                keyExtractor={(item) => String(item.id)}
+                initialNumToRender={5}
+                contentContainerStyle={{ gap: space.sm }}
+                renderItem={({ item }) => (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={localized(item, language)}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/card/[id]",
+                        params: { id: item.id },
+                      })
+                    }
+                    style={{ width: 94, gap: 4 }}
+                  >
+                    <CachedImage
+                      url={item.img_sm || item.img_mid || item.img}
+                    />
+                    <Text style={styles.muted} numberOfLines={2}>
+                      {localized(item, language)}
+                    </Text>
+                  </Pressable>
+                )}
+              />
+            </View>
+          ))}
+        </>
       )}
 
       {qna.length > 0 && (

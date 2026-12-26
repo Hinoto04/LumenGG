@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, router, Stack } from "expo-router";
 import { useApp } from "../../src/provider";
 import { localized } from "../../src/core";
+import { QnaRules } from "../../src/site-info";
 import {
   Badge,
   EmptyState,
@@ -51,6 +52,7 @@ export default function QnaDetail() {
       <Block mark="A" tone={colors.success} soft="rgba(127, 209, 166, 0.14)">
         <RichText text={qna.answer} />
       </Block>
+      <QnaRules id={qna.id} />
       {cards.length > 0 && (
         <View style={{ marginTop: space.xl }}>
           <ListSection title="관련 카드">

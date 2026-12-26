@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from . import views
-from . import decks, party, profile, simulator, tournament_ops, tournaments
+from . import decks, encyclopedia, party, profile, simulator, tournament_ops, tournaments
 from deck import api as deck_api
 
 app_name = 'mobile_api'
@@ -18,6 +18,7 @@ urlpatterns = [
     # 대회 둘러보기·참가 신청·운영자 도구(앱 1.6.0~). 위 경로의 응답은 예전 앱을 위해 그대로 둔다.
     path('tournaments/browse', tournament_ops.browse),
     path('tournaments/join-code/<str:code>', tournament_ops.join_code),
+    path('tournaments/stats', encyclopedia.tournament_stats),
     path('tournaments/<int:tournament_id>/overview', tournament_ops.overview),
     path('tournaments/<int:tournament_id>/join', tournament_ops.join),
     path('tournaments/<int:tournament_id>/drop', tournament_ops.drop),
@@ -69,6 +70,12 @@ urlpatterns = [
     path('catalog/files/<str:version>', views.catalog_file),
     path('catalog/images/<str:filename>', views.catalog_image),
     path('sync', views.sync, name='sync'),
+    # 웹 카드·Q&A·캐릭터 화면의 온라인 정보(관련 규칙, 채용률, 코멘트)
+    path('cards/<int:card_id>/info', encyclopedia.card_info),
+    path('qna/<int:qna_id>/info', encyclopedia.qna_info),
+    path('rule-links/<slug:page>', encyclopedia.rule_links),
+    path('characters/<int:character_id>', encyclopedia.character_info),
+    path('characters/<int:character_id>/comment', encyclopedia.character_comment),
     path('decks', decks.deck_list, name='decks'),
     path('decks/<int:deck_id>', decks.deck_detail, name='deck_detail'),
     path('decks/<int:deck_id>/bookmark', decks.deck_bookmark, name='deck_bookmark'),

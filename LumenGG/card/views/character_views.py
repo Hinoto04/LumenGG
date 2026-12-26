@@ -46,12 +46,16 @@ def character(req):
     return render(req, 'character/list.html', context=context)
 
 def detail(req, id):
-    language = get_language(req)
     try:
         char = Character.objects.prefetch_related('translations').get(id=id)
     except Character.DoesNotExist:
         raise Http404()
-    
+    return JsonResponse(character_detail(char, get_language(req), req.user), safe=False)
+
+
+def character_detail(char, language, user):
+    """캐릭터 화면 자료. 웹과 앱 API(mobile_api/encyclopedia.py)가 함께 쓴다."""
+    id = char.id
     data = translated_character_datas(char, language)
     for i in data['identity']:
         cards = Card.objects.prefetch_related('translations').only('id', 'name', 'img_mid').filter(id=i['card'])
@@ -97,9 +101,9 @@ def detail(req, id):
         for card in Card.objects.prefetch_related('translations').filter(type="특성", character=char)
     ]
     selfComment = None
-    if req.user.is_authenticated:
+    if user.is_authenticated:
         try:
-            selfComment = model_to_dict(CharacterComment.objects.get(author=req.user, character=id))
+            selfComment = model_to_dict(CharacterComment.objects.get(author=user, character=id))
         except CharacterComment.DoesNotExist:
             pass
     
@@ -113,7 +117,7 @@ def detail(req, id):
     char_data['group'] = translated_character_field(char, language, 'group')
     char_data['datas'] = data
 
-    jsons = {
+    return {
         'char': char_data,
         "passive": passive,
         "skin": [char.img] + [i.image for i in skinImgs],
@@ -121,45 +125,30 @@ def detail(req, id):
         "selfComment": selfComment,
         "comments": comments,
     }
-    return JsonResponse(jsons, safe=False)
+
+COMMENT_SCORES = ('power', 'combo', 'reversal', 'safety', 'tempo')
+
+
+def save_character_comment(form, user):
+    """검증한 CharacterCommentForm을 저장한다. 캐릭터마다 한 사람이 하나만 쓰고 다시 쓰면 고쳐진다."""
+    scores = {}
+    for key in COMMENT_SCORES:
+        value = form.cleaned_data[key]
+        scores[key] = None if value is None or value < 0 else min(int(value), 10)
+    comment, _created = CharacterComment.objects.update_or_create(
+        author=user, character=form.cleaned_data['character'],
+        defaults={'comment': form.cleaned_data['comment'], **scores},
+    )
+    return comment
+
 
 def writeComment(req):
-    if req.method == 'POST':
-        if req.user.is_authenticated:
-            form = CharacterCommentForm(req.POST)
-            if form.is_valid():
-                print(form.cleaned_data['comment'])
-                keys = ['power', 'combo', 'reversal', 'safety', 'tempo']
-                dt = {}
-                for key in keys:
-                    if form.cleaned_data[key] == None: dt[key] = None
-                    elif form.cleaned_data[key]<0: dt[key] = None
-                    elif form.cleaned_data[key]>10: dt[key] = 10
-                    else: dt[key] = int(form.cleaned_data[key])
-                try:
-                    cc = CharacterComment.objects.get(author=req.user, character=form.cleaned_data['character'])
-                except CharacterComment.DoesNotExist:
-                    cc = CharacterComment(
-                        character = form.cleaned_data['character'],
-                        author = req.user,
-                        comment = form.cleaned_data['comment'],
-                        power = dt['power'],
-                        combo = dt['combo'],
-                        reversal = dt['reversal'],
-                        safety = dt['safety'],
-                        tempo = dt['tempo'],
-                    )
-                else:
-                    cc.comment = form.cleaned_data['comment']
-                    cc.power = dt['power']
-                    cc.combo = dt['combo']
-                    cc.reversal = dt['reversal']
-                    cc.safety = dt['safety']
-                    cc.tempo = dt['tempo']
-                cc.save()
-                return HttpResponse("성공")
-            return HttpResponse("실패")
-        else:
-            raise PermissionError()
-    else:
+    if req.method != 'POST':
         raise Http404()
+    if not req.user.is_authenticated:
+        raise PermissionError()
+    form = CharacterCommentForm(req.POST)
+    if not form.is_valid():
+        return HttpResponse("실패")
+    save_character_comment(form, req.user)
+    return HttpResponse("성공")

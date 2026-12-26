@@ -236,3 +236,16 @@ no migration. It does not create/join/administer tournaments from the native app
 - 콤보 루트 목록은 `/battlelog/play/?combos=1`(`play/src/ComboPage.tsx`)을 WebView로 연다.
 - 대회 운영자: POST `tournaments/<id>/third-place`, `tournaments/<id>/participants/<participant>/kick`. overview의 `operator.third_place`(더할 수 있는 대진), `operator.kickable`(시작 전 참가자), 경기의 `third_place`.
 - 앱보다 서버(대전 클라이언트 번들 포함)를 먼저 배포한다.
+
+## 룰북·카드 온라인 정보·캐릭터·대회 통계 (2026-12-26)
+
+카드·Q&A 본문은 오프라인 카탈로그로 보이고, 서버에서만 알 수 있는 것은 `mobile_api/encyclopedia.py`가 준다.
+모두 웹 화면과 같은 함수를 쓴다. 조회는 로그인 없이 되고 `?language=ko|en|ja`를 받는다. 마이그레이션은 없다.
+
+- GET `cards/<id>/info`: 채용률(`adoption`)과 관련 규칙(`rules`). GET `qna/<id>/info`: 관련 규칙과 실험실 탭(`lab_tab`).
+- GET `rule-links/<page>`: 화면별 규칙 링크(deck, regulations, tournament_list, tournament_detail, calculator, simulator).
+- GET `characters/<id>`: 성향·특징·중요한 카드·패시브·스킨·토큰·코멘트(발매된 캐릭터만). POST `characters/<id>/comment`: 내 코멘트 쓰기·고치기(로그인 필요, 점수 0~10, null은 미평가).
+- GET `tournaments/stats?tag=`: 대회 통계. 볼 수 있는 대회만 센다.
+
+룰북은 도해와 규칙 실험실이 있어 앱의 `/rules` 화면이 사이트의 `/rules/`를 WebView로 연다(`?lang=`으로 앱 언어를 알림). 안의 카드·Q&A 링크는 앱 화면으로 연다.
+관련 규칙·채용률은 받지 못하면 그 구역만 숨긴다. 관련 카드는 카탈로그의 태그로 앱이 계산한다.

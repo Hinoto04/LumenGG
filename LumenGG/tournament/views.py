@@ -594,10 +594,14 @@ def tagStatsV2(req):
     if not tag:
         messages.error(req, '통계를 확인할 대회 태그를 선택해주세요.')
         return redirect('tournament:index')
+    return render(req, 'tournament/tag_stats_v2.html', tag_stats_context(req.user, tag))
 
+
+def tag_stats_context(user, tag):
+    """태그가 붙은 대회의 통계. 웹과 앱 API(mobile_api/encyclopedia.py)가 함께 쓴다."""
     visible_tournaments = _apply_visible_tournament_filter(
         Tournament.objects.select_related('organizer__data').order_by('-event_date', '-created_at'),
-        req.user,
+        user,
     )
     tagged_tournaments = [
         tournament
@@ -637,7 +641,7 @@ def tagStatsV2(req):
 
     character_stats = (
         TournamentDeckSubmission.objects.filter(participant__tournament_id__in=finished_tournament_ids)
-        .values('deck__character__name')
+        .values('deck__character__name', 'deck__character_id')
         .annotate(
             deck_count=Count('id'),
             player_count=Count('participant', distinct=True),
@@ -670,16 +674,21 @@ def tagStatsV2(req):
             'finished_tournament_count': len(finished_tournament_ids),
         },
         'tag_summaries': _tournament_tag_summaries(
-            _apply_visible_tournament_filter(Tournament.objects.all(), req.user)
+            _apply_visible_tournament_filter(Tournament.objects.all(), user)
         )[:18],
     }
-    return render(req, 'tournament/tag_stats_v2.html', context)
+    return context
 
 
 def statsV2(req):
+    return render(req, 'tournament/stats_v2.html', stats_context(req.user))
+
+
+def stats_context(user):
+    """볼 수 있는 모든 대회의 통계. 웹과 앱 API(mobile_api/encyclopedia.py)가 함께 쓴다."""
     visible_tournaments = _apply_visible_tournament_filter(
         Tournament.objects.select_related('organizer__data').order_by('-event_date', '-created_at'),
-        req.user,
+        user,
     )
     visible_tournament_ids = list(visible_tournaments.values_list('id', flat=True))
     finished_tournament_ids = list(
@@ -703,7 +712,7 @@ def statsV2(req):
 
     character_stats = (
         TournamentDeckSubmission.objects.filter(participant__tournament_id__in=finished_tournament_ids)
-        .values('deck__character__name')
+        .values('deck__character__name', 'deck__character_id')
         .annotate(
             deck_count=Count('id'),
             player_count=Count('participant', distinct=True),
@@ -734,7 +743,7 @@ def statsV2(req):
         'popular_tags': popular_tags,
         'character_stats': character_stats,
     }
-    return render(req, 'tournament/stats_v2.html', context)
+    return context
 
 
 @login_required(login_url='common:login', redirect_field_name='next')

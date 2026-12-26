@@ -23,6 +23,20 @@ type Tool = {
 
 const allTools: Tool[] = [
   {
+    label: "룰북",
+    description: "가이드, 종합 규칙, 대회 플로어룰, 규칙 실험실",
+    icon: "book-outline",
+    href: "/rules",
+    visible: true,
+  },
+  {
+    label: "캐릭터 정보",
+    description: "성향, 중요한 카드, 스킨, 코멘트",
+    icon: "people-outline",
+    href: "/characters",
+    visible: true,
+  },
+  {
     label: "마이페이지",
     description: "업적, 프로필 패널, 카드 슬리브, 대회 기록",
     icon: "person-circle-outline",

@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { useApp } from "../src/provider";
 import {
   browseTournaments,
@@ -40,6 +40,7 @@ import {
   space,
   styles,
 } from "../src/ui";
+import { PageRules } from "../src/site-info";
 import { InfoLine, statusTone } from "../src/tournament-ui";
 import { cellStyle, listColumns, useScreen } from "../src/layout";
 
@@ -247,6 +248,17 @@ function Browse({ scope }: { scope: "all" | "operating" }) {
         onChangeText={setQuery}
         placeholder="대회 이름 검색"
       />
+      {scope === "all" && (
+        <>
+          <Button
+            label="대회 통계"
+            icon="bar-chart-outline"
+            size="sm"
+            onPress={() => router.push("/tournament-stats" as Href)}
+          />
+          <PageRules page="tournament_list" />
+        </>
+      )}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}

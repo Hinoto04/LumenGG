@@ -74,6 +74,7 @@ import {
   type TutorialLesson,
 } from "../src/battle-training";
 import { RecordList } from "../src/battle-records";
+import { PageRules } from "../src/site-info";
 import { useApp } from "../src/provider";
 import {
   DECK_SCOPES,
@@ -1389,6 +1390,8 @@ export default function Battle() {
       {tab === "room" && roomTab}
       {tab === "quick" && quickTab}
       {tab === "practice" && practiceTab}
+
+      <PageRules page="simulator" />
 
       <RecordList characterOf={characterOf} />
 

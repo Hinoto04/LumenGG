@@ -30,7 +30,8 @@ function Navigation() {
   };
   const fullContent = { backgroundColor: colors.bg };
   useEffect(() => {
-    if (pathname === "/") return;
+    // 룰북은 WebView 안에서 먼저 뒤로 가므로 화면이 직접 처리한다(app/rules.tsx).
+    if (pathname === "/" || pathname === "/rules") return;
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
@@ -96,6 +97,12 @@ function Navigation() {
           orientation: "portrait",
           contentStyle: fullContent,
         }}
+      />
+      <Stack.Screen name="rules" options={{ title: t("룰북") }} />
+      <Stack.Screen name="characters" options={{ title: t("캐릭터 정보") }} />
+      <Stack.Screen
+        name="tournament-stats"
+        options={{ title: t("대회 통계") }}
       />
       <Stack.Screen name="tournaments" options={{ title: t("대회") }} />
       <Stack.Screen name="tournament/[id]" options={{ title: t("대회") }} />

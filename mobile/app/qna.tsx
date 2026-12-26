@@ -14,6 +14,7 @@ import {
   space,
   styles,
 } from "../src/ui";
+import { openRules } from "../src/site-info";
 import { cellStyle, listColumns, useScreen } from "../src/layout";
 
 export default function Qna() {
@@ -44,6 +45,7 @@ export default function Qna() {
             selected={faq}
             onPress={() => setFaq(!faq)}
           />
+          <Chip label="룰북" icon="book-outline" onPress={() => openRules()} />
           <Text style={styles.muted}>
             {rows.length.toLocaleString() + " " + t("개")}
           </Text>

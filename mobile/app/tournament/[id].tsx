@@ -54,6 +54,7 @@ import {
   styles,
   type,
 } from "../../src/ui";
+import { PageRules } from "../../src/site-info";
 import { InfoLine, statusTone } from "../../src/tournament-ui";
 
 type Section = "info" | "standings" | "rounds" | "operator";
@@ -451,6 +452,7 @@ export default function TournamentScreen() {
           </View>
         </>
       )}
+      <PageRules page="tournament_detail" />
       {!!data.description && (
         <>
           <Text style={matchStyles.heading}>{t("대회 안내")}</Text>

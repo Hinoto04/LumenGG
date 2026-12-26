@@ -7,6 +7,7 @@ import { defaultPolicy } from "../src/deck-rules";
 import { localized } from "../src/core";
 import { userMessage } from "../src/errors";
 import type { RegulationVersion } from "../src/types";
+import { PageRules } from "../src/site-info";
 import { Button, Choices, Input, Notice, styles } from "../src/ui";
 
 export default function Regulations() {
@@ -60,6 +61,7 @@ export default function Regulations() {
         게시한 규정은 새 버전으로 변경합니다. 시작한 대회에는 기존 버전이
         유지됩니다.
       </Text>
+      <PageRules page="regulations" />
       <View style={styles.row}>
         {versions.map((v) => (
           <Button
