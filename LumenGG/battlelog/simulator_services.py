@@ -408,7 +408,7 @@ def create_simulator_session(
 ):
     """``ai_deck``: a ``SimulatorAIDeck`` whose profile the AI seat(s) use.
 
-    ``ai_difficulty``: AI 강도(``game.ai_difficulty.resolve_difficulty``의 결과). AI 대전 문서에 고정한다.
+    ``ai_difficulty``: 첫 게임의 AI 강도(``game.ai_difficulty.resolve_difficulty``의 결과). 이어 두는 게임은 ``preparation_services``가 다시 정한다.
 
     ``match_format``: 같은 상대와 다음 게임을 몇 판까지 이어 할지(``play_match``). 덱 준비가 있는 대전에만 남긴다.
 

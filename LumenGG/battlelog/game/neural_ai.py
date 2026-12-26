@@ -7,8 +7,8 @@ AI 덱 설정(TOML)에 ``[neural]``이 있고 켜져 있으면 그 덱은 TOML �
     model = "gen21"     # neural/models/ 아래 폴더 이름. 생략하면 DEFAULT_MODEL
     search = true       # 엔진으로 몇 수 앞을 보는 탐색(레디 롤아웃·콤보·캐치·겟·효과). 끄면 정책만 쓴다(빠름)
 
-난이도 "보통"과 "어려움"(``ai_difficulty.HARD_NEURAL``)은 여기에 ``look``(레디 수읽기 세기)을 더한다. "보통"은 ``spread``로 레디를 더 고르게 섞는다. 모델 폴더에 승률 평가 신경망(critic)과
-사람 모방 정책(rival)이 있어야 한다. 레디마다 사람 모방 정책을 상대 자리에 앉히고 이번 대전에서 본 그 사람의 버릇을 더해 낼 카드를 예측한
+난이도 "보통"과 "어려움"(``ai_difficulty.HARD_NEURAL``)은 여기에 ``look``(레디 수읽기 세기)을 더한다. "보통"은 ``spread``로 레디를 더 고르게 섞는다. 자동 난이도의 중간 단계는
+``ease``의 확률로 "보통"처럼, 나머지는 "어려움"처럼 둔다. 모델 폴더에 승률 평가 신경망(critic)과 사람 모방 정책(rival)이 있어야 한다. 레디마다 사람 모방 정책을 상대 자리에 앉히고 이번 대전에서 본 그 사람의 버릇을 더해 낼 카드를 예측한
 뒤, 내 카드를 하나씩 엔진으로 맞붙여 보고, 그 예측이 맞을 때와 상대가 나를 읽었을 때를 함께 셈해 섞어 낸다(``LOOK_WORST``). 겟도 가져올
 카드를 다음 턴에 냈을 때의 기대 승률로 고르고, 패 한도로 버릴 카드와 배틀 중의 효과도 둬 보고 고른다(``LOOK_GET``, ``LOOK_EFFECT``).
 자가대국으로 배운 정책은 레디에 쓰지 않는다.
@@ -22,6 +22,7 @@ AI 덱 설정(TOML)에 ``[neural]``이 있고 켜져 있으면 그 덱은 TOML �
 
 import logging
 import os
+import random
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -253,6 +254,16 @@ def _thought(agent, trace, observation, legal, decision):
     )
 
 
+def _eased(neural, seed):
+    """``ease``의 확률로 이번 판단을 "보통"처럼 두게 한 설정. 같은 시드면 늘 같다(표를 나눠 만드는 프로세스와 브라우저가 어긋나지 않는다)."""
+    ease = float(neural.get('ease') or 0.0)
+    if random.Random(f'{seed}:ease').random() >= ease:
+        return neural
+    from .ai_difficulty import NORMAL_NEURAL
+
+    return {**neural, 'spread': NORMAL_NEURAL['spread'], 'mind': NORMAL_NEURAL['mind']}
+
+
 def choose_neural_action(engine, observation, role, neural, *, seed, profile=None, bonus=None, weights=None, busy=False, habits=None):
     """``ai.AIDecision``을 돌려준다. 고르지 못하면 ``None``(부르는 쪽이 TOML AI로 고른다).
 
@@ -267,6 +278,7 @@ def choose_neural_action(engine, observation, role, neural, *, seed, profile=Non
     agent = load_agent(neural)
     if agent is None:
         return None
+    neural = _eased(neural, seed)
     legal = list(observation.get('legal_actions') or [])
     safe = close_holes(observation, role, legal, profile)
     if len(safe) < len(legal):

@@ -106,7 +106,7 @@ def start_session(
     """Create a session or raise ValueError with a user-facing (Korean) message.
 
     ``ai_difficulty``: AI 대전의 난이도(auto/easy/normal/hard, 없으면 auto). auto는 로그인한 플레이어의 최근
-    AI 상대 전적으로 강도를 정한다(``game.ai_difficulty``).
+    AI 상대 전적으로 실력을 어림해 같은 세기의 AI를 고르고(``game.ai_difficulty``), 이어 두는 게임마다 다시 고른다.
 
     ``player2_user`` is the second human's own account (rooms and quick match:
     each player picks only their own deck, so each deck is checked against the
@@ -167,8 +167,7 @@ def start_session(
         from .game.ai_difficulty import AUTO, resolve_difficulty
 
         requested = ai_difficulty or AUTO
-        record = player_ai_record(user) if requested == AUTO else None
-        difficulty = resolve_difficulty(requested, record)
+        difficulty = resolve_difficulty(requested, player_ai_games(_user_id(user)) if requested == AUTO else None)
     return create_simulator_session(
         player1_name,
         player2_name,
@@ -194,14 +193,13 @@ def _user_id(user):
     return user.id if user is not None and getattr(user, 'is_authenticated', False) else None
 
 
-def player_ai_record(user):
-    """로그인한 플레이어가 최근 AI를 상대한 (판 수, 플레이어 승 수). 로그인하지 않았으면 ``None``."""
+def player_ai_games(user_id):
+    """플레이어가 최근 AI를 상대한 판들: 오래된 것부터 (그때 AI의 세기, 플레이어가 이겼는지). 로그인하지 않았으면 ``None``."""
     from django.db.models import Q
 
-    from .game.ai_difficulty import AUTO_WINDOW
+    from .game.ai_difficulty import AUTO_WINDOW, past_rating
     from .models import SimulatorGameRecord
 
-    user_id = _user_id(user)
     if not user_id:
         return None
     rows = (
@@ -211,14 +209,26 @@ def player_ai_record(user):
             | Q(player2_user_id=user_id, player2_controller='human', player1_controller='ai')
         )
         .order_by('-started_at')
-        .values_list('player1_user_id', 'player1_controller', 'winner')[:AUTO_WINDOW]
+        .values_list('player1_user_id', 'player1_controller', 'winner', 'ai_level', 'ai_rating', 'started_at')[:AUTO_WINDOW]
     )
-    games = wins = 0
-    for p1_user, p1_controller, winner in rows:
+    games = []
+    for p1_user, p1_controller, winner, level, rating, started_at in rows:
         side = 'p1' if p1_user == user_id and p1_controller == 'human' else 'p2'
-        games += 1
-        wins += winner == side
-    return games, wins
+        games.append((past_rating(level, started_at) if rating is None else rating, winner == side))
+    return games[::-1]
+
+
+def next_ai_difficulty(session, document):
+    """이어 두는 다음 게임의 AI 난이도. ``document``의 ``state``는 방금 끝난 게임이어야 한다."""
+    from .game.ai_difficulty import next_difficulty
+    from .play_match import game_winner
+
+    side = 'p2' if session.player1_controller == LumenSimulatorSession.CONTROLLER_AI else 'p1'
+    winner = game_winner(document.get('state'))
+    difficulty = document.get('ai_difficulty')
+    if winner is None or not isinstance(difficulty, dict) or difficulty.get('requested') != 'auto':
+        return difficulty
+    return next_difficulty(difficulty, player_ai_games((document.get('seat_users') or {}).get(side)), winner == side)
 
 
 # Passive panels the game client renders itself (play/src/components/

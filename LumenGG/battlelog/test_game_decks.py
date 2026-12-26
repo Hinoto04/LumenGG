@@ -28,9 +28,14 @@ class RecordedDeckTests(SimpleTestCase):
             'ai_difficulty': {'requested': 'auto', 'level': 'hard', 'strength': 1.0},
         }
         self.assertEqual(used_decks(document), {'p1': {'id': 7, 'name': '리타', 'trait': 3, 'cards': {'1': 2, '2': 1}}})
-        self.assertEqual(ai_difficulty_fields(document), {'ai_level': 'hard', 'ai_requested': 'auto'})
+        self.assertEqual(ai_difficulty_fields(document), {'ai_level': 'hard', 'ai_requested': 'auto', 'ai_rating': None})
+        document['ai_difficulty']['rating'] = 1.25
+        self.assertEqual(ai_difficulty_fields(document)['ai_rating'], 1.25)
+        # 자동이 세 난이도 사이에 맞춘 판은 따로 남긴다("보통"의 승률에 섞이지 않는다).
+        document['ai_difficulty'].update(level='normal', fitted=True)
+        self.assertEqual(ai_difficulty_fields(document)['ai_level'], 'fit')
         self.assertIsNone(used_decks({}))
-        self.assertEqual(ai_difficulty_fields({'ai_difficulty': None}), {'ai_level': '', 'ai_requested': ''})
+        self.assertEqual(ai_difficulty_fields({'ai_difficulty': None}), {'ai_level': '', 'ai_requested': '', 'ai_rating': None})
 
 
 class FirstFrameTests(SimpleTestCase):

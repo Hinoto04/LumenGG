@@ -514,7 +514,10 @@ def _cached_ruleset(release_id):
     dispatch_uid='battlelog.clear_automatic_ruleset_cache',
 )
 def _clear_ruleset_cache_on_release_change(**_kwargs):
+    from .ai_client_files import ruleset_file
+
     _cached_ruleset.cache_clear()
+    ruleset_file.cache_clear()
 
 
 def _ruleset(session):

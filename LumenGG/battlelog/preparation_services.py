@@ -119,6 +119,10 @@ def _store_preparation(locked, document, preparation, updated, start):
     if updated['game_number'] != preparation['game_number']:
         document.setdefault('games', []).append({k: copy.deepcopy(document.get(k)) for k in ('preparation', 'initial_state', 'state', 'events')})
         document['events'] = []
+        if document.get('ai_difficulty'):
+            # 자동 난이도는 판마다 다시 정한다. 한 세션에서 이어 두는 동안 같은 AI에게 계속 지지 않게 한다.
+            from .play_start import next_ai_difficulty
+            document['ai_difficulty'] = next_ai_difficulty(locked, document)
         for p in document['state']['players'].values():
             p.update(hp=0, initial_hp=0, passive_state={}, zones={z: [] for z in p['zones']})
         document['initial_state'] = copy.deepcopy(document['state'])

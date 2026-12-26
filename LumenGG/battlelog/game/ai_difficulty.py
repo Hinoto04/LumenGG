@@ -4,16 +4,18 @@
 (온도·후보 폭이 커진다) 0.7 미만이면 레디 행렬 대신 점수 후보에서 뽑는다. 실수를 일부러 넣지 않고, 점수상
 그럴듯한 후보 안에서 덜 정확하게 고르게 해서 사람처럼 보이게 한다.
 
-- 쉬움: 규칙 AI, 강도 0.4 (자동이 고르면 0.3~1.0)
-- 보통: 평균적인 사람과 반반. 어려움과 같은 AI가 레디를 훨씬 고르게 섞어 낸다(``NORMAL_NEURAL``). 비슷하게 좋은 카드를 두루 내므로 가장 덜 읽히고,
+- 쉬움: 규칙 AI, 강도 0.4 (자동이 고르면 0.3~1.0). 사람에게 40% 아래로 이기는 것이 목표다.
+- 보통: 평균적인 사람과 반반(40~60%). 어려움과 같은 AI가 레디를 훨씬 고르게 섞어 낸다(``NORMAL_NEURAL``). 비슷하게 좋은 카드를 두루 내므로 가장 덜 읽히고,
   그만큼 약하다.
-- 어려움: 낼 수 있는 가장 센 구성. 신경망과 수읽기가 두고 콤보·캐치는 콤보 계획기가 길을 찾는다(``POWER``). 신경망을 쓰지
+- 어려움: 낼 수 있는 가장 센 구성. 사람보다 얼마든지 세도 된다. 신경망과 수읽기가 두고 콤보·캐치는 콤보 계획기가 길을 찾는다(``POWER``). 신경망을 쓰지
   못하는 덱·서버에서는 규칙 AI가 강도 1.0 + 상대(사람)가 최근 거듭 낸 카드 읽기(``ready.repetition``)로 둔다.
   거듭 낸 카드 읽기는 AI끼리는 오히려 손해였지만(ai_profile.DEFAULT_REPETITION), 사람은 같은 카드를 거듭 낸다
   (사람끼리 직전 카드 반복 15%).
-- 자동: 그 플레이어가 최근 AI를 상대한 승률로 정한다(``auto_difficulty``). 반반이면 보통, 잘 이기면 어려움, 자주 지면 규칙 AI의 강도를
-  승률에 맞춰 낮춘다. 전적이 없으면 보통.
+- 자동: 그 플레이어의 실력을 어림해 같은 세기의 AI를 준다(``auto_difficulty``). 판마다 다시 정한다. 전적이 없으면 보통.
 """
+
+import math
+from datetime import datetime, timezone
 
 AUTO = 'auto'
 EASY = 'easy'
@@ -21,17 +23,31 @@ NORMAL = 'normal'
 HARD = 'hard'
 LEVELS = (EASY, NORMAL, HARD)
 CHOICES = (AUTO, *LEVELS)
-LABELS = {AUTO: '자동', EASY: '쉬움', NORMAL: '보통', HARD: '어려움'}
+FITTED = 'fit'            # 자동이 세 단계 사이에 맞춘 AI. 전적과 통계에서만 쓴다(``play_records.ai_difficulty_fields``)
+LABELS = {AUTO: '자동', EASY: '쉬움', NORMAL: '보통', HARD: '어려움', FITTED: '자동 맞춤'}
+# AI가 사람에게 이기는 승률의 목표(2026-12-26 운영자가 정함). 어려움은 셀수록 좋아 목표가 없다. 관리자 통계 "AI 승률"이 견줘 보인다.
+TARGET_RATES = {EASY: (0.0, 0.4), NORMAL: (0.4, 0.6), FITTED: (0.4, 0.6)}
 LEVEL_STRENGTH = {EASY: 0.4, NORMAL: 1.0, HARD: 1.0}
 MIN_STRENGTH = 0.3
 HARD_REPETITION = 1.0
 
-# 자동: 최근 AUTO_WINDOW판의 플레이어 승률을 (승 + 2) / (판 + 4)로 평활해 쓴다.
+# AI의 세기와 플레이어의 실력은 같은 눈금(로짓)이다. 0이 평균적인 플레이어이고, 둘이 같으면 반반, 1 차이면 73%, 2 차이면 88%로 이긴다.
+# 라이브 741판(62명)에서 사람마다의 실력과 AI 버전마다의 세기를 함께 추정했다(2026-12-26, ``scripts/fit_ai_levels.py``). 센 AI로 바꾸면 이 값도 고친다. 지난 판의 세기는
+# 기록(``SimulatorGameRecord.ai_rating``)에 남아 있으므로, 약하던 때의 AI를 이긴 전적이 지금 실력으로 잘못 읽히지 않는다.
+WEAKEST_RATING = -1.9    # 규칙 AI, 강도 MIN_STRENGTH(어림)
+RULES_RATING = -0.85     # 규칙 AI, 강도 1 (625판)
+NORMAL_RATING = -0.15    # 12판
+HARD_RATING = 2.2        # 21판에 19승 2패. 오차가 크다(0.9~3.4)
+# 세기를 남기기 전의 "어려움". 심리 읽기를 넣은 2026-12-26 02:07(KST) 뒤로 크게 세졌다.
+OLD_HARD_RATING = -0.2   # 70판
+MIND_SINCE = datetime(2026, 12, 25, 17, 7, 9, tzinfo=timezone.utc)
+
+# 자동: 최근 AUTO_WINDOW판으로 실력을 어림한다. 한 판 지날 때마다 그 판의 무게가 AUTO_DECAY배가 되고, 판이 적으면 평균 가까이에 둔다(AUTO_WIDTH가 크면
+# 덜 끌어당긴다). 실제 581판의 승패를 앞선 전적으로 맞히는 정도와, 단계의 세기를 잘못 적어 두었을 때도 반반을 지키는지(모의실험)를 함께 보고 골랐다.
 AUTO_WINDOW = 20
-AUTO_PRIOR_GAMES = 4
-AUTO_HARD_AT = 0.55      # 이 이상이면 어려움
-AUTO_NORMAL_AT = 0.50    # 이 이상이면 보통. 아래로는 규칙 AI(쉬움)가 두고, 승률 0.1마다 강도를 0.3씩 낮춘다
-AUTO_SLOPE = 3.0
+AUTO_DECAY = 0.9
+AUTO_WIDTH = 1.5
+AUTO_SNAP = 0.1          # 어려움의 몫이 이보다 작으면 보통, 1에서 이만큼 안이면 어려움
 
 # 강도 1의 값(ai.SAMPLING_TEMPERATURE, SHORTLIST_MARGIN, SHORTLIST_SIZE와 같다).
 BASE_TEMPERATURE = 0.75
@@ -44,33 +60,83 @@ def _clamp(value, low, high):
     return max(low, min(high, value))
 
 
+def rules_rating(strength):
+    """규칙 AI의 강도 → 세기."""
+    return WEAKEST_RATING + (RULES_RATING - WEAKEST_RATING) * (strength - MIN_STRENGTH) / (1.0 - MIN_STRENGTH)
+
+
 def fixed_difficulty(level):
     level = level if level in LEVELS else NORMAL
-    return {'requested': level, 'level': level, 'strength': LEVEL_STRENGTH[level]}
+    strength = LEVEL_STRENGTH[level]
+    rating = {NORMAL: NORMAL_RATING, HARD: HARD_RATING}.get(level)
+    return {'requested': level, 'level': level, 'strength': strength, 'rating': round(rules_rating(strength) if rating is None else rating, 2)}
 
 
-def auto_difficulty(games, player_wins):
-    """최근 AI 상대 전적(판 수, 플레이어 승 수)으로 정한 난이도."""
-    games = max(0, int(games or 0))
-    player_wins = _clamp(int(player_wins or 0), 0, games)
-    rate = (player_wins + AUTO_PRIOR_GAMES / 2) / (games + AUTO_PRIOR_GAMES)
-    basis = {'games': games, 'player_wins': player_wins, 'player_rate': round(rate, 3)}
-    if rate >= AUTO_HARD_AT:
-        return {'requested': AUTO, 'level': HARD, 'strength': 1.0, 'basis': basis}
-    if rate >= AUTO_NORMAL_AT:
-        return {'requested': AUTO, 'level': NORMAL, 'strength': 1.0, 'basis': basis}
-    strength = round(_clamp(1.0 - (AUTO_NORMAL_AT - rate) * AUTO_SLOPE, MIN_STRENGTH, 1.0), 3)
-    return {'requested': AUTO, 'level': EASY, 'strength': strength, 'basis': basis}
+def past_rating(level, started_at):
+    """``ai_rating``를 남기기 전에 둔 판에서 AI의 세기. ``level``이 비어 있으면 규칙 AI뿐이던 때다."""
+    if level == HARD:
+        return HARD_RATING if started_at >= MIND_SINCE else OLD_HARD_RATING
+    return fixed_difficulty(level)['rating'] if level in LEVELS else RULES_RATING
 
 
-def resolve_difficulty(requested, record=None):
-    """``requested``(auto/easy/normal/hard)와 ``record``=(판, 플레이어 승)로 세션에 고정할 난이도."""
+def player_skill(games):
+    """AI를 상대한 판들로 어림한 실력. ``games``는 오래된 것부터 (AI의 세기, 플레이어가 이겼는지)."""
+    games = [(float(rating), bool(won)) for rating, won in games][-AUTO_WINDOW:]
+    skill = 0.0
+    for _ in range(30):
+        slope, curve = -skill / AUTO_WIDTH ** 2, 1 / AUTO_WIDTH ** 2
+        for age, (rating, won) in enumerate(reversed(games)):
+            weight, odds = AUTO_DECAY ** age, 1 / (1 + math.exp(rating - skill))
+            slope += weight * (won - odds)
+            curve += weight * odds * (1 - odds)
+        skill += _clamp(slope / curve, -1.0, 1.0)
+    return skill
+
+
+def rated_difficulty(rating):
+    """세기가 ``rating``인 AI. 규칙 AI(강도로 조절) → 보통 → 보통과 어려움을 섞은 AI → 어려움 순으로 세다."""
+    share = (rating - NORMAL_RATING) / (HARD_RATING - NORMAL_RATING)
+    if share >= 1.0 - AUTO_SNAP:
+        return {**fixed_difficulty(HARD), 'requested': AUTO}
+    if share > AUTO_SNAP:
+        share = round(share, 2)
+        # 레디마다 이 몫만큼 어려움으로, 나머지는 보통으로 낸다(``neural_ai.choose_neural_action``).
+        return {
+            **fixed_difficulty(NORMAL), 'requested': AUTO, 'fitted': True, 'rating': round(NORMAL_RATING + share * (HARD_RATING - NORMAL_RATING), 2),
+            'options': {'neural': {**HARD_NEURAL, 'ease': round(1.0 - share, 2)}},
+        }
+    if rating >= (RULES_RATING + NORMAL_RATING) / 2:
+        return {**fixed_difficulty(NORMAL), 'requested': AUTO}
+    strength = round(_clamp(1.0 - (1.0 - MIN_STRENGTH) * (RULES_RATING - rating) / (RULES_RATING - WEAKEST_RATING), MIN_STRENGTH, 1.0), 3)
+    return {'requested': AUTO, 'level': EASY, 'fitted': strength != LEVEL_STRENGTH[EASY], 'strength': strength, 'rating': round(rules_rating(strength), 2)}
+
+
+def auto_difficulty(games):
+    """최근 AI를 상대한 판들(``player_skill``)로 정한 난이도. 실력과 같은 세기의 AI를 준다."""
+    games = list(games)[-AUTO_WINDOW:]
+    if not games:
+        return {**fixed_difficulty(NORMAL), 'requested': AUTO}
+    skill = player_skill(games)
+    return {**rated_difficulty(skill), 'basis': {'games': len(games), 'player_wins': sum(bool(won) for _rating, won in games), 'skill': round(skill, 2)}}
+
+
+def resolve_difficulty(requested, games=None):
+    """``requested``(auto/easy/normal/hard)와 AI를 상대한 판들(오래된 것부터 (AI의 세기, 이겼는지))로 정한 이번 게임의 난이도."""
     requested = requested if requested in CHOICES else AUTO
-    if requested != AUTO:
-        return fixed_difficulty(requested)
-    if record is None:
-        return {'requested': AUTO, 'level': NORMAL, 'strength': 1.0}
-    return auto_difficulty(*record)
+    return auto_difficulty(games or []) if requested == AUTO else fixed_difficulty(requested)
+
+
+def next_difficulty(difficulty, games, won):
+    """같은 세션에서 이어 두는 다음 게임의 난이도. 자동이면 다시 정하고, 고른 단계가 있으면 그대로다.
+
+    ``games``는 그 플레이어의 전적이고, 로그인하지 않았으면 ``None``이다. 그때는 이 세션에서 둔 판만 본다(``played``에 쌓는다).
+    """
+    if not isinstance(difficulty, dict) or difficulty.get('requested') != AUTO:
+        return difficulty
+    if games is not None:
+        return resolve_difficulty(AUTO, games)
+    played = [*(difficulty.get('played') or []), [difficulty.get('rating', NORMAL_RATING), bool(won)]][-AUTO_WINDOW:]
+    return {**resolve_difficulty(AUTO, played), 'played': played}
 
 
 def decision_knobs(difficulty):
@@ -103,6 +169,7 @@ HARD_NEURAL = {'enabled': True, 'model': 'look3', 'search': False, 'look': 120, 
 # 2026-12-24까지 보통이던 규칙 AI는 사람에게 26%(856판)만 이겼다. 크게 하면 약해진다. 근거는 docs/AI_DECK_PROFILE.md 「보통 구성」.
 NORMAL_SPREAD = 0.15
 NORMAL_NEURAL = {**HARD_NEURAL, 'spread': NORMAL_SPREAD, 'mind': False}
+# 자동이 고르는 중간 단계는 HARD_NEURAL에 ``ease``(레디를 보통처럼 낼 확률)를 더한 것이다(``rated_difficulty``).
 
 # 단계별 추가 판단(``ai_player``). 난이도가 없는 대전(예전 세션, AI 도구)은 콤보 계획만 켠 규칙 AI가 둔다.
 # 어려움의 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」. 덱 설정에 적은 신경망은 난이도에 신경망이 없을 때만 쓴다(``neural_choice``).

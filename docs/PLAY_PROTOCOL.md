@@ -54,7 +54,7 @@ HTTP로는 `GET simulator/<view_token>/state/`, `POST simulator/<view_token>/com
 | `clocks` | 진행 중인 타이머 `{id, kind, owner, deadline, remaining_ms, seen, paused}` (kind: ready·decision·action·rewind) |
 | `engine_status` | `{status, step, winner, reason}` |
 | `events` | HTTP 응답에만 포함. WebSocket은 `log_events`로 받는다 |
-| `viewer_players` | 플레이어명 `{side: {name, controller, level}}`. 관전자에게는 양쪽을, 자리에 앉은 플레이어에게는 상대만 준다. 화면은 사람을 플레이어명으로, AI를 "AI(난이도)"로 적는다. 자동 난이도를 고른 본인에게는 `level`이 `auto`이고 관전자에게는 실제 난이도다. 훈련장·튜토리얼 자리는 `null` (`play_watch.viewer_players`, `opponent_player`) |
+| `viewer_players` | 플레이어명 `{side: {name, controller, level}}`. 관전자에게는 양쪽을, 자리에 앉은 플레이어에게는 상대만 준다. 화면은 사람을 플레이어명으로, AI를 "AI(난이도)"로 적는다. 자동 난이도를 고른 본인에게는 `level`이 `auto`이고 관전자에게는 실제 난이도다. 자동이 세 난이도 사이에 맞춘 AI는 가까운 난이도(쉬움·보통)로 보인다. 훈련장·튜토리얼 자리는 `null` (`play_watch.viewer_players`, `opponent_player`) |
 | `player_profiles` | 자리별 꾸미기 `{name, icon, panel: {key, name, accent, background}, sleeve: {key, name, background, border, ink}, board: {key, name, image, background}, frame: {key, name, image, background}}`. 모두에게 보낸다. 비로그인·AI 자리는 `null`, `background`가 비어 있으면 기본 모양이다. 대전을 만들 때의 값으로 고정되고, 슬리브만 그 자리의 지금 캐릭터에 맞춰 바뀐다(캐릭터별 슬리브). `board`·`frame`은 예전 리플레이에 없다. 방 대기실의 `seats.*.profile`도 같은 모양이다 (`docs/PROFILE.md`) |
 | `ai_client` | "어려움" AI의 레디를 이 화면이 계산할 때 받을 파일 `{version, runtime, engine, model, ruleset, setup}`. 맡기지 않는 대전과 관전자는 `null` (`docs/CLIENT_AI.md`) |
 

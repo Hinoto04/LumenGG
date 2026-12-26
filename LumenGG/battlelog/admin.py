@@ -112,7 +112,7 @@ class SimulatorGameRecordAdmin(LumenModelAdmin):
     readonly_fields = [
         'token', 'session', 'game_number', 'player1_user', 'player2_user', 'player1_character', 'player2_character',
         'seats', 'frame_count', 'last_event_count', 'started_at', 'finished_at', 'updated_at',
-        'ai_level', 'ai_requested', 'decks',
+        'ai_level', 'ai_requested', 'ai_rating', 'decks',
     ]
 
     def get_queryset(self, request):

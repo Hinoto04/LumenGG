@@ -712,8 +712,9 @@ class SimulatorGameRecord(models.Model):
         (STATUS_ABANDONED, '중단'),
     ]
 
-    AI_LEVEL_CHOICES = [('easy', '쉬움'), ('normal', '보통'), ('hard', '어려움')]
-    AI_REQUESTED_CHOICES = [('auto', '자동'), *AI_LEVEL_CHOICES]
+    # fit: 자동이 세 단계 사이에 맞춘 AI(``game.ai_difficulty.FITTED``)
+    AI_LEVEL_CHOICES = [('easy', '쉬움'), ('normal', '보통'), ('hard', '어려움'), ('fit', '자동 맞춤')]
+    AI_REQUESTED_CHOICES = [('auto', '자동'), ('easy', '쉬움'), ('normal', '보통'), ('hard', '어려움')]
 
     token = models.CharField(max_length=64, unique=True)
     session = models.ForeignKey(
@@ -740,10 +741,12 @@ class SimulatorGameRecord(models.Model):
     # 자리별 특징 {"p1": {"taken": 1200, "low": 300, "combo": 2400, "ultimate": true, "feats": {"over_max": 7}}} (play_highlights.py).
     # 업적이 쓴다. 계산하기 전이거나 중단된 게임은 NULL이다.
     highlights = models.JSONField(null=True, blank=True, default=None)
-    # 통계(statistic.play_stats)가 쓰는 AI 난이도: 실제로 둔 단계(easy·normal·hard)와 플레이어가 고른 값(auto 포함).
+    # 통계(statistic.play_stats)가 쓰는 AI 난이도: 실제로 둔 단계(easy·normal·hard·fit)와 플레이어가 고른 값(auto 포함).
     # AI 대전이 아니거나 난이도를 남기기 전의 게임은 빈 값이다. db_default는 배포 중에 옛 코드가 기록을 만들어도 되게 한다.
     ai_level = models.CharField('AI 난이도', max_length=8, choices=AI_LEVEL_CHOICES, blank=True, default='', db_default='')
     ai_requested = models.CharField('고른 난이도', max_length=8, choices=AI_REQUESTED_CHOICES, blank=True, default='', db_default='')
+    # 그때 AI의 세기(``game.ai_difficulty``의 눈금, 0이 평균적인 플레이어). 자동 난이도가 이것으로 플레이어의 실력을 어림한다. 남기기 전의 게임은 NULL이다.
+    ai_rating = models.FloatField('AI 세기', null=True, blank=True, default=None)
     # 자리별로 쓴 덱 {"p1": {"id": 12, "name": "…", "trait": 364, "cards": {"카드 id": 장수}}}. 덱을 나중에 고치거나 지워도
     # 그때 구성이 남는다. cards가 없으면 구성을 모르는 자리다. 남기기 전의 게임은 NULL이고 backfill_game_decks로 채운다.
     decks = models.JSONField(null=True, blank=True, default=None)

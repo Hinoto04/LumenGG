@@ -27,6 +27,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import ai_habits, play_thoughts, sudden_death
+from .game.ai_difficulty import FITTED
 
 logger = logging.getLogger(__name__)
 
@@ -133,11 +134,15 @@ def used_decks(document):
 
 
 def ai_difficulty_fields(document):
-    """세션에 고정된 AI 난이도를 기록의 칸으로."""
+    """이 게임의 AI 난이도를 기록의 칸으로."""
     difficulty = document.get('ai_difficulty')
     difficulty = difficulty if isinstance(difficulty, dict) else {}
     level = str(difficulty.get('level') or '')[:8]
-    return {'ai_level': level, 'ai_requested': str(difficulty.get('requested') or level)[:8]}
+    rating = difficulty.get('rating')
+    return {
+        'ai_level': FITTED if difficulty.get('fitted') else level, 'ai_requested': str(difficulty.get('requested') or level)[:8],
+        'ai_rating': float(rating) if isinstance(rating, (int, float)) else None,
+    }
 
 
 def _create_record(session, game_number, document):
