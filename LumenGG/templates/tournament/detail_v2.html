@@ -2,6 +2,7 @@
 {% load static %}
 {% load language_tags %}
 {% block title %}{{ tournament.name }} - LumenDB V2{% endblock title %}
+{% block style %}<link rel="stylesheet" href="{% static "v2/rule-links.css" %}?v=20261226">{% endblock style %}
 {% block legacy_href %}{% url "card:legacyIndex" %}{% endblock legacy_href %}
 {% block content %}
 <section class="v2-tournament-hero v2-panel">
@@ -37,6 +38,8 @@
         <a class="v2-chip v2-tournament-action-chip is-board" href="{% url "tournament:tableBoard" tournament.id %}" target="_blank" rel="noopener">{% tr "테이블 보드" %}</a>
     </div>
 </section>
+
+{% include "common/_rule_context_bar_v2.html" with page_key="tournament_detail" %}
 
 {% if messages %}
 <div class="v2-message-list">

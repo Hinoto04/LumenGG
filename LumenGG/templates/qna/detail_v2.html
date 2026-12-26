@@ -10,6 +10,9 @@
 <meta content="https://images.hinoto.kr/lumendb/루멘DB로고.webp" property="og:image" />
 <meta content="#111111" data-react-helmet="true" name="theme-color" />
 {% endblock meta %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rule-links.css" %}?v=20261226">
+{% endblock style %}
 {% block content %}
 <section class="v2-page-head">
     <div>
@@ -40,6 +43,28 @@
     </article>
 
     <aside class="v2-qna-side">
+        {% if related_rules %}
+        <section class="v2-rule-links-panel" aria-label="관련 규칙">
+            <div class="v2-rule-links-panel-head">
+                <strong>관련 규칙</strong>
+                <a href="{% url "rules:index" %}">전체 룰북 →</a>
+            </div>
+            <div class="v2-rule-links-list">
+                {% for rule in related_rules %}
+                <a class="v2-rule-links-item" href="{{ rule.href }}">
+                    <div class="v2-rule-links-item-top">
+                        <span class="v2-rule-links-badge is-{{ rule.book_slug }}">{{ rule.book_label }}</span>
+                        <strong>{{ rule.label }}</strong>
+                    </div>
+                    {% if rule.summary %}<p>{{ rule.summary }}</p>{% endif %}
+                </a>
+                {% endfor %}
+            </div>
+            {% if rule_lab_tab %}
+            <a class="v2-rule-links-lab-btn" href="{% url "rules:index" %}?lab={{ rule_lab_tab }}#rule-lab">규칙 실험실에서 직접 계산해 보기 →</a>
+            {% endif %}
+        </section>
+        {% endif %}
         <h2 class="v2-section-title">관련 카드</h2>
         <div class="v2-qna-related-grid">
             {% for card in qna.cards.all %}

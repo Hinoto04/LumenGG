@@ -1,0 +1,20 @@
+{% load language_tags %}
+{% load rule_tags %}
+{% page_rule_links page_key current_language as ctx_rules %}
+{% if ctx_rules %}
+<nav class="v2-rule-context-bar" aria-label="{% tr "룰북" %}">
+    <span>{% if current_language == 'en' %}Rules{% elif current_language == 'ja' %}関連ルール{% else %}관련 규칙{% endif %}</span>
+    {% for rule in ctx_rules %}
+    <a class="v2-rule-link-chip is-{{ rule.book_slug }}" href="{{ rule.href }}">
+        <b>{{ rule.book_label }}</b>
+        <span>{{ rule.label }}</span>
+    </a>
+    {% endfor %}
+    {% if lab_tab %}
+    <a class="v2-rule-link-chip is-guide" href="{% url "rules:index" %}?lab={{ lab_tab }}#rule-lab">
+        <b>{% if current_language == 'en' %}Lab{% elif current_language == 'ja' %}実験室{% else %}실험실{% endif %}</b>
+        <span>{% if current_language == 'en' %}Try it →{% elif current_language == 'ja' %}試す →{% else %}직접 계산 →{% endif %}</span>
+    </a>
+    {% endif %}
+</nav>
+{% endif %}

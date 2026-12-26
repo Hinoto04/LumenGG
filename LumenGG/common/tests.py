@@ -1929,3 +1929,66 @@ class RulebookPolishAndOverhaulTests(TestCase):
         edit_res = self.client.get(reverse('rules:ruleEdit', args=[target_rule.pk]))
         self.assertContains(edit_res, 'data-ref-picker')
         self.assertContains(edit_res, '쉽게 말하면 (선택)')
+
+
+class RuleCrossLinksTests(TestCase):
+    def setUp(self):
+        call_command('import_rulebooks', stdout=StringIO())
+        call_command('polish_rulebooks', stdout=StringIO())
+
+    def test_qna_matcher_links_real_topics_and_skips_announcements(self):
+        from common.rule_links import build_rule_lookup_index, related_rules_for_qna
+        from qna.models import QNA
+
+        idx = build_rule_lookup_index('ko')
+        cases = [
+            (QNA.objects.create(title='기술 속도의 최솟값', question='속도가 0 이하가 되면?', answer='1이 됩니다.'), 'rule-7-2-8'),
+            (QNA.objects.create(title='디펜스 오버 연속', question='디펜스 오버 조건은?', answer='3연속 수비'), 'rule-12-1-1'),
+            (QNA.objects.create(title='버려진 카드의 위치', question='카드를 버리면 어디로?', answer='리스트'), 'rule-10-1-2'),
+            (QNA.objects.create(title='카드 슬리브 규정', question='슬리브 색은?', answer='동일 프로텍터'), 'floor-supplies'),
+            (QNA.objects.create(title='리스트가 비었을 때 겟페이즈 처리', question='리스트가 비어 있으면?', answer='진행한다'), 'rule-5-5-5'),
+        ]
+        for qna, expected_alias in cases:
+            with self.subTest(title=qna.title):
+                matched = related_rules_for_qna(qna, index=idx, limit=3)
+                self.assertTrue(matched)
+                target = Rule.objects.get(reference_name=matched[0]['anchor'])
+                self.assertTrue(
+                    expected_alias == target.reference_name
+                    or expected_alias in (target.reference_aliases or [])
+                )
+
+        announcement = QNA.objects.create(title='홍보 및 소식 전달 계획', question='SNS 계획', answer='공지 예정')
+        self.assertEqual(related_rules_for_qna(announcement, index=idx), [])
+
+    def test_qna_views_and_contextual_bars_render_rule_links(self):
+        from common.rule_links import contextual_rules_for_page, related_rules_for_card
+        from qna.models import QNA
+
+        qna = QNA.objects.create(
+            title='콤보 중 최종데미지 0인 기술의 사용 여부',
+            question='콤보 보정 후 데미지 0이면?',
+            answer='사용할 수 없습니다.',
+            tags='콤보/',
+        )
+        index_res = self.client.get(reverse('qna:index'))
+        self.assertEqual(index_res.status_code, 200)
+        self.assertContains(index_res, '규칙서 보기')
+        self.assertContains(index_res, 'v2-qna-rule-chip')
+
+        detail_res = self.client.get(reverse('qna:detail', args=[qna.id]))
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertContains(detail_res, 'v2-rule-links-panel')
+        self.assertContains(detail_res, '?lab=combo#rule-lab')
+
+        char = Character.objects.create(name='니아', description='', group='루멘콘덴서', datas={}, img='https://example.com/n.webp')
+        card = Card.objects.create(name='그랩 콤보 테스트', code='TST-1', type='공격', special='그랩, 콤보', text='속도 고정', character=char, img='https://example.com/c.webp')
+        card_links = related_rules_for_card(card, language='ko', limit=5)
+        self.assertGreaterEqual(len(card_links), 3)
+        self.assertTrue(all(item['href'].startswith('/rules/') for item in card_links))
+
+        for key in ('deck', 'regulations', 'tournament_list', 'tournament_detail', 'calculator', 'simulator'):
+            with self.subTest(page_key=key):
+                links = contextual_rules_for_page(key, language='ko')
+                self.assertTrue(links)
+                self.assertTrue(all('#' in item['href'] or item['href'].endswith('/rules/tournament/') for item in links))

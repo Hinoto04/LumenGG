@@ -9,6 +9,12 @@ from common.rule_contracts import unresolved_rule_references
 from common.rulebooks import ordered_rule_tree
 
 
+DEFENSE_OVER_TITLE = {
+    'ko': '연속된 세 번의 배틀 페이즈가 모두 세 조건을 만족하면 디펜스 오버가 발생한다.',
+    'en': 'Defense Over occurs when three consecutive Battle Phases meet all three conditions.',
+    'ja': '3回連続のバトルフェイズがすべて3条件を満たすとディフェンスオーバーが発生する。',
+}
+
 DEFENSE_OVER_COMPREHENSIVE = {
     'ko': (
         '<p>연속된 세 번의 배틀 페이즈가 모두 다음 세 조건을 만족하면 디펜스 오버가 발생한다.</p>\n'
@@ -456,6 +462,13 @@ class Command(BaseCommand):
         # Update Defense Over ruling (Q-AUTO-031)
         defense_over = _find_by_alias_or_title(rules, aliases=('rule-12-1-1',))
         self._set_translation_content(defense_over, DEFENSE_OVER_COMPREHENSIVE, changes, '디펜스 오버 동기화')
+        if defense_over:
+            for lang, new_title in DEFENSE_OVER_TITLE.items():
+                tr = defense_over.translations.filter(language=lang).first()
+                if tr and tr.title != new_title:
+                    tr.title = new_title
+                    tr.save(update_fields=['title'])
+                    changes.append(f'comprehensive 디펜스 오버 제목 동기화 ({lang}): {defense_over.reference_name}')
 
         # Move misplaced FP example out of fixed-speed conflict rule (7.2.9) into FP application rule (7.2.2)
         rule_729 = _find_by_alias_or_title(rules, aliases=('rule-7-2-9',))

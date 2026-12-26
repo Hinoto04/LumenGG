@@ -1,0 +1,194 @@
+/* Contextual cross-links from Q&A, Card, Deck, Tournament, and Battle tools to /rules/ */
+
+.v2-rule-links-panel {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 14px;
+    border: 1px solid color-mix(in srgb, var(--v2-accent) 34%, var(--v2-line));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--v2-accent) 5%, var(--v2-panel-bg));
+}
+
+.v2-rule-links-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.v2-rule-links-panel-head strong {
+    color: var(--v2-text);
+    font-size: .95rem;
+    font-weight: 900;
+}
+
+.v2-rule-links-panel-head a {
+    color: var(--v2-accent);
+    font-size: .78rem;
+    font-weight: 800;
+}
+
+.v2-rule-links-list {
+    display: grid;
+    gap: 8px;
+}
+
+.v2-rule-links-item {
+    display: grid;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--v2-line);
+    border-radius: 8px;
+    background: var(--v2-surface);
+    color: var(--v2-text);
+    transition: border-color .14s ease, transform .14s ease;
+}
+
+.v2-rule-links-item:hover {
+    border-color: var(--v2-accent);
+    transform: translateY(-1px);
+}
+
+.v2-rule-links-item-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.v2-rule-links-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: .68rem;
+    font-weight: 800;
+    color: var(--v2-accent);
+    background: color-mix(in srgb, var(--v2-accent) 16%, transparent);
+    white-space: nowrap;
+}
+
+.v2-rule-links-badge.is-guide {
+    color: var(--v2-teal);
+    background: color-mix(in srgb, var(--v2-teal) 18%, transparent);
+}
+
+.v2-rule-links-badge.is-tournament {
+    color: var(--v2-purple);
+    background: color-mix(in srgb, var(--v2-purple) 18%, transparent);
+}
+
+.v2-rule-links-item strong {
+    font-size: .88rem;
+    font-weight: 800;
+    line-height: 1.35;
+}
+
+.v2-rule-links-item p {
+    color: var(--v2-muted);
+    font-size: .79rem;
+    line-height: 1.5;
+}
+
+.v2-rule-links-lab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px dashed color-mix(in srgb, var(--v2-teal) 60%, var(--v2-line));
+    border-radius: 8px;
+    color: var(--v2-teal);
+    background: color-mix(in srgb, var(--v2-teal) 8%, transparent);
+    font-size: .8rem;
+    font-weight: 800;
+    transition: border-color .14s ease, background .14s ease;
+}
+
+.v2-rule-links-lab-btn:hover {
+    border-color: var(--v2-teal);
+    background: color-mix(in srgb, var(--v2-teal) 15%, transparent);
+}
+
+.v2-rule-context-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin: 0 0 14px;
+    padding: 9px 12px;
+    border: 1px solid var(--v2-line);
+    border-radius: 10px;
+    background: var(--v2-soft-bg);
+}
+
+.v2-rule-context-bar > span {
+    color: var(--v2-faint);
+    font-size: .76rem;
+    font-weight: 800;
+    margin-right: 2px;
+}
+
+.v2-rule-link-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border: 1px solid var(--v2-line);
+    border-radius: 999px;
+    color: var(--v2-text);
+    background: var(--v2-surface);
+    font-size: .76rem;
+    font-weight: 700;
+    white-space: nowrap;
+    transition: border-color .14s ease, color .14s ease;
+}
+
+.v2-rule-link-chip:hover {
+    border-color: var(--v2-accent);
+    color: var(--v2-accent);
+}
+
+.v2-rule-link-chip.is-guide:hover {
+    border-color: var(--v2-teal);
+    color: var(--v2-teal);
+}
+
+.v2-rule-link-chip.is-tournament:hover {
+    border-color: var(--v2-purple);
+    color: var(--v2-purple);
+}
+
+.v2-rule-link-chip b {
+    font-size: .68rem;
+    font-weight: 800;
+    color: var(--v2-accent);
+}
+
+.v2-rule-link-chip.is-guide b {
+    color: var(--v2-teal);
+}
+
+.v2-rule-link-chip.is-tournament b {
+    color: var(--v2-purple);
+}
+
+.v2-qna-rule-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--v2-accent) 40%, var(--v2-line));
+    color: var(--v2-accent);
+    background: color-mix(in srgb, var(--v2-accent) 10%, transparent);
+    font-size: .7rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.v2-qna-rule-chip.is-tournament {
+    border-color: color-mix(in srgb, var(--v2-purple) 40%, var(--v2-line));
+    color: var(--v2-purple);
+    background: color-mix(in srgb, var(--v2-purple) 10%, transparent);
+}

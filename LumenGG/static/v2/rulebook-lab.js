@@ -660,7 +660,8 @@
         el.addEventListener("change", renderDefenseOver);
     });
 
-    activateTab(root.dataset.initialTab || "battle");
+    const urlLab = new URLSearchParams(window.location.search).get("lab");
+    activateTab(urlLab || root.dataset.initialTab || "battle");
     renderBattle();
     renderFp();
     renderPriority();

@@ -2,7 +2,10 @@
 {% load static %}
 {% load language_tags %}
 {% block title %}{% tr "대전 계산기" %} - LumenDB{% endblock title %}
-{% block style %}<link rel="stylesheet" href="{% static 'v2/calculator-select.css' %}?v=20261223a">{% endblock %}
+{% block style %}
+<link rel="stylesheet" href="{% static 'v2/calculator-select.css' %}?v=20261223a">
+<link rel="stylesheet" href="{% static 'v2/rule-links.css' %}?v=20261226">
+{% endblock %}
 {% block content %}
 <section class="v2-page-head">
     <div>
@@ -11,6 +14,8 @@
         <p class="v2-subtitle">{% tr "두 플레이어의 캐릭터를 선택해 체력, 손패 제한, 패시브 기록을 관리합니다." %}</p>
     </div>
 </section>
+
+{% include "common/_rule_context_bar_v2.html" with page_key="calculator" lab_tab="fp" %}
 
 {# 격투게임식 캐릭터 선택: 왼쪽 1P, 가운데 로스터, 오른쪽 2P. 로스터를 누르면 지금 고르는 쪽에 들어간다. #}
 <form class="v2-panel v2-battle-start fs" action="{% url "battlelog:sim" %}" method="post" data-fighter-select

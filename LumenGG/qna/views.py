@@ -8,6 +8,8 @@ from django.db.models import Q, Count
 from .models import QNA, QNARelation
 from .forms import QnaSearchForm, QnaForm
 from card.models import Card
+from common.language import get_language
+from common.rule_links import build_rule_lookup_index, related_rules_for_qna
 from decorators import permission_required
 
 import openpyxl, json
@@ -35,7 +37,12 @@ def index(req, template_name='qna/index.html'):
     
     paginator = Paginator(qna, 30)
     page_data = paginator.get_page(page)
-    
+    language = get_language(req)
+    rule_index = build_rule_lookup_index(language)
+    for item in page_data.object_list:
+        matched = related_rules_for_qna(item, language=language, limit=1, index=rule_index)
+        item.primary_rule = matched[0] if matched else None
+
     context = {
         'form': form,
         'data': page_data
@@ -52,8 +59,14 @@ def detail(req, id=0, template_name='qna/detail.html'):
     except QNA.DoesNotExist:
         raise Http404('QNA가 존재하지 않습니다.')
     
+    language = get_language(req)
+    related_rules = related_rules_for_qna(qna, language=language, limit=4)
+    lab_tab = next((rule['lab_tab'] for rule in related_rules if rule.get('lab_tab')), '')
+
     context = {
-        'qna': qna
+        'qna': qna,
+        'related_rules': related_rules,
+        'rule_lab_tab': lab_tab,
     }
     
     return render(req, template_name, context=context)
@@ -249,7 +262,12 @@ def special(req):
     
     paginator = Paginator(qna, 30)
     page_data = paginator.get_page(page)
-    
+    language = get_language(req)
+    rule_index = build_rule_lookup_index(language)
+    for item in page_data.object_list:
+        matched = related_rules_for_qna(item, language=language, limit=1, index=rule_index)
+        item.primary_rule = matched[0] if matched else None
+
     context = {
         'form': form,
         'data': page_data

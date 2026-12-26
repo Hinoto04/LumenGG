@@ -2,6 +2,7 @@
 {% load static %}
 {% load language_tags %}
 {% block title %}{% tr "루멘콘덴서 시뮬레이터" %} - LumenDB{% endblock title %}
+{% block style %}<link rel="stylesheet" href="{% static 'v2/rule-links.css' %}?v=20261226">{% endblock %}
 {% block content %}
 <section class="v2-page-head">
     <div>
@@ -10,6 +11,8 @@
         <p class="v2-subtitle">{% tr "두 플레이어의 덱 ID를 입력해 카드 존, 페이즈, 로그를 실시간으로 공유하는 세션을 만듭니다." %}</p>
     </div>
 </section>
+
+{% include "common/_rule_context_bar_v2.html" with page_key="simulator" lab_tab="battle" %}
 
 {% if errors %}
 <div class="v2-text-panel mb-3">

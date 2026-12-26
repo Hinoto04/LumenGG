@@ -1,6 +1,9 @@
 {% extends 'base_v2.html' %}
+{% load static %}
 {% block title %}대회 규정 - LumenDB{% endblock %}
+{% block style %}<link rel="stylesheet" href="{% static "v2/rule-links.css" %}?v=20261226">{% endblock %}
 {% block content %}
+{% include "common/_rule_context_bar_v2.html" with page_key="regulations" %}
 <section class="v2-panel"><h1>대회 규정</h1>
 <p>규정은 새 버전으로 게시됩니다. 시작한 대회에는 기존 버전이 유지됩니다.</p>
 <ul>{% for version in versions %}<li>{{ version }} · <a href="?copy={{ version.id }}">{% if version.regulation.owner_id == user.id %}새 버전 작성{% else %}내 규정으로 복사{% endif %}</a></li>{% endfor %}</ul>

@@ -6,6 +6,7 @@
 {% block style %}
 <link href="https://cdn.jsdelivr.net/npm/summernote@0.8.15/dist/summernote-bs4.min.css" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/summernote@0.8.15/dist/summernote-bs4.min.js"></script>
+<link rel="stylesheet" href="{% static "v2/rule-links.css" %}?v=20261226">
 {% endblock style %}
 {% block content %}
 <section class="v2-page-head">
@@ -22,6 +23,8 @@
         <button class="v2-button v2-button-primary" type="button" id="v2DeckSubmit">{% if is_update %}{% tr "수정 저장" %}{% else %}{% tr "덱 생성" %}{% endif %}</button>
     </div>
 </section>
+
+{% include "common/_rule_context_bar_v2.html" with page_key="deck" %}
 
 <form action="{% if is_update %}{% url "deck:update" deck.id %}{% else %}{% url "deck:create" %}{% endif %}" method="post" id="submitForm" class="v2-panel v2-admin-form v2-deck-builder-form">
     {% csrf_token %}
