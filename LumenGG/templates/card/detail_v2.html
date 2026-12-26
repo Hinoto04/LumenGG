@@ -4,12 +4,13 @@
 {% load language_tags %}
 {% load rule_tags %}
 {% block style %}<link rel="stylesheet" href="{% static "v2/rule-links.css" %}?v=20261226">{% endblock style %}
-{% block title %}{{ card|card_name:current_language }} - LumenDB V2{% endblock title %}
+{% block title %}{{ card|card_name:current_language }} ({{ card.character|character_name:current_language }}) | {% tr "루멘콘덴서 카드" %} - LumenDB{% endblock title %}
 {% block legacy_href %}{% url "card:legacyDetail" card.id %}{% endblock legacy_href %}
 {% block meta %}
 <meta content="{{ card|card_name:current_language }}" property="og:title" />
 <meta content="{{ card|card_text:current_language }}" property="og:description" />
 <meta content="{{ card.img_mid }}" property="og:image" />
+<meta name="description" content="{{ seo_description }}" />
 <meta content="#111111" data-react-helmet="true" name="theme-color" />
 {% endblock meta %}
 {% block content %}

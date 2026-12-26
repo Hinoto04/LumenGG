@@ -35,6 +35,8 @@ from ..forms import CardForm, TagCreateForm, CardTagEditForm, CardCreateForm, Ca
 from ..effect_review import CardEffectReviewForm, card_effect_review_context
 from ..dsl_docs import reference_context
 from ..search import card_matches_search, card_matches_search_exact
+from ..seo import card_description
+from common.seo import set_canonical
 from decorators import permission_required
 import copy, re, random, os, json, uuid
 from io import BytesIO
@@ -711,6 +713,7 @@ def detail(req, id=0, template_name='card/detail.html'):
         ).get(id = id)
     except Card.DoesNotExist:
         raise Http404("카드가 존재하지 않습니다.")
+    set_canonical(req, 'card:detail', card.id)
     
     relation = {}
     
@@ -746,6 +749,7 @@ def detail(req, id=0, template_name='card/detail.html'):
         'relation': relation,
         'cc': cc,
         'unReleased': unReleased,
+        'seo_description': card_description(card, language),
         'adoption_stats': get_card_adoption_stats(card, language),
         'tag_edit': card_tag_edit_context(card, language),
         **_card_printing_context(card, cc),

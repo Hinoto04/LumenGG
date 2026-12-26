@@ -43,6 +43,9 @@ ALLOWED_HOSTS = [
     '192.168.0.3'
 ]
 
+# 검색엔진에 알리는 정본 주소의 앞부분. 다른 주소로 열려도 이 주소를 정본으로 가리킨다.
+CANONICAL_ORIGIN = os.environ.get('LUMENGG_CANONICAL_ORIGIN', 'https://lumen.hinoto.kr').rstrip('/')
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -79,6 +82,7 @@ MIDDLEWARE = [
     'mobile_api.middleware.AccountWriteMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'common.seo.NoIndexMiddleware',
 ]
 
 ROOT_URLCONF = 'LumenGG.urls'
@@ -95,6 +99,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'common.context_processors.language',
+                'common.context_processors.seo',
             ],
         },
     },

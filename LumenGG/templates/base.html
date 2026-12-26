@@ -13,7 +13,7 @@
     gtag('config', 'G-LLJ26ZET9L');
     </script>
     <link rel="shortcut icon" href="{% static "favicon.ico" %}" type="image/x-icon">
-    <link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{{ request.path }}">
+    {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script>
@@ -112,7 +112,7 @@
                 </li>
                 {% else %}
                 <li class="nav-item">
-                    <a href="{% url "common:legacyLogin" %}?next={{request.path}}" class="nav-link">{% tr "로그인" %}</a>
+                    <a href="{% url "common:legacyLogin" %}{% if login_next %}?next={{ login_next|urlencode }}{% endif %}" class="nav-link" rel="nofollow">{% tr "로그인" %}</a>
                 </li>
                 {% endif %}
             </ul>

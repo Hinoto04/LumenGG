@@ -61,11 +61,10 @@
     {% for page_number in data.paginator.page_range %}
     {% if page_number >= data.number|add:-5 and page_number <= data.number|add:5 %}
     <li class="{% if page_number == data.number %}active{% endif %}">
-        <a class="dynamicLink" href="#" data-page="{{ page_number }}">{{ page_number }}</a>
+        <a href="{% querystring page=page_number %}"{% if page_number == data.number %} aria-current="page"{% endif %}>{{ page_number }}</a>
     </li>
     {% endif %}
     {% endfor %}
 </ul>
 
-<script src="{% static "v2/qna.js" %}"></script>
 {% endblock content %}

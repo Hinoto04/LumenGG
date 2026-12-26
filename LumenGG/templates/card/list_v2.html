@@ -94,7 +94,7 @@
     {% for page_number in cards.paginator.page_range %}
     {% if page_number >= cards.number|add:-5 and page_number <= cards.number|add:5 %}
     <li class="{% if page_number == cards.number %}active{% endif %}">
-        <a class="dynamicLink" href="#" data-page="{{ page_number }}">{{ page_number }}</a>
+        <a href="{% querystring page=page_number %}"{% if page_number == cards.number %} aria-current="page"{% endif %}>{{ page_number }}</a>
     </li>
     {% endif %}
     {% endfor %}

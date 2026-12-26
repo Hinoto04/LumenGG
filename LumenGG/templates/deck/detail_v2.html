@@ -8,6 +8,7 @@
 <meta content="{{ deck.name }}" property="og:title" />
 <meta content="{% tr "캐릭터" %} : {{ deck.character|character_name:current_language }}&#10;{% tr "작성자" %} : {{ deck.author.nickname }}" property="og:description" />
 <meta content="https://images.hinoto.kr/lumendb/루멘DB로고.webp" property="og:image" />
+<meta name="description" content="{% tr "캐릭터" %}: {{ deck.character|character_name:current_language }} · {% tr "작성자" %}: {{ deck.author.nickname }}{% if deck.description %} · {{ deck.description|striptags|truncatechars:110 }}{% endif %}" />
 {% endblock meta %}
 {% block content %}
 <div id="v2DeckCaptureArea" class="v2-deck-capture-area">
@@ -52,7 +53,7 @@
                     <button class="v2-button" type="submit">{% tr "덱 복사" %}</button>
                 </form>
                 {% else %}
-                <a class="v2-button" href="{% url "common:login" %}?next={{ request.path|urlencode }}">{% tr "덱 복사" %}</a>
+                <a class="v2-button" href="{% url "common:login" %}?next={{ request.path|urlencode }}" rel="nofollow">{% tr "덱 복사" %}</a>
                 {% endif %}
                 <a class="v2-button" href="{% url "deck:capture" deck.id %}" target="_blank" rel="noopener" data-deck-capture-open>{% tr "덱 캡쳐" %}</a>
                 {% if user == deck.author and not deck_tournament_locked %}

@@ -23,7 +23,7 @@ from django.urls import path, include, reverse_lazy
 
 from card.sitemaps import StaticSitemap as CardStaticSitemap, CardSitemap
 from collection.sitemaps import CollectionSitemap
-from common.sitemaps import StaticSitemap as CmnStaticSitemap, UserSitemap
+from common.sitemaps import StaticSitemap as CmnStaticSitemap
 from deck.sitemaps import StaticSitemap as DeckStaticSitemap, DeckSitemap
 from qna.sitemaps import StaticSitemap as QnaStaticSitemap, QnaSitemap
 from statistic.sitemaps import StaticSitemap as StatStaticSitemap, ChampionshipSitemap
@@ -39,7 +39,6 @@ sitemaps = {
     "statistic": StatStaticSitemap,
     "championship": ChampionshipSitemap,
     "common": CmnStaticSitemap,
-    "user": UserSitemap
 }
 
 urlpatterns = [

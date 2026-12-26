@@ -26,6 +26,7 @@ from .cosmetics import FRAMES, panel_for, user_data
 from .language import get_language, ui_text
 from .models import UserAchievement
 from .nicknames import NicknameError, name_q, set_nickname
+from .seo import set_canonical
 
 DECKS_PER_PAGE = 12
 TOURNAMENTS_PER_PAGE = 10
@@ -145,6 +146,7 @@ def profileV2(req, id=0):
     target = User.objects.select_related('data__character').filter(id=id).first()
     if target is None:
         raise Http404()
+    set_canonical(req, 'common:userpage', target.id)
     own = req.user == target
     if own:
         # 이번에 이룬 것도 이 화면에 바로 반영한다. 알림은 모든 화면이 함께 쓰는 해금 알림(common.unlocks)이 띄운다.

@@ -18,7 +18,7 @@ class CardSitemap(sitemaps.Sitemap):
     priority = 0.8
 
     def items(self):
-        return Card.objects.all()
+        return Card.objects.only('id').order_by('id')
 
     def location(self, item):
         return reverse("card:detail", args=[item.id])

@@ -39,6 +39,7 @@ from statistic.models import Championship, CSDeck
 from deck.models import Deck
 from .models import Rule, Rulebook, RuleTranslation, RuleVisualGuide, UserData
 from .nicknames import NicknameError, name_q
+from .seo import set_canonical
 
 def login_view(req, template_name='common/login.html', default_redirect='card:index'):
     redirect_to = req.GET.get('next', default_redirect)
@@ -146,6 +147,7 @@ def profile(req, id=0):
         target = User.objects.get(id=id)
     except User.DoesNotExist:
         raise Http404()
+    set_canonical(req, 'common:userpage', target.id)
     if req.user == target:
         decks = Deck.objects.filter(author=target, deleted=False)
     else:

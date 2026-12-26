@@ -7,6 +7,7 @@
 {% block meta %}
 <meta content="{{ qna.title }}" property="og:title" />
 <meta content="{{ qna.question }} - {{ qna.answer }}" property="og:description" />
+<meta name="description" content="{{ qna.question|striptags|truncatechars:90 }} - {{ qna.answer|striptags|truncatechars:60 }}" />
 <meta content="https://images.hinoto.kr/lumendb/루멘DB로고.webp" property="og:image" />
 <meta content="#111111" data-react-helmet="true" name="theme-color" />
 {% endblock meta %}

@@ -18,7 +18,7 @@ class ChampionshipSitemap(sitemaps.Sitemap):
     priority = 0.5
 
     def items(self):
-        return Championship.objects.all()
+        return Championship.objects.order_by("id")
 
     def location(self, item):
         return reverse("stat:detail", args=[item.id])
