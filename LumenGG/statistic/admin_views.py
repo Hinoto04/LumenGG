@@ -255,7 +255,7 @@ def ai(request):
         hidden=len(every_game) - len(games), columns=[name for _level, name in columns], current=current,
         levels=[
             {
-                'level': level, 'name': LEVEL_NAMES[level], 'tally': by_level[level],
+                'level': level, 'name': LEVEL_NAMES[level], 'tally': by_level[level], 'target': play_stats.target_of(level, by_level[level]),
                 'auto': sum(game.ai_requested == 'auto' for game in level_games[level]),
                 'turns': play_stats.average_turns(level_games[level]),
             }

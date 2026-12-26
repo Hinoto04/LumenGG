@@ -28,6 +28,18 @@ class TallyTests(SimpleTestCase):
         self.assertAlmostEqual(high, 0.5962, places=3)
         self.assertEqual(Tally(5, 0).interval[1], 1.0)
 
+    def test_levels_are_compared_with_their_targets(self):
+        """운영자가 정한 목표: 쉬움 40% 미만, 보통과 자동 맞춤 40~60%, 어려움은 제한 없음. 구간이 목표에 걸치면 벗어났다고 하지 않는다."""
+        target = play_stats.target_of
+        self.assertEqual([target(level, Tally())['text'] for level in ('easy', 'normal', 'hard', 'fit')], ['40% 미만', '40~60%', '제한 없음', '40~60%'])
+        self.assertIsNone(target('', Tally(5, 5)))
+        self.assertFalse(target('normal', Tally(3, 1))['off'])       # 75%지만 판이 적다
+        self.assertTrue(target('normal', Tally(75, 25))['off'])
+        self.assertTrue(target('normal', Tally(20, 80))['off'])
+        self.assertTrue(target('easy', Tally(60, 40))['off'])
+        self.assertFalse(target('easy', Tally(10, 90))['off'])
+        self.assertFalse(target('hard', Tally(99, 1))['off'])
+
     def test_long_trends_are_weekly(self):
         axis, bucket = play_stats.buckets(Period(date(2026, 12, 1), date(2026, 12, 7)), [])
         self.assertEqual((len(axis), bucket(date(2026, 12, 3))), (7, date(2026, 12, 3)))
@@ -265,13 +277,25 @@ class StatsPageTests(StatsData):
         for winner, level in (('p2', 'hard'), ('p2', 'hard'), ('p1', 'hard'), ('p1', 'easy'), ('p2', '')):
             self.game(self.kim, self.rita, 'ROUTE', self.lev, winner, level=level)
         page = self.client.get(reverse('admin:stats_ai'))
-        self.assertEqual(page.context['columns'], ['쉬움', '보통', '어려움', '기록 없음'])
+        self.assertEqual(page.context['columns'], ['쉬움', '보통', '어려움', '자동 맞춤', '기록 없음'])
         for table in ('opponents', 'against'):
             row = page.context[table][0]
             self.assertEqual((row['tally'].wins, row['tally'].losses), (3, 2))
-            self.assertEqual([tally and (tally.wins, tally.losses) for tally in row['levels']], [(0, 1), None, (2, 1), (1, 0)])
+            self.assertEqual([tally and (tally.wins, tally.losses) for tally in row['levels']], [(0, 1), None, (2, 1), None, (1, 0)])
         # 난이도 하나로 거르면 나눌 칸이 없다.
         self.assertEqual(self.client.get(reverse('admin:stats_ai'), {'level': 'hard'}).context['columns'], [])
+
+    def test_fitted_games_are_not_mixed_into_the_normal_level(self):
+        """자동이 세 난이도 사이에 맞춘 판은 "보통"의 승률에 섞지 않는다."""
+        self.client.force_login(self.staff)
+        self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p1', level='normal', requested='normal')
+        for _ in range(3):
+            self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p2', level='fit', requested='auto')
+        page = self.client.get(reverse('admin:stats_ai'))
+        rows = {row['name']: (row['tally'].wins, row['tally'].losses, row['target']['text']) for row in page.context['levels']}
+        self.assertEqual(rows, {'보통': (0, 1, '40~60%'), '자동 맞춤': (3, 0, '40~60%')})
+        self.assertContains(page, '세 난이도 사이의 세기로 둔 판')
+        self.assertEqual([row['name'] for row in self.client.get(reverse('admin:stats_ai'), {'level': 'fit'}).context['levels']], ['자동 맞춤'])
 
     def test_picked_characters_tell_people_and_ai_apart(self):
         self.game(self.kim, self.rita, 'ROUTE', self.lev, 'p1')

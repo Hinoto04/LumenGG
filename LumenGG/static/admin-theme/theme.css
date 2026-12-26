@@ -40,6 +40,7 @@ html[data-theme="light"],
     --viz-1: #257de0;
     --viz-2: #f47230;
     --viz-3: #00b894;
+    --viz-4: #b03a9e;
     --viz-muted: #8d867a;
     --viz-grid: #ece8df;
     --viz-axis: #c9c2b5;
@@ -116,6 +117,7 @@ html[data-theme="dark"] {
     --viz-1: #338ced;
     --viz-2: #e76624;
     --viz-3: #00a888;
+    --viz-4: #b545ab;
     --viz-muted: #8f887c;
     --viz-grid: #2e2c28;
     --viz-axis: #4b4740;
@@ -163,6 +165,7 @@ html[data-theme="dark"] {
         --viz-1: #338ced;
         --viz-2: #e76624;
         --viz-3: #00a888;
+        --viz-4: #b545ab;
         --viz-muted: #8f887c;
         --viz-grid: #2e2c28;
         --viz-axis: #4b4740;

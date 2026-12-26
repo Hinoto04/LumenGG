@@ -17,12 +17,13 @@
 {% if summary.games %}
 <div class="la-card">
     <h2>난이도별 AI 승률</h2>
-    {% if no_levels %}<p class="la-sub">“기록 없음”은 난이도가 생기기 전의 판입니다.</p>{% endif %}
+    <p class="la-sub">“자동 맞춤”은 자동이 플레이어의 실력에 맞춰 세 난이도 사이의 세기로 둔 판입니다.{% if no_levels %} “기록 없음”은 난이도가 생기기 전의 판입니다.{% endif %}</p>
     <div class="la-table-wrap"><table class="la-table" data-sortable>
-        <thead><tr><th>난이도</th><th class="num">판</th><th class="num">AI 승</th><th class="num">AI 패</th><th>AI 승률</th><th class="num">자동으로 고른 판</th><th class="num">평균 턴</th></tr></thead>
+        <thead><tr><th>난이도</th><th class="num">판</th><th class="num">AI 승</th><th class="num">AI 패</th><th>AI 승률</th><th>목표</th><th class="num">자동으로 고른 판</th><th class="num">평균 턴</th></tr></thead>
         <tbody>{% for row in levels %}
         <tr><td>{{ row.name }}</td><td class="num">{{ row.tally.games }}</td><td class="num">{{ row.tally.wins }}</td><td class="num">{{ row.tally.losses }}</td>
-            <td data-value="{{ row.tally.rate|css_percent }}">{% rate_bar row.tally %}</td><td class="num">{{ row.auto }}</td><td class="num">{{ row.turns|floatformat:1 }}</td></tr>
+            <td data-value="{{ row.tally.rate|css_percent }}">{% rate_bar row.tally %}</td>
+            <td>{% if row.target %}{{ row.target.text }}{% if row.target.off %} <span class="la-tag">벗어남</span>{% endif %}{% endif %}</td><td class="num">{{ row.auto }}</td><td class="num">{{ row.turns|floatformat:1 }}</td></tr>
         {% endfor %}</tbody>
     </table></div>
 </div>

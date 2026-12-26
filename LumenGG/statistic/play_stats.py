@@ -12,12 +12,12 @@ from math import sqrt
 
 from django.utils import timezone
 
-from battlelog.game.ai_difficulty import EASY, HARD, LABELS, NORMAL
+from battlelog.game.ai_difficulty import EASY, FITTED, HARD, LABELS, NORMAL, TARGET_RATES
 from battlelog.models import SimulatorGameRecord
 from battlelog.play_records import _plain_name
 
 FEW_GAMES = 10
-LEVELS = (EASY, NORMAL, HARD)
+LEVELS = (EASY, NORMAL, HARD, FITTED)
 UNKNOWN_LEVEL = ''
 LEVEL_NAMES = {**{level: LABELS[level] for level in LEVELS}, UNKNOWN_LEVEL: '기록 없음'}
 REASON_NAMES = {
@@ -195,6 +195,16 @@ def load_games(period, **filters):
 
 # ---------------------------------------------------------------------------
 # 묶어 세기
+
+
+def target_of(level, tally):
+    """난이도의 목표 승률(``TARGET_RATES``)과 견준 결과. ``off``는 95% 구간이 목표를 통째로 벗어났을 때만 참이라, 판이 적으면 쉽게 뜨지 않는다."""
+    if level not in LEVELS:
+        return None
+    low, high = TARGET_RATES.get(level, (0.0, 1.0))
+    text = '제한 없음' if (low, high) == (0.0, 1.0) else f'{high:.0%} 미만' if low == 0.0 else f'{low * 100:.0f}~{high:.0%}'
+    interval = tally.interval
+    return {'text': text, 'off': bool(interval) and (interval[1] < low or interval[0] > high)}
 
 
 def tally_by(pairs):
