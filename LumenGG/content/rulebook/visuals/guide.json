@@ -193,8 +193,8 @@
                 "fallback": "#section-12"
               },
               "shape": "rect",
-              "label_side": "right",
-              "label_gap": "128px",
+              "label_side": "bottom",
+              "label_gap": "36px",
               "top": "85%",
               "left": "39%",
               "right": "",
@@ -914,8 +914,8 @@
             "fallback": "#section-12"
           },
           "shape": "rect",
-          "label_side": "right",
-          "label_gap": "128px",
+          "label_side": "bottom",
+          "label_gap": "36px",
           "top": "85%",
           "left": "39%",
           "right": "",

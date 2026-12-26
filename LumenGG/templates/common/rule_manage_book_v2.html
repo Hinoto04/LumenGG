@@ -1,5 +1,9 @@
 {% extends "base_v2.html" %}
+{% load static %}
 {% block title %}{{ book }} 관리 - LumenDB{% endblock title %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rulebook.css" %}?v=20261226">
+{% endblock style %}
 {% block content %}
 <section class="v2-page-head v2-rule-manager-head">
     <div>
@@ -13,6 +17,7 @@
     </div>
     <div class="v2-rulebook-page-actions">
         <a class="v2-button" href="{% url "rules:manage" %}">룰북 목록</a>
+        <a class="v2-button" href="{% url "rules:bookSettings" book.pk %}">룰북 정보</a>
         <a class="v2-button" href="{% url "rules:detail" slug=book.slug %}">공개 페이지</a>
         <a class="v2-button" href="{% url "rules:bookVisualAssets" book.pk %}">비주얼 CSS/JS</a>
         {% if perms.common.add_rule %}
@@ -21,10 +26,49 @@
     </div>
 </section>
 
+<section class="v2-rule-diag-grid">
+    <div class="v2-rule-diag-card"><span>전체 규칙</span><strong>{{ diagnostics.total_rules }}</strong></div>
+    <div class="v2-rule-diag-card"><span>공개 규칙</span><strong>{{ diagnostics.public_rules }}</strong></div>
+    <div class="v2-rule-diag-card"><span>쉬운 설명 작성</span><strong>{{ diagnostics.plain_summary_count }}</strong></div>
+    <div class="v2-rule-diag-card {% if diagnostics.unresolved %}is-warn{% endif %}"><span>깨진 참조</span><strong>{{ diagnostics.unresolved|length }}</strong></div>
+    <div class="v2-rule-diag-card"><span>EN/JA 번역 누락</span><strong>{{ diagnostics.missing_en_count }} / {{ diagnostics.missing_ja_count }}</strong></div>
+    <div class="v2-rule-diag-card"><span>확인 필요 표시</span><strong>{{ diagnostics.needs_review_count }}</strong></div>
+</section>
+
+{% if diagnostics.unresolved %}
+<section class="v2-rule-callout is-warning" role="alert">
+    <div class="v2-rule-callout-title"><span>존재하지 않는 참조 키가 있습니다</span></div>
+    <div class="v2-rule-callout-body">
+        <ul>
+            {% for issue in diagnostics.unresolved %}
+            <li>
+                {% if issue.rule_id %}<a href="{% url "rules:ruleEdit" issue.rule_id %}"><strong>{{ issue.title }}</strong></a>{% else %}<strong>{{ issue.title }}</strong>{% endif %}
+                (<code>{{ issue.source }}</code> → <code>{{ issue.target }}</code>)
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+</section>
+{% endif %}
+
 {% url "rules:bookVisualCreate" book.pk as visual_create_url %}
 {% with visual_section_title="룰북 상단 비주얼 가이드" %}
 {% include "common/_rule_visual_manage_v2.html" %}
 {% endwith %}
+
+<section class="v2-rule-manager-book">
+    <header class="v2-rule-manager-section-head">
+        <div>
+            <span class="v2-kicker">ALL RULES FINDER</span>
+            <h2>전체 규칙 빠른 검색</h2>
+        </div>
+        <span class="v2-rule-manager-count">{{ all_rows|length }}</span>
+    </header>
+    <div class="v2-rule-manage-filter">
+        <input type="search" id="manageRuleFilter" placeholder="제목, 번호, 참조 키로 바로 찾기 (예: 디펜스 오버, 7.2, rule-2-1-1)" autocomplete="off">
+    </div>
+    <div class="v2-rule-ref-suggestions" id="manageRuleResults" hidden></div>
+</section>
 
 <section class="v2-rule-manager-book">
     <header class="v2-rule-manager-section-head">
@@ -36,4 +80,48 @@
     </header>
     {% include "common/_rule_manage_rows_v2.html" %}
 </section>
+
+<script>
+(() => {
+    const input = document.getElementById("manageRuleFilter");
+    const box = document.getElementById("manageRuleResults");
+    if (!input || !box) return;
+    const allRules = [
+        {% for row in all_rows %}
+        {
+            number: "{{ row.number|escapejs }}",
+            title: "{{ row.title|escapejs }}",
+            ref: "{{ row.rule.reference_name|escapejs }}",
+            url: "{% url "rules:ruleEdit" row.rule.pk %}",
+            manageUrl: "{% url "rules:manageRule" row.rule.pk %}"
+        }{% if not forloop.last %},{% endif %}
+        {% endfor %}
+    ];
+    input.addEventListener("input", () => {
+        const q = input.value.trim().toLocaleLowerCase();
+        box.replaceChildren();
+        if (!q) { box.hidden = true; return; }
+        const matched = allRules.filter((r) => `${r.number} ${r.title} ${r.ref}`.toLocaleLowerCase().includes(q)).slice(0, 40);
+        if (!matched.length) {
+            const p = document.createElement("p");
+            p.className = "v2-empty";
+            p.textContent = "일치하는 규칙이 없습니다.";
+            box.appendChild(p);
+        } else {
+            matched.forEach((r) => {
+                const a = document.createElement("a");
+                a.className = "v2-rulebook-search-result";
+                a.href = r.url;
+                const st = document.createElement("strong");
+                st.textContent = `${r.number ? r.number + " " : ""}${r.title}`;
+                const sp = document.createElement("span");
+                sp.textContent = r.ref;
+                a.append(st, sp);
+                box.appendChild(a);
+            });
+        }
+        box.hidden = false;
+    });
+})();
+</script>
 {% endblock content %}

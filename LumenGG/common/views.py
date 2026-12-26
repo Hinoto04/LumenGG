@@ -15,6 +15,8 @@ from django.views.decorators.http import require_GET
 from .forms import (
     LoginForm,
     RuleForm,
+    RulebookMetaForm,
+    RulebookTranslationForm,
     RulebookVisualAssetsForm,
     RuleTranslationForm,
     RuleVisualGuideForm,
@@ -23,7 +25,15 @@ from .forms import (
     UserForm,
 )
 from .language import LANGUAGE_COOKIE_MAX_AGE, LANGUAGE_COOKIE_NAME, get_language, set_language
-from .rulebooks import get_rulebook, ordered_rule_tree, public_rulebook_summaries
+from .rule_contracts import rule_contract_diagnostics
+from .rulebooks import (
+    get_rulebook,
+    global_rulebook_search_items,
+    ordered_rule_tree,
+    public_rulebook_summaries,
+    rulebook_quick_faq,
+    rulebook_turn_links,
+)
 from card.models import CharacterComment
 from statistic.models import Championship, CSDeck
 from deck.models import Deck
@@ -196,6 +206,10 @@ def rulebookIndex(req):
     language = get_language(req)
     return render(req, 'common/rulebook_index_v2.html', {
         'rulebooks': public_rulebook_summaries(language),
+        'global_search_items': global_rulebook_search_items(language),
+        'quick_faq': rulebook_quick_faq(language),
+        'turn_links': rulebook_turn_links(language),
+        'lab_initial_tab': 'battle',
     })
 
 
@@ -217,12 +231,17 @@ def rulebookTournament(req):
 def rulebookDetail(req, slug):
     language = get_language(req)
     try:
-        rulebook = get_rulebook(slug, language)
+        rulebook = get_rulebook(
+            slug,
+            language,
+            include_edit_links=req.user.has_perm('common.change_rule'),
+        )
     except (KeyError, FileNotFoundError):
         raise Http404()
     return render(req, 'common/rulebook_detail_v2.html', {
         'rulebook': rulebook,
         'rulebooks': public_rulebook_summaries(language),
+        'lab_initial_tab': 'combo' if slug == 'comprehensive' else 'battle',
     })
 
 
@@ -273,6 +292,8 @@ def ruleManage(req):
         )
         .order_by('sort_order', 'id')
     )
+    for book in books:
+        book.diagnostics = rule_contract_diagnostics(book)
     return render(req, 'common/rule_manage_v2.html', {'books': books})
 
 
@@ -346,13 +367,51 @@ def _rule_manage_url(parent_id=None, book_id=None):
 @require_GET
 def ruleManageBook(req, pk):
     book = get_object_or_404(Rulebook.objects.prefetch_related('translations'), pk=pk)
-    root_rows = [row for row in _rule_management_tree(book) if row['rule'].parent_id is None]
+    all_rows = _rule_management_tree(book)
+    root_rows = [row for row in all_rows if row['rule'].parent_id is None]
+    diagnostics = rule_contract_diagnostics(book)
+    rule_id_by_ref = {row['rule'].reference_name: row['rule'].pk for row in all_rows}
+    for issue in diagnostics['unresolved']:
+        issue['rule_id'] = rule_id_by_ref.get(issue['source'])
     return render(req, 'common/rule_manage_book_v2.html', {
         'book': book,
         'rows': _mark_move_options(root_rows),
+        'all_rows': all_rows,
+        'diagnostics': diagnostics,
         'visual_guides': _visual_management_guides(
             RuleVisualGuide.objects.filter(rulebook=book, rule__isnull=True)
         ),
+    })
+
+
+@permission_required('common.change_rule', raise_exception=True)
+@require_http_methods(['GET', 'POST'])
+def rulebookMetaEdit(req, pk):
+    book = get_object_or_404(Rulebook.objects.prefetch_related('translations'), pk=pk)
+    is_post = req.method == 'POST'
+    meta_form = RulebookMetaForm(req.POST if is_post else None, instance=book)
+    translation_forms = []
+    for language, label in RULE_EDITOR_LANGUAGES:
+        instance = book.translations.filter(language=language).first()
+        form = RulebookTranslationForm(
+            req.POST if is_post else None,
+            instance=instance,
+            language=language,
+            prefix=f'book-{language}',
+        )
+        translation_forms.append({'language': language, 'label': label, 'form': form})
+    if is_post:
+        if meta_form.is_valid() and all(item['form'].is_valid() for item in translation_forms):
+            with transaction.atomic():
+                meta_form.save()
+                for item in translation_forms:
+                    item['form'].save_for_book(book)
+            messages.success(req, '룰북 정보를 저장했습니다.')
+            return redirect('rules:manageBook', pk=book.pk)
+    return render(req, 'common/rulebook_meta_form_v2.html', {
+        'book': book,
+        'meta_form': meta_form,
+        'translation_forms': translation_forms,
     })
 
 
@@ -592,6 +651,26 @@ def ruleVisualGuideDelete(req, pk):
     })
 
 
+def _rule_picker_catalog(exclude_rule_id=None):
+    books = list(Rulebook.objects.prefetch_related('translations').order_by('sort_order', 'id'))
+    items = []
+    for book in books:
+        korean_book = next((t for t in book.translations.all() if t.language == 'ko'), None)
+        book_label = korean_book.short_title if korean_book and korean_book.short_title else book.slug
+        rules = list(Rule.objects.filter(rulebook=book).prefetch_related('translations'))
+        for row in ordered_rule_tree(rules):
+            rule = row['rule']
+            if exclude_rule_id and rule.pk == exclude_rule_id:
+                continue
+            title = _rule_title(rule)
+            items.append({
+                'ref': rule.reference_name,
+                'label': f'{row["number"]} {title}'.strip(),
+                'book': book_label,
+            })
+    return items
+
+
 @permission_required('common.add_rule', raise_exception=True)
 @require_http_methods(['GET', 'POST'])
 def ruleCreate(req):
@@ -622,6 +701,7 @@ def ruleCreate(req):
         'editor_media': editor_media,
         'rule': None,
         'manage_url': manage_url,
+        'rule_picker_items': _rule_picker_catalog(),
     })
 
 
@@ -647,6 +727,7 @@ def ruleEdit(req, pk):
         'editor_media': editor_media,
         'rule': rule,
         'manage_url': reverse('rules:manageRule', args=[rule.pk]),
+        'rule_picker_items': _rule_picker_catalog(exclude_rule_id=rule.pk),
     })
 
 

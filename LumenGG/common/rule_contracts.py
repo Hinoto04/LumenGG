@@ -326,3 +326,38 @@ def unresolved_rule_references(rulebook):
                     ),
                 })
     return issues
+
+
+def rule_contract_diagnostics(rulebook):
+    """관리 화면에서 깨진 참조, 번역 누락, 쉬운 설명 현황을 한눈에 보여 준다."""
+    rules = list(
+        Rule.objects
+        .filter(rulebook=rulebook)
+        .prefetch_related('translations')
+    )
+    unresolved = unresolved_rule_references(rulebook)
+    missing_en = []
+    missing_ja = []
+    plain_summary_count = 0
+    needs_review_count = 0
+    for rule in rules:
+        translations = {item.language: item for item in rule.translations.all()}
+        ko = translations.get('ko')
+        if ko and (ko.plain_summary or '').strip():
+            plain_summary_count += 1
+        if ko and ('확인 필요' in (ko.content or '') or '검토 초안' in (ko.content or '')):
+            needs_review_count += 1
+        if 'en' not in translations or not (translations['en'].title or '').strip():
+            missing_en.append(rule.pk)
+        if 'ja' not in translations or not (translations['ja'].title or '').strip():
+            missing_ja.append(rule.pk)
+
+    return {
+        'total_rules': len(rules),
+        'public_rules': sum(1 for rule in rules if rule.is_public),
+        'unresolved': unresolved,
+        'missing_en_count': len(missing_en),
+        'missing_ja_count': len(missing_ja),
+        'plain_summary_count': plain_summary_count,
+        'needs_review_count': needs_review_count,
+    }

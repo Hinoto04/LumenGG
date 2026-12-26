@@ -1,13 +1,21 @@
 {% extends "base_v2.html" %}
+{% load static %}
 {% block title %}{{ page_title }} - LumenDB{% endblock title %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rulebook.css" %}?v=20261226">
+{% endblock style %}
 {% block content %}
 {{ editor_media }}
 <section class="v2-page-head v2-rule-manager-head">
     <div>
         <div class="v2-kicker">RULE EDITOR</div>
         <h1 class="v2-title">{{ page_title }}</h1>
+        {% if rule %}<p class="v2-subtitle">참조명을 바꾸면 이전 이름은 자동으로 별칭으로 보존되어 기존 링크가 깨지지 않습니다.</p>{% endif %}
     </div>
     <div class="v2-rulebook-page-actions">
+        {% if rule %}
+        <a class="v2-button" href="{% url "rules:detail" slug=rule.rulebook.slug %}#{{ rule.reference_name }}">공개 위치 보기</a>
+        {% endif %}
         <a class="v2-button" href="{{ manage_url }}">관리 화면</a>
         {% if rule and perms.common.delete_rule %}
         <a class="v2-button v2-danger-button" href="{% url "rules:ruleDelete" rule.pk %}">삭제</a>
@@ -15,15 +23,24 @@
     </div>
 </section>
 
-<form class="v2-rule-editor" method="post" novalidate>
+<form class="v2-rule-editor" method="post" novalidate data-rule-editor-form>
     {% csrf_token %}
     {{ rule_form.non_field_errors }}
     <section class="v2-panel v2-rule-editor-settings">
         <div class="v2-rule-editor-grid">
             {% for field in rule_form %}
-            <label class="v2-field {% if field.name == 'is_public' or field.name == 'show_in_toc' %}is-compact{% endif %}">
+            <label class="v2-field {% if field.name == 'is_public' or field.name == 'show_in_toc' or field.name == 'show_number' %}is-compact{% endif %}" {% if field.name == 'reference_targets' %}style="grid-column: 1 / -1;"{% endif %}>
                 <span>{{ field.label }}</span>
                 {{ field }}
+                {% if field.name == 'reference_targets' %}
+                <div class="v2-rule-ref-picker" data-ref-picker>
+                    <div class="v2-rule-ref-chips" data-ref-chips></div>
+                    <div class="v2-rule-ref-search-row">
+                        <input type="search" data-ref-search placeholder="참조할 규칙 번호·제목·키 검색 후 클릭해 추가..." autocomplete="off">
+                    </div>
+                    <div class="v2-rule-ref-suggestions" data-ref-suggestions hidden></div>
+                </div>
+                {% endif %}
                 {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
                 {{ field.errors }}
             </label>
@@ -46,10 +63,24 @@
                 {{ item.form.title.errors }}
             </label>
             <label class="v2-field">
+                <span>{{ item.form.plain_summary.label }}</span>
+                {{ item.form.plain_summary }}
+                {% if item.form.plain_summary.help_text %}<small>{{ item.form.plain_summary.help_text }}</small>{% endif %}
+                {{ item.form.plain_summary.errors }}
+            </label>
+            <div class="v2-rule-editor-helper-bar">
+                <button type="button" class="v2-button" data-insert-callout="EXAMPLE" data-lang="{{ item.language }}">+ 예시 박스</button>
+                <button type="button" class="v2-button" data-insert-callout="NOTE" data-lang="{{ item.language }}">+ 참고 박스</button>
+                <button type="button" class="v2-button" data-insert-callout="IMPORTANT" data-lang="{{ item.language }}">+ 중요 박스</button>
+                <button type="button" class="v2-button" data-insert-callout="WARNING" data-lang="{{ item.language }}">+ 주의 박스</button>
+                <button type="button" class="v2-button" data-toggle-preview="{{ item.language }}">미리보기</button>
+            </div>
+            <label class="v2-field">
                 <span>{{ item.form.content.label }}</span>
                 {{ item.form.content }}
                 {{ item.form.content.errors }}
             </label>
+            <div class="v2-rule-preview-box v2-rulebook-content" data-preview-box="{{ item.language }}" hidden></div>
         </div>
         {% endfor %}
     </section>
@@ -59,17 +90,8 @@
     </div>
 </form>
 
-<script>
-document.querySelectorAll('[data-rule-language-tab]').forEach(function (button) {
-    button.addEventListener('click', function () {
-        var root = button.closest('[data-rule-language-editor]');
-        root.querySelectorAll('[data-rule-language-tab]').forEach(function (item) {
-            item.classList.toggle('is-active', item === button);
-        });
-        root.querySelectorAll('[data-rule-language-panel]').forEach(function (panel) {
-            panel.hidden = panel.dataset.ruleLanguagePanel !== button.dataset.ruleLanguageTab;
-        });
-    });
-});
-</script>
+{% if rule_picker_items %}
+{{ rule_picker_items|json_script:"rule-picker-data" }}
+{% endif %}
+<script defer src="{% static "v2/rulebook-editor.js" %}?v=20261226"></script>
 {% endblock content %}

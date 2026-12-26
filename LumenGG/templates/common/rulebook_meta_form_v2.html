@@ -1,0 +1,67 @@
+{% extends "base_v2.html" %}
+{% load static %}
+{% block title %}{{ book }} 정보 편집 - LumenDB{% endblock title %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rulebook.css" %}?v=20261226">
+{% endblock style %}
+{% block content %}
+<section class="v2-page-head v2-rule-manager-head">
+    <div>
+        <nav class="v2-rule-manager-breadcrumb" aria-label="규칙 관리 경로">
+            <a href="{% url "rules:manage" %}">규칙 관리</a>
+            <span aria-hidden="true">/</span>
+            <a href="{% url "rules:manageBook" book.pk %}">{{ book }}</a>
+            <span aria-hidden="true">/</span>
+            <strong>정보 편집</strong>
+        </nav>
+        <div class="v2-kicker">RULEBOOK SETTINGS</div>
+        <h1 class="v2-title">{{ book }} 정보 편집</h1>
+    </div>
+    <div class="v2-rulebook-page-actions">
+        <a class="v2-button" href="{% url "rules:manageBook" book.pk %}">룰북 관리</a>
+        <a class="v2-button" href="{% url "rules:detail" slug=book.slug %}">공개 페이지</a>
+    </div>
+</section>
+
+<form class="v2-rule-editor" method="post" novalidate>
+    {% csrf_token %}
+    {{ meta_form.non_field_errors }}
+    <section class="v2-panel v2-rule-editor-settings">
+        <div class="v2-rule-editor-grid">
+            {% for field in meta_form %}
+            <label class="v2-field {% if field.name == 'searchable' or field.name == 'is_public' %}is-compact{% endif %}">
+                <span>{{ field.label }}</span>
+                {{ field }}
+                {{ field.errors }}
+            </label>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="v2-rule-editor-translations" data-rule-language-editor>
+        <div class="v2-rule-editor-tabs" role="tablist">
+            {% for item in translation_forms %}
+            <button class="{% if forloop.first %}is-active{% endif %}" type="button" role="tab" data-rule-language-tab="{{ item.language }}">{{ item.label }}</button>
+            {% endfor %}
+        </div>
+        {% for item in translation_forms %}
+        <div class="v2-panel v2-rule-language-panel" data-rule-language-panel="{{ item.language }}" {% if not forloop.first %}hidden{% endif %}>
+            {{ item.form.non_field_errors }}
+            {% for field in item.form %}
+            <label class="v2-field">
+                <span>{{ field.label }}</span>
+                {{ field }}
+                {{ field.errors }}
+            </label>
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </section>
+
+    <div class="v2-rule-editor-submit">
+        <button class="v2-button v2-button-primary" type="submit">저장</button>
+    </div>
+</form>
+
+<script defer src="{% static "v2/rulebook-editor.js" %}?v=20261226"></script>
+{% endblock content %}

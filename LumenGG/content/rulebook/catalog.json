@@ -10,7 +10,7 @@
       "summary": "처음 플레이하는 유저가 게임 흐름을 순서대로 익힐 수 있는 가이드입니다.",
       "visual_file": "visuals/guide.json",
       "storage": "database",
-      "searchable": false,
+      "searchable": true,
       "anchor_prefix": "rule-"
     },
     {

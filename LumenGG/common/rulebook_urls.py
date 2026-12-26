@@ -9,6 +9,7 @@ urlpatterns = [
     path('', views.rulebookIndex, name='index'),
     path('manage/', views.ruleManage, name='manage'),
     path('manage/book/<int:pk>/', views.ruleManageBook, name='manageBook'),
+    path('manage/book/<int:pk>/settings/', views.rulebookMetaEdit, name='bookSettings'),
     path('manage/rule/<int:pk>/', views.ruleManageRule, name='manageRule'),
     path('manage/rule/<int:pk>/move/<str:direction>/', views.ruleMove, name='ruleMove'),
     path('manage/book/<int:book_pk>/visual/add/', views.rulebookVisualGuideCreate, name='bookVisualCreate'),

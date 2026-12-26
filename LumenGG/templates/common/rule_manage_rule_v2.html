@@ -1,5 +1,9 @@
 {% extends "base_v2.html" %}
+{% load static %}
 {% block title %}{{ selected_row.title }} 관리 - LumenDB{% endblock title %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rulebook.css" %}?v=20261226">
+{% endblock style %}
 {% block content %}
 <section class="v2-page-head v2-rule-manager-head">
     <div>
@@ -10,13 +14,13 @@
             {% for crumb in breadcrumbs %}
             <span aria-hidden="true">/</span>
             {% if forloop.last %}
-            <strong>{{ crumb.number }}</strong>
+            <strong>{{ crumb.number|default:crumb.title|truncatechars:18 }}</strong>
             {% else %}
-            <a href="{% url "rules:manageRule" crumb.rule.pk %}">{{ crumb.number }}</a>
+            <a href="{% url "rules:manageRule" crumb.rule.pk %}">{{ crumb.number|default:crumb.title|truncatechars:18 }}</a>
             {% endif %}
             {% endfor %}
         </nav>
-        <div class="v2-kicker">RULE {{ selected_row.number }}</div>
+        <div class="v2-kicker">RULE {{ selected_row.number|default:"UNNUMBERED" }}</div>
         <h1 class="v2-title">{{ selected_row.title }}</h1>
     </div>
     <div class="v2-rulebook-page-actions">
@@ -34,12 +38,13 @@
 </section>
 
 <section class="v2-rule-focus" id="rule-{{ selected_row.rule.pk }}">
-    <span class="v2-rule-tree-number">{{ selected_row.number }}</span>
+    <span class="v2-rule-tree-number">{{ selected_row.number|default:"—" }}</span>
     <div>
         <strong>{{ selected_row.title }}</strong>
         <code>[[{{ selected_row.rule.reference_name }}]]</code>
     </div>
     <div class="v2-rule-tree-status">
+        {% if not selected_row.rule.show_number %}<span class="is-neutral">번호 숨김</span>{% endif %}
         {% if not selected_row.rule.is_public %}<span>비공개</span>{% endif %}
     </div>
 </section>

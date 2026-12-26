@@ -7,11 +7,13 @@ from django_summernote.widgets import SummernoteWidget
 from .models import (
     Rule,
     Rulebook,
+    RulebookTranslation,
     RuleTranslation,
     RuleVisualGuide,
     RuleVisualGuideTranslation,
     UserData,
 )
+from .rulebooks import ordered_rule_tree
 from .nicknames import NicknameError, check_username, clean_nickname, set_nickname
 
 class LoginForm(forms.Form):
@@ -79,7 +81,16 @@ class UserDataForm(forms.ModelForm):
 
 
 class RuleParentChoiceField(forms.ModelChoiceField):
+    def __init__(self, *args, **kwargs):
+        self._label_map = {}
+        super().__init__(*args, **kwargs)
+
+    def set_label_map(self, label_map):
+        self._label_map = label_map
+
     def label_from_instance(self, obj):
+        if obj.pk in self._label_map:
+            return self._label_map[obj.pk]
         translation = next(
             (item for item in obj.translations.all() if item.language == 'ko'),
             None,
@@ -103,6 +114,8 @@ class RuleForm(forms.ModelForm):
             'rulebook',
             'parent',
             'reference_name',
+            'number_label',
+            'show_number',
             'reference_targets',
             'priority',
             'show_in_toc',
@@ -111,6 +124,8 @@ class RuleForm(forms.ModelForm):
         labels = {
             'rulebook': '룰북',
             'reference_name': '참조명',
+            'number_label': '사용자 지정 번호',
+            'show_number': '번호 표시',
             'reference_targets': '참조 규칙',
             'priority': '우선순위',
             'show_in_toc': '목차에 표시',
@@ -118,9 +133,11 @@ class RuleForm(forms.ModelForm):
         }
         widgets = {
             'reference_name': forms.TextInput(attrs={'placeholder': '예: damage-resolution'}),
+            'number_label': forms.TextInput(attrs={'placeholder': '비우면 자동 번호 (예: 0, T)'}),
             'reference_targets': forms.Textarea(attrs={
-                'rows': 3,
+                'rows': 2,
                 'placeholder': '["rule-processing-unit", "rule-priority"]',
+                'data-ref-targets-input': '1',
             }),
             'priority': forms.NumberInput(attrs={'min': 0, 'step': 1}),
         }
@@ -135,27 +152,57 @@ class RuleForm(forms.ModelForm):
 
         parent_queryset = Rule.objects.none()
         if rulebook_id:
-            parent_queryset = (
+            all_book_rules = list(
                 Rule.objects
                 .filter(rulebook_id=rulebook_id)
                 .prefetch_related('translations')
                 .select_related('parent')
-                .order_by('priority', 'id')
             )
+            tree_rows = ordered_rule_tree(all_book_rules)
+            excluded_ids = set()
             if self.instance and self.instance.pk:
-                excluded_ids = {self.instance.pk}
+                excluded_ids.add(self.instance.pk)
                 pending_ids = [self.instance.pk]
+                children_by_parent = {}
+                for item in all_book_rules:
+                    children_by_parent.setdefault(item.parent_id, []).append(item.pk)
                 while pending_ids:
-                    child_ids = list(
-                        Rule.objects
-                        .filter(parent_id__in=pending_ids)
-                        .values_list('id', flat=True)
-                    )
-                    child_ids = [item for item in child_ids if item not in excluded_ids]
-                    excluded_ids.update(child_ids)
-                    pending_ids = child_ids
-                parent_queryset = parent_queryset.exclude(pk__in=excluded_ids)
-        self.fields['parent'].queryset = parent_queryset
+                    next_ids = []
+                    for pid in pending_ids:
+                        for cid in children_by_parent.get(pid, []):
+                            if cid not in excluded_ids:
+                                excluded_ids.add(cid)
+                                next_ids.append(cid)
+                    pending_ids = next_ids
+
+            label_map = {}
+            ordered_choices = [('', self.fields['parent'].empty_label)]
+            for row in tree_rows:
+                item = row['rule']
+                if item.pk in excluded_ids:
+                    continue
+                korean = next(
+                    (t for t in item.translations.all() if t.language == 'ko'),
+                    None,
+                )
+                title = korean.title if korean else item.reference_name
+                indent = '　' * min(row['depth'], 4)
+                prefix = f'{row["number"]} ' if row['number'] else ''
+                label = f'{indent}{prefix}{title}'.strip()
+                label_map[item.pk] = label
+                ordered_choices.append((item.pk, label))
+
+            self.fields['parent'].set_label_map(label_map)
+            parent_queryset = (
+                Rule.objects
+                .filter(rulebook_id=rulebook_id)
+                .exclude(pk__in=excluded_ids)
+                .prefetch_related('translations')
+            )
+            self.fields['parent'].queryset = parent_queryset
+            self.fields['parent'].choices = ordered_choices
+        else:
+            self.fields['parent'].queryset = parent_queryset
 
     def clean_reference_targets(self):
         references = self.cleaned_data.get('reference_targets') or []
@@ -209,13 +256,18 @@ class RuleForm(forms.ModelForm):
 class RuleTranslationForm(forms.ModelForm):
     class Meta:
         model = RuleTranslation
-        fields = ('title', 'content')
+        fields = ('title', 'plain_summary', 'content')
         labels = {
             'title': '규칙 제목',
-            'content': '규칙 본문',
+            'plain_summary': '쉽게 말하면 (선택)',
+            'content': '규칙 본문 (공식 문구)',
         }
         widgets = {
             'title': forms.TextInput(attrs={'placeholder': '규칙 제목'}),
+            'plain_summary': forms.Textarea(attrs={
+                'rows': 2,
+                'placeholder': '일반 유저를 위한 1~2문장 쉬운 설명 (공식 본문 위에 따로 표시됩니다)',
+            }),
             'content': SummernoteWidget(attrs={
                 'summernote': {
                     'width': '100%',
@@ -233,7 +285,53 @@ class RuleTranslationForm(forms.ModelForm):
         instance = self.save(commit=False)
         instance.rule = rule
         instance.language = self.language
-        if not instance.title and not instance.content and self.language != 'ko':
+        if not instance.title and not instance.plain_summary and not instance.content and self.language != 'ko':
+            if instance.pk:
+                instance.delete()
+            return None
+        instance.save()
+        return instance
+
+
+class RulebookMetaForm(forms.ModelForm):
+    class Meta:
+        model = Rulebook
+        fields = ('kicker', 'version', 'updated_on', 'searchable', 'is_public')
+        labels = {
+            'kicker': '영문 분류 라벨',
+            'version': '버전',
+            'updated_on': '갱신일',
+            'searchable': '본문 검색 사용',
+            'is_public': '공개',
+        }
+        widgets = {
+            'updated_on': forms.DateInput(attrs={'type': 'date'}),
+        }
+
+
+class RulebookTranslationForm(forms.ModelForm):
+    class Meta:
+        model = RulebookTranslation
+        fields = ('title', 'short_title', 'summary')
+        labels = {
+            'title': '룰북 제목',
+            'short_title': '짧은 제목',
+            'summary': '한 줄 소개',
+        }
+        widgets = {
+            'summary': forms.Textarea(attrs={'rows': 2}),
+        }
+
+    def __init__(self, *args, language='ko', **kwargs):
+        self.language = language
+        super().__init__(*args, **kwargs)
+        self.fields['title'].required = language == 'ko'
+
+    def save_for_book(self, book):
+        instance = self.save(commit=False)
+        instance.rulebook = book
+        instance.language = self.language
+        if not instance.title and not instance.short_title and not instance.summary and self.language != 'ko':
             if instance.pk:
                 instance.delete()
             return None

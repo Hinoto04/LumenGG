@@ -2,12 +2,35 @@
 {% load static %}
 {% load language_tags %}
 {% block title %}{% tr rulebook.title %} - LumenDB{% endblock title %}
+{% block meta %}
+<meta content="{% tr rulebook.title %} - LumenDB" property="og:title" />
+<meta content="{% tr rulebook.summary %}" property="og:description" />
+<meta name="description" content="{% tr rulebook.summary %}" />
+<meta content="#111111" name="theme-color" />
+{% endblock meta %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rulebook.css" %}?v=20261226-2">
+{% endblock style %}
 {% block content %}
-<section class="v2-page-head">
+<div class="v2-rule-progress" aria-hidden="true"><div class="v2-rule-progress-bar" data-rule-progress></div></div>
+
+<div class="v2-rulebook-page" data-rulebook-page data-rule-view="reader" data-book-slug="{{ rulebook.slug }}">
+<section class="v2-page-head v2-rulebook-detail-head">
     <div>
+        <nav class="v2-rule-breadcrumb" aria-label="{% if current_language == 'en' %}Breadcrumb{% elif current_language == 'ja' %}パンくずリスト{% else %}경로{% endif %}">
+            <a href="{% url "rules:index" %}">{% tr "룰북" %}</a>
+            <span aria-hidden="true">/</span>
+            <strong>{% tr rulebook.short_title %}</strong>
+        </nav>
         <div class="v2-kicker">{{ rulebook.kicker }}</div>
         <h1 class="v2-title">{% tr rulebook.title %}</h1>
         <p class="v2-subtitle">{% tr rulebook.summary %}</p>
+        <div class="v2-rulebook-meta-row">
+            {% if rulebook.audience_label %}<span>{{ rulebook.audience_label }}</span>{% endif %}
+            {% if rulebook.rule_count %}<span>{% if current_language == 'en' %}{{ rulebook.rule_count }} entries{% elif current_language == 'ja' %}{{ rulebook.rule_count }}項目{% else %}{{ rulebook.rule_count }}개 항목{% endif %}</span>{% endif %}
+            {% if rulebook.version %}<span>{{ rulebook.version }}</span>{% endif %}
+            {% if rulebook.updated %}<span>{% tr "갱신일" %} <time>{{ rulebook.updated }}</time></span>{% endif %}
+        </div>
     </div>
     <div class="v2-rulebook-page-actions">
         <a class="v2-button" href="{% url "rules:index" %}">{% tr "룰북" %}</a>
@@ -15,17 +38,14 @@
         <a class="v2-button {% if item.slug == rulebook.slug %}v2-button-primary{% endif %}" href="{{ item.href }}">{% tr item.short_title %}</a>
         {% endfor %}
         {% if perms.common.change_rule %}
+        {% if rulebook.book_id %}
+        <a class="v2-button" href="{% url "rules:manageBook" rulebook.book_id %}">{% tr "규칙 관리" %}</a>
+        {% else %}
         <a class="v2-button" href="{% url "rules:manage" %}">{% tr "규칙 관리" %}</a>
+        {% endif %}
         {% endif %}
     </div>
 </section>
-
-{% if rulebook.updated %}
-<p class="v2-rulebook-updated">
-    <span>{% tr "갱신일" %}</span>
-    <time>{{ rulebook.updated }}</time>
-</p>
-{% endif %}
 
 {% if rulebook.translation_notice %}
 <aside class="v2-rulebook-translation-notice" role="note">
@@ -33,6 +53,36 @@
     <span>{{ rulebook.translation_notice.text }}</span>
 </aside>
 {% endif %}
+
+<div class="v2-rule-toolbar v2-panel">
+    {% if rulebook.search_items %}
+    <div class="v2-rule-toolbar-search" data-rulebook-search-root data-empty-label="{% tr "검색 결과가 없습니다." %}">
+        <div class="v2-rule-search-input-wrap">
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.6 13.6 17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input id="rulebookSearch" type="search" data-rulebook-search placeholder="{% if current_language == 'en' %}Search rules, terms, or keys (press /){% elif current_language == 'ja' %}条項・用語・参照キーを検索（/キー）{% else %}규칙 번호, 용어, 본문 검색 (단축키 /){% endif %}" autocomplete="off">
+        </div>
+        <div class="v2-rulebook-search-results" data-rulebook-search-results></div>
+    </div>
+    {% endif %}
+    <div class="v2-rule-toolbar-controls">
+        {% if rulebook.has_contracts %}
+        <div class="v2-rule-view-switch" role="group" aria-label="{% if current_language == 'en' %}Reading mode{% elif current_language == 'ja' %}表示モード{% else %}읽기 모드{% endif %}">
+            <button type="button" class="is-active" data-set-rule-view="reader">{% if current_language == 'en' %}Clean view{% elif current_language == 'ja' %}読みやすい表示{% else %}쉬운 읽기{% endif %}</button>
+            <button type="button" data-set-rule-view="judge">{% if current_language == 'en' %}Judge keys{% elif current_language == 'ja' %}参照キー表示{% else %}심판·인용 모드{% endif %}</button>
+        </div>
+        {% endif %}
+        <button type="button" class="v2-button v2-rule-lab-jump" data-toggle-inline-lab>
+            {% if current_language == 'en' %}Rule Lab{% elif current_language == 'ja' %}ルール実験室{% else %}규칙 실험실{% endif %}
+        </button>
+        <button type="button" class="v2-button v2-rule-toc-mobile-btn" data-toggle-mobile-toc aria-expanded="false" aria-controls="rulebookToc">
+            {% tr "목차" %}
+        </button>
+    </div>
+</div>
+
+<div class="v2-rule-inline-lab-wrap" data-inline-lab-wrap hidden>
+    {% include "common/_rulebook_lab_v2.html" %}
+</div>
 
 {{ rulebook.page_visual_html }}
 
@@ -115,32 +165,52 @@
 {% endif %}
 
 <div class="v2-guide-layout v2-rulebook-layout">
-    <aside class="v2-panel v2-guide-toc v2-rulebook-toc">
-        <strong>{% tr "목차" %}</strong>
-        {% for item in rulebook.toc %}
-        <a class="is-level-{{ item.level }}" href="#{{ item.anchor }}">{{ item.title }}</a>
-        {% endfor %}
+    <aside class="v2-panel v2-guide-toc v2-rulebook-toc" id="rulebookToc" data-rule-toc>
+        <div class="v2-rule-toc-head">
+            <strong>{% tr "목차" %}</strong>
+            <button type="button" class="v2-rule-toc-close" data-close-mobile-toc aria-label="{% tr "메뉴 닫기" %}">×</button>
+        </div>
+        <input type="search" class="v2-rule-toc-filter" data-toc-filter placeholder="{% if current_language == 'en' %}Filter headings...{% elif current_language == 'ja' %}目次を絞り込む…{% else %}목차 빠른 찾기...{% endif %}" aria-label="{% if current_language == 'en' %}Filter headings{% elif current_language == 'ja' %}目次絞り込み{% else %}목차 빠른 찾기{% endif %}">
+        <div class="v2-rule-toc-links">
+            {% for item in rulebook.toc %}
+            <a class="is-level-{{ item.level }}" href="#{{ item.anchor }}" data-toc-link="{{ item.anchor }}">{{ item.title }}</a>
+            {% endfor %}
+        </div>
     </aside>
 
-    <section class="v2-guide-content">
-        {% if rulebook.search_items %}
-        <div class="v2-panel v2-rulebook-search" data-rulebook-search-root data-empty-label="{% tr "검색 결과가 없습니다." %}">
-            <label for="rulebookSearch">{% tr "본문 검색" %}</label>
-            <input id="rulebookSearch" type="search" data-rulebook-search placeholder="{% tr "규칙 번호, 용어, 본문 검색" %}">
-            <div class="v2-rulebook-search-results" data-rulebook-search-results></div>
+    <section class="v2-guide-content v2-rulebook-main">
+        {% if rulebook.has_checklists %}
+        <div class="v2-rule-checklist-banner">
+            <span>{% if current_language == 'en' %}Interactive checklists save automatically in this browser.{% elif current_language == 'ja' %}チェック状態はこのブラウザに自動保存されます。{% else %}체크한 항목은 이 브라우저에 자동 저장됩니다.{% endif %}</span>
+            <button type="button" class="v2-button" data-reset-checklists>{% if current_language == 'en' %}Reset checks{% elif current_language == 'ja' %}チェックを解除{% else %}체크 초기화{% endif %}</button>
         </div>
         {% endif %}
 
-        <article class="v2-panel v2-rulebook-content">
+        <article class="v2-panel v2-rulebook-content" data-rule-content>
             {{ rulebook.html }}
         </article>
+
+        <nav class="v2-rule-book-pager" aria-label="{% tr "관련 룰북" %}">
+            {% for item in rulebooks %}
+            {% if item.slug != rulebook.slug %}
+            <a class="v2-panel v2-rule-pager-card" href="{{ item.href }}">
+                <span class="v2-kicker">{{ item.kicker }}</span>
+                <strong>{% tr item.short_title %} →</strong>
+                <small>{% tr item.summary %}</small>
+            </a>
+            {% endif %}
+            {% endfor %}
+        </nav>
     </section>
+</div>
+
+<button type="button" class="v2-rule-top-btn" data-rule-top hidden aria-label="{% if current_language == 'en' %}Back to top{% elif current_language == 'ja' %}先頭へ戻る{% else %}맨 위로{% endif %}">↑</button>
+<div class="v2-rule-toast" data-rule-toast role="status" aria-live="polite" hidden></div>
 </div>
 
 {% if rulebook.search_items %}
 {{ rulebook.search_items|json_script:"rulebook-search-data" }}
 {% endif %}
-{% if rulebook.search_items or rulebook.visuals or rulebook.has_page_visuals or rulebook.has_inline_visuals %}
-<script defer src="{% static "v2/rulebook.js" %}"></script>
-{% endif %}
+<script defer src="{% static "v2/rulebook.js" %}?v=20261226"></script>
+<script defer src="{% static "v2/rulebook-lab.js" %}?v=20261226"></script>
 {% endblock content %}

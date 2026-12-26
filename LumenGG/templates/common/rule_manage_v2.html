@@ -1,10 +1,15 @@
 {% extends "base_v2.html" %}
+{% load static %}
 {% block title %}규칙 관리 - LumenDB{% endblock title %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rulebook.css" %}?v=20261226">
+{% endblock style %}
 {% block content %}
 <section class="v2-page-head v2-rule-manager-head">
     <div>
         <div class="v2-kicker">RULE EDITOR</div>
         <h1 class="v2-title">규칙 관리</h1>
+        <p class="v2-subtitle">룰북별 항목 현황, 깨진 참조, 번역·쉬운 설명 작성 상태를 확인하고 편집합니다.</p>
     </div>
     <div class="v2-rulebook-page-actions">
         <a class="v2-button" href="{% url "rules:index" %}">룰북 보기</a>
@@ -23,9 +28,22 @@
             <div class="v2-rule-manager-counts">
                 <span>최상위 {{ book.root_count }}</span>
                 <span>전체 {{ book.rule_count }}</span>
+                <span>쉬운 설명 {{ book.diagnostics.plain_summary_count }}</span>
+                {% if book.diagnostics.unresolved %}
+                <span style="color: var(--v2-red); font-weight: 800;">깨진 참조 {{ book.diagnostics.unresolved|length }}</span>
+                {% else %}
+                <span style="color: var(--v2-teal); font-weight: 800;">참조 정상</span>
+                {% endif %}
+                {% if book.diagnostics.missing_en_count or book.diagnostics.missing_ja_count %}
+                <span>번역 누락 EN {{ book.diagnostics.missing_en_count }} · JA {{ book.diagnostics.missing_ja_count }}</span>
+                {% endif %}
+                {% if book.diagnostics.needs_review_count %}
+                <span>검토 표시 {{ book.diagnostics.needs_review_count }}</span>
+                {% endif %}
             </div>
         </div>
         <div class="v2-rule-manager-book-actions">
+            <a class="v2-button" href="{% url "rules:bookSettings" book.pk %}">정보 편집</a>
             <a class="v2-button" href="{% url "rules:detail" slug=book.slug %}">공개 페이지</a>
             <a class="v2-button v2-button-primary" href="{% url "rules:manageBook" book.pk %}">관리</a>
         </div>

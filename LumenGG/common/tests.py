@@ -1570,6 +1570,7 @@ class RuleEditorViewTests(TestCase):
             'parent': '',
             'reference_name': 'new-rule',
             'priority': 10,
+            'show_number': 'on',
             'show_in_toc': 'on',
             'is_public': 'on',
             'translation-ko-title': '새 규칙',
@@ -1733,3 +1734,198 @@ class RuleEditorViewTests(TestCase):
 
         edit_page = self.client.get(reverse('rules:bookVisualAssets', args=[self.book.pk]))
         self.assertContains(edit_page, '.shared-visual { color: red; }')
+
+
+class RulebookPolishAndOverhaulTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_superuser('polish-admin', 'polish@example.com', 'password')
+        self.book = Rulebook.objects.get(slug='comprehensive')
+        self.guide = Rulebook.objects.get(slug='guide')
+
+    def test_unnumbered_and_custom_label_rules_keep_numbers_accurate(self):
+        self.book.rules.all().delete()
+        intro = Rule.objects.create(
+            rulebook=self.book,
+            reference_name='intro-test',
+            priority=10,
+            show_number=False,
+        )
+        usage = Rule.objects.create(
+            rulebook=self.book,
+            parent=intro,
+            reference_name='usage-test',
+            priority=10,
+            show_number=False,
+        )
+        ch0 = Rule.objects.create(
+            rulebook=self.book,
+            reference_name='ch0-test',
+            priority=20,
+            show_number=True,
+            number_label='0',
+        )
+        ch0_sub = Rule.objects.create(
+            rulebook=self.book,
+            parent=ch0,
+            reference_name='ch0-sub-test',
+            priority=10,
+        )
+        ch1 = Rule.objects.create(
+            rulebook=self.book,
+            reference_name='ch1-test',
+            priority=30,
+        )
+        appendix = Rule.objects.create(
+            rulebook=self.book,
+            reference_name='app-test',
+            priority=40,
+            show_number=False,
+        )
+        for rule, title in (
+            (intro, '소개'),
+            (usage, '사용법'),
+            (ch0, '총칙'),
+            (ch0_sub, '개요'),
+            (ch1, '객체'),
+            (appendix, '부록 A'),
+        ):
+            RuleTranslation.objects.create(rule=rule, language='ko', title=title)
+
+        rows = ordered_rule_tree(self.book.rules.all())
+        self.assertEqual(
+            [(row['rule'].reference_name, row['number']) for row in rows],
+            [
+                ('intro-test', ''),
+                ('usage-test', ''),
+                ('ch0-test', '0'),
+                ('ch0-sub-test', '0.1'),
+                ('ch1-test', '1'),
+                ('app-test', ''),
+            ],
+        )
+        self.assertEqual(usage.full_number, '')
+        self.assertEqual(ch0.full_number, '0')
+        self.assertEqual(ch0_sub.full_number, '0.1')
+        self.assertEqual(ch1.full_number, '1')
+        self.assertEqual(appendix.full_number, '')
+
+    def test_renaming_reference_name_preserves_old_alias(self):
+        rule = Rule.objects.create(rulebook=self.book, reference_name='old-key')
+        RuleTranslation.objects.create(rule=rule, language='ko', title='이름 변경')
+
+        rule.reference_name = 'new-key'
+        rule.save()
+        rule.refresh_from_db()
+
+        self.assertEqual(rule.reference_name, 'new-key')
+        self.assertIn('old-key', rule.reference_aliases)
+
+    def test_enhanced_html_renders_callouts_flowcharts_and_checklists(self):
+        self.book.rules.all().delete()
+        phase1 = Rule.objects.create(rulebook=self.book, reference_name='p-lumen', priority=10)
+        RuleTranslation.objects.create(rule=phase1, language='ko', title='루멘 페이즈')
+        sample = Rule.objects.create(rulebook=self.book, reference_name='p-sample', priority=20)
+        RuleTranslation.objects.create(
+            rule=sample,
+            language='ko',
+            title='테스트 절',
+            plain_summary='한 줄 쉬운 설명입니다.',
+            content=(
+                '<blockquote><p>[!EXAMPLE]\n예시 본문</p></blockquote>'
+                '<blockquote><p>[! EXAMPLE]\n공백 있는 예시</p></blockquote>'
+                '<blockquote><p><span class="v2-rulebook-badge">WARNING</span>\n경고 본문</p></blockquote>'
+                '<pre><code class="language-mermaid">flowchart LR\n'
+                'A[루멘] --> B[레디]\nB --> A</code></pre>'
+                '<ul><li>[ ] 체크 1</li><li>[x] 체크 2</li></ul>'
+            ),
+        )
+        phase1.reference_targets = ['p-sample']
+        phase1.save(update_fields=['reference_targets'])
+
+        rendered = get_rulebook(self.book.slug, 'ko', include_edit_links=True)
+        html = str(rendered['html'])
+
+        self.assertIn('class="v2-rule-plain-summary"', html)
+        self.assertIn('한 줄 쉬운 설명입니다.', html)
+        self.assertIn('class="v2-rule-callout is-example"', html)
+        self.assertIn('공백 있는 예시', html)
+        self.assertIn('class="v2-rule-callout is-warning"', html)
+        self.assertIn('class="v2-rule-flowchart"', html)
+        self.assertIn('href="#p-lumen"', html)
+        self.assertIn('class="v2-rule-checklist"', html)
+        self.assertIn('data-rule-check="comprehensive:p-sample:1"', html)
+        self.assertIn('인용하는 규칙', html)
+        self.assertIn('class="v2-rule-action-btn is-edit"', html)
+
+    def test_hub_and_detail_pages_render_search_lab_and_og_meta(self):
+        call_command('import_rulebooks', stdout=StringIO())
+        call_command('polish_rulebooks', stdout=StringIO())
+
+        for lang in ('ko', 'en', 'ja'):
+            session = self.client.session
+            session['lumengg_language'] = lang
+            session.save()
+            hub = self.client.get(reverse('rules:index'))
+            self.assertEqual(hub.status_code, 200)
+            self.assertContains(hub, 'data-rule-lab')
+            self.assertContains(hub, 'rulebook-search-data')
+            self.assertContains(hub, 'property="og:title"')
+
+        session = self.client.session
+        session['lumengg_language'] = 'ko'
+        session.save()
+        detail = self.client.get(reverse('rules:comprehensive'))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, 'data-set-rule-view="judge"')
+        self.assertContains(detail, 'data-copy-rule-link')
+        self.assertContains(detail, 'data-rule-lab')
+
+        guide_page = self.client.get(reverse('rules:guide'))
+        self.assertEqual(guide_page.status_code, 200)
+        self.assertContains(guide_page, 'FP 보정을 제외한 방법으로')
+        self.assertNotContains(guide_page, '추후 <code>/rules/rulings</code>')
+        self.assertNotContains(guide_page, 'language-mermaid')
+
+    def test_polish_command_is_idempotent_and_editor_settings_work(self):
+        call_command('import_rulebooks', stdout=StringIO())
+        first_out = StringIO()
+        call_command('polish_rulebooks', stdout=first_out)
+        second_out = StringIO()
+        call_command('polish_rulebooks', '--dry-run', stdout=second_out)
+        self.assertIn('총 0건 처리 완료', second_out.getvalue())
+
+        guide = Rulebook.objects.get(slug='guide')
+        self.assertTrue(guide.searchable)
+        comp = Rulebook.objects.get(slug='comprehensive')
+        self.assertEqual(unresolved_rule_references(comp), [])
+
+        self.client.force_login(self.user)
+        manage_book = self.client.get(reverse('rules:manageBook', args=[comp.pk]))
+        self.assertContains(manage_book, '전체 규칙 빠른 검색')
+        self.assertContains(manage_book, '쉬운 설명 작성')
+
+        settings_res = self.client.post(reverse('rules:bookSettings', args=[guide.pk]), {
+            'kicker': 'LEARN TO PLAY',
+            'version': '2026.12-test',
+            'updated_on': '2026-12-26',
+            'searchable': 'on',
+            'is_public': 'on',
+            'book-ko-title': '처음 플레이 가이드 수정',
+            'book-ko-short_title': '처음 플레이',
+            'book-ko-summary': '요약 테스트',
+            'book-en-title': '',
+            'book-en-short_title': '',
+            'book-en-summary': '',
+            'book-ja-title': '',
+            'book-ja-short_title': '',
+            'book-ja-summary': '',
+        })
+        self.assertRedirects(settings_res, reverse('rules:manageBook', args=[guide.pk]), fetch_redirect_response=False)
+        guide.refresh_from_db()
+        self.assertEqual(guide.version, '2026.12-test')
+        self.assertEqual(guide.translations.get(language='ko').title, '처음 플레이 가이드 수정')
+
+        target_rule = comp.rules.first()
+        edit_res = self.client.get(reverse('rules:ruleEdit', args=[target_rule.pk]))
+        self.assertContains(edit_res, 'data-ref-picker')
+        self.assertContains(edit_res, '쉽게 말하면 (선택)')

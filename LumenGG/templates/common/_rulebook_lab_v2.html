@@ -1,0 +1,258 @@
+{% load language_tags %}
+<section class="v2-panel v2-rule-lab" id="rule-lab" data-rule-lab data-lang="{{ current_language|default:'ko' }}" data-initial-tab="{{ lab_initial_tab|default:'battle' }}">
+    <div class="v2-rule-lab-head">
+        <div>
+            <div class="v2-kicker">INTERACTIVE LAB</div>
+            <h2>{% if current_language == 'en' %}Learn Rules by Trying Them{% elif current_language == 'ja' %}動かしてわかるルール実験室{% else %}직접 눌러보며 이해하는 규칙 실험실{% endif %}</h2>
+            <p>{% if current_language == 'en' %}Test battle outcomes, FP speed, priority, combos, catches, and Defense Over right here.{% elif current_language == 'ja' %}バトル判定・FP速度・優先権・コンボ・キャッチ・ディフェンスオーバーをその場で確認できます。{% else %}헷갈리는 배틀 판정, FP 속도, 우선권, 콤보, 캐치, 디펜스 오버를 바로 계산해 보세요.{% endif %}</p>
+        </div>
+        <div class="v2-rule-lab-tabs" role="tablist" aria-label="{% if current_language == 'en' %}Interactive rule tools{% elif current_language == 'ja' %}ルール確認ツール{% else %}규칙 실험실 도구{% endif %}">
+            <button type="button" role="tab" class="is-active" aria-selected="true" data-lab-tab="battle">{% if current_language == 'en' %}Battle{% elif current_language == 'ja' %}バトル判定{% else %}배틀 판정{% endif %}</button>
+            <button type="button" role="tab" aria-selected="false" data-lab-tab="fp">{% if current_language == 'en' %}FP &amp; Priority{% elif current_language == 'ja' %}FP・優先権{% else %}FP·우선권{% endif %}</button>
+            <button type="button" role="tab" aria-selected="false" data-lab-tab="combo">{% if current_language == 'en' %}Combo{% elif current_language == 'ja' %}コンボ{% else %}콤보{% endif %}</button>
+            <button type="button" role="tab" aria-selected="false" data-lab-tab="catch">{% if current_language == 'en' %}Catch{% elif current_language == 'ja' %}キャッチ{% else %}캐치{% endif %}</button>
+            <button type="button" role="tab" aria-selected="false" data-lab-tab="defense-over">{% if current_language == 'en' %}Defense Over{% elif current_language == 'ja' %}防御過多{% else %}디펜스 오버{% endif %}</button>
+            <button type="button" role="tab" aria-selected="false" data-lab-tab="zones">{% if current_language == 'en' %}Discard vs Break{% elif current_language == 'ja' %}捨てる vs ブレイク{% else %}버리기·브레이크{% endif %}</button>
+        </div>
+    </div>
+
+    <div class="v2-rule-lab-panel" role="tabpanel" data-lab-panel="battle">
+        <div class="v2-lab-presets" data-battle-presets>
+            <span>{% if current_language == 'en' %}Presets{% elif current_language == 'ja' %}例を試す{% else %}상황 예시{% endif %}</span>
+            <button type="button" data-preset="speed">{% if current_language == 'en' %}Speed race{% elif current_language == 'ja' %}速度勝負{% else %}속도 싸움{% endif %}</button>
+            <button type="button" data-preset="clash">{% if current_language == 'en' %}Attack clash{% elif current_language == 'ja' %}攻撃相殺{% else %}공격 상쇄{% endif %}</button>
+            <button type="button" data-preset="guard">{% if current_language == 'en' %}Guard{% elif current_language == 'ja' %}ガード{% else %}방어 성공{% endif %}</button>
+            <button type="button" data-preset="evade-counter">{% if current_language == 'en' %}Evade counter{% elif current_language == 'ja' %}回避カウンター{% else %}특수 회피 카운터{% endif %}</button>
+            <button type="button" data-preset="trade">{% if current_language == 'en' %}Simultaneous hit{% elif current_language == 'ja' %}相打ち{% else %}동시히트{% endif %}</button>
+        </div>
+        <div class="v2-lab-battle-grid">
+            <fieldset class="v2-lab-card is-p1">
+                <legend>{% if current_language == 'en' %}You (Player A){% elif current_language == 'ja' %}自分（A）{% else %}나 (A){% endif %}</legend>
+                <div class="v2-lab-row-2">
+                    <label><span>{% if current_language == 'en' %}Type{% elif current_language == 'ja' %}種類{% else %}카드 종류{% endif %}</span>
+                        <select data-b="a-type">
+                            <option value="attack">{% if current_language == 'en' %}Attack{% elif current_language == 'ja' %}攻撃{% else %}공격{% endif %}</option>
+                            <option value="defense">{% if current_language == 'en' %}Defense{% elif current_language == 'ja' %}防御{% else %}수비{% endif %}</option>
+                        </select>
+                    </label>
+                    <label data-b-show="a-atk"><span>{% if current_language == 'en' %}Hit level{% elif current_language == 'ja' %}位置{% else %}공격 위치{% endif %}</span>
+                        <select data-b="a-pos">
+                            <option value="high">{% if current_language == 'en' %}High{% elif current_language == 'ja' %}上段{% else %}상단{% endif %}</option>
+                            <option value="mid" selected>{% if current_language == 'en' %}Mid{% elif current_language == 'ja' %}中段{% else %}중단{% endif %}</option>
+                            <option value="low">{% if current_language == 'en' %}Low{% elif current_language == 'ja' %}下段{% else %}하단{% endif %}</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="v2-lab-row-3" data-b-show="a-atk">
+                    <label><span>{% if current_language == 'en' %}Speed{% elif current_language == 'ja' %}速度{% else %}인쇄 속도{% endif %}</span><input type="number" min="1" max="15" value="8" data-b="a-speed"></label>
+                    <label><span>{% if current_language == 'en' %}Mod (±){% elif current_language == 'ja' %}増減{% else %}효과 증감{% endif %}</span><input type="number" min="-10" max="10" value="0" data-b="a-mod"></label>
+                    <label><span>{% if current_language == 'en' %}Damage{% elif current_language == 'ja' %}ダメージ{% else %}데미지{% endif %}</span><input type="number" min="0" max="3000" step="100" value="500" data-b="a-dmg"></label>
+                </div>
+                <div class="v2-lab-row-2">
+                    <label><span>{% if current_language == 'en' %}Current FP{% elif current_language == 'ja' %}現在FP{% else %}보유 FP{% endif %}</span><input type="number" min="-8" max="8" value="2" data-b="a-fp"></label>
+                    <label class="v2-lab-check" data-b-show="a-atk"><input type="checkbox" data-b="a-fixed"><span>{% if current_language == 'en' %}Fixed speed{% elif current_language == 'ja' %}速度固定{% else %}속도 고정{% endif %}</span></label>
+                </div>
+                <div class="v2-lab-flags" data-b-show="a-atk">
+                    <label><input type="checkbox" data-b="a-evade"><span>{% if current_language == 'en' %}Evades opp level{% elif current_language == 'ja' %}相手位置を回避{% else %}상대 위치 회피{% endif %}</span></label>
+                    <label><input type="checkbox" data-b="a-clash"><span>{% if current_language == 'en' %}Clashes opp level{% elif current_language == 'ja' %}相手位置を相殺{% else %}상대 위치 상쇄{% endif %}</span></label>
+                    <label><input type="checkbox" data-b="a-grab"><span>{% if current_language == 'en' %}Grab{% elif current_language == 'ja' %}グラップ{% else %}그랩{% endif %}</span></label>
+                    <label><input type="checkbox" data-b="a-combo"><span>{% if current_language == 'en' %}Combo{% elif current_language == 'ja' %}コンボ{% else %}콤보{% endif %}</span></label>
+                </div>
+                <div class="v2-lab-def-pos" data-b-show="a-def" hidden>
+                    <div>
+                        <span>{% if current_language == 'en' %}Guard levels{% elif current_language == 'ja' %}ガード位置{% else %}방어 위치{% endif %}</span>
+                        <label><input type="checkbox" data-b="a-guard-high" checked>{% if current_language == 'en' %}High{% elif current_language == 'ja' %}上{% else %}상{% endif %}</label>
+                        <label><input type="checkbox" data-b="a-guard-mid" checked>{% if current_language == 'en' %}Mid{% elif current_language == 'ja' %}中{% else %}중{% endif %}</label>
+                        <label><input type="checkbox" data-b="a-guard-low">{% if current_language == 'en' %}Low{% elif current_language == 'ja' %}下{% else %}하{% endif %}</label>
+                    </div>
+                    <div>
+                        <span>{% if current_language == 'en' %}Evade levels{% elif current_language == 'ja' %}回避位置{% else %}회피 위치{% endif %}</span>
+                        <label><input type="checkbox" data-b="a-evade-high">{% if current_language == 'en' %}High{% elif current_language == 'ja' %}上{% else %}상{% endif %}</label>
+                        <label><input type="checkbox" data-b="a-evade-mid">{% if current_language == 'en' %}Mid{% elif current_language == 'ja' %}中{% else %}중{% endif %}</label>
+                        <label><input type="checkbox" data-b="a-evade-low">{% if current_language == 'en' %}Low{% elif current_language == 'ja' %}下{% else %}하{% endif %}</label>
+                    </div>
+                    <div>
+                        <span>{% if current_language == 'en' %}Other{% elif current_language == 'ja' %}特殊{% else %}기타{% endif %}</span>
+                        <label><input type="checkbox" data-b="a-def-clash">{% if current_language == 'en' %}Clash{% elif current_language == 'ja' %}相殺{% else %}상쇄{% endif %}</label>
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset class="v2-lab-card is-p2">
+                <legend>{% if current_language == 'en' %}Opponent (Player B){% elif current_language == 'ja' %}相手（B）{% else %}상대 (B){% endif %}</legend>
+                <div class="v2-lab-row-2">
+                    <label><span>{% if current_language == 'en' %}Type{% elif current_language == 'ja' %}種類{% else %}카드 종류{% endif %}</span>
+                        <select data-b="b-type">
+                            <option value="attack" selected>{% if current_language == 'en' %}Attack{% elif current_language == 'ja' %}攻撃{% else %}공격{% endif %}</option>
+                            <option value="defense">{% if current_language == 'en' %}Defense{% elif current_language == 'ja' %}防御{% else %}수비{% endif %}</option>
+                        </select>
+                    </label>
+                    <label data-b-show="b-atk"><span>{% if current_language == 'en' %}Hit level{% elif current_language == 'ja' %}位置{% else %}공격 위치{% endif %}</span>
+                        <select data-b="b-pos">
+                            <option value="high">{% if current_language == 'en' %}High{% elif current_language == 'ja' %}上段{% else %}상단{% endif %}</option>
+                            <option value="mid" selected>{% if current_language == 'en' %}Mid{% elif current_language == 'ja' %}中段{% else %}중단{% endif %}</option>
+                            <option value="low">{% if current_language == 'en' %}Low{% elif current_language == 'ja' %}下段{% else %}하단{% endif %}</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="v2-lab-row-3" data-b-show="b-atk">
+                    <label><span>{% if current_language == 'en' %}Speed{% elif current_language == 'ja' %}速度{% else %}인쇄 속도{% endif %}</span><input type="number" min="1" max="15" value="7" data-b="b-speed"></label>
+                    <label><span>{% if current_language == 'en' %}Mod (±){% elif current_language == 'ja' %}増減{% else %}효과 증감{% endif %}</span><input type="number" min="-10" max="10" value="0" data-b="b-mod"></label>
+                    <label><span>{% if current_language == 'en' %}Damage{% elif current_language == 'ja' %}ダメージ{% else %}데미지{% endif %}</span><input type="number" min="0" max="3000" step="100" value="400" data-b="b-dmg"></label>
+                </div>
+                <div class="v2-lab-row-2">
+                    <label><span>{% if current_language == 'en' %}Current FP{% elif current_language == 'ja' %}現在FP{% else %}보유 FP{% endif %}</span><input type="number" min="-8" max="8" value="0" data-b="b-fp"></label>
+                    <label class="v2-lab-check" data-b-show="b-atk"><input type="checkbox" data-b="b-fixed"><span>{% if current_language == 'en' %}Fixed speed{% elif current_language == 'ja' %}速度固定{% else %}속도 고정{% endif %}</span></label>
+                </div>
+                <div class="v2-lab-flags" data-b-show="b-atk">
+                    <label><input type="checkbox" data-b="b-evade"><span>{% if current_language == 'en' %}Evades opp level{% elif current_language == 'ja' %}相手位置を回避{% else %}상대 위치 회피{% endif %}</span></label>
+                    <label><input type="checkbox" data-b="b-clash"><span>{% if current_language == 'en' %}Clashes opp level{% elif current_language == 'ja' %}相手位置を相殺{% else %}상대 위치 상쇄{% endif %}</span></label>
+                    <label><input type="checkbox" data-b="b-grab"><span>{% if current_language == 'en' %}Grab{% elif current_language == 'ja' %}グラップ{% else %}그랩{% endif %}</span></label>
+                    <label><input type="checkbox" data-b="b-combo"><span>{% if current_language == 'en' %}Combo{% elif current_language == 'ja' %}コンボ{% else %}콤보{% endif %}</span></label>
+                </div>
+                <div class="v2-lab-def-pos" data-b-show="b-def" hidden>
+                    <div>
+                        <span>{% if current_language == 'en' %}Guard levels{% elif current_language == 'ja' %}ガード位置{% else %}방어 위치{% endif %}</span>
+                        <label><input type="checkbox" data-b="b-guard-high" checked>{% if current_language == 'en' %}High{% elif current_language == 'ja' %}上{% else %}상{% endif %}</label>
+                        <label><input type="checkbox" data-b="b-guard-mid" checked>{% if current_language == 'en' %}Mid{% elif current_language == 'ja' %}中{% else %}중{% endif %}</label>
+                        <label><input type="checkbox" data-b="b-guard-low">{% if current_language == 'en' %}Low{% elif current_language == 'ja' %}下{% else %}하{% endif %}</label>
+                    </div>
+                    <div>
+                        <span>{% if current_language == 'en' %}Evade levels{% elif current_language == 'ja' %}回避位置{% else %}회피 위치{% endif %}</span>
+                        <label><input type="checkbox" data-b="b-evade-high">{% if current_language == 'en' %}High{% elif current_language == 'ja' %}上{% else %}상{% endif %}</label>
+                        <label><input type="checkbox" data-b="b-evade-mid">{% if current_language == 'en' %}Mid{% elif current_language == 'ja' %}中{% else %}중{% endif %}</label>
+                        <label><input type="checkbox" data-b="b-evade-low">{% if current_language == 'en' %}Low{% elif current_language == 'ja' %}下{% else %}하{% endif %}</label>
+                    </div>
+                    <div>
+                        <span>{% if current_language == 'en' %}Other{% elif current_language == 'ja' %}特殊{% else %}기타{% endif %}</span>
+                        <label><input type="checkbox" data-b="b-def-clash">{% if current_language == 'en' %}Clash{% elif current_language == 'ja' %}相殺{% else %}상쇄{% endif %}</label>
+                    </div>
+                </div>
+            </fieldset>
+        </div>
+        <div class="v2-lab-output" data-battle-output aria-live="polite"></div>
+    </div>
+
+    <div class="v2-rule-lab-panel" role="tabpanel" data-lab-panel="fp" hidden>
+        <div class="v2-lab-two-col">
+            <div class="v2-lab-card">
+                <h3>{% if current_language == 'en' %}FP &amp; Speed Calculator{% elif current_language == 'ja' %}FP・速度計算機{% else %}FP와 속도 계산기{% endif %}</h3>
+                <div class="v2-lab-slider">
+                    <label><span>{% if current_language == 'en' %}Printed speed{% elif current_language == 'ja' %}印刷速度{% else %}인쇄 속도{% endif %}</span><strong data-fp-out="printed">8</strong></label>
+                    <input type="range" min="5" max="13" value="8" data-fp="printed">
+                </div>
+                <div class="v2-lab-slider">
+                    <label><span>{% if current_language == 'en' %}Effect speed mod (negative = faster){% elif current_language == 'ja' %}効果増減（負＝速い）{% else %}효과 변화 (음수 = 빨라짐){% endif %}</span><strong data-fp-out="mod">0</strong></label>
+                    <input type="range" min="-8" max="6" value="0" data-fp="mod">
+                </div>
+                <div class="v2-lab-slider">
+                    <label><span>{% if current_language == 'en' %}Current FP (positive = faster){% elif current_language == 'ja' %}現在FP（正＝速い）{% else %}보유 FP (양수 = 빨라짐){% endif %}</span><strong data-fp-out="fp">2</strong></label>
+                    <input type="range" min="-6" max="6" value="2" data-fp="fp">
+                </div>
+                <label class="v2-lab-check"><input type="checkbox" data-fp="fixed"><span>{% if current_language == 'en' %}Speed is fixed{% elif current_language == 'ja' %}速度固定状態{% else %}속도 고정 적용{% endif %}</span></label>
+                <div class="v2-lab-speed-result" data-fp-result aria-live="polite"></div>
+            </div>
+
+            <div class="v2-lab-card">
+                <h3>{% if current_language == 'en' %}Priority Comparator{% elif current_language == 'ja' %}優先権比較{% else %}우선권 비교기{% endif %}</h3>
+                <p class="v2-lab-note">{% if current_language == 'en' %}Order: FP → HP → Hand count → Previous holder{% elif current_language == 'ja' %}順序：FP → 体力 → 手札数 → 前の保持者{% else %}비교 순서: FP → 체력 → 패 매수 → 이전 우선권 보유자{% endif %}</p>
+                <table class="v2-lab-table">
+                    <thead>
+                        <tr><th></th><th>A</th><th>B</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>FP</td><td><input type="number" min="-10" max="10" value="0" data-pr="a-fp"></td><td><input type="number" min="-10" max="10" value="0" data-pr="b-fp"></td></tr>
+                        <tr><td>{% if current_language == 'en' %}HP{% elif current_language == 'ja' %}体力{% else %}체력{% endif %}</td><td><input type="number" min="0" max="6000" step="100" value="3500" data-pr="a-hp"></td><td><input type="number" min="0" max="6000" step="100" value="3500" data-pr="b-hp"></td></tr>
+                        <tr><td>{% if current_language == 'en' %}Hand{% elif current_language == 'ja' %}手札{% else %}패 매수{% endif %}</td><td><input type="number" min="0" max="10" value="5" data-pr="a-hand"></td><td><input type="number" min="0" max="10" value="4" data-pr="b-hand"></td></tr>
+                    </tbody>
+                </table>
+                <label class="v2-lab-inline-select"><span>{% if current_language == 'en' %}Previous holder{% elif current_language == 'ja' %}前の保持者{% else %}이전 우선권{% endif %}</span>
+                    <select data-pr="prev"><option value="a">A</option><option value="b">B</option></select>
+                </label>
+                <div class="v2-lab-output" data-pr-result aria-live="polite"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="v2-rule-lab-panel" role="tabpanel" data-lab-panel="combo" hidden>
+        <div class="v2-lab-combo-head">
+            <p class="v2-lab-note">{% if current_language == 'en' %}Combo 2 can be any speed; Combo 3+ must be exactly +1 slower (speed number +1). Damage decreases by 100 per step.{% elif current_language == 'ja' %}2コンボは任意、3コンボ以降は直前より速度+1が必要です。ダメージは段階ごとに-100されます。{% else %}2콤보는 임의 속도, 3콤보부터는 직전 카드보다 속도 숫자가 정확히 +1 커야 하며 데미지가 단계마다 -100씩 보정됩니다.{% endif %}</p>
+            <div class="v2-lab-combo-actions">
+                <button type="button" class="v2-button" data-combo-preset>{% if current_language == 'en' %}Load example (1,200){% elif current_language == 'ja' %}公式例を読み込む{% else %}룰북 예시 (1,200){% endif %}</button>
+                <button type="button" class="v2-button v2-button-primary" data-combo-add>{% if current_language == 'en' %}+ Add card{% elif current_language == 'ja' %}+ カード追加{% else %}+ 콤보 카드 추가{% endif %}</button>
+            </div>
+        </div>
+        <div class="v2-lab-combo-list" data-combo-list></div>
+        <div class="v2-lab-output" data-combo-result aria-live="polite"></div>
+    </div>
+
+    <div class="v2-rule-lab-panel" role="tabpanel" data-lab-panel="catch" hidden>
+        <div class="v2-lab-card">
+            <div class="v2-lab-row-3">
+                <label><span>A FP</span><input type="number" min="-8" max="8" value="4" data-catch="a-fp"></label>
+                <label><span>B FP</span><input type="number" min="-8" max="8" value="0" data-catch="b-fp"></label>
+                <label><span>{% if current_language == 'en' %}Priority{% elif current_language == 'ja' %}優先権{% else %}우선권 보유{% endif %}</span>
+                    <select data-catch="priority"><option value="a">A</option><option value="b">B</option></select>
+                </label>
+            </div>
+            <label class="v2-lab-check"><input type="checkbox" data-catch="effect"><span>{% if current_language == 'en' %}Card effect also grants a Catch{% elif current_language == 'ja' %}効果によるキャッチあり{% else %}카드 효과로 캐치 가능{% endif %}</span></label>
+            <div class="v2-lab-output" data-catch-result aria-live="polite"></div>
+        </div>
+    </div>
+
+    <div class="v2-rule-lab-panel" role="tabpanel" data-lab-panel="defense-over" hidden>
+        <p class="v2-lab-note">{% if current_language == 'en' %}Q-AUTO-031 ruling: 3 consecutive battles where both ready Defense, neither readied Defense effect activates, and no FP/HP changes outside battle FP adjustment trigger Defense Over (both Battle Zone cards break).{% elif current_language == 'ja' %}Q-AUTO-031裁定：両者が防御技をレディし、その防御技の効果が発動せず、FP補正以外のFP・体力変動がないバトルが3回連続するとディフェンスオーバー（両者バトルゾーンをブレイク）になります。{% else %}공식 결정(Q-AUTO-031): 연속 3회 배틀이 모두 ① 양쪽 수비 기술 레디 ② 레디한 수비 기술 효과 미발동 ③ FP 보정 외 FP·체력 변동 없음을 만족하면 디펜스 오버로 양쪽 배틀 존 카드를 브레이크합니다.{% endif %}</p>
+        <div class="v2-lab-do-grid" data-do-grid>
+            {% for i in "123" %}
+            <div class="v2-lab-card" data-do-round="{{ forloop.counter0 }}">
+                <strong>{% if current_language == 'en' %}Battle {{ forloop.counter }}{% elif current_language == 'ja' %}バトル {{ forloop.counter }}{% else %}배틀 {{ forloop.counter }}{% endif %}</strong>
+                <label class="v2-lab-check"><input type="checkbox" data-do="both-def" checked><span>{% if current_language == 'en' %}Both readied Defense{% elif current_language == 'ja' %}両者が防御をレディ{% else %}양쪽 모두 수비 레디{% endif %}</span></label>
+                <label class="v2-lab-check"><input type="checkbox" data-do="def-effect"><span>{% if current_language == 'en' %}Readied Defense effect activated{% elif current_language == 'ja' %}レディした防御効果発動{% else %}레디한 수비 효과 발동{% endif %}</span></label>
+                <label class="v2-lab-check"><input type="checkbox" data-do="other-change"><span>{% if current_language == 'en' %}FP/HP changed (non-FP-adj){% elif current_language == 'ja' %}補正以外のFP・体力変動{% else %}FP 보정 외 FP·체력 변동{% endif %}</span></label>
+                <span class="v2-lab-do-badge" data-do-badge></span>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="v2-lab-output" data-do-result aria-live="polite"></div>
+    </div>
+
+    <div class="v2-rule-lab-panel" role="tabpanel" data-lab-panel="zones" hidden>
+        <div class="v2-lab-zone-compare">
+            <article class="v2-lab-zone-box is-discard">
+                <div class="v2-lab-zone-tag">{% if current_language == 'en' %}DISCARD{% elif current_language == 'ja' %}捨てる{% else %}버리기{% endif %}</div>
+                <h3>{% if current_language == 'en' %}Hand → List (Face-up){% elif current_language == 'ja' %}手札 → リスト（表向き）{% else %}패 → 리스트 (앞면){% endif %}</h3>
+                <svg viewBox="0 0 360 110" class="v2-lab-svg" role="img" aria-label="{% if current_language == 'en' %}Discard moves from Hand to List{% elif current_language == 'ja' %}手札からリストへ移動{% else %}패에서 리스트로 이동{% endif %}">
+                    <rect x="8" y="20" width="96" height="68" rx="8" class="svg-zone"/>
+                    <text x="56" y="50" text-anchor="middle" class="svg-label">{% if current_language == 'en' %}Hand{% elif current_language == 'ja' %}手札{% else %}패{% endif %}</text>
+                    <text x="56" y="70" text-anchor="middle" class="svg-sub">{% if current_language == 'en' %}Hidden{% elif current_language == 'ja' %}非公開{% else %}비공개{% endif %}</text>
+                    <path d="M112 54H168" class="svg-arrow-teal"/>
+                    <polygon points="168,48 180,54 168,60" class="svg-head-teal"/>
+                    <rect x="188" y="20" width="164" height="68" rx="8" class="svg-zone is-accent"/>
+                    <text x="270" y="48" text-anchor="middle" class="svg-label">{% if current_language == 'en' %}List (max 14){% elif current_language == 'ja' %}リスト（最大14枚）{% else %}리스트 (최대 14장){% endif %}</text>
+                    <text x="270" y="68" text-anchor="middle" class="svg-sub">{% if current_language == 'en' %}Overflow → Break Zone{% elif current_language == 'ja' %}14枚超過 → ブレイク{% else %}14장 초과 시 → 브레이크{% endif %}</text>
+                </svg>
+                <p>{% if current_language == 'en' %}In Lumen Condenser, discarded cards are NOT destroyed. You can pick them back up in future Get Phases!{% elif current_language == 'ja' %}捨てたカードは再利用可能です。後のゲットフェイズでまた手札に戻せます。{% else %}버린 카드는 파괴되지 않고 리스트에 공개됩니다. 이후 겟 페이즈에 다시 가져올 수 있습니다.{% endif %}</p>
+            </article>
+            <article class="v2-lab-zone-box is-break">
+                <div class="v2-lab-zone-tag">{% if current_language == 'en' %}BREAK{% elif current_language == 'ja' %}ブレイク{% else %}브레이크{% endif %}</div>
+                <h3>{% if current_language == 'en' %}Zone → Break Zone (+ Refill){% elif current_language == 'ja' %}各ゾーン → ブレイク（＋補充）{% else %}존 → 브레이크 존 (+ 보충){% endif %}</h3>
+                <svg viewBox="0 0 360 110" class="v2-lab-svg" role="img" aria-label="{% if current_language == 'en' %}Break sends card to Break Zone and refills List from Side Deck{% elif current_language == 'ja' %}ブレイクゾーンに移動しサイドデッキから補充{% else %}브레이크 존 이동 후 사이드 덱에서 보충{% endif %}">
+                    <rect x="8" y="14" width="96" height="44" rx="8" class="svg-zone"/>
+                    <text x="56" y="40" text-anchor="middle" class="svg-label">{% if current_language == 'en' %}Hand/List/Battle{% elif current_language == 'ja' %}手札・リスト等{% else %}패·리스트·배틀{% endif %}</text>
+                    <path d="M112 36H168" class="svg-arrow-red"/>
+                    <polygon points="168,30 180,36 168,42" class="svg-head-red"/>
+                    <rect x="188" y="14" width="164" height="44" rx="8" class="svg-zone is-red"/>
+                    <text x="270" y="34" text-anchor="middle" class="svg-label">{% if current_language == 'en' %}Break Zone{% elif current_language == 'ja' %}ブレイクゾーン{% else %}브레이크 존{% endif %}</text>
+                    <text x="270" y="49" text-anchor="middle" class="svg-sub">{% if current_language == 'en' %}Generally unusable{% elif current_language == 'ja' %}原則再利用不可{% else %}일반적으로 재사용 불가{% endif %}</text>
+                    <rect x="8" y="68" width="96" height="32" rx="6" class="svg-zone"/>
+                    <text x="56" y="88" text-anchor="middle" class="svg-sub">{% if current_language == 'en' %}Side Deck{% elif current_language == 'ja' %}サイドデッキ{% else %}사이드 덱{% endif %}</text>
+                    <path d="M112 84H168" class="svg-arrow-teal"/>
+                    <polygon points="168,78 180,84 168,90" class="svg-head-teal"/>
+                    <rect x="188" y="68" width="164" height="32" rx="6" class="svg-zone is-accent"/>
+                    <text x="270" y="88" text-anchor="middle" class="svg-sub">{% if current_language == 'en' %}Refill List (Atk/Def only){% elif current_language == 'ja' %}リストに補充（攻/防のみ）{% else %}리스트 보충 (공격·수비만){% endif %}</text>
+                </svg>
+                <p>{% if current_language == 'en' %}Special Techniques do NOT trigger a refill from Side Deck when broken, and trying to put one into Hand or List breaks it instead.{% elif current_language == 'ja' %}特殊技がブレイクされても補充は発生せず、手札・リストへ移動しようとするとブレイクされます。{% else %}특수 기술은 브레이크되어도 보충하지 않으며, 패·리스트로 이동하려 하면 대신 브레이크됩니다.{% endif %}</p>
+            </article>
+        </div>
+    </div>
+</section>

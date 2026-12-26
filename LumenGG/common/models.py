@@ -361,6 +361,16 @@ class Rule(models.Model):
         default=0,
         help_text='같은 상위 규칙 아래에서 숫자가 낮을수록 먼저 표시됩니다.',
     )
+    show_number = models.BooleanField(
+        default=True,
+        help_text='끄면 이 규칙과 하위 규칙에 자동 번호를 붙이지 않고 형제 번호도 건너뜁니다.',
+    )
+    number_label = models.CharField(
+        max_length=24,
+        blank=True,
+        default='',
+        help_text='비워 두면 자동 번호를 붙입니다. 예: 0, T',
+    )
     show_in_toc = models.BooleanField(default=True)
     is_public = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -397,6 +407,8 @@ class Rule(models.Model):
 
     @property
     def full_number(self):
+        if not self.show_number:
+            return ''
         segments = []
         current = self
         seen = set()
@@ -404,14 +416,24 @@ class Rule(models.Model):
             if not current.pk:
                 break
             seen.add(current.pk)
-            preceding_siblings = Rule.objects.filter(
-                rulebook_id=current.rulebook_id,
-                parent_id=current.parent_id,
-            ).filter(
-                Q(priority__lt=current.priority)
-                | Q(priority=current.priority, pk__lt=current.pk)
-            )
-            segments.append(str(preceding_siblings.count() + 1))
+            if not current.show_number:
+                current = current.parent
+                continue
+            label = (current.number_label or '').strip()
+            if label:
+                segments.append(label)
+            else:
+                preceding_siblings = Rule.objects.filter(
+                    rulebook_id=current.rulebook_id,
+                    parent_id=current.parent_id,
+                    show_number=True,
+                ).filter(
+                    Q(number_label='') | Q(number_label__isnull=True)
+                ).filter(
+                    Q(priority__lt=current.priority)
+                    | Q(priority=current.priority, pk__lt=current.pk)
+                )
+                segments.append(str(preceding_siblings.count() + 1))
             current = current.parent
         return '.'.join(reversed(segments))
 
@@ -446,12 +468,33 @@ class Rule(models.Model):
                 seen.add(current.pk)
                 current = current.parent
 
+    def save(self, *args, **kwargs):
+        if self.pk:
+            previous = (
+                Rule.objects
+                .filter(pk=self.pk)
+                .values_list('reference_name', flat=True)
+                .first()
+            )
+            if previous and previous != self.reference_name:
+                aliases = [alias for alias in (self.reference_aliases or []) if alias and alias != self.reference_name]
+                if previous not in aliases:
+                    aliases.append(previous)
+                self.reference_aliases = aliases
+        super().save(*args, **kwargs)
+
+
 class RuleTranslation(models.Model):
     LANGUAGE_CHOICES = RulebookTranslation.LANGUAGE_CHOICES
 
     rule = models.ForeignKey(Rule, on_delete=models.CASCADE, related_name='translations')
     language = models.CharField(max_length=5, choices=LANGUAGE_CHOICES)
     title = models.CharField(max_length=240)
+    plain_summary = models.TextField(
+        blank=True,
+        default='',
+        help_text='규칙을 쉽게 풀어 설명하는 짧은 요약입니다. 공식 본문과 구분되어 표시됩니다.',
+    )
     content = models.TextField(blank=True)
 
     class Meta:

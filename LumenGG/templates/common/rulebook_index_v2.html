@@ -1,15 +1,61 @@
 {% extends "base_v2.html" %}
+{% load static %}
 {% load language_tags %}
 {% block title %}{% tr "룰북" %} - LumenDB{% endblock title %}
+{% block meta %}
+<meta content="{% tr "루멘콘덴서 룰북" %} - LumenDB" property="og:title" />
+<meta content="{% tr "처음 플레이 가이드, 종합 규칙서, 대회 플로어룰을 제공합니다." %}" property="og:description" />
+<meta name="description" content="{% tr "처음 플레이 가이드, 종합 규칙서, 대회 플로어룰을 제공합니다." %}" />
+<meta content="#111111" name="theme-color" />
+{% endblock meta %}
+{% block style %}
+<link rel="stylesheet" href="{% static "v2/rulebook.css" %}?v=20261226-2">
+{% endblock style %}
 {% block content %}
-<section class="v2-page-head">
-    <div>
+<section class="v2-panel v2-rule-hero">
+    <div class="v2-rule-hero-body">
         <div class="v2-kicker">LUMEN CONDENSOR RULEBOOK</div>
-        <h1 class="v2-title">{% tr "룰북" %}</h1>
-        <p class="v2-subtitle">{% tr "처음 플레이 가이드, 종합 규칙서, 대회 플로어룰을 제공합니다." %}</p>
+        <h1 class="v2-title">{% tr "루멘콘덴서 룰북" %}</h1>
+        <p class="v2-subtitle">
+            {% if current_language == 'en' %}Learn the game step by step, look up exact rulings, or check tournament floor rules — all in one searchable place.{% elif current_language == 'ja' %}入門ガイドから総合ルール、大会フロアルールまで、検索しながらわかりやすく確認できます。{% else %}입문 가이드부터 판정용 종합 규칙서, 대회 플로어룰까지 한곳에서 쉽게 검색하고 체험할 수 있습니다.{% endif %}
+        </p>
+        <div class="v2-rule-hub-search" data-rulebook-search-root data-global-search data-empty-label="{% tr "검색 결과가 없습니다." %}">
+            <label class="visually-hidden" for="ruleHubSearch">{% tr "본문 검색" %}</label>
+            <div class="v2-rule-search-input-wrap">
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13.6 13.6 17 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <input id="ruleHubSearch" type="search" data-rulebook-search placeholder="{% if current_language == 'en' %}Search across all rulebooks (e.g. clash, combo, break, grab, timeout){% elif current_language == 'ja' %}全ルールブックから検索（例：相殺、コンボ、ブレイク、グラップ、制限時間）{% else %}세 룰북 통합 검색 (예: 상쇄, 콤보, 브레이크, 그랩, 디펜스 오버, 지각){% endif %}" autocomplete="off">
+            </div>
+            <div class="v2-rulebook-search-results" data-rulebook-search-results></div>
+            <div class="v2-rule-quick-chips">
+                <span>{% if current_language == 'en' %}Popular:{% elif current_language == 'ja' %}よく引く用語：{% else %}자주 찾는 용어:{% endif %}</span>
+                {% if current_language == 'en' %}
+                <button type="button" data-search-chip="combo">Combo</button>
+                <button type="button" data-search-chip="clash">Clash</button>
+                <button type="button" data-search-chip="grab">Grab</button>
+                <button type="button" data-search-chip="catch">Catch</button>
+                <button type="button" data-search-chip="defense over">Defense Over</button>
+                <button type="button" data-search-chip="sudden death">Sudden Death</button>
+                {% elif current_language == 'ja' %}
+                <button type="button" data-search-chip="コンボ">コンボ</button>
+                <button type="button" data-search-chip="相殺">相殺</button>
+                <button type="button" data-search-chip="グラップ">グラップ</button>
+                <button type="button" data-search-chip="キャッチ">キャッチ</button>
+                <button type="button" data-search-chip="ディフェンスオーバー">ディフェンスオーバー</button>
+                <button type="button" data-search-chip="サドンデス">サドンデス</button>
+                {% else %}
+                <button type="button" data-search-chip="상쇄">상쇄</button>
+                <button type="button" data-search-chip="콤보">콤보</button>
+                <button type="button" data-search-chip="그랩">그랩</button>
+                <button type="button" data-search-chip="캐치">캐치</button>
+                <button type="button" data-search-chip="디펜스 오버">디펜스 오버</button>
+                <button type="button" data-search-chip="서든 데스">서든 데스</button>
+                <button type="button" data-search-chip="대응 없음">대응 없음</button>
+                {% endif %}
+            </div>
+        </div>
     </div>
     {% if perms.common.change_rule %}
-    <div class="v2-rulebook-page-actions">
+    <div class="v2-rule-hero-actions">
         <a class="v2-button v2-button-primary" href="{% url "rules:manage" %}">{% tr "규칙 관리" %}</a>
     </div>
     {% endif %}
@@ -17,15 +63,83 @@
 
 <section class="v2-rulebook-hub-grid">
     {% for rulebook in rulebooks %}
-    <a class="v2-panel v2-rulebook-hub-card" href="{{ rulebook.href }}">
-        <span class="v2-kicker">{{ rulebook.kicker }}</span>
+    <a class="v2-panel v2-rulebook-hub-card is-{{ rulebook.slug }}" href="{{ rulebook.href }}">
+        <div class="v2-rulebook-hub-top">
+            <span class="v2-kicker">{{ rulebook.kicker }}</span>
+            {% if rulebook.audience_label %}
+            <span class="v2-rule-audience-tag">{{ rulebook.audience_label }}</span>
+            {% endif %}
+        </div>
         <strong>{% tr rulebook.short_title %}</strong>
-        <span>{% tr rulebook.summary %}</span>
-        <small>
-            {% if rulebook.version %}{{ rulebook.version }}{% endif %}
-            {% if rulebook.updated %} · {{ rulebook.updated }}{% endif %}
-        </small>
+        <p>{% tr rulebook.summary %}</p>
+        <div class="v2-rulebook-hub-meta">
+            {% if rulebook.rule_count %}
+            <span>{% if current_language == 'en' %}{{ rulebook.rule_count }} entries{% elif current_language == 'ja' %}{{ rulebook.rule_count }}項目{% else %}{{ rulebook.rule_count }}개 항목{% endif %}</span>
+            {% endif %}
+            {% if rulebook.reading_label %}
+            <span>{{ rulebook.reading_label }}</span>
+            {% endif %}
+            {% if rulebook.updated %}
+            <span>{{ rulebook.updated }}</span>
+            {% endif %}
+        </div>
+        <span class="v2-rulebook-hub-cta">
+            {% if rulebook.slug == 'guide' %}
+                {% if current_language == 'en' %}Start learning →{% elif current_language == 'ja' %}入門を始める →{% else %}처음부터 읽기 →{% endif %}
+            {% elif rulebook.slug == 'comprehensive' %}
+                {% if current_language == 'en' %}Look up rulings →{% elif current_language == 'ja' %}ルールを引く →{% else %}조항 찾아보기 →{% endif %}
+            {% elif rulebook.slug == 'tournament' %}
+                {% if current_language == 'en' %}Check event rules →{% elif current_language == 'ja' %}大会規定を見る →{% else %}대회 규정 보기 →{% endif %}
+            {% else %}
+                {% if current_language == 'en' %}Open →{% elif current_language == 'ja' %}開く →{% else %}열기 →{% endif %}
+            {% endif %}
+        </span>
     </a>
     {% endfor %}
 </section>
+
+<section class="v2-rule-turn-strip v2-panel">
+    <div class="v2-rule-turn-strip-head">
+        <span class="v2-kicker">AT A GLANCE</span>
+        <h2>{% if current_language == 'en' %}One Turn in 5 Seconds{% elif current_language == 'ja' %}5秒でわかる1ターン{% else %}5초 만에 보는 한 턴의 흐름{% endif %}</h2>
+    </div>
+    <div class="v2-rule-flow-track">
+        {% for phase in turn_links %}
+        <a class="v2-rule-flow-step" href="{{ phase.href }}"><span class="v2-rule-flow-index">{{ phase.index }}</span><strong>{{ phase.label }}</strong><small>{{ phase.hint }}</small></a>
+        {% if not forloop.last %}<span class="v2-rule-flow-arrow" aria-hidden="true">→</span>{% endif %}
+        {% endfor %}
+        <span class="v2-rule-flow-loop">↺</span>
+    </div>
+</section>
+
+{% include "common/_rulebook_lab_v2.html" %}
+
+{% if quick_faq %}
+<section class="v2-panel v2-rule-faq">
+    <div class="v2-rule-faq-head">
+        <div>
+            <div class="v2-kicker">COMMON PITFALLS</div>
+            <h2>{% if current_language == 'en' %}Frequently Confused Rules{% elif current_language == 'ja' %}よくある勘違い{% else %}자주 헷갈리는 규칙 8선{% endif %}</h2>
+        </div>
+        <a class="v2-button" href="{% url "qna:index" %}">{% if current_language == 'en' %}Card Q&amp;A →{% elif current_language == 'ja' %}カードQ&amp;A →{% else %}공식 카드 Q&amp;A →{% endif %}</a>
+    </div>
+    <div class="v2-rule-faq-grid">
+        {% for item in quick_faq %}
+        <details class="v2-rule-faq-item">
+            <summary>{{ item.question }}</summary>
+            <div class="v2-rule-faq-body">
+                <p>{{ item.answer }}</p>
+                <a href="{{ item.href }}">{% if current_language == 'en' %}Read exact rule →{% elif current_language == 'ja' %}該当条項を見る →{% else %}관련 조항 보기 →{% endif %}</a>
+            </div>
+        </details>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% if global_search_items %}
+{{ global_search_items|json_script:"rulebook-search-data" }}
+{% endif %}
+<script defer src="{% static "v2/rulebook.js" %}?v=20261226"></script>
+<script defer src="{% static "v2/rulebook-lab.js" %}?v=20261226"></script>
 {% endblock content %}
