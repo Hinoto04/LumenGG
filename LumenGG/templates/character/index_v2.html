@@ -13,77 +13,198 @@
         grid-column: 2 / span 2;
     }
 </style>
-<script src="{% static "character/comment.js" %}"></script>
+<script src="{% static "character/comment.js" %}?v=20261227"></script>
 {% endblock style %}
 {% block content %}
 <section class="v2-page-head">
     <div>
         <div class="v2-kicker">CHARACTERS</div>
         <h1 class="v2-title">{% tr "캐릭터" %}</h1>
-        <p class="v2-subtitle">{% tr "캐릭터별 성향, 대표 카드, 코멘트를 한 화면에서 확인합니다." %}</p>
+        <p class="v2-subtitle">{% tr "성향 비교, 장인 랭킹, 카드 풀, 인기 덱·대회 기록, 코멘트를 한 화면에서 확인합니다." %}</p>
     </div>
     <div class="v2-chip-row">
         <span class="v2-chip">{% tr "총" %} {{ chars|length }}{% tr "명" %}</span>
     </div>
 </section>
 
-<section class="v2-character-page">
+<section class="v2-character-page" data-delete-comment-url="{% url "card:deleteCharComment" %}">
     <div id="순서변경용" class="v2-character-shell">
         <div id="정보" class="v2-character-layout">
             <div class="v2-character-left">
-                <div id="캐릭터카드" class="v2-character-card-frame">
+                <div id="캐릭터카드" class="v2-character-card-frame" role="button" tabindex="0" aria-label="{% tr "이미지 크게 보기" %}">
                     <img src="" alt="">
+                    <span class="v2-character-zoom-badge">{% tr "확대" %}</span>
                 </div>
                 <div class="v2-character-control-box">
-                    <button class="v2-button" id="passiveChange" type="button">{% tr "패시브" %}</button>
                     <div class="v2-character-name-box">
-                        <strong id="캐릭터이름">{% tr "캐릭터" %}</strong>
+                        <strong id="캐릭터이름-wrap"><i id="캐릭터컬러점" class="v2-character-color-dot"></i><span id="캐릭터이름">{% tr "캐릭터" %}</span></strong>
                         <span id="캐릭터그룹"></span>
                     </div>
-                    <button class="v2-button" id="skinChange" type="button">{% tr "스킨" %}</button>
-                    <button class="v2-button" id="tokenChange" type="button">{% tr "토큰" %}</button>
+                    <div class="v2-character-art-buttons">
+                        <button class="v2-button" id="passiveChange" type="button">{% tr "패시브" %}</button>
+                        <button class="v2-button" id="skinChange" type="button">{% tr "스킨" %}</button>
+                        <button class="v2-button" id="tokenChange" type="button">{% tr "토큰" %}</button>
+                    </div>
+                </div>
+                <div class="v2-character-quick-links">
+                    <a class="v2-button" id="빠른링크-카드" href="{% url "card:index" %}">{% tr "전체 카드" %}</a>
+                    <a class="v2-button" id="빠른링크-덱" href="{% url "deck:index" %}">{% tr "공개 덱" %}</a>
+                    <a class="v2-button v2-button-primary" id="빠른링크-덱만들기" href="{% url "deck:create" %}">{% tr "덱 만들기" %}</a>
+                </div>
+                <div id="핸드수정보" class="v2-panel v2-character-hand-box" hidden>
+                    <div class="v2-character-mini-title">{% tr "HP 구간별 핸드 수" %}</div>
+                    <div id="핸드수목록" class="v2-character-hand-list"></div>
                 </div>
             </div>
+
             <div id="캐릭터정보" class="v2-character-info-panel v2-panel">
-                <div id="페이지전환" class="v2-character-page-switch">
-                    <button class="v2-button" id="previousPage" type="button">&lt;</button>
-                    <strong id="페이지명">{% tr "그래프" %}</strong>
-                    <button class="v2-button" id="nextPage" type="button">&gt;</button>
+                <div class="v2-character-tabs" role="tablist" aria-label="{% tr "캐릭터 정보 탭" %}">
+                    <button class="v2-character-tab is-active" type="button" role="tab" data-tab="graph" aria-selected="true">{% tr "그래프" %}</button>
+                    <button class="v2-character-tab" type="button" role="tab" data-tab="cards" aria-selected="false">{% tr "카드·특징" %}</button>
+                    <button class="v2-character-tab" type="button" role="tab" data-tab="mastery" aria-selected="false">{% tr "장인 랭킹" %}</button>
+                    <button class="v2-character-tab" type="button" role="tab" data-tab="meta" aria-selected="false">{% tr "덱·대회" %}</button>
+                    <button class="v2-character-tab" type="button" role="tab" data-tab="refs" aria-selected="false">{% tr "Q&A·규칙" %}</button>
                 </div>
-                <div id="그래프" class="v2-character-graph">
-                    <canvas id="캐릭터그래프" width="420" height="420"></canvas>
+
+                <div class="v2-character-tab-pane is-active" data-tab-pane="graph">
+                    <div class="v2-character-graph-toolbar">
+                        <label class="v2-character-compare-label" for="비교캐릭터선택">
+                            <span>{% tr "비교" %}</span>
+                            <select id="비교캐릭터선택" class="v2-character-select">
+                                <option value="">{% tr "비교 없음" %}</option>
+                                {% for char in chars %}
+                                <option value="{{ char.id }}">{{ char.display_name }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        <div class="v2-character-overlay-toggles">
+                            <button class="v2-chip-btn is-active" id="토글기본" type="button" aria-pressed="true">{% tr "기본 수치" %}</button>
+                            <button class="v2-chip-btn" id="토글평균" type="button" aria-pressed="false">{% tr "유저 평균" %}</button>
+                        </div>
+                    </div>
+                    <div id="그래프" class="v2-character-graph">
+                        <canvas id="캐릭터그래프" width="420" height="420"></canvas>
+                        <p id="그래프안내" class="v2-character-graph-note"></p>
+                    </div>
+                    <div id="수치상세" class="v2-character-stat-breakdown"></div>
+                    <div id="특징" class="v2-character-feature"></div>
+                    <div id="패시브요약" class="v2-character-passive-box" hidden></div>
                 </div>
-                <div id="상징카드정보" class="v2-character-identity-grid">
-                    <div id="상징1" class="v2-character-identity-card">
-                        <img src="" alt="">
-                        <p>{% tr "초반 심리전" %}</p>
+
+                <div class="v2-character-tab-pane" data-tab-pane="cards" hidden>
+                    <div class="v2-character-subhead">
+                        <h3>{% tr "중요한 카드" %}</h3>
                     </div>
-                    <div id="상징2" class="v2-character-identity-card">
-                        <img src="" alt="">
-                        <p>{% tr "강력한 콤보용" %}</p>
+                    <div id="상징카드정보" class="v2-character-identity-grid">
+                        <a id="상징1" class="v2-character-identity-card" href="#">
+                            <img src="" alt="">
+                            <p>{% tr "초반 심리전" %}</p>
+                        </a>
+                        <a id="상징2" class="v2-character-identity-card" href="#">
+                            <img src="" alt="">
+                            <p>{% tr "강력한 콤보용" %}</p>
+                        </a>
+                        <a id="상징3" class="v2-character-identity-card" href="#">
+                            <img src="" alt="">
+                            <p>{% tr "압박 주축 카드" %}</p>
+                        </a>
                     </div>
-                    <div id="상징3" class="v2-character-identity-card">
-                        <img src="" alt="">
-                        <p>{% tr "압박 주축 카드" %}</p>
-                    </div>
+                    <div id="카드풀요약" class="v2-character-card-summary"></div>
+                    <div id="주요채용카드" class="v2-character-top-cards"></div>
                 </div>
-                <div id="특징" class="v2-character-feature"></div>
+
+                <div class="v2-character-tab-pane" data-tab-pane="mastery" hidden>
+                    <div class="v2-character-subhead">
+                        <h3>{% tr "시뮬레이터 장인 랭킹" %}</h3>
+                        <div class="v2-character-mode-switch" role="group" aria-label="{% tr "랭킹 기준" %}">
+                            <button class="v2-chip-btn is-active" type="button" data-mastery-mode="pvp">{% tr "대인전" %}</button>
+                            <button class="v2-chip-btn" type="button" data-mastery-mode="all">{% tr "AI 포함" %}</button>
+                        </div>
+                    </div>
+                    <p id="장인기준안내" class="v2-character-muted-note"></p>
+                    <div id="전적요약" class="v2-character-kpi-grid"></div>
+                    <div id="장인목록" class="v2-character-mastery-list"></div>
+                    <div class="v2-character-subhead v2-character-subhead-gap">
+                        <h3>{% tr "대인전 상대별 상성" %}</h3>
+                        <span class="v2-character-muted-note">{% tr "상대를 누르면 그래프 비교에 적용됩니다." %}</span>
+                    </div>
+                    <div id="상대목록" class="v2-character-rival-list"></div>
+                </div>
+
+                <div class="v2-character-tab-pane" data-tab-pane="meta" hidden>
+                    <div id="메타요약" class="v2-character-kpi-grid"></div>
+                    <div class="v2-character-subhead v2-character-subhead-gap">
+                        <h3>{% tr "인기 공개 덱" %}</h3>
+                        <a id="메타-덱전체링크" class="v2-character-inline-link" href="{% url "deck:index" %}">{% tr "더 보기" %} →</a>
+                    </div>
+                    <div id="인기덱목록" class="v2-character-simple-list"></div>
+                    <div class="v2-character-subhead v2-character-subhead-gap">
+                        <h3>{% tr "최근 대회 입상 기록" %}</h3>
+                        <a id="메타-대회통계링크" class="v2-character-inline-link" href="{% url "tournament:stats" %}">{% tr "대회 통계" %} →</a>
+                    </div>
+                    <div id="대회기록목록" class="v2-character-simple-list"></div>
+                </div>
+
+                <div class="v2-character-tab-pane" data-tab-pane="refs" hidden>
+                    <div class="v2-character-subhead">
+                        <h3>{% tr "관련 공식 Q&A" %}</h3>
+                    </div>
+                    <div id="관련QNA목록" class="v2-character-simple-list"></div>
+                    <div class="v2-character-subhead v2-character-subhead-gap">
+                        <h3>{% tr "관련 규칙서 항목" %}</h3>
+                    </div>
+                    <div id="관련규칙목록" class="v2-character-simple-list"></div>
+                </div>
             </div>
         </div>
-        <div id="픽창위치" class="v2-character-picker-wrap">
-            <div id="픽창" class="v2-character-picker">
-                {% for char in chars %}
-                <div>
-                    <img class="pickImg" src="{{ char.icon_img }}" alt="{{ char.id }}">
+
+        <div class="v2-character-picker-section v2-panel">
+            <div class="v2-character-picker-toolbar">
+                <input id="픽검색" type="search" class="v2-character-search" placeholder="{% tr "캐릭터 이름 검색" %}" aria-label="{% tr "캐릭터 검색" %}">
+                <div id="픽그룹필터" class="v2-character-group-chips">
+                    <button class="v2-chip-btn is-active" type="button" data-group="">{% tr "전체" %}</button>
+                    {% for group in groups %}
+                    <button class="v2-chip-btn" type="button" data-group="{{ group }}">{{ group }}</button>
+                    {% endfor %}
                 </div>
+                <div class="v2-character-picker-actions">
+                    <select id="픽정렬" class="v2-character-select" aria-label="{% tr "정렬" %}">
+                        <option value="release">{% tr "발매일순" %}</option>
+                        <option value="name">{% tr "이름순" %}</option>
+                    </select>
+                    <button id="픽보기전환" class="v2-chip-btn" type="button" data-view="diamond">{% tr "그리드 보기" %}</button>
+                </div>
+            </div>
+            <div id="픽창위치" class="v2-character-picker-wrap">
+                <div id="픽창" class="v2-character-picker">
+                    {% for char in chars %}
+                    <div data-id="{{ char.id }}" data-name="{{ char.display_name }}" data-group="{{ char.display_group }}" data-released="{{ char.released_key }}" data-color="{{ char.graph_color }}">
+                        <img class="pickImg" src="{{ char.icon_img }}" alt="{{ char.id }}" title="{{ char.display_name }}">
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div id="픽그리드" class="v2-character-grid-picker" hidden>
+                {% for char in chars %}
+                <button type="button" class="v2-character-grid-item" data-id="{{ char.id }}" data-name="{{ char.display_name }}" data-group="{{ char.display_group }}" data-released="{{ char.released_key }}" style="--char-color: {{ char.graph_color }};">
+                    <img src="{{ char.icon_img }}" alt="{{ char.display_name }}">
+                    <span>{{ char.display_name }}</span>
+                </button>
                 {% endfor %}
             </div>
+            <p id="픽빈안내" class="v2-character-muted-note" hidden>{% tr "조건에 맞는 캐릭터가 없습니다." %}</p>
         </div>
     </div>
 </section>
 
 <section class="v2-section">
-    <h2 class="v2-section-title">{% tr "캐릭터 코멘트" %}</h2>
+    <div class="v2-character-comment-section-head">
+        <h2 class="v2-section-title">{% tr "캐릭터 코멘트" %} <span id="코멘트개수" class="v2-character-comment-count"></span></h2>
+        <div class="v2-character-mode-switch" role="group" aria-label="{% tr "코멘트 필터" %}">
+            <button class="v2-chip-btn is-active" type="button" data-comment-filter="all">{% tr "전체" %}</button>
+            <button class="v2-chip-btn" type="button" data-comment-filter="scored">{% tr "점수 평가" %}</button>
+        </div>
+    </div>
     {% if user.is_authenticated %}
     <form action="{% url "card:writeCharComment" %}" method="post" class="v2-panel v2-character-comment-form" id="코멘트작성">
         {% csrf_token %}
@@ -115,13 +236,25 @@
             <label for="id_comment">{% tr "코멘트" %}</label>
             {{ form.comment }}
         </div>
-        <div class="v2-admin-actions">
-            <button class="v2-button v2-button-primary" type="submit">{% tr "작성" %}</button>
+        <div class="v2-character-comment-actions">
+            <span id="코멘트상태" class="v2-character-form-status" role="status" aria-live="polite"></span>
+            <div class="v2-admin-actions">
+                <button class="v2-button" id="코멘트삭제" type="button" hidden>{% tr "내 코멘트 삭제" %}</button>
+                <button class="v2-button v2-button-primary" type="submit">{% tr "작성" %}</button>
+            </div>
         </div>
     </form>
     {% endif %}
     <div id="댓글목록" class="v2-character-comments"></div>
 </section>
+
+<div id="이미지모달" class="v2-character-lightbox" hidden role="dialog" aria-modal="true" aria-label="{% tr "캐릭터 이미지 확대" %}">
+    <div class="v2-character-lightbox-backdrop" data-close-modal="1"></div>
+    <div class="v2-character-lightbox-body">
+        <button type="button" class="v2-button v2-character-lightbox-close" data-close-modal="1" aria-label="{% tr "닫기" %}">✕</button>
+        <img id="이미지모달대상" src="" alt="">
+    </div>
+</div>
 
 <script>
     window.lumenLanguageText = {
@@ -134,18 +267,77 @@
         stable: "{% tr "안정" %}",
         unrated: "{% tr "미평가" %}",
         data: "{% tr "데이터" %}",
+        base: "{% tr "기본" %}",
+        userAvg: "{% tr "유저 평균" %}",
+        evalCount: "{% tr "평가" %}",
+        graphNoteApplied: "{% tr "점선: 기본 수치 · 실선: 유저 평가 소폭 반영" %}",
+        graphNoteSame: "{% tr "유저 평가가 반영되었으나 기본 수치와 같습니다" %}",
+        graphNoteEmpty: "{% tr "아직 반영된 수치 평가가 없어 기본 수치를 표시합니다." %}",
         graph: "{% tr "그래프" %}",
-        keyCards: "{% tr "중요한 카드" %}"
+        keyCards: "{% tr "중요한 카드" %}",
+        skin: "{% tr "스킨" %}",
+        token: "{% tr "토큰" %}",
+        passive: "{% tr "패시브" %}",
+        gridView: "{% tr "그리드 보기" %}",
+        diamondView: "{% tr "다이아몬드 보기" %}",
+        commentSaved: "{% tr "코멘트가 저장되어 그래프와 목록에 즉시 반영되었습니다." %}",
+        commentDeleted: "{% tr "내 코멘트를 삭제했습니다." %}",
+        commentFailed: "{% tr "코멘트 처리에 실패했습니다. 다시 시도해 주세요." %}",
+        commentDeleteConfirm: "{% tr "내 코멘트를 삭제할까요?" %}",
+        noComments: "{% tr "아직 등록된 코멘트가 없습니다." %}",
+        noMastery: "{% tr "조건을 충족한 시뮬레이터 전적이 아직 없습니다." %}",
+        noRivals: "{% tr "집계된 대인전 상대 기록이 없습니다." %}",
+        noDecks: "{% tr "공개된 덱이 아직 없습니다." %}",
+        noTournaments: "{% tr "등록된 대회 입상 기록이 없습니다." %}",
+        noQna: "{% tr "연결된 공식 Q&A가 없습니다." %}",
+        noRules: "{% tr "연결된 규칙서 항목이 없습니다." %}",
+        noTopCards: "{% tr "집계할 공개 덱 카드 데이터가 부족합니다." %}",
+        winRate: "{% tr "승률" %}",
+        games: "{% tr "판수" %}",
+        mirrors: "{% tr "미러전" %}",
+        avgTurns: "{% tr "평균 턴" %}",
+        masteryScore: "{% tr "장인 점수" %}",
+        publicDecks: "{% tr "공개 덱" %}",
+        csPlaces: "{% tr "대회 입상" %}",
+        submissions: "{% tr "대회 제출" %}",
+        totalCards: "{% tr "플레이 카드" %}",
+        ultimate: "{% tr "얼티밋" %}",
+        avgSpeed: "{% tr "평균 속도" %}",
+        avgDamage: "{% tr "평균 데미지" %}",
+        viewAllCards: "{% tr "전체 카드 보기" %}",
+        attack: "{% tr "공격" %}",
+        defense: "{% tr "수비" %}",
+        special: "{% tr "특수" %}",
+        high: "{% tr "상단" %}",
+        mid: "{% tr "중단" %}",
+        low: "{% tr "하단" %}",
+        topAdopted: "{% tr "주요 채용 카드" %}",
+        posRatio: "{% tr "공격 판정 분포" %}",
+        commentWrite: "{% tr "작성" %}",
+        commentUpdate: "{% tr "수정" %}",
+        pvpGuide: "{% tr "대인전 5판 이상(미러전 포함) · 윌슨 95% 신뢰하한으로 판수와 승률을 함께 반영합니다." %}",
+        allGuide: "{% tr "대인전+AI 5판 이상 · 윌슨 95% 신뢰하한으로 판수와 승률을 함께 반영합니다." %}",
+        compareHint: "{% tr "비교 중" %}",
+        recordWin: "{% tr "승" %}",
+        recordLoss: "{% tr "패" %}",
+        recordDraw: "{% tr "무" %}",
+        gamesUnit: "{% tr "판" %}",
+        avgCopies: "{% tr "평균" %}",
+        copiesUnit: "{% tr "장" %}",
+        rankSuffix: "{% tr "위" %}",
+        deckCountSuffix: "{% tr "개 덱 기준" %}"
     };
 </script>
-<script src="{% static "character/index.js" %}?v=20261224"></script>
+<script src="{% static "character/index.js" %}?v=20261227"></script>
 <script>
     dataLoad({{ id }});
     document.addEventListener('DOMContentLoaded', function () {
-        var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
-        tooltipTriggerList.forEach(function (tooltipTriggerEl) {
-            new bootstrap.Tooltip(tooltipTriggerEl);
-        });
+        if (window.bootstrap && bootstrap.Tooltip) {
+            var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+            tooltipTriggerList.forEach(function (tooltipTriggerEl) {
+                new bootstrap.Tooltip(tooltipTriggerEl);
+            });
+        }
     });
 </script>
 {% endblock content %}

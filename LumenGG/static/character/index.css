@@ -87,6 +87,11 @@
     width: 60%;
     margin: 0 auto;
 }
+#그래프안내 {
+    margin-top: .5em;
+    font-size: .85em;
+    text-align: center;
+}
 @media screen and (max-width: 768px) {
     #캐릭터그래프 {
         width: 100%;

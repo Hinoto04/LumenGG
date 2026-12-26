@@ -38,6 +38,7 @@ urlpatterns = [
     path('legacy/character/', character_views.index, name='legacyCharacter'),
     path('character/<int:id>', character_views.detail, name='charDetail'),
     path('writeCharComment/', character_views.writeComment, name='writeCharComment'),
+    path('deleteCharComment/', character_views.deleteComment, name='deleteCharComment'),
     
     #path('import/', util_views.importCards, name='import'),
     #path('dbkeywordset/', util_views.keywordSet, name='keywordSet'),

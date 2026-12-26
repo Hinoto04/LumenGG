@@ -72,12 +72,12 @@ def rule_links(request, page):
 
 
 def _character_payload(character, language, user):
-    detail = character_detail(character, language, user)
+    detail = character_detail(character, language, user, include_insights=False)
     datas = detail['char']['datas'] or {}
     own = detail['selfComment']
     return {
         'id': character.id, 'name': detail['char']['name'], 'group': detail['char']['group'],
-        'color': character.color,
+        'color': detail['char']['color'],
         # 화력·연계·변수창출·안정성·템포(0~10)
         'graph': list(datas.get('graph') or []),
         # 플레이 특징. HTML이 섞일 수 있어 앱이 글만 뽑아 보인다.

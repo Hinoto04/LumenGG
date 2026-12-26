@@ -13,7 +13,7 @@
         grid-column: 2 / span 2
     }
 </style>
-<script src="{% static "character/comment.js" %}"></script>
+<script src="{% static "character/comment.js" %}?v=20261227"></script>
 {% endblock style %}
 {% block content %}
 <div id="순서변경용">
@@ -37,6 +37,7 @@
         </div>
         <div id="그래프">
             <canvas id="캐릭터그래프"></canvas>
+            <p id="그래프안내" class="text-muted small text-center mt-2 mb-0"></p>
         </div>
         <div id="상징카드정보">
             <div id="상징1" class="상징">
@@ -117,7 +118,7 @@
     </div>
     
 </div>
-<script src="{% static "character/index.js" %}?v=20261224"></script>
+<script src="{% static "character/index.js" %}?v=20261227"></script>
 <script>
     dataLoad({{ id }})
 </script>
