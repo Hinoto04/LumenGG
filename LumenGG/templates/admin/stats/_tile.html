@@ -1,0 +1,5 @@
+{% load lumen_admin %}<div class="la-tile">
+    <span>{{ label }}</span>
+    <strong>{% if rate is not None %}{{ rate|percent }}{% elif value is None or value == "" %}–{% else %}{{ value|grouped }}{% if unit %}<small>{{ unit }}</small>{% endif %}{% endif %}</strong>
+    {% if change is not None and change != "" %}<em>{{ note }} {{ change|signed_percent }}</em>{% elif gap is not None and gap != "" %}<em>{{ note }} {{ gap|points }}</em>{% elif hint %}<em>{{ hint }}</em>{% endif %}
+</div>

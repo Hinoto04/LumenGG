@@ -72,6 +72,11 @@ class UserDataForm(forms.ModelForm):
         model = UserData
         fields = ("character", )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 비우는 것은 관리자 화면에서만 한다. 마이페이지에서는 캐릭터를 골라야 저장된다.
+        self.fields['character'].required = True
+
 
 class RuleParentChoiceField(forms.ModelChoiceField):
     def label_from_instance(self, obj):

@@ -1,13 +1,14 @@
 from django.contrib import admin
+from common.admin_base import LumenModelAdmin
 from .models import Championship, CSDeck
 
 # Register your models here.
-class CSAdmin(admin.ModelAdmin):
+class CSAdmin(LumenModelAdmin):
     list_display = ('name', 'datetime')
     search_fields = ('name',)
     ordering = ('-datetime',)
 
-class CSDeckAdmin(admin.ModelAdmin):
+class CSDeckAdmin(LumenModelAdmin):
     list_display = ('cs', 'place_num', 'deck__id', 'deck__name')
     search_fields = ('cs__name', 'deck__name')
     autocomplete_fields = ('deck', 'user_model')

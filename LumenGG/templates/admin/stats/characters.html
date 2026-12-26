@@ -1,0 +1,29 @@
+{% extends "admin/stats/base.html" %}
+{% load lumen_admin %}
+{% block stats %}
+{% if matrix %}
+<div class="la-card">
+    <h2>상성표</h2>
+    <p class="la-sub">{% if against_ai %}세로는 플레이어 캐릭터, 가로는 AI 캐릭터이고 숫자는 플레이어의 승률입니다.{% else %}세로 캐릭터가 가로 캐릭터를 상대한 승률입니다.{% endif %} 아래의 작은 숫자는 판 수입니다. 캐릭터 이름을 누르면 자세히 봅니다.</p>
+    <div class="la-scale" aria-hidden="true"><span>불리</span>{% for step in "-4,-3,-2,-1,0,1,2,3,4"|csv %}<i data-shade="{{ step }}"></i>{% endfor %}<span>유리</span></div>
+    <div class="la-table-wrap"><table class="la-matrix">
+        <thead><tr><td></td>{% for column in columns %}<th scope="col"><a href="{% url 'admin:stats_character' column.id %}?{{ filters.query }}">{{ column.name }}</a></th>{% endfor %}</tr></thead>
+        <tbody>{% for row in matrix %}
+        <tr><th scope="row"><a href="{% url 'admin:stats_character' row.id %}?{{ filters.query }}">{{ row.name }}</a></th>
+            {% for cell in row.cells %}{% if cell.tally and cell.same and not against_ai %}<td class="is-same" title="{{ cell.row }}끼리 {{ cell.tally.wins }}판">–<small>{{ cell.tally.wins }}</small></td>{% elif cell.tally %}<td data-shade="{{ cell.shade }}"{% if cell.tally.few %} class="is-few"{% endif %} title="{{ cell.row }} → {{ cell.column }}: {{ cell.tally.wins }}승 {{ cell.tally.losses }}패{% if cell.tally.few %} · 표본이 적습니다{% endif %}">{{ cell.tally.rate|percent:0 }}<small>{{ cell.tally.games }}</small></td>{% else %}<td class="is-empty"></td>{% endif %}{% endfor %}</tr>
+        {% endfor %}</tbody>
+    </table></div>
+</div>
+<div class="la-card">
+    <h2>캐릭터별 성적</h2>
+    <div class="la-table-wrap"><table class="la-table" data-sortable>
+        <thead><tr><th>캐릭터</th><th class="num">고른 자리</th><th class="num">비중</th><th class="num">승</th><th class="num">패</th><th>승률</th><th class="num">같은 캐릭터끼리</th></tr></thead>
+        <tbody>{% for row in rows %}
+        <tr><td><a href="{% url 'admin:stats_character' row.id %}?{{ filters.query }}">{{ row.name }}</a></td><td class="num">{{ row.picks }}</td>
+            <td class="num" data-value="{{ row.share|css_percent }}">{{ row.share|percent }}</td><td class="num">{{ row.tally.wins }}</td><td class="num">{{ row.tally.losses }}</td>
+            <td data-value="{{ row.tally.rate|css_percent }}">{% rate_bar row.tally %}</td><td class="num">{{ row.mirrors }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</div>
+{% else %}{% include "admin/stats/_empty.html" %}{% endif %}
+{% endblock %}

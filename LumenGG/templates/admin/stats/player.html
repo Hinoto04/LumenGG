@@ -1,0 +1,37 @@
+{% extends "admin/stats/base.html" %}
+{% load lumen_admin %}
+{% block stats_crumbs %}&rsaquo; <a href="{% url 'admin:stats_players' %}?{{ filters.query }}">플레이어 승률</a>{% endblock %}
+{% block stats %}
+<div class="la-tiles">
+    {% include "admin/stats/_tile.html" with label="전체 승률" rate=total.rate hint=total.wins|record:total.losses %}
+    {% include "admin/stats/_tile.html" with label="사람 상대 승률" rate=pvp.rate hint=pvp.wins|record:pvp.losses %}
+    {% include "admin/stats/_tile.html" with label="AI 상대 승률" rate=ai.rate hint=ai.wins|record:ai.losses %}
+</div>
+{% if total.games %}
+<div class="la-card">
+    <h2>승률 추이 ({% if trend.weekly %}주마다{% else %}날마다{% endif %})</h2>
+    <div class="la-chart" data-chart="player-trend"></div>
+    {{ trend|json_script:"player-trend" }}
+</div>
+<div class="la-columns">
+    <div class="la-card"><h2>쓴 캐릭터</h2>{% include "admin/stats/_rates.html" with rows=mine heading="캐릭터" %}</div>
+    <div class="la-card"><h2>상대한 캐릭터</h2>{% include "admin/stats/_rates.html" with rows=rivals heading="상대 캐릭터" %}</div>
+    <div class="la-card"><h2>겨룬 사람</h2>{% include "admin/stats/_rates.html" with rows=people heading="회원" link="admin:stats_player" %}</div>
+    <div class="la-card"><h2>AI 난이도별</h2>{% include "admin/stats/_rates.html" with rows=levels heading="난이도" %}</div>
+</div>
+<div class="la-card">
+    <h2>최근 {{ recent|length }}판</h2>
+    <div class="la-table-wrap"><table class="la-table">
+        <thead><tr><th>때</th><th>결과</th><th>내 캐릭터</th><th>상대</th><th class="num">턴</th><th></th></tr></thead>
+        <tbody>{% for row in recent %}
+        <tr><td>{{ row.game.started_at|date:"Y-m-d H:i" }}</td>
+            <td><span class="la-result{% if row.mine.won %} is-win{% elif row.mine.won is False %} is-loss{% endif %}">{% if row.mine.won %}승{% elif row.mine.won is False %}패{% else %}무{% endif %}</span></td>
+            <td>{{ row.mine.character_name }}</td>
+            <td>{{ row.rival.name }} <small class="la-muted">{{ row.rival.character_name }}{% if row.rival.is_ai %} · AI{% if row.level %} {{ row.level }}{% endif %}{% endif %}</small></td>
+            <td class="num">{{ row.game.turns }}</td>
+            <td><a href="{% url 'admin:battlelog_simulatorgamerecord_change' row.game.id %}">전적</a></td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+</div>
+{% else %}{% include "admin/stats/_empty.html" %}{% endif %}
+{% endblock %}

@@ -1,16 +1,16 @@
 from django.contrib import admin
+from common.admin_base import LumenModelAdmin, LumenTabularInline
 from .models import QNA, QNARelation
 from django.db import models
 from martor.widgets import AdminMartorWidget, MartorWidget
 
 
-class QNARelationInline(admin.TabularInline):
+class QNARelationInline(LumenTabularInline):
     model = QNARelation
-    extra = 0
     autocomplete_fields = ('card',)
 
 
-class QNAAdmin(admin.ModelAdmin):
+class QNAAdmin(LumenModelAdmin):
     list_display = ['title', 'faq', 'created_at']
     list_filter = ['faq']
     search_fields = ['title', 'question', 'answer']
@@ -25,7 +25,7 @@ class QNAAdmin(admin.ModelAdmin):
             return
         super().save_model(request, obj, form, change)
     
-class QNARelationAdmin(admin.ModelAdmin):
+class QNARelationAdmin(LumenModelAdmin):
     list_display = ['qna', 'card']
     search_fields = ['qna__title', 'card__name']
 

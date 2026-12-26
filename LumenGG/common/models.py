@@ -36,10 +36,10 @@ class UserData(models.Model):
     ]
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='data')
-    character = models.ForeignKey(Character, on_delete=models.SET_NULL, null=True, related_name="mosted")
-    card1 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, related_name="most1ed")
-    card2 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, related_name="most2ed")
-    card3 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, related_name="most3ed")
+    character = models.ForeignKey(Character, on_delete=models.SET_NULL, null=True, blank=True, related_name="mosted")
+    card1 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, blank=True, related_name="most1ed")
+    card2 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, blank=True, related_name="most2ed")
+    card3 = models.ForeignKey(Card, on_delete=models.SET_NULL, null=True, blank=True, related_name="most3ed")
     language = models.CharField(max_length=5, choices=LANGUAGE_CHOICES, default=LANGUAGE_KOREAN)
     # 화면에 보이는 이름(common.nicknames). 정하지 않았으면 NULL이고 아이디를 보여 준다. 읽을 때는 user.nickname을 쓴다.
     nickname = models.CharField('닉네임', max_length=20, null=True, blank=True, unique=True)
@@ -53,7 +53,11 @@ class UserData(models.Model):
     # 칭호: 그 칭호를 준 업적 단계의 key. 대표 업적: 업적의 key(common.achievements)
     title = models.CharField(max_length=40, blank=True, default='')
     featured = models.CharField(max_length=40, blank=True, default='')
-    
+
+    class Meta:
+        verbose_name = '회원 정보'
+        verbose_name_plural = '회원 정보'
+
     def __str__(self):
         return self.user.username
 
@@ -77,6 +81,8 @@ class UserAchievement(models.Model):
     seen_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        verbose_name = '이룬 업적'
+        verbose_name_plural = '이룬 업적'
         ordering = ['-earned_at']
         constraints = [
             models.UniqueConstraint(fields=['user', 'key'], name='unique_user_achievement'),
@@ -87,8 +93,12 @@ class UserAchievement(models.Model):
 
 class SiteSettings(models.Model):
     name = models.CharField(max_length=30)
-    setting = models.JSONField()
-    
+    setting = models.JSONField(blank=True)
+
+    class Meta:
+        verbose_name = '사이트 설정'
+        verbose_name_plural = '사이트 설정'
+
     def __str__(self):
         return self.name
 
@@ -191,6 +201,8 @@ class TranslationSource(models.Model):
     is_active = models.BooleanField(default=True)
 
     class Meta:
+        verbose_name = '번역 원문'
+        verbose_name_plural = '번역 원문'
         ordering = ['category', 'key']
         indexes = [
             models.Index(fields=['category']),
@@ -234,6 +246,8 @@ class TranslationValue(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        verbose_name = '번역문'
+        verbose_name_plural = '번역문'
         constraints = [
             models.UniqueConstraint(fields=['source', 'language'], name='unique_translation_value_language'),
         ]

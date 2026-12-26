@@ -7,6 +7,7 @@ from django.utils.html import format_html, format_html_join
 
 from battlelog.game.schema import validate_effect_definition
 from battlelog.game.catalog import effect_source_digest_values
+from common.admin_base import LumenModelAdmin, LumenStackedInline
 from .models import Character, CharacterTranslation, Card, CardTranslation, CardComment, CharacterComment
 
 
@@ -165,21 +166,19 @@ class EffectReviewFilter(admin.SimpleListFilter):
             return queryset.filter(effect_definition__no_effect=True)
         return queryset
 
-class CharacterTranslationInline(admin.StackedInline):
+class CharacterTranslationInline(LumenStackedInline):
     model = CharacterTranslation
-    extra = 0
 
-class CharacterAdmin(admin.ModelAdmin):
+class CharacterAdmin(LumenModelAdmin):
     list_display = ('name', 'description', 'group')
     list_filter = ('group',)
     search_fields = ('name',)
     inlines = [CharacterTranslationInline]
 
-class CardTranslationInline(admin.StackedInline):
+class CardTranslationInline(LumenStackedInline):
     model = CardTranslation
-    extra = 0
 
-class CardAdmin(admin.ModelAdmin):
+class CardAdmin(LumenModelAdmin):
     form = CardAdminForm
     change_form_template = 'admin/card/card/change_form.html'
     list_display = ('name', 'code', 'character', 'type', 'effect_review_status', 'effect_revision', 'effect_updated_at')
@@ -349,19 +348,29 @@ class CardAdmin(admin.ModelAdmin):
             abilities_html,
         )
 
-class CharCommentAdmin(admin.ModelAdmin):
+class CharCommentAdmin(LumenModelAdmin):
     list_display = ('author', 'character', 'power', 'combo', 'reversal', 'safety', 'tempo')
     list_filter = ('character',)
     search_fields = ('author__username',)
 
-class CardCommentAdmin(admin.ModelAdmin):
+class CardCommentAdmin(LumenModelAdmin):
     list_display = ('author', 'card', 'score')
     search_fields = ('card__name', 'author__username')
+
+class CharacterTranslationAdmin(LumenModelAdmin):
+    list_display = ('character', 'language', 'name')
+    list_filter = ('language',)
+    search_fields = ('character__name', 'name')
+
+class CardTranslationAdmin(LumenModelAdmin):
+    list_display = ('card', 'language', 'name')
+    list_filter = ('language',)
+    search_fields = ('card__name', 'card__code', 'name')
 
 # Register your models here.
 admin.site.register(Character, CharacterAdmin)
 admin.site.register(Card, CardAdmin)
-admin.site.register(CharacterTranslation)
-admin.site.register(CardTranslation)
+admin.site.register(CharacterTranslation, CharacterTranslationAdmin)
+admin.site.register(CardTranslation, CardTranslationAdmin)
 admin.site.register(CardComment, CardCommentAdmin)
 admin.site.register(CharacterComment, CharCommentAdmin)

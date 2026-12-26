@@ -1,0 +1,36 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title }}{% endblock %}
+
+{% block branding %}
+{% if not user.is_anonymous %}
+<button type="button" class="la-menu-button" id="la-menu-button" aria-controls="nav-sidebar" aria-label="메뉴 여닫기"><span></span><span></span><span></span></button>
+{% endif %}
+<div id="site-name"><a href="{% url 'admin:index' %}"><img src="{% static 'logo_square.png' %}" alt="" width="28" height="28"><span>{{ site_header }}</span></a></div>
+{% if user.is_anonymous %}{% include "admin/color_theme_toggle.html" %}{% endif %}
+{% endblock %}
+
+{% block usertools %}
+{% if has_permission %}
+<div id="user-tools">
+    {% if site_url %}<a href="{{ site_url }}">사이트 보기</a>{% endif %}
+    {% include "admin/color_theme_toggle.html" %}
+    <details class="la-account">
+        <summary>{% firstof user.nickname user.get_username %}</summary>
+        <div>
+            {% if user.has_usable_password %}<a href="{% url 'admin:password_change' %}">비밀번호 바꾸기</a>{% endif %}
+            <form id="logout-form" method="post" action="{% url 'admin:logout' %}">{% csrf_token %}<button type="submit">로그아웃</button></form>
+        </div>
+    </details>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block nav-global %}{% endblock %}
+
+{# 기본 관리자 CSS가 모두 실린 뒤에 얹는다. #}
+{% block responsive %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin-theme/theme.css' %}">
+<script src="{% static 'admin-theme/admin.js' %}" defer></script>
+{% endblock %}

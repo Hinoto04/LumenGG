@@ -1,0 +1,50 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block bodyclass %}{{ block.super }} la-stats{% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'admin-theme/stats.js' %}" defer></script>{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">홈</a> &rsaquo; <a href="{% url 'admin:stats' %}">통계</a>
+    {% block stats_crumbs %}{% endblock %} &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+    <form class="la-filters" method="get" data-filters>
+        <fieldset class="la-segments">
+            <legend class="visually-hidden">기간</legend>
+            {% for value, label in filters.periods %}
+            <label><input type="radio" name="period" value="{{ value }}"{% if filters.name == value %} checked{% endif %}><span>{{ label }}</span></label>
+            {% endfor %}
+            <label><input type="radio" name="period" value="custom"{% if filters.name == 'custom' %} checked{% endif %}><span>직접</span></label>
+        </fieldset>
+        <span class="la-dates" data-custom-dates{% if filters.name != 'custom' %} hidden{% endif %}>
+            <input type="date" name="from" aria-label="시작일" value="{{ filters.period.start|date:'Y-m-d' }}"{% if filters.name != 'custom' %} disabled{% endif %}>
+            ~
+            <input type="date" name="to" aria-label="끝일" value="{{ filters.period.end|date:'Y-m-d' }}"{% if filters.name != 'custom' %} disabled{% endif %}>
+        </span>
+        {% if 'kind' in filters.fields %}
+        <label class="la-field"><span>대전</span>
+            <select name="kind">{% for value, label in filters.kinds %}<option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        </label>
+        {% endif %}
+        {% if 'level' in filters.fields %}
+        <label class="la-field"><span>난이도</span>
+            <select name="level"><option value="">모두</option>{% for value, label in filters.levels %}<option value="{{ value }}"{% if filters.level == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        </label>
+        {% endif %}
+        {% block more_filters %}{% endblock %}
+        {% if 'staff' in filters.fields %}
+        <label class="la-check"><input type="checkbox" name="staff" value="no"{% if filters.exclude_staff %} checked{% endif %}><span>운영진 제외</span></label>
+        {% endif %}
+        <button type="submit" class="button" data-apply>적용</button>
+    </form>
+    {% block stats %}{% endblock %}
+    {% block footnote %}
+    <p class="la-note">로그인한 회원이 앉은 자동 판정 대전 가운데 끝까지 마친 판을 셉니다. 승률은 승 ÷ (승 + 패)이고, 막대의 가는 선은 95% 구간입니다. {{ few_games }}판이 안 되는 승률은 흐리게 보입니다.</p>
+    {% endblock %}
+</div>
+{% endblock %}

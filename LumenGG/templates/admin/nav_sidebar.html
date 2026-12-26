@@ -1,0 +1,34 @@
+<nav id="nav-sidebar" aria-label="관리 메뉴">
+    <input type="search" id="nav-filter" placeholder="메뉴 찾기" aria-label="메뉴 찾기" autocomplete="off">
+    {% url 'admin:index' as home %}
+    <section class="la-nav-group">
+        <ul>
+            <li{% if request.path == home %} class="current"{% endif %}><a href="{{ home }}"{% if request.path == home %} aria-current="page"{% endif %}>한눈에 보기</a></li>
+        </ul>
+    </section>
+    {% if stats_nav %}
+    <section class="la-nav-group">
+        <h2>통계</h2>
+        <ul>
+            {% for item in stats_nav %}
+            <li{% if item.current %} class="current"{% endif %}><a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.name }}</a></li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+    {% for app in available_apps %}
+    <section class="la-nav-group">
+        <h2>{{ app.name }}</h2>
+        <ul>
+            {% for model in app.models %}
+            <li{% if model.admin_url and model.admin_url in request.path|urlencode %} class="current"{% endif %}>
+                {% if model.admin_url %}<a href="{{ model.admin_url }}"{% if model.admin_url in request.path|urlencode %} aria-current="page"{% endif %}>{{ model.name }}</a>{% else %}<span>{{ model.name }}</span>{% endif %}
+                {% if model.add_url %}<a class="la-nav-add" href="{{ model.add_url }}" aria-label="{{ model.name }} 추가" title="추가">+</a>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endfor %}
+    <p class="la-nav-empty" hidden>찾는 메뉴가 없습니다.</p>
+</nav>
+<div class="la-nav-shade" id="la-nav-shade"></div>

@@ -1,0 +1,92 @@
+{% extends "admin/stats/base.html" %}
+{% load lumen_admin %}
+{% block more_filters %}
+<label class="la-field"><span>덱</span>
+    <select name="source">{% for value, label in sources %}<option value="{{ value }}"{% if source == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+</label>
+<label class="la-field"><span>캐릭터</span>
+    <select name="character"><option value="">모두</option>{% for row in characters %}<option value="{{ row.id }}"{% if character_id == row.id %} selected{% endif %}>{{ row.name }}</option>{% endfor %}</select>
+</label>
+<label class="la-field"><span>카드</span>
+    <input type="search" list="la-card-names" data-card-search placeholder="카드 이름" value="{{ focus.card.name|default:'' }}" autocomplete="off">
+    <input type="hidden" name="card" value="{{ card_id|default:'' }}">
+</label>
+<datalist id="la-card-names">{% for card in card_names %}<option value="{{ card.name }}" data-id="{{ card.id }}">{{ card.code|default:'' }}</option>{% endfor %}</datalist>
+{% if source == 'decks' %}<label class="la-check"><input type="checkbox" name="public" value="yes"{% if options.public_only %} checked{% endif %}><span>공개 덱만</span></label>{% endif %}
+<label class="la-check"><input type="checkbox" name="latest" value="yes"{% if options.latest_only %} checked{% endif %}><span>한 사람당 마지막 덱만</span></label>
+{% endblock %}
+
+{% block stats %}
+{% if focus %}
+<div class="la-card la-focus">
+    <h2>{% if focus.card.img_sm %}<img src="{{ focus.card.img_sm }}" alt="" width="54" loading="lazy">{% endif %}<span>{{ focus.card.name }} <small>{{ focus.card.code|default:'' }}</small></span>
+        <a href="{% url 'admin:card_card_change' focus.card.id %}">카드 고치기</a></h2>
+    <div class="la-tiles">
+        {% if focus.row %}
+        {% include "admin/stats/_tile.html" with label=character_name|suffix:"채용률" rate=focus.row.rate gap=focus.row.change note="앞 기간보다" %}
+        {% include "admin/stats/_tile.html" with label="넣은 덱" value=focus.row.decks|slash:decks %}
+        {% include "admin/stats/_tile.html" with label="평균 장수" value=focus.row.average|floatformat:2 hint="넣은 덱 기준" %}
+        {% if has_results %}{% include "admin/stats/_tile.html" with label="넣은 덱의 승률" rate=focus.row.games.rate hint=focus.row.games.wins|record:focus.row.games.losses %}{% endif %}
+        {% else %}
+        {% include "admin/stats/_tile.html" with label=character_name|suffix:"채용률" value="0%" hint="이 조건에서 넣은 덱이 없습니다" %}
+        {% endif %}
+    </div>
+    {% if decks %}
+    <h3>채용률 추이 ({% if focus.trend.weekly %}주마다{% else %}날마다{% endif %})</h3>
+    <div class="la-chart" data-chart="card-trend"></div>
+    {{ focus.trend|json_script:"card-trend" }}
+    {% endif %}
+    <div class="la-columns">
+        <div>
+            <h3>캐릭터별 채용률</h3>
+            <table class="la-table" data-sortable>
+                <thead><tr><th>캐릭터</th><th class="num">넣은 덱</th><th class="num">전체 덱</th><th class="num">채용률</th></tr></thead>
+                <tbody>{% for row in focus.characters %}
+                <tr><td>{{ row.name }}</td><td class="num">{{ row.used }}</td><td class="num">{{ row.total }}</td>
+                    <td class="num" data-value="{{ row.rate|css_percent }}"><span class="la-bar"><i style="width: {{ row.rate|css_percent }}"></i></span>{{ row.rate|percent }}</td></tr>
+                {% empty %}<tr><td colspan="4" class="la-muted">넣은 덱이 없습니다.</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+        <div>
+            <h3>최근에 넣은 덱</h3>
+            <table class="la-table">
+                <thead><tr><th>덱</th><th class="num">장수</th><th>날짜</th></tr></thead>
+                <tbody>{% for entry in focus.decks %}
+                <tr><td><a href="{% url 'admin:deck_deck_change' entry.deck_id %}">{{ entry.name|default:'이름 없는 덱' }}</a></td><td class="num">{{ entry.cards|copies:card_id }}</td><td>{{ entry.day|date:"Y-m-d" }}</td></tr>
+                {% empty %}<tr><td colspan="3" class="la-muted">넣은 덱이 없습니다.</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% if rows %}
+<div class="la-card">
+    <h2>{{ character_name|default:"모든 캐릭터" }} 덱 {{ decks }}개의 카드 <small>{{ filters.label }} · {% if source == 'games' %}쓴{% else %}만든{% endif %} 사람 {{ owners }}명</small></h2>
+    <div class="la-table-tools">
+        <input type="search" placeholder="표에서 찾기" aria-label="표에서 찾기" data-table-search="la-usage">
+        <span class="la-segments" data-table-kinds="la-usage">
+            <label><input type="radio" name="la-kind" value="" checked><span>모두</span></label>
+            {% for kind in kinds %}<label><input type="radio" name="la-kind" value="{{ kind }}"><span>{{ kind }}</span></label>{% endfor %}
+        </span>
+    </div>
+    <div class="la-table-wrap"><table class="la-table" id="la-usage" data-sortable>
+        <thead><tr><th>카드</th><th>분류</th><th class="num">채용률</th>{% if previous_decks %}<th class="num">앞 기간보다</th>{% endif %}<th class="num">넣은 덱</th><th class="num">평균 장수</th><th>장수별 덱</th>{% if has_results %}<th>넣은 덱의 승률</th>{% else %}<th class="num">시작 패</th>{% endif %}</tr></thead>
+        <tbody>{% for item in rows %}{% with row=item.row %}
+        <tr data-kind="{{ item.kind }}"{% if row.card.id == card_id %} class="is-picked"{% endif %}>
+            <td><a href="?{{ filters.query }}&amp;source={{ source }}&amp;character={{ character_id|default:'' }}&amp;card={{ row.card.id }}{% if options.public_only %}&amp;public=yes{% endif %}{% if options.latest_only %}&amp;latest=yes{% endif %}">{{ row.card.name }}</a> <small class="la-muted">{{ row.card.code|default:'' }}</small></td>
+            <td>{{ item.kind }}</td>
+            <td class="num" data-value="{{ row.rate|css_percent }}"><span class="la-bar"><i style="width: {{ row.rate|css_percent }}"></i></span>{{ row.rate|percent }}</td>
+            {% if previous_decks %}<td class="num" data-value="{{ row.change|points }}">{{ row.change|points }}</td>{% endif %}
+            <td class="num">{{ row.decks }}</td><td class="num">{{ row.average|floatformat:2 }}</td>
+            <td><small>{% for count, number in row.copies %}{{ count }}장 {{ number }}{% if not forloop.last %} · {% endif %}{% endfor %}</small></td>
+            {% if has_results %}<td data-value="{{ row.games.rate|css_percent }}">{% rate_bar row.games %}</td>{% else %}<td class="num" data-value="{{ row.hand_rate|css_percent }}">{{ row.hand_rate|percent:0 }}</td>{% endif %}
+        </tr>
+        {% endwith %}{% endfor %}</tbody>
+    </table></div>
+</div>
+{% else %}<p class="la-empty">{% if source == 'games' %}{{ filters.label }}의 전적에는 덱이 남은 판이 없습니다. 덱은 이 기능을 배포한 뒤의 판부터 남고, 지난 판은 backfill_game_decks 명령으로 채웁니다.{% else %}{{ filters.label }}에는 조건에 맞는 덱이 없습니다. 기간을 넓히거나 다른 캐릭터를 골라 보세요.{% endif %}</p>{% endif %}
+{% endblock %}
+
+{% block footnote %}
+<p class="la-note">{% if source == 'decks' %}이 기간에 만든 덱의 지금 구성을 셉니다. 지운 덱과 카드가 {{ minimum_cards }}장이 안 되는 덱은 뺍니다. 시작 패는 그 카드를 넣은 덱 가운데 시작 패에 둔 덱의 비율입니다.{% elif source == 'games' %}사람이 대전에 쓴 덱을 그때 구성으로 셉니다. 같은 사람이 같은 구성으로 여러 판 해도 한 덱이고, 승률은 판마다 셉니다.{% else %}이 기간에 열린 대회의 입상 덱과 제출 덱을 지금 구성으로 셉니다.{% endif %} 특성은 1장으로 세고, 교체 카드는 세지 않습니다.</p>
+{% endblock %}

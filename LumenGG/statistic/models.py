@@ -9,7 +9,11 @@ class Championship(models.Model):
     description = models.TextField()
     datetime = models.DateField(auto_created=True)
     decks = models.ManyToManyField(Deck, through="CSDeck")
-    
+
+    class Meta:
+        verbose_name = '대회 기록'
+        verbose_name_plural = '대회 기록'
+
     def __str__(self):
         return self.name
 
@@ -19,6 +23,10 @@ class CSDeck(models.Model):
     place_num = models.SmallIntegerField(default=0, blank=True, null=True)
     user = models.CharField(max_length=30, default='', blank=True)
     user_model = models.ForeignKey(User, default=None, null=True, blank=True, on_delete=models.SET_NULL, related_name='css')
-    
+
+    class Meta:
+        verbose_name = '대회 입상 덱'
+        verbose_name_plural = '대회 입상 덱'
+
     def __str__(self):
         return self.cs.name + ' - ' + str(self.place_num) + ' - ' + self.deck.name

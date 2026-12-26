@@ -1,0 +1,23 @@
+{% extends "admin/stats/base.html" %}
+{% load lumen_admin %}
+{% block stats_crumbs %}&rsaquo; <a href="{% url 'admin:stats_characters' %}?{{ filters.query }}">캐릭터 상성</a>{% endblock %}
+{% block stats %}
+<div class="la-tiles">
+    {% include "admin/stats/_tile.html" with label="승률" rate=total.rate hint=total.wins|record:total.losses %}
+    {% include "admin/stats/_tile.html" with label="나온 판" value=games unit="판" %}
+    {% include "admin/stats/_tile.html" with label="같은 캐릭터끼리" value=mirrors unit="판" hint="승률에서 뺍니다" %}
+    {% include "admin/stats/_tile.html" with label="평균 턴" value=turns|floatformat:1 %}
+</div>
+{% if games %}
+<div class="la-card">
+    <h2>승률 추이 ({% if trend.weekly %}주마다{% else %}날마다{% endif %})</h2>
+    <div class="la-chart" data-chart="character-trend"></div>
+    {{ trend|json_script:"character-trend" }}
+</div>
+<div class="la-columns">
+    <div class="la-card"><h2>상대 캐릭터별 승률</h2>{% include "admin/stats/_rates.html" with rows=rivals heading="상대 캐릭터" link="admin:stats_character" %}</div>
+    <div class="la-card"><h2>{{ character.name }}을(를) 쓴 회원</h2>{% include "admin/stats/_rates.html" with rows=people heading="회원" link="admin:stats_player" %}</div>
+</div>
+<p><a href="{% url 'admin:stats_cards' %}?character={{ character.id }}">{{ character.name }} 덱의 카드 채용률 보기</a></p>
+{% else %}{% include "admin/stats/_empty.html" %}{% endif %}
+{% endblock %}

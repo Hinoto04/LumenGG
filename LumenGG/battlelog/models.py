@@ -32,6 +32,8 @@ class RulesetRelease(models.Model):
     published_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
+        verbose_name = '규칙 릴리스'
+        verbose_name_plural = '규칙 릴리스'
         ordering = ['-published_at', '-id']
         permissions = [
             ('publish_ruleset', '자동 시뮬레이터 규칙 릴리스 게시'),
@@ -85,6 +87,8 @@ class SimulatorAIPolicy(models.Model):
     activated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        verbose_name = 'AI 정책'
+        verbose_name_plural = 'AI 정책'
         ordering = ['-created_at', '-id']
         permissions = [('train_ai_policy', '시뮬레이터 AI 정책 훈련')]
 
@@ -230,6 +234,8 @@ class BattleSession(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        verbose_name = '계산기 세션'
+        verbose_name_plural = '계산기 세션'
         ordering = ['-created_at']
 
     def __str__(self):
@@ -363,6 +369,8 @@ class BattleEvent(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
+        verbose_name = '계산기 기록'
+        verbose_name_plural = '계산기 기록'
         ordering = ['-created_at', '-id']
 
     def __str__(self):
@@ -424,6 +432,8 @@ class BattleSet(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        verbose_name = '계산기 세트'
+        verbose_name_plural = '계산기 세트'
         ordering = ['set_number']
         constraints = [
             models.UniqueConstraint(fields=['session', 'set_number'], name='unique_battle_set_number'),
@@ -477,6 +487,8 @@ class LumenSimulatorSession(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        verbose_name = '시뮬레이터 세션'
+        verbose_name_plural = '시뮬레이터 세션'
         ordering = ['-created_at']
 
     def __str__(self):
@@ -520,6 +532,8 @@ class AutomaticIssueReport(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        verbose_name = '오류 제보'
+        verbose_name_plural = '오류 제보'
         ordering = ['-created_at', '-id']
 
     def __str__(self):
@@ -540,6 +554,8 @@ class AutomaticIssueComment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = '오류 제보 댓글'
+        verbose_name_plural = '오류 제보 댓글'
         ordering = ['created_at', 'id']
 
 
@@ -696,6 +712,9 @@ class SimulatorGameRecord(models.Model):
         (STATUS_ABANDONED, '중단'),
     ]
 
+    AI_LEVEL_CHOICES = [('easy', '쉬움'), ('normal', '보통'), ('hard', '어려움')]
+    AI_REQUESTED_CHOICES = [('auto', '자동'), *AI_LEVEL_CHOICES]
+
     token = models.CharField(max_length=64, unique=True)
     session = models.ForeignKey(
         LumenSimulatorSession, on_delete=models.SET_NULL, related_name='game_records', null=True, blank=True,
@@ -721,6 +740,13 @@ class SimulatorGameRecord(models.Model):
     # 자리별 특징 {"p1": {"taken": 1200, "low": 300, "combo": 2400, "ultimate": true, "feats": {"over_max": 7}}} (play_highlights.py).
     # 업적이 쓴다. 계산하기 전이거나 중단된 게임은 NULL이다.
     highlights = models.JSONField(null=True, blank=True, default=None)
+    # 통계(statistic.play_stats)가 쓰는 AI 난이도: 실제로 둔 단계(easy·normal·hard)와 플레이어가 고른 값(auto 포함).
+    # AI 대전이 아니거나 난이도를 남기기 전의 게임은 빈 값이다. db_default는 배포 중에 옛 코드가 기록을 만들어도 되게 한다.
+    ai_level = models.CharField('AI 난이도', max_length=8, choices=AI_LEVEL_CHOICES, blank=True, default='', db_default='')
+    ai_requested = models.CharField('고른 난이도', max_length=8, choices=AI_REQUESTED_CHOICES, blank=True, default='', db_default='')
+    # 자리별로 쓴 덱 {"p1": {"id": 12, "name": "…", "trait": 364, "cards": {"카드 id": 장수}}}. 덱을 나중에 고치거나 지워도
+    # 그때 구성이 남는다. cards가 없으면 구성을 모르는 자리다. 남기기 전의 게임은 NULL이고 backfill_game_decks로 채운다.
+    decks = models.JSONField(null=True, blank=True, default=None)
     match_format = models.CharField(max_length=12, blank=True, default='')
     ruleset_version = models.CharField(max_length=60, blank=True, default='')
     # 장면을 기록한 시점(사람 자리). 예: ["p1"]

@@ -584,6 +584,8 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 - 장면: `broadcast_simulator_session`이 화면에 알린 뒤 `play_records.capture`가 새 이벤트가 있으면 사람 자리마다
   그 자리의 envelope를 한 장씩 남긴다. 행동 목록·시계·주소는 빼고 덱 준비 정보는 단계 값만 남긴다.
   envelope의 `events`에는 지난 장면 뒤에 생긴 이벤트만 들어 있다. 실패해도 대전에는 영향이 없다(로그만 남김).
+- 쓴 덱과 AI 난이도: 게임을 시작할 때 `decks`(자리별 카드 장수)와 `ai_level`·`ai_requested`에 남긴다. 관리자 통계가 쓰고, 전적·리플레이
+  응답에는 넣지 않는다(상대 덱이 드러난다). 지난 게임은 `backfill_game_decks`로 채운다(`docs/ADMIN.md`).
 - 시점: 그 자리에서 보이던 그대로다. 상대 손패처럼 비공개였던 카드는 리플레이에서도 가려져 있다.
   사람끼리 대전은 두 자리를 다 남기므로 리플레이에서 "상대 시점"으로 바꿀 수 있다.
 - AI 판단: AI가 둔 장면에는 그 수를 고를 때의 선택지와 확률을 함께 남긴다(`play_thoughts.py`, 만드는 곳은 `game/ai_thought.py`).

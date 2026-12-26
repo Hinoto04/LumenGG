@@ -1,0 +1,24 @@
+{% extends "admin/stats/base.html" %}
+{% load lumen_admin %}
+{% block more_filters %}
+<label class="la-field"><span>최소 판 수</span><input type="number" name="min" min="1" max="1000" value="{{ minimum }}"></label>
+<label class="la-field"><span>이름</span><input type="search" name="q" value="{{ query }}" placeholder="닉네임·아이디"></label>
+{% endblock %}
+{% block stats %}
+{% if players %}
+<div class="la-card">
+    <h2>회원 {{ players|length }}명{% if players|length != player_count %} <small>(이 기간에 대전한 {{ player_count }}명 가운데)</small>{% endif %}</h2>
+    <div class="la-table-wrap"><table class="la-table" data-sortable>
+        <thead><tr><th>회원</th><th class="num">판</th><th>전체 승률</th><th class="num">사람 상대</th><th>사람 상대 승률</th><th class="num">AI 상대</th><th>AI 상대 승률</th><th>주로 쓴 캐릭터</th><th>마지막 대전</th></tr></thead>
+        <tbody>{% for item in players %}{% with row=item.row %}
+        <tr><td><a href="{% url 'admin:stats_player' row.user_id %}?{{ filters.query }}">{{ item.name }}</a>{% if item.staff %} <span class="la-tag">운영진</span>{% endif %}</td>
+            <td class="num">{{ row.total.games }}</td><td data-value="{{ row.total.rate|css_percent }}">{% rate_bar row.total %}</td>
+            <td class="num">{{ row.pvp.games }}</td><td data-value="{{ row.pvp.rate|css_percent }}">{% rate_bar row.pvp %}</td>
+            <td class="num">{{ row.ai.games }}</td><td data-value="{{ row.ai.rate|css_percent }}">{% rate_bar row.ai %}</td>
+            <td>{{ item.main }} <small class="la-muted">{{ item.main_games }}판</small></td>
+            <td data-value="{{ row.last_played|date:'c' }}">{{ row.last_played|date:"Y-m-d H:i" }}</td></tr>
+        {% endwith %}{% endfor %}</tbody>
+    </table></div>
+</div>
+{% else %}<p class="la-empty">조건에 맞는 회원이 없습니다. 기간을 넓히거나 최소 판 수를 낮춰 보세요.</p>{% endif %}
+{% endblock %}

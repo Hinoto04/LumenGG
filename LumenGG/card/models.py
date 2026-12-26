@@ -18,14 +18,18 @@ class Character(models.Model):
     localization_key = models.CharField(max_length=50, blank=True, null=True, unique=True)
     description = models.TextField() #캐릭터 설명
     group = models.CharField(max_length=100) #캐릭터 소속 (루멘콘덴서, 뉴트럴 등)
-    datas = models.JSONField() #상세 페이지에서만 불러올 데이터
+    datas = models.JSONField(blank=True) #상세 페이지에서만 불러올 데이터
     img = models.URLField() #이미지 URL
     sd_img = models.URLField(default='', blank=True, null=True)
     icon_img = models.URLField(default='', blank=True, null=True)
     body_img = models.URLField(default='', blank=True, null=True)
     color = models.CharField(max_length=12, default="#ffffff")
-    pack = models.ForeignKey('collection.Pack', on_delete=models.SET_NULL, null=True, default=None)
-    
+    pack = models.ForeignKey('collection.Pack', on_delete=models.SET_NULL, null=True, blank=True, default=None)
+
+    class Meta:
+        verbose_name = '캐릭터'
+        verbose_name_plural = '캐릭터'
+
     def __str__(self):
         return self.name
 
@@ -43,7 +47,11 @@ class CharacterComment(models.Model):
     safety = models.SmallIntegerField(default = None, null=True, blank=True)
     tempo = models.SmallIntegerField(default = None, null=True, blank=True)
     created = models.DateTimeField(auto_now=True)
-    
+
+    class Meta:
+        verbose_name = '캐릭터 평가'
+        verbose_name_plural = '캐릭터 평가'
+
     def __str__(self):
         return f"{self.author.username} → {self.character.name} : {self.power} {self.combo} {self.reversal} {self.safety} {self.tempo}"
 
@@ -95,6 +103,8 @@ class Card(models.Model):
         super().save(*args, **kwargs)
 
     class Meta:
+        verbose_name = '카드'
+        verbose_name_plural = '카드'
         permissions = [
             ("tag_update", "태그 수정")
         ]
@@ -117,6 +127,8 @@ class CharacterTranslation(models.Model):
     datas = models.JSONField(default=dict, blank=True)
 
     class Meta:
+        verbose_name = '캐릭터 번역'
+        verbose_name_plural = '캐릭터 번역'
         constraints = [
             models.UniqueConstraint(fields=['character', 'language'], name='unique_character_translation_language'),
         ]
@@ -141,6 +153,8 @@ class CardTranslation(models.Model):
     search = models.CharField(blank=True, default='', max_length=255)
 
     class Meta:
+        verbose_name = '카드 번역'
+        verbose_name_plural = '카드 번역'
         constraints = [
             models.UniqueConstraint(fields=['card', 'language'], name='unique_card_translation_language'),
         ]
@@ -158,6 +172,10 @@ class CardComment(models.Model):
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='card_comments')
     card = models.ForeignKey(Card, on_delete=models.CASCADE, related_name='comments')
     created_at = models.DateTimeField(auto_now=True)
-    
+
+    class Meta:
+        verbose_name = '카드 평가'
+        verbose_name_plural = '카드 평가'
+
     def __str__(self):
         return f"{self.author} -> {self.card.name} : {self.score}, {self.comment}"

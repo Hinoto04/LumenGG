@@ -111,6 +111,33 @@ def _character(player):
     return {key: character.get(key) for key in ('id', 'name', 'icon_img', 'color') if character.get(key) is not None}
 
 
+def used_decks(document):
+    """덱 준비를 마치고 실제로 쓴 자리별 덱. 준비 정보가 없으면 ``None``."""
+    players = (document.get('preparation') or {}).get('players') or {}
+    decks = {}
+    for side in ('p1', 'p2'):
+        registered = (players.get(side) or {}).get('registered') or {}
+        active = (players.get(side) or {}).get('active') or {}
+        cards = {}
+        for row in active.get('cards') or []:
+            key = str(row.get('card_id'))
+            cards[key] = cards.get(key, 0) + int(row.get('count') or 0)
+        if cards:
+            decks[side] = {
+                'id': registered.get('deck_id'), 'name': str(registered.get('name') or '')[:255],
+                'trait': active.get('trait_card_id'), 'cards': cards,
+            }
+    return decks or None
+
+
+def ai_difficulty_fields(document):
+    """세션에 고정된 AI 난이도를 기록의 칸으로."""
+    difficulty = document.get('ai_difficulty')
+    difficulty = difficulty if isinstance(difficulty, dict) else {}
+    level = str(difficulty.get('level') or '')[:8]
+    return {'ai_level': level, 'ai_requested': str(difficulty.get('requested') or level)[:8]}
+
+
 def _create_record(session, game_number, document):
     from .models import RulesetRelease, SimulatorGameRecord
 
@@ -134,6 +161,8 @@ def _create_record(session, game_number, document):
             RulesetRelease.objects.filter(id=session.ruleset_release_id).values_list('version', flat=True).first() or ''
         ) if session.ruleset_release_id else '',
         seats=_human_seats(session),
+        decks=used_decks(document),
+        **ai_difficulty_fields(document),
     )
 
 

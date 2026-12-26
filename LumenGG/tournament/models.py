@@ -108,6 +108,8 @@ class Tournament(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        verbose_name = '대회'
+        verbose_name_plural = '대회'
         ordering = ['-event_date', '-created_at']
 
     def __str__(self):
@@ -202,6 +204,8 @@ class TournamentParticipant(models.Model):
     joined_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = '대회 참가자'
+        verbose_name_plural = '대회 참가자'
         ordering = ['joined_at']
         constraints = [
             models.UniqueConstraint(fields=['tournament', 'user'], name='unique_tournament_user'),
@@ -228,6 +232,8 @@ class TournamentDeckSubmission(models.Model):
     submitted_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        verbose_name = '대회 제출 덱'
+        verbose_name_plural = '대회 제출 덱'
         ordering = ['slot']
         constraints = [
             models.UniqueConstraint(fields=['participant', 'slot'], name='unique_tournament_deck_submission_slot'),
@@ -275,6 +281,8 @@ class TournamentRound(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = '대회 라운드'
+        verbose_name_plural = '대회 라운드'
         ordering = ['number']
         constraints = [
             models.UniqueConstraint(fields=['tournament', 'number'], name='unique_tournament_round_number'),
@@ -340,6 +348,8 @@ class TournamentMatch(models.Model):
     )
 
     class Meta:
+        verbose_name = '대회 매치'
+        verbose_name_plural = '대회 매치'
         ordering = ['round__number', 'table_no']
 
     def __str__(self):

@@ -16,6 +16,8 @@ class QNA(models.Model):
         return self.title
     
     class Meta:
+        verbose_name = 'Q&A'
+        verbose_name_plural = 'Q&A'
         permissions = [
             ("manage", "QNA 관리")
         ]
@@ -23,6 +25,10 @@ class QNA(models.Model):
 class QNARelation(models.Model):
     qna = models.ForeignKey(QNA, on_delete=models.CASCADE) #질문
     card = models.ForeignKey(Card, on_delete=models.CASCADE) #관련 카드
-    
+
+    class Meta:
+        verbose_name = 'Q&A 관련 카드'
+        verbose_name_plural = 'Q&A 관련 카드'
+
     def __str__(self):
         return self.qna.title + ' - ' + self.card.name

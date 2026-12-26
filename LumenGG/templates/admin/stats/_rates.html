@@ -1,0 +1,9 @@
+{% load lumen_admin %}{# 이름과 승률의 표. rows, heading, link(캐릭터·회원 화면 주소 이름) #}
+<div class="la-table-wrap"><table class="la-table" data-sortable>
+    <thead><tr><th>{{ heading }}</th><th class="num">판</th><th class="num">승</th><th class="num">패</th><th>{{ rate_name|default:"승률" }}</th></tr></thead>
+    <tbody>{% for row in rows %}
+    <tr><td>{% if link %}<a href="{% url link row.key %}?{{ filters.query }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</td>
+        <td class="num">{{ row.tally.games }}</td><td class="num">{{ row.tally.wins }}</td><td class="num">{{ row.tally.losses }}</td>
+        <td data-value="{{ row.tally.rate|css_percent }}">{% rate_bar row.tally %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="la-muted">기록이 없습니다.</td></tr>{% endfor %}</tbody>
+</table></div>

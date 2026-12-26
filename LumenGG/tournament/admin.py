@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from common.admin_base import LumenModelAdmin, LumenTabularInline
 from .models import (
     Tournament,
     TournamentDeckSubmission,
@@ -9,31 +10,27 @@ from .models import (
 )
 
 
-class TournamentParticipantInline(admin.TabularInline):
+class TournamentParticipantInline(LumenTabularInline):
     model = TournamentParticipant
-    extra = 0
     autocomplete_fields = ['user', 'deck']
 
 
-class TournamentDeckSubmissionInline(admin.TabularInline):
+class TournamentDeckSubmissionInline(LumenTabularInline):
     model = TournamentDeckSubmission
-    extra = 0
     autocomplete_fields = ['deck']
 
 
-class TournamentRoundInline(admin.TabularInline):
+class TournamentRoundInline(LumenTabularInline):
     model = TournamentRound
-    extra = 0
 
 
-class TournamentMatchInline(admin.TabularInline):
+class TournamentMatchInline(LumenTabularInline):
     model = TournamentMatch
-    extra = 0
     autocomplete_fields = ['player1', 'player2', 'winner']
 
 
 @admin.register(Tournament)
-class TournamentAdmin(admin.ModelAdmin):
+class TournamentAdmin(LumenModelAdmin):
     list_display = [
         'name',
         'event_date',
@@ -54,9 +51,13 @@ class TournamentAdmin(admin.ModelAdmin):
     autocomplete_fields = ['organizer']
     inlines = [TournamentParticipantInline, TournamentRoundInline]
 
+    def get_readonly_fields(self, request, obj=None):
+        # 시작한 대회의 규정은 모델이 바꾸지 못하게 막는다(Tournament.save).
+        return ('regulation_version',) if obj and obj.status != Tournament.STATUS_REGISTRATION else ()
+
 
 @admin.register(TournamentRound)
-class TournamentRoundAdmin(admin.ModelAdmin):
+class TournamentRoundAdmin(LumenModelAdmin):
     list_display = ['tournament', 'number', 'stage', 'status', 'started_at', 'duration_minutes', 'set_count']
     list_filter = ['stage', 'status']
     search_fields = ['tournament__name', 'number']
@@ -65,7 +66,7 @@ class TournamentRoundAdmin(admin.ModelAdmin):
 
 
 @admin.register(TournamentParticipant)
-class TournamentParticipantAdmin(admin.ModelAdmin):
+class TournamentParticipantAdmin(LumenModelAdmin):
     list_display = ['tournament', 'name', 'deck', 'dropped', 'joined_at']
     list_filter = ['dropped']
     search_fields = ['tournament__name', 'user__username', 'display_name', 'deck__name']
@@ -74,14 +75,14 @@ class TournamentParticipantAdmin(admin.ModelAdmin):
 
 
 @admin.register(TournamentDeckSubmission)
-class TournamentDeckSubmissionAdmin(admin.ModelAdmin):
+class TournamentDeckSubmissionAdmin(LumenModelAdmin):
     list_display = ['participant', 'slot', 'deck', 'submitted_at']
     search_fields = ['participant__tournament__name', 'participant__user__username', 'participant__display_name', 'deck__name']
     autocomplete_fields = ['participant', 'deck']
 
 
 @admin.register(TournamentMatch)
-class TournamentMatchAdmin(admin.ModelAdmin):
+class TournamentMatchAdmin(LumenModelAdmin):
     list_display = ['round', 'table_label', 'bracket', 'table_no', 'player1', 'player2', 'winner', 'is_draw', 'status']
     list_filter = ['status', 'is_draw']
     autocomplete_fields = ['round', 'player1', 'player2', 'winner']

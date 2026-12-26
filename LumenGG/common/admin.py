@@ -7,6 +7,7 @@ from django_summernote.widgets import SummernoteWidget
 
 from card.models import Character
 
+from .admin_base import LumenModelAdmin, LumenStackedInline, LumenTabularInline
 from .achievements import MISSION, TUTOR, TUTOR_TITLE, TUTOR_TITLES, WIN, character_key, split_character_key
 from .cosmetics import NEUTRAL_CHARACTER_ID
 from .models import (
@@ -25,14 +26,14 @@ from .models import (
 )
 
 # Register your models here.
-class UserDataInline(admin.StackedInline):
+class UserDataInline(LumenStackedInline):
     model = UserData
     can_delete = False
-    verbose_name_plural = 'data'
+    verbose_name_plural = '회원 정보'
     fields = ('nickname', 'language', 'character', 'panel', 'board', 'frame', 'sleeve', 'character_sleeves', 'title', 'featured', 'card1', 'card2', 'card3')
     
     autocomplete_fields = ('user', 'character', 'card1', 'card2', 'card3')
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(LumenModelAdmin, BaseUserAdmin):
     inlines = [UserDataInline]
     list_display = ('username', 'nickname', 'email', 'is_staff')
     list_select_related = ('data',)
@@ -40,7 +41,7 @@ class UserAdmin(BaseUserAdmin):
 
 admin.site.unregister(User)
 admin.site.register(User, UserAdmin)
-admin.site.register(SiteSettings)
+admin.site.register(SiteSettings, LumenModelAdmin)
 
 
 class TutorChoiceField(forms.ModelChoiceField):
@@ -83,7 +84,7 @@ class AchievementKindFilter(admin.SimpleListFilter):
         return queryset.filter(key__startswith=f'{self.value()}-') if self.value() else queryset
 
 
-class UserAchievementAdmin(admin.ModelAdmin):
+class UserAchievementAdmin(LumenModelAdmin):
     """추가는 비전서를 주는 화면이다. 잘못 줬으면 그 줄을 지운다."""
 
     list_display = ('user', 'key', 'character', 'earned_at', 'seen_at')
@@ -113,7 +114,7 @@ class UserAchievementAdmin(admin.ModelAdmin):
 
 admin.site.register(UserAchievement, UserAchievementAdmin)
 
-class TermTranslationAdmin(admin.ModelAdmin):
+class TermTranslationAdmin(LumenModelAdmin):
     list_display = ('source', 'language', 'text', 'category')
     list_filter = ('language', 'category')
     search_fields = ('source', 'text', 'note')
@@ -122,12 +123,11 @@ class TermTranslationAdmin(admin.ModelAdmin):
 admin.site.register(TermTranslation, TermTranslationAdmin)
 
 
-class TranslationValueInline(admin.TabularInline):
+class TranslationValueInline(LumenTabularInline):
     model = TranslationValue
-    extra = 0
 
 
-class TranslationSourceAdmin(admin.ModelAdmin):
+class TranslationSourceAdmin(LumenModelAdmin):
     list_display = ('key', 'category', 'field_name', 'source_text', 'is_active')
     list_filter = ('category', 'is_active')
     search_fields = ('key', 'source_text', 'note', 'values__text')
@@ -136,7 +136,7 @@ class TranslationSourceAdmin(admin.ModelAdmin):
     ordering = ('category', 'key')
 
 
-class TranslationValueAdmin(admin.ModelAdmin):
+class TranslationValueAdmin(LumenModelAdmin):
     list_display = ('source', 'language', 'status', 'updated_at')
     list_filter = ('language', 'status', 'source__category')
     search_fields = ('source__key', 'source__source_text', 'text')
@@ -147,29 +147,27 @@ admin.site.register(TranslationSource, TranslationSourceAdmin)
 admin.site.register(TranslationValue, TranslationValueAdmin)
 
 
-class RulebookTranslationInline(admin.StackedInline):
+class RulebookTranslationInline(LumenStackedInline):
     model = RulebookTranslation
-    extra = 0
 
 
 @admin.register(Rulebook)
-class RulebookAdmin(admin.ModelAdmin):
+class RulebookAdmin(LumenModelAdmin):
     list_display = ('slug', 'kicker', 'sort_order', 'searchable', 'is_public', 'updated_on')
     list_editable = ('sort_order', 'is_public')
     search_fields = ('slug', 'translations__title', 'translations__summary')
     inlines = (RulebookTranslationInline,)
 
 
-class RuleTranslationInline(admin.StackedInline):
+class RuleTranslationInline(LumenStackedInline):
     model = RuleTranslation
-    extra = 0
     formfield_overrides = {
         models.TextField: {'widget': SummernoteWidget},
     }
 
 
 @admin.register(Rule)
-class RuleAdmin(admin.ModelAdmin):
+class RuleAdmin(LumenModelAdmin):
     list_display = (
         'reference_name',
         'display_number',
@@ -197,16 +195,15 @@ class RuleAdmin(admin.ModelAdmin):
         return obj.full_number
 
 
-class RuleVisualGuideTranslationInline(admin.StackedInline):
+class RuleVisualGuideTranslationInline(LumenStackedInline):
     model = RuleVisualGuideTranslation
-    extra = 0
     formfield_overrides = {
         models.TextField: {'widget': SummernoteWidget},
     }
 
 
 @admin.register(RuleVisualGuide)
-class RuleVisualGuideAdmin(admin.ModelAdmin):
+class RuleVisualGuideAdmin(LumenModelAdmin):
     list_display = ('display_title', 'rulebook', 'rule', 'style_key', 'priority', 'is_public', 'updated_at')
     list_editable = ('priority', 'is_public')
     list_filter = ('is_public', 'rulebook', 'style_key')

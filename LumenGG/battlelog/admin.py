@@ -6,6 +6,7 @@ from django.utils import timezone
 from django import forms
 from django.utils.html import format_html, format_html_join
 
+from common.admin_base import LumenModelAdmin, LumenTabularInline
 from .game.catalog import RulesetPublicationError, publish_ruleset_release, validate_catalog
 from .automatic_services import active_ai_policy, ai_policy_activation_issues
 from .game.ai import DEFAULT_POLICY_WEIGHTS
@@ -27,7 +28,7 @@ from .models import (
 
 
 @admin.register(PartyCard)
-class PartyCardAdmin(admin.ModelAdmin):
+class PartyCardAdmin(LumenModelAdmin):
     list_display = ['code', 'kind', 'name', 'effect_text', 'updated_at']
     list_filter = ['kind']
     search_fields = ['code', 'name', 'effect_text']
@@ -41,7 +42,7 @@ class PartyCardAdmin(admin.ModelAdmin):
 
 
 @admin.register(BattleSession)
-class BattleSessionAdmin(admin.ModelAdmin):
+class BattleSessionAdmin(LumenModelAdmin):
     list_display = [
         'id',
         'session_type',
@@ -57,7 +58,7 @@ class BattleSessionAdmin(admin.ModelAdmin):
 
 
 @admin.register(BattleEvent)
-class BattleEventAdmin(admin.ModelAdmin):
+class BattleEventAdmin(LumenModelAdmin):
     list_display = ['id', 'session', 'event_type', 'target', 'amount', 'actor_label', 'created_at', 'undone']
     list_filter = ['event_type', 'target', 'undone']
     search_fields = ['session__player1_name', 'session__player2_name', 'actor_label', 'event_uid']
@@ -65,40 +66,71 @@ class BattleEventAdmin(admin.ModelAdmin):
 
 
 @admin.register(BattleSet)
-class BattleSetAdmin(admin.ModelAdmin):
+class BattleSetAdmin(LumenModelAdmin):
     list_display = ['id', 'session', 'set_number', 'status', 'winner_side', 'ended_at']
     list_filter = ['status', 'winner_side']
     search_fields = ['session__player1_name', 'session__player2_name']
     readonly_fields = ['started_at', 'ended_at']
 
 
+class RulesetVersionFilter(admin.SimpleListFilter):
+    """규칙 릴리스로 거르기. 기본 필터는 보기를 만들려고 릴리스마다 수 MB인 스냅숏까지 모두 읽는다."""
+
+    title = '규칙 릴리스'
+    parameter_name = 'ruleset'
+
+    def lookups(self, request, model_admin):
+        return list(RulesetRelease.objects.values_list('id', 'version'))
+
+    def queryset(self, request, queryset):
+        return queryset.filter(ruleset_release_id=self.value()) if self.value() else queryset
+
+
 @admin.register(LumenSimulatorSession)
-class LumenSimulatorSessionAdmin(admin.ModelAdmin):
+class LumenSimulatorSessionAdmin(LumenModelAdmin):
     list_display = ['id', 'player1_name', 'player2_name', 'mode', 'player2_controller', 'ruleset_release', 'ai_policy', 'version', 'expires_at', 'updated_at']
-    list_filter = ['mode', 'player1_controller', 'player2_controller', 'ruleset_release', 'ai_policy']
+    list_filter = ['mode', 'player1_controller', 'player2_controller', RulesetVersionFilter, 'ai_policy']
+    list_select_related = ['ruleset_release', 'ai_policy']
     search_fields = ['player1_name', 'player2_name', 'view_token', 'player1_token', 'player2_token']
     readonly_fields = ['view_token', 'player1_token', 'player2_token', 'created_at', 'updated_at']
 
+    def get_queryset(self, request):
+        # 대전 문서와 규칙 스냅숏은 한 줄에 1MB가 넘는다. 목록에서는 읽지 않는다.
+        return super().get_queryset(request).defer(
+            'document', 'ruleset_release__snapshot', 'ruleset_release__source_manifest',
+        )
+
 
 @admin.register(SimulatorGameRecord)
-class SimulatorGameRecordAdmin(admin.ModelAdmin):
+class SimulatorGameRecordAdmin(LumenModelAdmin):
     """대전 전적(play_records.py). 리플레이 본문(압축)은 목록·편집 화면에 싣지 않는다."""
 
-    list_display = ['id', 'player1_name', 'player2_name', 'status', 'winner', 'reason', 'turns', 'frame_count', 'started_at', 'finished_at']
-    list_filter = ['status', 'player1_controller', 'player2_controller']
+    list_display = ['id', 'player1_name', 'player2_name', 'ai_level', 'status', 'winner_name', 'reason_name', 'turns', 'started_at']
+    list_filter = ['status', 'player2_controller', 'ai_level', 'match_format']
     search_fields = ['player1_name', 'player2_name', 'token', 'player1_user__username', 'player2_user__username']
     exclude = ['replay']
     readonly_fields = [
         'token', 'session', 'game_number', 'player1_user', 'player2_user', 'player1_character', 'player2_character',
         'seats', 'frame_count', 'last_event_count', 'started_at', 'finished_at', 'updated_at',
+        'ai_level', 'ai_requested', 'decks',
     ]
 
     def get_queryset(self, request):
-        return super().get_queryset(request).defer('replay')
+        return super().get_queryset(request).defer('replay', 'highlights', 'decks')
+
+    @admin.display(description='승자', ordering='winner')
+    def winner_name(self, obj):
+        return {'p1': obj.player1_name, 'p2': obj.player2_name}.get(obj.winner) or ('무승부' if obj.status == obj.STATUS_FINISHED else '-')
+
+    @admin.display(description='끝난 까닭', ordering='reason')
+    def reason_name(self, obj):
+        from statistic.play_stats import REASON_NAMES
+
+        return REASON_NAMES.get(obj.reason.partition(':')[0], obj.reason) if obj.reason else '-'
 
 
 @admin.register(SavedReplay)
-class SavedReplayAdmin(admin.ModelAdmin):
+class SavedReplayAdmin(LumenModelAdmin):
     """계정이 저장한 리플레이. 부적절한 공개 리플레이는 공개를 끄거나 지운다."""
 
     list_display = ['id', 'title', 'user', 'record', 'seat', 'is_public', 'created_at']
@@ -109,7 +141,7 @@ class SavedReplayAdmin(admin.ModelAdmin):
 
 
 @admin.register(SimulatorAIPolicy)
-class SimulatorAIPolicyAdmin(admin.ModelAdmin):
+class SimulatorAIPolicyAdmin(LumenModelAdmin):
     list_display = ['name', 'version', 'algorithm', 'training_games', 'is_active', 'created_at']
     list_filter = ['algorithm', 'is_active']
     search_fields = ['name', 'version']
@@ -162,7 +194,7 @@ class SimulatorAIDeckForm(forms.ModelForm):
 
 
 @admin.register(SimulatorAIDeck)
-class SimulatorAIDeckAdmin(admin.ModelAdmin):
+class SimulatorAIDeckAdmin(LumenModelAdmin):
     form = SimulatorAIDeckForm
     list_display = ['name', 'deck', 'profile_style', 'is_active', 'sort_order', 'updated_at']
     list_editable = ['is_active', 'sort_order']
@@ -278,31 +310,40 @@ class SimulatorAIDeckAdmin(admin.ModelAdmin):
         )
 
 
-class AutomaticIssueCommentInline(admin.TabularInline):
+class AutomaticIssueCommentInline(LumenTabularInline):
     model = AutomaticIssueComment
-    extra = 0
     readonly_fields = ['reporter', 'role', 'body', 'created_at']
 
 
 @admin.register(AutomaticIssueReport)
-class AutomaticIssueReportAdmin(admin.ModelAdmin):
+class AutomaticIssueReportAdmin(LumenModelAdmin):
     list_display = ['public_id', 'origin', 'status', 'error_type', 'session', 'ruleset_release', 'created_at']
-    list_filter = ['origin', 'status', 'error_type', 'ruleset_release']
+    list_filter = ['origin', 'status', 'error_type', RulesetVersionFilter]
+    list_select_related = ['session', 'ruleset_release']
     search_fields = ['public_id', 'summary', 'error_type']
     readonly_fields = ['public_id', 'session', 'ruleset_release', 'origin', 'error_type', 'summary', 'diagnostic', 'created_at', 'updated_at']
     inlines = [AutomaticIssueCommentInline]
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).defer(
+            'session__document', 'ruleset_release__snapshot', 'ruleset_release__source_manifest',
+        )
+
 
 @admin.register(RulesetRelease)
-class RulesetReleaseAdmin(admin.ModelAdmin):
+class RulesetReleaseAdmin(LumenModelAdmin):
     change_list_template = 'admin/battlelog/rulesetrelease/change_list.html'
     list_display = ['version', 'content_hash_short', 'schema_version', 'is_active', 'published_at', 'created_by']
     list_filter = ['is_active', 'schema_version']
+    search_fields = ['version']
     readonly_fields = [
         'version', 'schema_version', 'source_manifest', 'snapshot', 'content_hash',
         'is_active', 'created_by', 'created_at', 'published_at',
     ]
     actions = ['activate_selected']
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).defer('snapshot', 'source_manifest')
 
     @admin.display(description='내용 해시')
     def content_hash_short(self, obj):

@@ -60,7 +60,7 @@ INSTALLED_APPS = [
     'tournament.apps.TournamentConfig',
     'django_summernote',
     'martor',
-    'django.contrib.admin',
+    'common.admin_config.LumenAdminConfig',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',

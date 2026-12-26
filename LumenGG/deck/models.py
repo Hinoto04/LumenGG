@@ -11,6 +11,10 @@ class Regulation(models.Model):
     owner = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='regulations')
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        verbose_name = '레귤레이션'
+        verbose_name_plural = '레귤레이션'
+
     def __str__(self):
         return self.name
 
@@ -20,10 +24,12 @@ class RegulationVersion(models.Model):
     version = models.CharField(max_length=64)
     effective_date = models.DateField(null=True, blank=True)
     source = models.URLField(blank=True)
-    rules = models.JSONField(default=dict)
+    rules = models.JSONField(default=dict, blank=True)
     published_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name = '레귤레이션 버전'
+        verbose_name_plural = '레귤레이션 버전'
         constraints = [models.UniqueConstraint(fields=['regulation', 'version'], name='unique_regulation_version')]
 
     def __str__(self):
@@ -78,7 +84,11 @@ class Deck(models.Model):
     deleted = models.BooleanField(default=False)
     tags = models.CharField(max_length=255, default='', blank=True)
     created = models.DateTimeField(auto_now_add=True)
-    
+
+    class Meta:
+        verbose_name = '덱'
+        verbose_name_plural = '덱'
+
     def __str__(self):
         return f"{self.name} by {self.author.username}"
 
@@ -109,7 +119,11 @@ class CardInDeck(models.Model):
     count = models.SmallIntegerField(default=1)
     hand = models.SmallIntegerField(default=0)
     side = models.SmallIntegerField(default=0)
-    
+
+    class Meta:
+        verbose_name = '덱에 든 카드'
+        verbose_name_plural = '덱에 든 카드'
+
     def __str__(self):
         return f"{self.deck.name} : {self.card.name} × {self.count}"
 
@@ -120,6 +134,8 @@ class ReserveCardInDeck(models.Model):
     count = models.PositiveSmallIntegerField(default=1)
 
     class Meta:
+        verbose_name = '덱의 교체 카드'
+        verbose_name_plural = '덱의 교체 카드'
         constraints = [
             models.UniqueConstraint(fields=['deck', 'card'], name='unique_deck_reserve_card'),
             models.CheckConstraint(condition=models.Q(count__gt=0), name='positive_deck_reserve_count'),

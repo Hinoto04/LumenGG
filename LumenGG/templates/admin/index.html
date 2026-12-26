@@ -1,0 +1,60 @@
+{% extends "admin/base_site.html" %}
+{% load static log lumen_admin %}
+
+{% block bodyclass %}{{ block.super }} dashboard{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'admin-theme/stats.js' %}" defer></script>{% endblock %}
+
+{% block content %}
+<div id="content-main">
+    {% if dashboard.failed %}<p class="errornote">요약을 만들지 못했습니다. 관리 메뉴는 그대로 쓸 수 있습니다.</p>{% endif %}
+
+    {% if dashboard.tasks %}
+    <ul class="la-tasks">
+        {% for task in dashboard.tasks %}
+        <li><a href="{{ task.url }}"{% if task.todo and task.count %} class="is-todo"{% endif %}><span>{{ task.name }}</span><strong>{{ task.count|grouped }}<small>{{ task.unit }}</small></strong></a></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if dashboard.games %}
+    {% with summary=dashboard.games.summary %}
+    <section class="la-section">
+        <header><h2>최근 7일 대전</h2><a href="{% url 'admin:stats' %}?period=7">자세히</a></header>
+        <div class="la-tiles">
+            {% include "admin/stats/_tile.html" with label="끝난 대전" value=summary.games unit="판" change=summary.games_change note="앞 7일보다" %}
+            {% include "admin/stats/_tile.html" with label="오늘" value=dashboard.games.today unit="판" %}
+            {% include "admin/stats/_tile.html" with label="대전한 회원" value=summary.players unit="명" change=summary.players_change note="앞 7일보다" %}
+            {% include "admin/stats/_tile.html" with label="AI 승률" rate=summary.ai.rate gap=summary.ai_change note="앞 7일보다" %}
+        </div>
+        <div class="la-card">
+            <h3>날마다 끝난 대전 (14일)</h3>
+            <div class="la-chart" data-chart="daily-games"></div>
+            {{ dashboard.games.daily|json_script:"daily-games" }}
+        </div>
+    </section>
+    {% endwith %}
+    {% endif %}
+
+    <section class="la-section">
+        <header><h2>관리 메뉴</h2></header>
+        {% include "admin/app_list.html" %}
+    </section>
+
+    {% get_admin_log 10 as admin_log for_user user %}
+    {% if admin_log %}
+    <section class="la-section">
+        <header><h2>내가 최근에 한 일</h2></header>
+        <ul class="la-card la-log">
+            {% for entry in admin_log %}
+            <li>
+                <span class="la-tag">{% if entry.is_addition %}추가{% elif entry.is_change %}수정{% else %}삭제{% endif %}</span>
+                {% if entry.is_deletion or not entry.get_admin_url %}<span>{{ entry.object_repr }}</span>{% else %}<a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>{% endif %}
+                <small>{% if entry.content_type %}{{ entry.content_type.name }} · {% endif %}{{ entry.action_time|date:"n월 j일 H:i" }}</small>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

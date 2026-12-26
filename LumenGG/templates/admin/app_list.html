@@ -1,0 +1,19 @@
+{% if app_list %}
+<div class="la-app-list">
+    {% for app in app_list %}
+    <section class="la-card">
+        <h2>{{ app.name }}</h2>
+        <ul>
+            {% for model in app.models %}
+            <li>
+                {% if model.admin_url %}<a href="{{ model.admin_url }}">{{ model.name }}</a>{% else %}<span>{{ model.name }}</span>{% endif %}
+                {% if model.add_url %}<a class="la-add" href="{{ model.add_url }}" aria-label="{{ model.name }} 추가">추가</a>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<p>볼 수 있는 항목이 없습니다. 권한이 필요하면 최상위 관리자에게 말씀해 주세요.</p>
+{% endif %}
