@@ -330,6 +330,20 @@ def record_side(record, user):
     return None
 
 
+def opponent_profile_url(record, user):
+    """그 게임에서 ``user``가 상대한 플레이어의 프로필 주소.
+
+    ``user``가 플레이하지 않은 게임이거나 상대가 AI·비로그인·탈퇴한 계정이면 빈 문자열이다.
+    """
+    from django.urls import reverse
+
+    side = record_side(record, user)
+    opponent_id = {'p1': record.player2_user_id, 'p2': record.player1_user_id}.get(side)
+    if not opponent_id or opponent_id == user.id:
+        return ''
+    return reverse('common:userpage', args=[opponent_id])
+
+
 def _result(record, side):
     if record.status == record.STATUS_ABANDONED:
         return 'abandoned'
@@ -411,6 +425,7 @@ def user_records(user, limit=RECORD_LIST_LIMIT):
         row = record_row(record, record_side(record, user), now, has_replay=record.id in has_replay)
         row['saved'] = record.id in saved
         row['public'] = bool(saved.get(record.id))
+        row['opponent_profile_url'] = opponent_profile_url(record, user)
         rows.append(row)
     summary = {'win': 0, 'loss': 0, 'draw': 0}
     by_kind = {'pvp': dict(summary), 'ai': dict(summary)}
@@ -483,6 +498,7 @@ def saved_row(saved, now=None):
     row['public'] = saved.is_public
     row['saved_at'] = saved.created_at.isoformat() if saved.created_at else None
     row['mine'] = record_side(record, saved.user) is not None
+    row['opponent_profile_url'] = opponent_profile_url(record, saved.user)
     return row
 
 
@@ -556,7 +572,9 @@ def public_replays(query='', offset=0, limit=PUBLIC_LIST_LIMIT, kind=''):
             continue
         seen.add(saved.record_id)
         row = saved_row(saved, now)
+        # 저장한 사람을 기준으로 한 값은 공개 목록에 싣지 않는다.
         row.pop('mine', None)
+        row.pop('opponent_profile_url', None)
         rows.append(row)
     return {'replays': rows, 'next_offset': offset + limit if len(page) > limit else None}
 

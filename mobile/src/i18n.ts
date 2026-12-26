@@ -744,6 +744,7 @@ const words: Record<string, [string, string]> = {
   "공개": ["Public", "公開"],
   "모든 결과": ["All results", "すべての結果"],
   "공개 리플레이입니다. 로그인하면 내 전적과 저장한 리플레이도 보입니다.": ["Public replays. Log in to see your records and saved replays too.", "公開リプレイです。ログインすると自分の戦績と保存したリプレイも見られます。"],
+  "상대 프로필 보기": ["View opponent's profile", "相手のプロフィールを見る"],
   "공개 리플레이 찾기": ["Search public replays", "公開リプレイを検索"],
   "제목, 플레이어, 캐릭터로 찾기": ["Search by title, player, or character", "タイトル・プレイヤー・キャラクターで検索"],
   "기록을 불러오지 못했습니다.": ["Couldn't load the records.", "記録を読み込めませんでした。"],

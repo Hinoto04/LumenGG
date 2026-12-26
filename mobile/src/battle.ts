@@ -114,6 +114,8 @@ export interface BattleRecord {
   /** 최근 전적: 저장·공개했는지 */
   saved?: boolean;
   public?: boolean;
+  /** 내가 플레이한 게임의 상대 프로필 경로(예전 서버 응답에는 없고, AI·비로그인 상대면 빈 문자열) */
+  opponent_profile_url?: string;
   /** 저장·공개 목록: 붙인 제목 */
   title?: string;
 }

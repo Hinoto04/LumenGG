@@ -720,6 +720,8 @@ export const EN: Record<string, string> = {
   "{me} vs {opponent}": "{me} vs {opponent}",
   "공개한 리플레이": "Public replay",
   "저장한 리플레이": "Saved replay",
+  "상대 프로필 보기": "View opponent's profile",
+  "프로필": "Profile",
   "제목, 플레이어, 캐릭터로 찾기": "Search by title, player, or character",
   "공개 리플레이 찾기": "Search public replays",
   "찾는 리플레이가 없습니다.": "No replays found.",

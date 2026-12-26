@@ -95,6 +95,7 @@ function Portrait({ src, name }: { src?: string; name?: string }) {
  * 윗단은 양쪽 캐릭터 얼굴(왼쪽이 나 또는 그 시점, 오른쪽이 상대) 사이에 이름, 아랫단은 결과와 날짜.
  * - 내 전적(recent): 결과, "vs 상대", 날짜. 저장한 게임은 ★.
  * - 저장·공개 리플레이: 제목(없으면 "나 vs 상대")과 그 시점의 결과.
+ * 내가 플레이한 게임의 상대가 로그인한 플레이어면 상대 얼굴 아래에 프로필 버튼을 둔다.
  */
 function RecordLine({ row, titled }: { row: RecordRow; titled: boolean }) {
   const details = [
@@ -129,16 +130,26 @@ function RecordLine({ row, titled }: { row: RecordRow; titled: boolean }) {
           ▶
         </span>
       )}
+      {row.opponent_profile_url && <span className="record-profile-space" aria-hidden="true" />}
     </>
   );
   return (
-    <li>
+    <li className="record-item">
       {row.replay ? (
         <a className="record-row" href={replayUrl({ token: row.token, seat: row.side })}>
           {content}
         </a>
       ) : (
         <div className="record-row">{content}</div>
+      )}
+      {row.opponent_profile_url && (
+        <a className="record-profile" href={row.opponent_profile_url} title={t("상대 프로필 보기")} aria-label={t("상대 프로필 보기")}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 20.5c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z" />
+          </svg>
+          <span>{t("프로필")}</span>
+        </a>
       )}
     </li>
   );

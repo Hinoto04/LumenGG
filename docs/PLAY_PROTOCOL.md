@@ -619,6 +619,8 @@ cd play; npm run dev                  # 클라이언트 127.0.0.1:5175 (/battlel
 전적 한 줄: `token, side, result(win·loss·draw·abandoned·playing), reason, turns, game_number, match_format, kind(ai·pvp),
 me{name, character}, opponent{name, character, controller}, started_at, finished_at, replay(볼 수 있는지), replay_url`.
 내 전적 줄에는 `saved`·`public`, 저장·공개 목록 줄에는 `title, public, saved_at`(저장 목록은 `mine`: 내가 플레이한 게임인지)이 더 붙는다.
+내 전적·저장 목록 줄의 `opponent_profile_url`은 내가 상대한 플레이어의 프로필 경로(`/common/profile/<id>`)이고, 플레이하지 않은 게임이거나 상대가
+AI·비로그인·탈퇴한 계정이면 빈 문자열이다. 화면은 값이 있는 줄에 프로필 버튼을 둔다. 공개 목록에는 싣지 않는다.
 리플레이 응답의 `ai`는 AI 판단 `{thoughts: {"장면 번호(0부터)": [판단…]}, cards: {코드: {card_id, name}}}`이다(없으면 null).
 판단은 그 결과가 보이는 장면에 붙는다. 칸: `kind(ready·get·discard·catch·combo·decision·other)`, `how`(`mix` 적힌 확률대로 뽑음 ·
 `best` 가장 높은 것을 고름 · `plan` 콤보 계획), `options: [{type, codes, label, p, win, picked, out}]`(`p` 확률, `win` 둬 봤을 때의 예상 승률,

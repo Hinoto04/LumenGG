@@ -5884,6 +5884,70 @@ body.play-lobby-page #root.play-embedded {
   text-decoration: none;
 }
 
+/* 상대 프로필 버튼: 아랫단 오른쪽 끝(상대 얼굴 아래). 줄 전체가 리플레이 링크라 그 위에 겹쳐 두고, 줄 안에는 같은 폭의 빈칸을 둔다. */
+.record-item {
+  position: relative;
+  container-type: inline-size;
+}
+
+.record-profile,
+.record-profile-space {
+  --record-profile-width: 1.9rem;
+  box-sizing: border-box;
+  flex: none;
+  width: var(--record-profile-width);
+  height: 1.6rem;
+}
+
+.record-profile {
+  position: absolute;
+  right: 0.6em;
+  bottom: 0.45em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* 손가락으로 누르기 쉽게 누르는 범위만 넓힌다. */
+.record-profile::after {
+  content: "";
+  position: absolute;
+  inset: -0.35rem -0.5rem;
+}
+
+.record-profile svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+
+.record-profile span {
+  display: none;
+  font-size: 0.75rem;
+}
+
+.record-profile:hover,
+.record-profile:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+@container (min-width: 250px) {
+  .record-profile,
+  .record-profile-space {
+    --record-profile-width: 4.4rem;
+  }
+
+  .record-profile span {
+    display: inline;
+  }
+}
+
 a.record-row:hover,
 a.record-row:focus-visible {
   background: rgba(255, 255, 255, 0.08);

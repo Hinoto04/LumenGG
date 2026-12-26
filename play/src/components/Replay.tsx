@@ -38,6 +38,8 @@ export interface RecordRow {
   saved?: boolean;
   saved_at?: string | null;
   mine?: boolean;
+  /** 내가 플레이한 게임의 상대 프로필(최근·저장). AI·비로그인 상대면 빈 문자열 */
+  opponent_profile_url?: string;
 }
 
 interface SavedInfo {

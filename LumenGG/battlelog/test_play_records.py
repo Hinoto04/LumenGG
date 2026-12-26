@@ -194,6 +194,41 @@ class PlayRecordTests(TestCase):
         row = self.client.get(reverse('battlelog:playRecords')).json()['records'][0]
         self.assertEqual((row['me']['name'], row['opponent']['name']), ('나', '별(아)'))
 
+    def test_my_rows_link_to_the_opponent_profile(self):
+        from .models import SavedReplay
+
+        def record(token, opponent=None, **fields):
+            return SimulatorGameRecord.objects.create(
+                token=token, player1_user=self.user, player2_user=opponent, status='finished', winner='p1',
+                seats=['p1', 'p2'], replay=b'x', finished_at=timezone.now(), **fields,
+            )
+        played = record('friend', self.guest)
+        record('visitor')
+        record('ai', player2_controller='ai')
+        record('self', self.user)
+        profile = reverse('common:userpage', args=[self.guest.id])
+
+        self.client.force_login(self.user)
+        rows = self.client.get(reverse('battlelog:playRecords')).json()['records']
+        self.assertEqual(
+            {row['token']: row['opponent_profile_url'] for row in rows},
+            {'friend': profile, 'visitor': '', 'ai': '', 'self': ''},
+        )
+        self.assertEqual(self.client.get(profile).status_code, 200)
+
+        # 상대 시점으로 저장해도 내가 아니라 상대의 프로필이다.
+        SavedReplay.objects.create(user=self.user, record=played, seat='p2', is_public=True)
+        saved = self.client.get(reverse('battlelog:playSavedReplays')).json()['saved']
+        self.assertEqual(saved[0]['opponent_profile_url'], profile)
+        # 공개 목록에는 싣지 않고, 플레이하지 않은 사람이 저장한 줄에는 없다.
+        public = self.client.get(reverse('battlelog:playPublicReplays')).json()['replays']
+        self.assertNotIn('opponent_profile_url', public[0])
+        outsider = User.objects.create_user('outsider')
+        SavedReplay.objects.create(user=outsider, record=played, seat='p1')
+        self.client.force_login(outsider)
+        saved = self.client.get(reverse('battlelog:playSavedReplays')).json()['saved']
+        self.assertEqual(saved[0]['opponent_profile_url'], '')
+
     def test_app_endpoint_returns_an_absolute_replay_url(self):
         from rest_framework.test import APIClient
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   fetchPublicReplays,
@@ -17,10 +17,11 @@ import {
   type KindFilter,
   type ResultFilter,
 } from "./battle-record-model";
+import { absoluteUrl } from "./api";
 import { CharacterAvatar } from "./character-picker";
 import { useApp } from "./provider";
 import type { Character } from "./types";
-import { Button, Chip, Icon, Input, Segmented, colors, space, styles } from "./ui";
+import { Button, Chip, Icon, IconButton, Input, Segmented, colors, space, styles } from "./ui";
 
 type Tab = "recent" | "saved" | "public";
 const FIRST_ROWS = 5;
@@ -44,12 +45,13 @@ function RecordRow({
     row.started_at ? new Date(row.started_at).toLocaleDateString() : "",
     row.turns > 0 ? t("{n}턴").replace("{n}", String(row.turns)) : "",
   ].filter(Boolean);
-  return (
+  const profile = row.opponent_profile_url;
+  const line = (
     <Pressable
       accessibilityRole={row.replay ? "button" : undefined}
       disabled={!row.replay}
       onPress={() => router.push({ pathname: "/play", params: { url: row.replay_url } })}
-      style={recordStyles.row}
+      style={[recordStyles.row, { flex: profile ? 1 : undefined }]}
     >
       <Text style={[recordStyles.result, { color }]}>{t(RECORD_RESULTS[row.result] ?? row.result)}</Text>
       <CharacterAvatar character={characterOf(row.me.character.id)} size={32} />
@@ -66,6 +68,18 @@ function RecordRow({
       <CharacterAvatar character={characterOf(row.opponent.character.id)} size={32} />
       {row.replay && <Icon name="play-circle-outline" size={22} color={colors.accent} />}
     </Pressable>
+  );
+  if (!profile) return line;
+  // 다른 사람의 프로필은 사이트 화면으로 연다.
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      {line}
+      <IconButton
+        icon="person-circle-outline"
+        label="상대 프로필 보기"
+        onPress={() => void Linking.openURL(absoluteUrl(profile))}
+      />
+    </View>
   );
 }
 
