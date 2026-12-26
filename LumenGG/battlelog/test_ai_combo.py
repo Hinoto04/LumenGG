@@ -40,10 +40,10 @@ def combo_engine():
     return engine
 
 
-def catch_engine(*cards):
+def catch_engine(*cards, rules=None):
     """p1이 가드에 성공해 FP 8을 앞선 채 캐치 차례를 맞은 국면."""
     engine = AutomaticGameEngine.initialize(
-        base_state(list(cards), [], p2_fp=-8), ruleset(*cards), now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='catch-test',
+        base_state(list(cards), [], p2_fp=-8), rules or ruleset(*cards), now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='catch-test',
     )
     engine.state['phase'] = 'battle'
     engine.engine_state['battle'] = {'p1': {}, 'p2': {}}
@@ -237,6 +237,36 @@ class PlannerTests(SimpleTestCase):
 
         self.assertEqual(plan.action['type'], 'play_catch_card')
         self.assertGreater(plan.damage, 300)
+
+    def test_ending_a_combo_does_not_crowd_out_its_first_card(self):
+        # 라이브 #2906: 콤보의 첫 카드는 둘째 카드를 고를 때까지 데미지가 찍히지 않는다. FP가 뒤져 있으면 콤보를 끝내(양쪽 FP 0) 얻는 값이 더 커 보여서,
+        # 한 길만 훑을 때 "끝내기"가 그 자리를 차지하고 800 데미지 콤보를 보지 못했다.
+        engine = combo_engine()
+        engine.state['players']['p2']['fp'] = 3
+
+        plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, max_nodes=20, passes=((1, 3),))
+
+        self.assertEqual(plan.action['type'], 'select_combo_first')
+        self.assertGreater(plan.damage, 0)
+
+    def test_a_catch_waiting_on_an_effect_is_not_taken_for_a_harmless_one(self):
+        # 라이브 #2947, #3015: 니아의 「라이! 촙!」은 데미지가 들어가기 전에 효과를 고르는 차례가 끼어든다. 그때를 0 데미지로 보고 바로 400이 찍히는 캐치를 골라,
+        # 이어지는 2,000 데미지 콤보를 "막힌다"고 여겼다.
+        cards = [
+            attack('opener', 'p1', frame=8, damage=500, hit='콤보'), attack('quick', 'p1', frame=7, damage=400, hit='2'),
+            attack('next', 'p1', frame=9, damage=600), attack('last', 'p1', frame=10, damage=400),
+        ]
+        rules = ruleset(*cards)
+        rules['cards'][cards[0]['code']]['effect_definition'] = {**EMPTY_DEFINITION, 'abilities': [{
+            'id': 'opener-n1', 'kind': 'effect', 'mode': 'optional', 'visibility': 'public', 'timing': 'use', 'trigger': {'event': 'use'},
+            'effects': [{'op': 'change_fp', 'player': {'controller': True}, 'amount': 1}],
+        }]}
+
+        engine = catch_engine(*cards, rules=rules)
+        plan = ai_combo.plan_combo(engine, engine.observe('p1', include_memory=True), 'p1', routes={}, max_nodes=30, passes=((1, 3),))
+
+        self.assertEqual(plan.action['payload']['card_instance_id'], 'opener')
+        self.assertGreater(plan.damage, 1000)
 
     def test_a_catch_worth_less_than_the_frames_is_left(self):
         engine = catch_engine(attack('plain', 'p1', frame=5, damage=100, hit='2'))

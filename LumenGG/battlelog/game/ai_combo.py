@@ -50,6 +50,8 @@ MAX_SECONDS = 2.5
 MAX_DEPTH = 40
 DECISION_OPTIONS = 5
 ROUTE_BONUS = 600.0
+# 콤보를 여는 캐치에 더하는 값. 이어질 콤보는 아직 보이지 않으므로, 데미지가 바로 찍히는 캐치에 밀려 버려지지 않게 한다.
+OPENER_BONUS = 500.0
 # 끝을 따로 판정할 때(``judge``) 견줄 길: 위 식으로 가장 좋은 길보다 이만큼 안쪽인 서로 다른 끝, 많아야 이만큼.
 JUDGE_MARGIN = 600.0
 JUDGE_ENDS = 8
@@ -212,11 +214,13 @@ def move_name(move):
 
 
 class _Node:
-    __slots__ = ('engine', 'root', 'played', 'cards', 'moves', 'children', 'path')
+    __slots__ = ('engine', 'root', 'played', 'cards', 'moves', 'children', 'path', 'due', 'opener')
 
-    def __init__(self, engine, root, played, cards=0, path=()):
+    def __init__(self, engine, root, played, cards=0, path=(), due=0.0, opener=False):
         self.engine, self.root, self.played, self.cards, self.path = engine, root, played, cards, path
         self.moves, self.children = None, {}
+        self.due = due              # 이미 냈지만 효과 선택이 끼어들어 아직 들어가지 않은 데미지
+        self.opener = opener        # 콤보를 여는 캐치를 막 냈다
 
 
 class ComboPlanner:
@@ -347,11 +351,15 @@ class ComboPlanner:
             )
         except Exception:  # 고를 수 없는 묶음 선택 등은 그 길만 버린다.
             return None
-        played, cards = node.played + tuple(steps), node.cards + len(steps)
+        played, cards, fresh, opener = node.played + tuple(steps), node.cards + len(steps), steps, node.opener and not steps
         if action['type'] == 'play_catch_card':
             card = child._find_card((action.get('payload') or {}).get('card_instance_id'))
-            played, cards = ((card, None),) if card else (), 1
-        return _Node(child, node.root if node.root is not None else move, played, cards, (*node.path, move))
+            played = fresh = ((card, None),) if card else ()
+            cards, opener = 1, bool(card) and str(card.get('hit') or '') == '콤보'
+        due = 0.0
+        if child.engine_state.get('pending_decision'):
+            due = node.due + sum(float(card.get('damage') or 0) for card, _speed in fresh) - (_hp(node.engine, self.rival) - _hp(child, self.rival))
+        return _Node(child, node.root if node.root is not None else move, played, cards, (*node.path, move), max(0.0, due), opener)
 
     def plan(self, actions, judge=None):
         """``actions``(지금 고를 수 있는 내 행동) 중 하나를 고른 ``ComboPlan``. 고를 것이 없으면 ``None``.
@@ -458,8 +466,8 @@ class ComboPlanner:
                         # 여기서 끝낸 값: 콤보 종료 처리는 생략하고 지금 국면으로 어림한다.
                         best = self._better(best, node)
                         continue
-                    leave = move[1]['type'] == 'decline_catch'
-                    if width is not None and looked >= width and move[1]['type'] != 'end_combo' and not leave:
+                    leave = move[1]['type'] in ('decline_catch', 'end_combo')
+                    if width is not None and looked >= width and not leave:
                         continue
                     looked += not leave
                     if index not in node.children:
@@ -470,7 +478,7 @@ class ComboPlanner:
                     if child is None:
                         continue
                     if leave:
-                        # 캐치를 그만두면 거기서 끝이다. 다음 단계의 자리를 주면, 너비가 1일 때 피해가 아직 반영되지 않은 캐치를 밀어낸다.
+                        # 캐치나 콤보를 그만두면 거기서 끝이다. 다음 단계의 자리를 주면, 너비가 1일 때 피해가 아직 반영되지 않은 캐치나 콤보의 첫 카드를 밀어낸다.
                         best = self._better(best, child)
                         continue
                     key = self._key(child, move)
@@ -504,13 +512,14 @@ class ComboPlanner:
         return self._route(node.played + tuple(steps))[0] * 1000 + damage
 
     def _heuristic(self, node):
-        played = node.played
+        played, due = node.played, node.due
         first = (node.engine.engine_state.get('combo') or {}).get('initial_selection')
         if first:
-            card = node.engine._find_card(first.get('card_instance_id'))
-            played = played + (((card or {}), first.get('combo_speed')),)
-        depth = self._route(played)[0]
-        return self._value(node.engine, node.cards) + 60 * len(played) + (ROUTE_BONUS + 100 * depth if depth > 1 else 0)
+            card = node.engine._find_card(first.get('card_instance_id')) or {}
+            played, due = played + ((card, first.get('combo_speed')),), due + float(card.get('damage') or 0)
+        depth, left = self._route(played)[0], _hp(node.engine, self.rival)
+        promised = hp_worth(left) - hp_worth(left - due) + (OPENER_BONUS if node.opener else 0)
+        return self._value(node.engine, node.cards) + promised + 60 * len(played) + (ROUTE_BONUS + 100 * depth if depth > 1 else 0)
 
     def _key(self, node, move):
         engine = node.engine
