@@ -91,6 +91,12 @@ PICTURE_PANELS = (
     _picture_panel('freeze_frame', '멈춘 순간', '#a8ecff', '#061017', 'full_frame_catch'),
     _picture_panel('doomsday', '종말의 태양', '#ffb08a', '#140604', 'total_damage_10000000'),
     _picture_panel('phoenix', '불사조의 깃털', '#ffe0a3', '#120a0c', 'total_heal_500000'),
+    _picture_panel('grand_library', '대도서관', '#f0cf8c', '#070b18', 'deck_characters_ext_15'),
+    _picture_panel('lantern_courtyard', '등불의 안뜰', '#ffc890', '#120816', 'deck_likes_ext_100'),
+    _picture_panel('hall_of_fame', '명예의 전당', '#ffdf9a', '#100c08', 'cs_record_1'),
+    _picture_panel('archive_vault', '기록 보관소', '#9ee6ff', '#07111a', 'replay_archive_10'),
+    _picture_panel('old_clocktower', '오래된 시계탑', '#e4b97c', '#0b0e18', 'account_age_730'),
+    _picture_panel('babel_scroll', '바벨의 서가', '#a8f0cf', '#061410', 'translator'),
 )
 
 
@@ -141,6 +147,10 @@ PICTURES = (
     Picture('board', 'theater', '막이 오른 극장', 'scene_stealer_50'),
     Picture('board', 'meteor', '유성 낙하지', 'total_damage_2000000'),
     Picture('board', 'spring', '생명의 샘', 'total_heal_100000'),
+    Picture('board', 'architect_desk', '설계사의 책상', 'deck_characters_ext_19'),
+    Picture('board', 'royal_marble', '백은의 결승장', 'multi_champion_3'),
+    Picture('board', 'combo_atelier', '연금술사의 도표', 'combo_lab_10'),
+    Picture('board', 'autumn_path', '세월의 석길', 'account_age_730'),
     Picture('frame', 'flame', '불꽃', 'win_streak_5'),
     Picture('frame', 'crown', '왕관', 'win_streak_20'),
     Picture('frame', 'vine', '새싹 덩굴', 'attendance_7'),
@@ -155,6 +165,13 @@ PICTURES = (
     Picture('frame', 'shield', '강철 방패', 'iron_wall_10000'),
     Picture('frame', 'magma', '용암 균열', 'total_damage_500000'),
     Picture('frame', 'dewdrop', '생명의 이슬', 'total_heal_20000'),
+    Picture('frame', 'quill', '황금 깃펜', 'deck_critic_20'),
+    Picture('frame', 'silver_crown', '은빛 왕관', 'runner_up_1'),
+    Picture('frame', 'monocle', '감별사의 렌즈', 'card_appraiser_100'),
+    Picture('frame', 'hourglass', '황금 모래시계', 'account_age_365'),
+    Picture('frame', 'compass', '황동 나침반', 'rule_scholar'),
+    Picture('frame', 'scarab_lens', '황금 돋보기', 'bug_hunter'),
+    Picture('frame', 'scales', '심판의 저울', 'staff_judge'),
 )
 
 

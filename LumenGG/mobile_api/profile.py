@@ -134,3 +134,23 @@ def unlock_notices(request):
         return Response({'marked': unlocks.mark_seen(request.user, body.get('seen'))})
     language = _language(request)
     return Response({'unlocks': unlocks.pending(request.user, language), 'labels': unlocks.labels(language)})
+
+
+@api_view(['POST'])
+def activity(request):
+    """POST ``{kind: 'random_pick' | 'rule_read' | 'language', value?: str}`` 가벼운 활동 기록."""
+    from common.activity import record_deck_share, record_language, record_random_pick, record_rule_read
+
+    body = request.data if isinstance(request.data, dict) else {}
+    kind = str(body.get('kind') or '')
+    value = str(body.get('value') or '')
+    handlers = {
+        'random_pick': lambda: record_random_pick(request.user),
+        'deck_share': lambda: record_deck_share(request.user),
+        'rule_read': lambda: record_rule_read(request.user, value),
+        'language': lambda: record_language(request.user, value),
+    }
+    handler = handlers.get(kind)
+    if handler is None:
+        raise ValidationError(['Unknown activity kind.'])
+    return Response({'recorded': handler()})

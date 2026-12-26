@@ -256,6 +256,10 @@ def capture(req, id=0):
         raise PermissionDenied()
     
     capture_path = generate_deck_capture(deck)
+    if req.user.is_authenticated:
+        from common.activity import record_deck_share
+
+        record_deck_share(req.user)
     return redirect(get_deck_capture_public_url(capture_path))
 
 def captureV2(req, id=0):

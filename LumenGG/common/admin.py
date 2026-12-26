@@ -8,7 +8,7 @@ from django_summernote.widgets import SummernoteWidget
 from card.models import Character
 
 from .admin_base import LumenModelAdmin, LumenStackedInline, LumenTabularInline
-from .achievements import HUNT, MISSION, TUTOR, TUTOR_TITLE, TUTOR_TITLES, WIN, character_key, describe
+from .achievements import ACHIEVEMENTS, HUNT, MISSION, TUTOR, TUTOR_TITLE, TUTOR_TITLES, WIN, character_key, describe
 from .cosmetics import NEUTRAL_CHARACTER_ID
 from .models import (
     Rule,
@@ -49,13 +49,21 @@ class TutorChoiceField(forms.ModelChoiceField):
         return f'{character.name} — 「{TUTOR_TITLES.get(character.pk, TUTOR_TITLE).format(name=character.name)}」'
 
 
+def _manual_choices():
+    return [('', '---------'), *((item.key, f'{item.name} — {item.description}') for item in ACHIEVEMENTS.values() if item.manual)]
+
+
 class GiveTomeForm(forms.ModelForm):
-    """튜토리얼 제작자에게 비전서(칭호·패널·슬리브)를 준다. 받은 사람은 다음에 접속할 때 알림을 본다."""
+    """튜토리얼 제작자 비전서나 기여 업적(버그 헌터·번역 등)을 준다. 받은 사람은 다음에 접속할 때 알림을 본다."""
 
     character = TutorChoiceField(
-        Character.objects.exclude(pk=NEUTRAL_CHARACTER_ID).order_by('id'), label='만든 튜토리얼',
+        Character.objects.exclude(pk=NEUTRAL_CHARACTER_ID).order_by('id'), label='만든 튜토리얼', required=False,
         help_text='그 캐릭터의 비전서 칭호·프로필 패널·카드 슬리브가 열립니다. 여러 명이 함께 만들었으면 한 명씩 추가하세요. '
                   '대전으로 이루는 업적은 저절로 기록되므로 여기서 주지 않습니다.',
+    )
+    special = forms.ChoiceField(
+        choices=(), label='기여·기념 업적', required=False,
+        help_text='비전서 대신 버그 헌터·바벨의 기록관·룰 해석관·공식 심판관을 줄 때 고릅니다.',
     )
 
     class Meta:
@@ -63,13 +71,24 @@ class GiveTomeForm(forms.ModelForm):
         fields = ('user',)
         labels = {'user': '받는 사람'}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['special'].choices = _manual_choices()
+
     def clean(self):
         values = super().clean()
-        user, character = values.get('user'), values.get('character')
+        user, character, special = values.get('user'), values.get('character'), values.get('special')
+        if bool(character) == bool(special):
+            raise forms.ValidationError('만든 튜토리얼과 기여·기념 업적 중 하나만 골라 주세요.')
         if user and character:
             self.instance.key = character_key(TUTOR, character.pk)
             if UserAchievement.objects.filter(user=user, key=self.instance.key).exists():
                 raise forms.ValidationError(f'{user.nickname}님은 이미 {character.name}의 비전서를 받았습니다.')
+        elif user and special:
+            self.instance.key = special
+            name = ACHIEVEMENTS[special].name
+            if UserAchievement.objects.filter(user=user, key=special).exists():
+                raise forms.ValidationError(f'{user.nickname}님은 이미 {name} 업적을 받았습니다.')
         return values
 
 
@@ -78,10 +97,15 @@ class AchievementKindFilter(admin.SimpleListFilter):
     parameter_name = 'kind'
 
     def lookups(self, request, model_admin):
-        return [(TUTOR, '비전서'), (WIN, '캐릭터 숙련'), (MISSION, '캐릭터 달인'), (HUNT, '캐릭터 사냥꾼')]
+        return [(TUTOR, '비전서'), ('contrib', '기여·기념'), (WIN, '캐릭터 숙련'), (MISSION, '캐릭터 달인'), (HUNT, '캐릭터 사냥꾼')]
 
     def queryset(self, request, queryset):
-        return queryset.filter(key__startswith=f'{self.value()}-') if self.value() else queryset
+        value = self.value()
+        if not value:
+            return queryset
+        if value == 'contrib':
+            return queryset.filter(key__in=[item.key for item in ACHIEVEMENTS.values() if item.group == 'contrib'])
+        return queryset.filter(key__startswith=f'{value}-')
 
 
 class AchievementFilter(admin.SimpleListFilter):
@@ -116,7 +140,7 @@ class UserAchievementAdmin(LumenModelAdmin):
         return super().get_form(request, obj, **kwargs)
 
     def get_fields(self, request, obj=None):
-        return ('user', 'character') if obj is None else ('user', 'key', 'seen_at')
+        return ('user', 'character', 'special') if obj is None else ('user', 'key', 'seen_at')
 
     @admin.display(description='업적', ordering='key')
     def name(self, achievement):

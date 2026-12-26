@@ -48,6 +48,10 @@ def index(req, template_name='qna/index.html'):
         'data': page_data
     }
     
+    if req.user.is_authenticated:
+        from common.activity import record_rule_read
+
+        record_rule_read(req.user, 'qna')
     return render(req, template_name, context=context)
 
 def indexV2(req):
@@ -69,6 +73,10 @@ def detail(req, id=0, template_name='qna/detail.html'):
         'rule_lab_tab': lab_tab,
     }
     
+    if req.user.is_authenticated:
+        from common.activity import record_rule_read
+
+        record_rule_read(req.user, 'qna')
     return render(req, template_name, context=context)
 
 def detailV2(req, id=0):

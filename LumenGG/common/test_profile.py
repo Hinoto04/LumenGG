@@ -242,7 +242,7 @@ class AchievementTests(ProfileTestCase):
         small, _ = ProfileTournamentTests.swiss(self, players=3)
         self.assertEqual(set(evaluate(self.user)), {'tournament_host', 'tournament_join'})
         ProfileTournamentTests.swiss(self, players=4)
-        self.assertEqual(set(evaluate(self.user)), {'tournament_win'})
+        self.assertEqual(set(evaluate(self.user)), {'tournament_win', 'undefeated_champ'})
 
     tournament = ProfileTournamentTests.tournament
 

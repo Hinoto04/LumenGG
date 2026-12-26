@@ -139,14 +139,111 @@ def attach_result(row, viewer):
 
 def won_tournament_count(user, minimum_players):
     """우승 횟수. 사이트 대회는 사람 참가자가 ``minimum_players``명 이상인 것만 센다."""
-    count = CSDeck.objects.filter(user_model=user, place_num=1).count()
-    entries = (
-        TournamentParticipant.objects.filter(
-            user=user, dropped=False, ai_deck__isnull=True, tournament__status=Tournament.STATUS_FINISHED,
-        ).select_related('tournament', 'user__data')
+    return tournament_achievement_stats(user, minimum_players)['won']
+
+
+def _is_full_set_win(match, participant_id):
+    """Bo3(2-1), Bo5(3-2) 같은 다전제에서 풀세트 끝에 이겼는지."""
+    set_count = match.round.set_count or 1
+    if set_count < 3 or match.is_bye or match.status != match.STATUS_REPORTED or match.winner_id != participant_id:
+        return False
+    needed = set_count // 2 + 1
+    other = set_count // 2
+    my_score, opp_score = (
+        (match.player1_score, match.player2_score) if match.player1_id == participant_id else (match.player2_score, match.player1_score)
     )
+    return my_score == needed and opp_score == other
+
+
+def tournament_achievement_stats(user, minimum_players):
+    """업적 계산에 쓰는 대회 통계 일괄 조회."""
+    from .models import TournamentMatch
+
+    cs_records = CSDeck.objects.filter(user_model=user).count()
+    cs_wins = CSDeck.objects.filter(user_model=user, place_num=1).count()
+    cs_runner_ups = CSDeck.objects.filter(user_model=user, place_num=2).count()
+
+    entries = list(
+        TournamentParticipant.objects.filter(user=user, ai_deck__isnull=True, dropped=False)
+        .exclude(tournament__status=Tournament.STATUS_REGISTRATION)
+        .select_related('tournament', 'user__data')
+    )
+    tournament_ids = {entry.tournament_id for entry in entries}
+    human_counts = dict(
+        TournamentParticipant.objects.filter(tournament_id__in=tournament_ids, dropped=False, ai_deck__isnull=True)
+        .values_list('tournament_id')
+        .annotate(n=Count('id')),
+    ) if tournament_ids else {}
+
+    won = cs_wins
+    runner_up = cs_runner_ups
+    undefeated_wins = 0
+    third_place_wins = 0
+    best_losers_wins = 0
+    full_set_wins = 0
+    modes = set()
+    formats = set()
+
+    finished_qualified = {}
     for entry in entries:
-        humans = entry.tournament.participants.filter(dropped=False, ai_deck__isnull=True).count()
-        if humans >= minimum_players and participant_result(entry)['result'] == RESULT_WIN:
-            count += 1
-    return count
+        tournament = entry.tournament
+        modes.add(tournament.play_mode)
+        formats.add(tournament.format)
+        if tournament.status != Tournament.STATUS_FINISHED:
+            continue
+        if human_counts.get(tournament.id, 0) < minimum_players:
+            continue
+        finished_qualified[tournament.id] = entry.id
+        outcome = participant_result(entry)
+        if outcome['result'] == RESULT_WIN:
+            won += 1
+            record = outcome['record']
+            if (
+                tournament.format in (Tournament.FORMAT_SWISS, Tournament.FORMAT_HYBRID)
+                and record and record['wins'] > 0 and record['losses'] == 0 and record['draws'] == 0
+            ):
+                undefeated_wins += 1
+        elif outcome['result'] == RESULT_RUNNER_UP:
+            runner_up += 1
+
+    if finished_qualified:
+        entry_ids = list(finished_qualified.values())
+        matches = (
+            TournamentMatch.objects.filter(round__tournament_id__in=finished_qualified.keys(), status=TournamentMatch.STATUS_REPORTED)
+            .filter(Q(player1_id__in=entry_ids) | Q(player2_id__in=entry_ids))
+            .select_related('round')
+        )
+        losers_by_tournament = {}
+        for match in matches:
+            entry_id = finished_qualified.get(match.round.tournament_id)
+            if not entry_id or match.is_bye:
+                continue
+            if match.winner_id == entry_id:
+                if match.bracket == TournamentMatch.BRACKET_THIRD_PLACE:
+                    third_place_wins += 1
+                elif match.bracket == TournamentMatch.BRACKET_LOSERS:
+                    losers_by_tournament[match.round.tournament_id] = losers_by_tournament.get(match.round.tournament_id, 0) + 1
+                if _is_full_set_win(match, entry_id):
+                    full_set_wins += 1
+        if losers_by_tournament:
+            best_losers_wins = max(losers_by_tournament.values())
+
+    hosted_rows = (
+        Tournament.objects.filter(organizer=user, status=Tournament.STATUS_FINISHED)
+        .annotate(humans=Count('participants', filter=Q(participants__dropped=False, participants__ai_deck__isnull=True)))
+        .values_list('humans', flat=True)
+    )
+    hosted_humans = list(hosted_rows)
+    return {
+        'won': won,
+        'runner_up': runner_up,
+        'cs_records': cs_records,
+        'hosted_qualified': sum(count >= minimum_players for count in hosted_humans),
+        'max_hosted_players': max(hosted_humans, default=0),
+        'modes': len(modes),
+        'formats': len(formats),
+        'third_place_wins': third_place_wins,
+        'losers_bracket_wins': best_losers_wins,
+        'undefeated_wins': undefeated_wins,
+        'full_set_wins': full_set_wins,
+    }

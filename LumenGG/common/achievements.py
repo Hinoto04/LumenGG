@@ -71,6 +71,10 @@ class Achievement:
     notes: tuple[str, ...] = ()
     # 캐릭터 도전. ``stat`` 대신 이 업적의 key로 남은 게임 기록(battlelog.play_feats)을 센다.
     feat: bool = False
+    # 자동으로 세지 않고 운영진이 관리자 화면에서 직접 수여하는 업적.
+    manual: bool = False
+    # 비워 두면 hidden에 따라 'hidden' 또는 'general'에 놓인다.
+    group: str = ''
 
 
 def _single(key, name, description, stat, goal=1, title='', **options):
@@ -80,6 +84,11 @@ def _single(key, name, description, stat, goal=1, title='', **options):
 def _staged(key, name, description, stat, *stages, **options):
     """``stages``: ``(목표, 칭호)``를 낮은 것부터. 단계의 key는 ``<key>_<목표>``라 목표를 바꾸면 새 단계가 된다."""
     return Achievement(key, name, description, stat, tuple(Tier(f'{key}_{goal}', goal, title) for goal, title in stages), **options)
+
+
+def _manual(key, name, description, title=''):
+    """운영진이 직접 주는 기념·기여 업적. 이룬 사람에게만 보인다."""
+    return _single(key, name, description, '', 1, title or name, manual=True, group='contrib')
 
 
 def _feat(key, name, description, goal=1):
@@ -187,6 +196,114 @@ ACHIEVEMENTS = {item.key: item for item in (
     _feat('sold_out', '앨범 매진!', 'CMYK로 「뉴 싱글」 토큰 10장을 모두 브레이크하고 이기기'),
     _feat('so_high', 'HIGH한 기분이다', '미녕이로 「하이텐션」 상태를 {count}턴 연속으로 유지하기', 10),
     _feat('frozen', '꽁꽁꽁꽁꽁', '부쿠키로 상대의 「서리」 상태를 {count}턴 동안 풀리지 않게 유지하기', 5),
+    # 덱 빌딩 · 덱 생태계
+    _staged(
+        'deck_characters_ext', '그랜드 아키텍트', '서로 다른 캐릭터 {count}명의 공개 덱을 작성하기', 'public_deck_characters',
+        (10, '덱 설계사'), (15, '만능 설계사'), (19, '그랜드 아키텍트'),
+    ),
+    _staged(
+        'deck_likes_ext', '국민 덱', '내 공개 덱이 받은 추천 {count}개 모으기', 'public_deck_likes',
+        (25, '화제의 설계사'), (50, '메타 메이커'), (100, '국민 덱 제작자'),
+    ),
+    _staged(
+        'deck_bookmarks', '교과서', '내 공개 덱이 다른 사람에게 {count}번 북마크되기', 'deck_bookmarks_received',
+        (5, ''), (20, '필독서'), (50, '교과서'),
+    ),
+    _staged(
+        'deck_curator', '안목 있는 큐레이터', '다른 사람의 공개 덱에 추천이나 북마크를 {count}번 남기기', 'deck_curations',
+        (10, ''), (50, '트렌드 헌터'),
+    ),
+    _staged(
+        'deck_critic', '덱 평론가', '서로 다른 타인의 공개 덱에 10자 이상의 댓글을 {count}개 남기기', 'deck_comments_written',
+        (5, ''), (20, '덱 코치'), (50, '수석 평론가'),
+    ),
+    _single('deck_side_master', '사이드 장인', '교체 카드를 넣은 덱을 {count}개 이상 작성하기', 'reserve_decks', 3, '플랜 B'),
+    _staged(
+        'deck_chronicle', '역사의 산증인', '서로 다른 레귤레이션이 지정된 덱을 {count}개 이상 작성하기', 'deck_regulations',
+        (2, ''), (3, '시대 기록관'),
+    ),
+    _single('deck_share', '설계도 전달자', '덱 이미지 캡처·내보내기·가져오기 중 하나를 1번 이상 이용하기', 'deck_share', title='설계도 전달자'),
+    _single('long_guide', '고봉밥 해설서', '설명이 500자 이상인 내 공개 덱이 다른 사람에게 추천 5개 이상 받기', 'long_popular_decks', title='장문 장인', hidden=True),
+    _single('trendsetter', '시대를 앞서간 자', '내가 작성한 덱이 공식 대회 입상 기록에 등재되기', 'cs_authored_decks', title='선구자', hidden=True),
+    # 대회 · 입상 기록
+    _staged(
+        'multi_champion', '연속 제패', '4명 이상이 참가한 대회에서 {count}번 우승하기', 'tournaments_won',
+        (2, '쌍관왕'), (3, '왕조의 주인'), (5, '전설의 챔피언'),
+    ),
+    _staged(
+        'organizer_pro', '명문 오거나이저', '4명 이상이 참가한 대회를 {count}번 주최해 끝까지 마치기', 'tournaments_hosted_qualified',
+        (3, '대회 총괄'), (5, '리그 커미셔너'), (10, '전설의 주최자'),
+    ),
+    _single('big_tournament', '흥행 보증수표', '내가 주최해 끝까지 마친 대회 하나에 사람 참가자 {count}명 이상 모으기', 'max_hosted_players', 16, '흥행 보증수표'),
+    _single('all_modes', '양면의 도전자', '오프라인 대회와 온라인 대회에 각각 1번 이상 참가하기', 'tournament_modes', 2, '양면의 도전자'),
+    _single('all_formats', '만능 선수', '스위스·토너먼트·하이브리드 3가지 포맷 대회에 모두 참가하기', 'tournament_formats', 3, '만능 선수'),
+    _staged(
+        'cs_record', '역사의 한 페이지', '공식 오프라인 대회 입상 기록에 내 기록이 {count}번 오르기', 'cs_records',
+        (1, '명예의 전당'), (3, '시대의 강자'), (5, '살아 있는 전설'),
+    ),
+    _staged(
+        'runner_up', '영원한 2인자', '4명 이상이 참가한 대회에서 {count}번 준우승하기', 'tournaments_runner_up',
+        (1, '은관의 주인'), (3, '무관의 제왕'), hidden=True,
+    ),
+    _single('third_place_win', '유종의 미', '4명 이상이 참가한 대회의 3·4위전에서 승리하기', 'third_place_wins', title='유종의 미', hidden=True),
+    _single('losers_bracket', '패자조의 망령', '4명 이상이 참가한 더블 엘리미네이션 대회의 패자조에서 {count}번 이상 이기기', 'losers_bracket_wins', 2, '패자조의 망령', hidden=True),
+    _single('undefeated_champ', '무패 우승', '4명 이상이 참가한 스위스·하이브리드 대회를 전승으로 우승하기', 'undefeated_wins', title='절대자', hidden=True),
+    _single('full_set_winner', '심장 쫄깃', '4명 이상이 참가한 대회의 Bo3 이상 매치에서 풀세트로 승리하기', 'full_set_wins', title='심장 쫄깃', hidden=True),
+    # 카드 백과 · 평가 · 리뷰
+    _single('first_review', '첫 평론', '카드 평가나 캐릭터 평가를 1번 작성하기', 'total_reviews'),
+    _staged(
+        'card_appraiser', '카드 감정사', '서로 다른 카드 {count}장에 10자 이상의 평가 작성하기', 'card_reviews',
+        (10, '카드 감별사'), (30, '카드 평론가'), (100, '대감정사'),
+    ),
+    _staged(
+        'character_scout', '스카우터', '서로 다른 캐릭터 {count}명에 능력치 5항목과 10자 이상의 코멘트 작성하기', 'character_reviews',
+        (5, '분석관'), (10, '전술 해설자'), (19, '올라운드 해설자'),
+    ),
+    _single('contrarian', '소신파', '다른 평가가 5개 이상인 카드에서 평균과 2점 이상 차이 나는 점수 주기', 'contrarian_reviews', title='소신파', hidden=True),
+    _single('character_scholar', '한 우물 연구가', '한 캐릭터의 모든 카드에 10자 이상의 평가 작성하기', 'scholar_characters', title='한 우물 연구가', hidden=True),
+    # 리플레이 큐레이션 · 콤보 연구실
+    _staged(
+        'replay_archive', '명경기 아카이브', '리플레이를 {count}개 저장하기', 'saved_replays',
+        (1, ''), (10, '기록관'), (30, '영상 사관'),
+    ),
+    _single('replay_spectator', '관전의 미학', '다른 사람의 대전 리플레이를 보관함에 저장하기', 'spectator_replays', title='관전 해설자'),
+    _staged(
+        'replay_publisher', '하이라이트 제조기', '내 리플레이를 제목과 함께 {count}개 공개하기', 'published_replays',
+        (1, ''), (5, '명승부 큐레이터'), (10, '하이라이트 제조기'),
+    ),
+    _staged(
+        'combo_researcher', '콤보 연구가', '콤보 루트 연구를 {count}개 저장하기', 'combo_routes',
+        (1, ''), (5, '루트 연구원'), (20, '콤보 박사'),
+    ),
+    _staged(
+        'combo_lab', '연구소장', '서로 다른 캐릭터 {count}명의 공개 콤보 루트 작성하기', 'combo_route_characters',
+        (5, '콤보 분석가'), (10, '연구소장'),
+    ),
+    _single('theoretical_max', '이론상 최강', '콤보 루트 연구에 데미지 {count:,} 이상의 루트 저장하기', 'best_route_damage', 5000, '탁상공론가', hidden=True),
+    # 계산기 · 프로필 · 활동
+    _single('profile_card_complete', '나만의 명함', '닉네임·선호 캐릭터·대표 카드 3장·칭호·프로필 패널을 모두 설정하기', 'profile_complete', title='꾸미기 입문'),
+    _staged(
+        'fashionista', '드레스룸 주인', '기본 꾸미기 외 패널·대전판·테두리·슬리브를 {count}개 이상 모으기', 'cosmetics_unlocked',
+        (10, '멋쟁이'), (25, '패셔니스타'), (50, '드레스룸 주인'),
+    ),
+    _staged(
+        'account_age', 'LumenDB의 산증인', '가입한 지 {count}일 지나기', 'account_age_days',
+        (100, '단골 주민'), (365, '1주년 개척자'), (730, 'LumenDB 고인물'),
+    ),
+    _staged(
+        'offline_duelist', '현장 파이터', '오프라인 계산기 세션을 {count}회 만들기', 'calculator_sessions',
+        (5, ''), (20, '현장 파이터'), (50, '오프라인의 강자'),
+    ),
+    _single('sudden_death_fan', '마지막 3턴', '오프라인 계산기에서 서든 데스를 {count}회 이상 진행하기', 'sudden_death_sessions', 3, '마지막 3턴', hidden=True),
+    _single('rule_scholar', '규칙 통달자', '가이드·종합 규칙·대회 플로어룰과 Q&A를 모두 열람하기', 'rules_read_count', 4, '저지 지망생'),
+    _single('polyglot', '폴리글롯', '사이트 언어를 한국어·영어·일본어 3가지 모두 사용해 보기', 'languages_used', 3, '폴리글롯', hidden=True),
+    _single('indecisive', '운명에 맡긴다', '앱의 캐릭터 추천을 {count}번 이상 뽑기', 'random_picks', 5, '운명에 맡긴다', hidden=True),
+    # 기여 · 기념
+    _single('early_bird', '얼리버드', '2026년 12월 27일 이전에 가입하기', 'joined_early', title='얼리버드', limited=True, group='contrib'),
+    _manual('bug_hunter', '버그 헌터', '자동 시뮬레이터 오류 제보·재현으로 버그 수정에 기여하기'),
+    _manual('translator', '바벨의 기록관', '카드·룰북·UI 번역에 기여하기'),
+    _manual('rule_contributor', '룰 해석관', '공식 Q&A나 룰북 정리·검수에 기여하기'),
+    _manual('staff_judge', '공식 심판관', '대회 저지·중계·운영에 기여하기'),
 )}
 
 # 캐릭터 업적의 종류. 달성 기록의 key와 화면의 스타일(앱 1.8.0부터)이 이 이름을 쓰므로 바꾸지 않는다.
@@ -236,6 +353,7 @@ TUTOR_TITLES = {
 GROUPS = (
     ('general', '일반 업적', '이루면 칭호와 꾸미기가 열립니다. 단계가 있는 업적은 이뤄도 다음 단계가 이어집니다.'),
     ('hidden', '히든 업적', '숨은 조건을 이뤄 찾아낸 업적입니다. 아직 찾지 못한 업적은 보이지 않습니다.'),
+    ('contrib', '기여 · 기념', '운영진이 직접 수여하거나 특별한 기록을 남긴 업적입니다.'),
     (TUTOR, '비전서', '캐릭터 튜토리얼을 만들어 주신 분께 드리는 기념 보상입니다.'),
     (WIN, '캐릭터 숙련', '캐릭터마다 시뮬레이터 대전에서 5번 이기면 그 캐릭터 색의 단색 슬리브가 열립니다.'),
     (MISSION, '캐릭터 달인', '캐릭터마다 로그인한 다른 플레이어를 50번 이기면 그 캐릭터의 카드 일러스트 슬리브가 열립니다. AI 대전은 세지 않습니다.'),
@@ -243,7 +361,7 @@ GROUPS = (
 )
 
 # 이룬 것만 보이는 묶음. 전체 수를 적으면 다 찾은 것처럼 읽히므로 이룬 수만 센다.
-EARNED_ONLY_GROUPS = {'hidden', TUTOR}
+EARNED_ONLY_GROUPS = {'hidden', 'contrib', TUTOR}
 
 KIND_LABELS = {'panel': '프로필 패널', 'board': '대전판', 'frame': '초상 테두리', 'sleeve': '카드 슬리브', 'title': '칭호'}
 
@@ -290,8 +408,102 @@ PICTURE_REWARDS = _picture_rewards()
 class PlayerStats:
     """업적에 쓰는 통계. 필요한 값만 그때 한 번 센다."""
 
-    def __init__(self, user):
+    def __init__(self, user, *, held=None):
         self.user = user
+        self._held = held
+
+    def _public_decks(self):
+        from deck.models import Deck
+
+        return self._decks().filter(visibility=Deck.VISIBILITY_PUBLIC)
+
+    @cached_property
+    def _user_data(self):
+        from .models import UserData
+
+        return UserData.objects.filter(user=self.user).first()
+
+    @cached_property
+    def _activity(self):
+        return (self._user_data.activity or {}) if self._user_data else {}
+
+    @cached_property
+    def public_deck_characters(self):
+        return self._public_decks().exclude(character_id=NEUTRAL_CHARACTER_ID).values('character_id').distinct().count()
+
+    @cached_property
+    def public_deck_likes(self):
+        from deck.models import DeckLike
+
+        return DeckLike.objects.filter(
+            deck__author=self.user, deck__deleted=False, deck__visibility='public', like=True,
+        ).exclude(author=self.user).count()
+
+    @cached_property
+    def deck_bookmarks_received(self):
+        from deck.models import DeckLike
+
+        return DeckLike.objects.filter(
+            deck__author=self.user, deck__deleted=False, deck__visibility='public', bookmark=True,
+        ).exclude(author=self.user).count()
+
+    @cached_property
+    def deck_curations(self):
+        from deck.models import DeckLike
+
+        return (
+            DeckLike.objects.filter(author=self.user, deck__deleted=False, deck__visibility='public')
+            .exclude(deck__author=self.user)
+            .filter(Q(like=True) | Q(bookmark=True))
+            .count()
+        )
+
+    @cached_property
+    def deck_comments_written(self):
+        from deck.models import DeckComment
+
+        rows = (
+            DeckComment.objects.filter(author=self.user, deleted=False, deck__deleted=False, deck__visibility='public')
+            .exclude(deck__author=self.user)
+            .values_list('deck_id', 'content')
+        )
+        return len({deck_id for deck_id, content in rows if len((content or '').strip()) >= 10})
+
+    @cached_property
+    def reserve_decks(self):
+        return self._decks().filter(reserve_entries__isnull=False).distinct().count()
+
+    @cached_property
+    def deck_regulations(self):
+        return self._decks().exclude(regulation_version_id=None).values('regulation_version_id').distinct().count()
+
+    @cached_property
+    def deck_share(self):
+        return int(self._activity.get('deck_share') or 0)
+
+    @cached_property
+    def long_popular_decks(self):
+        from deck.models import DeckLike
+
+        candidates = [
+            deck_id for deck_id, desc in self._public_decks().values_list('id', 'description')
+            if len((desc or '').strip()) >= 500
+        ]
+        if not candidates:
+            return 0
+        counts = (
+            DeckLike.objects.filter(deck_id__in=candidates, like=True)
+            .exclude(author=self.user)
+            .values_list('deck_id')
+            .annotate(n=Count('id'))
+        )
+        return sum(n >= 5 for _, n in counts)
+
+    @cached_property
+    def cs_authored_decks(self):
+        from statistic.models import CSDeck
+
+        return CSDeck.objects.filter(deck__author=self.user).count()
 
     @cached_property
     def decks(self):
@@ -491,7 +703,232 @@ class PlayerStats:
 
     def count(self, item):
         """업적 하나를 지금까지 센 수"""
+        if item.manual:
+            return 0
         return self.feats[item.key] if item.feat else getattr(self, item.stat)
+
+    @cached_property
+    def _tournament_stats(self):
+        from tournament.history import tournament_achievement_stats
+
+        return tournament_achievement_stats(self.user, CHAMPION_MINIMUM_PLAYERS)
+
+    @cached_property
+    def tournaments_hosted_qualified(self):
+        return self._tournament_stats['hosted_qualified']
+
+    @cached_property
+    def max_hosted_players(self):
+        return self._tournament_stats['max_hosted_players']
+
+    @cached_property
+    def tournament_modes(self):
+        return self._tournament_stats['modes']
+
+    @cached_property
+    def tournament_formats(self):
+        return self._tournament_stats['formats']
+
+    @cached_property
+    def cs_records(self):
+        return self._tournament_stats['cs_records']
+
+    @cached_property
+    def tournaments_runner_up(self):
+        return self._tournament_stats['runner_up']
+
+    @cached_property
+    def third_place_wins(self):
+        return self._tournament_stats['third_place_wins']
+
+    @cached_property
+    def losers_bracket_wins(self):
+        return self._tournament_stats['losers_bracket_wins']
+
+    @cached_property
+    def undefeated_wins(self):
+        return self._tournament_stats['undefeated_wins']
+
+    @cached_property
+    def full_set_wins(self):
+        return self._tournament_stats['full_set_wins']
+
+    @cached_property
+    def _card_comments(self):
+        from card.models import CardComment
+
+        return list(CardComment.objects.filter(author=self.user).values_list('card_id', 'score', 'comment', 'card__character_id'))
+
+    @cached_property
+    def _character_comments(self):
+        from card.models import CharacterComment
+
+        return list(
+            CharacterComment.objects.filter(author=self.user)
+            .values_list('character_id', 'comment', 'power', 'combo', 'reversal', 'safety', 'tempo')
+        )
+
+    @cached_property
+    def total_reviews(self):
+        return len(self._card_comments) + len(self._character_comments)
+
+    @cached_property
+    def card_reviews(self):
+        return len({card_id for card_id, _score, comment, _char in self._card_comments if len((comment or '').strip()) >= 10})
+
+    @cached_property
+    def character_reviews(self):
+        return len({
+            char_id for char_id, comment, *scores in self._character_comments
+            if char_id != NEUTRAL_CHARACTER_ID and len((comment or '').strip()) >= 10 and all(s is not None for s in scores)
+        })
+
+    @cached_property
+    def contrarian_reviews(self):
+        from django.db.models import Avg
+        from card.models import CardComment
+
+        my_scores = {card_id: score for card_id, score, _comment, _char in self._card_comments if score is not None}
+        if not my_scores:
+            return 0
+        agg = (
+            CardComment.objects.filter(card_id__in=my_scores.keys())
+            .exclude(author=self.user)
+            .values('card_id')
+            .annotate(cnt=Count('id'), avg=Avg('score'))
+        )
+        return sum(row['cnt'] >= 5 and row['avg'] is not None and abs(my_scores[row['card_id']] - row['avg']) >= 2 for row in agg)
+
+    @cached_property
+    def scholar_characters(self):
+        from card.models import Card
+
+        reviewed = {
+            card_id for card_id, _score, comment, char_id in self._card_comments
+            if char_id != NEUTRAL_CHARACTER_ID and len((comment or '').strip()) >= 10
+        }
+        if not reviewed:
+            return 0
+        candidate_chars = {
+            char_id for card_id, _score, comment, char_id in self._card_comments
+            if card_id in reviewed
+        }
+        totals = dict(
+            Card.objects.filter(character_id__in=candidate_chars)
+            .values_list('character_id')
+            .annotate(n=Count('id')),
+        )
+        mine = Counter(char_id for card_id, _score, comment, char_id in self._card_comments if card_id in reviewed)
+        return sum(totals.get(char_id, 0) > 0 and mine[char_id] >= totals[char_id] for char_id in candidate_chars)
+
+    @cached_property
+    def saved_replays(self):
+        from battlelog.models import SavedReplay
+
+        return SavedReplay.objects.filter(user=self.user).count()
+
+    @cached_property
+    def spectator_replays(self):
+        from battlelog.models import SavedReplay
+
+        return (
+            SavedReplay.objects.filter(user=self.user)
+            .exclude(record__player1_user=self.user)
+            .exclude(record__player2_user=self.user)
+            .count()
+        )
+
+    @cached_property
+    def published_replays(self):
+        from battlelog.models import SavedReplay
+
+        return SavedReplay.objects.filter(user=self.user, is_public=True).exclude(title='').count()
+
+    @cached_property
+    def combo_routes(self):
+        from battlelog.models import ComboResearchRoute
+
+        return ComboResearchRoute.objects.filter(author=self.user).count()
+
+    @cached_property
+    def combo_route_characters(self):
+        from battlelog.models import ComboResearchRoute
+
+        return (
+            ComboResearchRoute.objects.filter(author=self.user, is_public=True)
+            .exclude(character_id=NEUTRAL_CHARACTER_ID)
+            .values('character_id')
+            .distinct()
+            .count()
+        )
+
+    @cached_property
+    def best_route_damage(self):
+        from django.db.models import Max
+        from battlelog.models import ComboResearchRoute
+
+        return ComboResearchRoute.objects.filter(author=self.user).aggregate(m=Max('damage'))['m'] or 0
+
+    @cached_property
+    def profile_complete(self):
+        data = self._user_data
+        if not data:
+            return 0
+        filled = (
+            bool((data.nickname or '').strip())
+            and bool(data.character_id)
+            and bool(data.card1_id)
+            and bool(data.card2_id)
+            and bool(data.card3_id)
+            and bool(data.title)
+            and bool(data.panel)
+            and data.panel != 'default'
+        )
+        return int(filled)
+
+    @cached_property
+    def cosmetics_unlocked(self):
+        held = self._held if self._held is not None else earned_keys(self.user)
+        return count_unlocked_looks(held)
+
+    @cached_property
+    def account_age_days(self):
+        if not self.user.date_joined:
+            return 0
+        return max(0, (timezone.now() - self.user.date_joined).days)
+
+    @cached_property
+    def joined_early(self):
+        return int(bool(self.user.date_joined and self.user.date_joined < COUNT_SINCE))
+
+    @cached_property
+    def calculator_sessions(self):
+        from battlelog.models import BattleSession
+
+        return BattleSession.objects.filter(created_by=self.user, session_type=BattleSession.SESSION_STANDALONE).count()
+
+    @cached_property
+    def sudden_death_sessions(self):
+        from battlelog.models import BattleSession
+
+        return BattleSession.objects.filter(
+            created_by=self.user, session_type=BattleSession.SESSION_STANDALONE, sudden_death=True,
+        ).count()
+
+    @cached_property
+    def rules_read_count(self):
+        return len(set(self._activity.get('rules_read') or ()) & {'guide', 'comprehensive', 'tournament', 'qna'})
+
+    @cached_property
+    def languages_used(self):
+        used = set(self._activity.get('languages') or ())
+        if self._user_data and self._user_data.language:
+            used.add(self._user_data.language)
+        return len(used & {'ko', 'en', 'ja'})
+
+    @cached_property
+    def random_picks(self):
+        return int(self._activity.get('random_picks') or 0)
 
     @cached_property
     def character_wins(self):
@@ -523,9 +960,7 @@ class PlayerStats:
 
     @cached_property
     def tournaments_won(self):
-        from tournament.history import won_tournament_count
-
-        return won_tournament_count(self.user, CHAMPION_MINIMUM_PLAYERS)
+        return self._tournament_stats['won']
 
     @cached_property
     def new_lcdcs_1(self):
@@ -548,14 +983,33 @@ def earned_keys(user):
     return set(UserAchievement.objects.filter(user=user).values_list('key', flat=True))
 
 
+def count_unlocked_looks(held):
+    """기본을 제외한 해금된 패널·대전판·테두리·슬리브 수(칭호 제외)."""
+    count = 0
+    for items in (PANELS, BOARDS, FRAMES):
+        count += sum(1 for item in items.values() if item.achievement and item.achievement in held)
+    for key in held:
+        part = split_character_key(key)
+        if part and part[0] in SLEEVE_KEYS and has_sleeve(part[0], part[1]):
+            count += 1
+    return count
+
+
 def newly_earned(user, held):
     """``held`` 말고 새로 이룬 단계의 key 목록. 기록하지는 않는다."""
-    stats = PlayerStats(user)
+    stats = PlayerStats(user, held=held)
     fresh = []
+    deferred = []
     for item in ACHIEVEMENTS.values():
+        if item.manual:
+            continue
         waiting = [tier for tier in item.tiers if tier.key not in held]
-        if waiting:
-            fresh += [tier.key for tier in waiting if stats.count(item) >= tier.goal]
+        if not waiting:
+            continue
+        if item.stat == 'cosmetics_unlocked':
+            deferred.append((item, waiting))
+            continue
+        fresh += [tier.key for tier in waiting if stats.count(item) >= tier.goal]
     fresh += [
         character_key(kind, pk) for kind, goal in CHARACTER_WINS.items() for pk, wins in sorted(stats.character_wins[kind].items())
         if wins >= goal and has_sleeve(kind, pk) and character_key(kind, pk) not in held
@@ -564,6 +1018,10 @@ def newly_earned(user, held):
         hunt_stage_key(pk, goal) for pk, wins in sorted(stats.hunts.items()) for goal, _ in HUNT_STAGES
         if wins >= goal and hunt_stage_key(pk, goal) not in held
     ]
+    if deferred:
+        looks = count_unlocked_looks(set(held) | set(fresh))
+        for _item, waiting in deferred:
+            fresh += [tier.key for tier in waiting if looks >= tier.goal]
     return fresh
 
 
@@ -631,8 +1089,9 @@ def _spec(item, language):
             'key': tier.key, 'goal': tier.goal, 'rewards': rewards,
             'description': ui_text(item.description, language).format(count=tier.goal),
         })
+    group = item.group or ('hidden' if item.hidden else 'general')
     return {
-        'key': item.key, 'group': 'hidden' if item.hidden else 'general', 'name': ui_text(item.name, language), 'stages': stages,
+        'key': item.key, 'group': group, 'name': ui_text(item.name, language), 'stages': stages,
         'notes': item.notes,
     }
 
@@ -805,7 +1264,7 @@ def achievement_groups(user, language, *, progress, viewer):
     stats, ratios = PlayerStats(user), achievement_ratios()
     rows = {key: [] for key, _, _ in GROUPS}
     for item in ACHIEVEMENTS.values():
-        if (item.limited or item.hidden) and not any(tier.key in earned for tier in item.tiers):
+        if (item.limited or item.hidden or item.manual) and not any(tier.key in earned for tier in item.tiers):
             continue
         concealed = item.hidden and not any(tier.key in known for tier in item.tiers)
         spec = _spec(item, language)

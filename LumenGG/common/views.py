@@ -255,6 +255,10 @@ def rulebookDetail(req, slug):
         )
     except (KeyError, FileNotFoundError):
         raise Http404()
+    if req.user.is_authenticated and slug in ('guide', 'comprehensive', 'tournament'):
+        from .activity import record_rule_read
+
+        record_rule_read(req.user, slug)
     return render(req, 'common/rulebook_detail_v2.html', {
         'rulebook': rulebook,
         'rulebooks': public_rulebook_summaries(language),

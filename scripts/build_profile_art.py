@@ -48,16 +48,18 @@ class ArtError(ValueError):
     pass
 
 
-def _open_wide(path):
+def _open_wide(path, keep_corner=False):
     """21:9 그림을 열어 Gemini 표시를 지운다."""
     image = Image.open(path).convert('RGB')
+    if keep_corner:
+        return image
     if image.width < SMALL_WIDTH:
         return remove_sparkle(image, SMALL_SPARKLE_EDGE / image.width, SMALL_SPARKLE_HALF / image.width)
     return remove_sparkle(image, **BOARD_SPARKLE)
 
 
-def build_panel(path):
-    image = _open_wide(path)
+def build_panel(path, keep_corner=False):
+    image = _open_wide(path, keep_corner=keep_corner)
     width, height = image.size
     full = round(height * PANEL_SIZE[0] / PANEL_SIZE[1])
     edge = np.asarray(image)[:, :max(1, width // 50)]
@@ -68,8 +70,8 @@ def build_panel(path):
     return canvas.crop((canvas.width - full, 0, canvas.width, height)).resize(PANEL_SIZE, Image.Resampling.LANCZOS)
 
 
-def build_board(path):
-    image = _open_wide(path)
+def build_board(path, keep_corner=False):
+    image = _open_wide(path, keep_corner=keep_corner)
     width, height = image.size
     ratio = BOARD_SIZE[0] / BOARD_SIZE[1]
     if width / height > ratio:
@@ -152,13 +154,14 @@ def _widen_hole(image, radius):
     return Image.fromarray(np.dstack([color, mixed[..., 3]]).round().clip(0, 255).astype(np.uint8), 'RGBA')
 
 
-def build_frame(path):
+def build_frame(path, keep_corner=False):
     original = Image.open(path).convert('RGB')
     source = original.resize((FRAME_WORK, FRAME_WORK), Image.Resampling.LANCZOS)
     pixels = np.asarray(_cut_background(source)).copy()
-    # 오른쪽 아래의 Gemini 표시(✦)를 비운다. 둥근 테두리는 이 귀퉁이에 닿지 않는다.
-    corner = round(FRAME_WORK * ((SMALL_SPARKLE_EDGE + SMALL_SPARKLE_HALF) / original.width if original.width < SMALL_WIDTH else 1 / 12))
-    pixels[-corner:, -corner:] = 0
+    if not keep_corner:
+        # 오른쪽 아래의 Gemini 표시(✦)를 비운다. 둥근 테두리는 이 귀퉁이에 닿지 않는다.
+        corner = round(FRAME_WORK * ((SMALL_SPARKLE_EDGE + SMALL_SPARKLE_HALF) / original.width if original.width < SMALL_WIDTH else 1 / 12))
+        pixels[-corner:, -corner:] = 0
     cx, cy, radius = _hole(pixels[..., 3])
     # 구멍이 가운데에 오고 지름이 HOLE이 되도록 자른다. 장식이 더 뻗은 그림은 다 들어오도록 넓게 잡는다(그만큼 얼굴을 조금 덮는다).
     ys, xs = np.nonzero(pixels[..., 3] > 128)
@@ -214,6 +217,7 @@ def main():
     parser.add_argument('--source', type=Path, default=SOURCE)
     parser.add_argument('--out', type=Path, default=STATIC)
     parser.add_argument('--preview', type=Path)
+    parser.add_argument('--keep-corner', action='store_true', help='오른쪽 아래 워터마크 자리를 메우지 않는다.')
     args = parser.parse_args()
     paths = sorted(
         path for path in args.source.glob('*')
@@ -234,7 +238,7 @@ def main():
             print(f'실패 {path.name}: 목록에 없는 이름입니다. 문서에 적힌 파일 이름과 맞춰 주세요.')
             continue
         try:
-            image = build(path)
+            image = build(path, keep_corner=args.keep_corner)
         except ArtError as exc:
             failed += 1
             print(f'실패 {path.name}: {exc}')

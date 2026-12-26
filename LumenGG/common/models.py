@@ -53,6 +53,8 @@ class UserData(models.Model):
     # 칭호: 그 칭호를 준 업적 단계의 key. 대표 업적: 업적의 key(common.achievements)
     title = models.CharField(max_length=40, blank=True, default='')
     featured = models.CharField(max_length=40, blank=True, default='')
+    # 업적 집계에 쓰는 가벼운 활동 기록(common.activity): deck_share, languages, rules_read, random_picks
+    activity = models.JSONField(blank=True, default=dict)
 
     class Meta:
         verbose_name = '회원 정보'

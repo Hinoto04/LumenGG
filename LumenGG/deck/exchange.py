@@ -23,6 +23,10 @@ def export(request, id):
         payload.pop(key, None)
     response = JsonResponse(payload, json_dumps_params={'ensure_ascii': False})
     response['Content-Disposition'] = f'attachment; filename="lumen-deck-{deck.pk}.json"'
+    if request.user.is_authenticated:
+        from common.activity import record_deck_share
+
+        record_deck_share(request.user)
     return response
 
 
@@ -53,6 +57,9 @@ def import_deck(request):
                 deck = Deck.objects.create(name=str(data.get('name') or '가져온 덱')[:255], author=request.user, character=character, visibility='private', description=str(data.get('description') or ''), keyword=str(data.get('keyword') or '')[:255])
                 replace_deck_cards(deck, rows)
                 apply_extensions(deck, data, request.user)
+            from common.activity import record_deck_share
+
+            record_deck_share(request.user)
             return redirect('deck:update', id=deck.pk)
         except (ValueError, TypeError, KeyError, Character.DoesNotExist, ValidationError) as exc:
             error = str(exc)

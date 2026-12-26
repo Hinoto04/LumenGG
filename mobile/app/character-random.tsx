@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CharacterAvatar, CharacterTile } from "../src/character-picker";
 import { drawCharacter, playableCharacters, toggleExcluded } from "../src/character-pool";
+import { request } from "../src/api";
 import { localized } from "../src/core";
 import { useApp } from "../src/provider";
 import type { Character } from "../src/types";
@@ -13,7 +14,7 @@ const FACE = 56;
 
 /** 캐릭터 추천: 고른 풀에서 캐릭터 하나를 무작위로 뽑는다. 들어올 때마다 전체 선택으로 시작한다. */
 export default function CharacterRandom() {
-  const { catalog, language, t } = useApp();
+  const { catalog, language, user, online, t } = useApp();
   const characters = playableCharacters(catalog?.characters ?? []);
   const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set());
   const [shown, setShown] = useState<Character | null>(null);
@@ -43,6 +44,9 @@ export default function CharacterRandom() {
       setRolling(false);
       tapFeedback();
       AccessibilityInfo.announceForAccessibility(localized(picked, language));
+      if (user && online) {
+        void request("/activity", { method: "POST", body: JSON.stringify({ kind: "random_pick" }) }).catch(() => undefined);
+      }
     };
     if (reduceMotion.current || pool.length === 1) {
       finish();

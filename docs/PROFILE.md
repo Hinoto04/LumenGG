@@ -56,6 +56,7 @@
 - 기사회생·완벽한 승리·한 방·피날레는 전적의 `highlights`를 쓴다. 게임이 끝날 때 리플레이 장면에서 뽑는다(`battlelog/play_highlights.py`).
 - 캐릭터 도전은 전적의 `highlights`에 자리별로 남은 `feats`를 쓴다. 상대를 가리지 않고(AI 포함) 끝까지 마친 게임만 센다. 아래 "캐릭터 도전" 참고.
 - `limited` 업적은 이미 끝난 행사처럼 새로 이룰 수 없는 것이다. 이룬 사람에게만 보인다. `new_lcdcs_1`은 NEW LCDCS 1회(대회 번호 31)에서 경기를 치른 참가자에게 준다.
+- `manual` 업적(기여·기념 `contrib` 묶음)은 세지 않고 운영진이 관리자 화면에서 직접 준다(`bug_hunter`, `translator`, `rule_contributor`, `staff_judge`).
 - 플레이 도전은 어려움 AI와 로그인한 다른 플레이어를 상대한 대전만 센다. 아래 "플레이 도전" 참고.
 - 우승은 사람이 4명 이상 참가한 대회만 센다(`CHAMPION_MINIMUM_PLAYERS`).
 
@@ -64,7 +65,7 @@
 
 **분류 목차**: 업적이 많아 화면이 길어지므로 묶음(`GROUPS`)을 하나씩 골라 본다. 웹은 `static/common/achievements.js`가 고른 묶음만 남기고(스크립트가 없으면 그 묶음으로 넘어가는 목차),
 넓은 화면에서는 옆에, 980px 이하에서는 위에 붙는다. 고른 묶음은 주소 끝(`#achievements-win`)에 남는다. 앱도 같은 목차를 위에 붙인다(`profile-swatches.ts`).
-묶음마다 이룬 단계 수(`earned`)와 전체 수(`total`)를 보이는데, 이룬 것만 보이는 묶음(`EARNED_ONLY_GROUPS`: 히든·비전서)은 전체 수를 알리지 않는다.
+묶음마다 이룬 단계 수(`earned`)와 전체 수(`total`)를 보이는데, 이룬 것만 보이는 묶음(`EARNED_ONLY_GROUPS`: 히든·기여·기념·비전서)은 전체 수를 알리지 않는다.
 
 **각주**: 여러 업적에 똑같이 붙는 조건(`RATED`, `SINCE`, `NO_QUIT`)은 설명에 쓰지 않고 `notes=`로 단다. 업적 화면은 설명 끝에 번호를, 묶음 아래에 글을 한 번만 적는다(`number_notes`).
 앱 API는 번호와 글을 설명과 묶음의 안내에 붙여 보내므로 앱을 고치지 않아도 보인다. 달성 알림과 대표 업적에는 각주가 붙지 않는다.
@@ -99,6 +100,13 @@
 - `COUNT_SINCE`를 바꾸면 각주의 날짜(`SINCE`와 `language.py`의 번역)도 함께 바꾼다.
 - 보상 그림 17장은 `docs/gemini/PROFILE_ACHIEVEMENTS.md`를 제미나이에 넣어 만든다. 받은 그림을 `.temp/gemini-art/`에 넣고
   `scripts\build_profile_art.py --preview .temp\art.png`(대전판·테두리·패널)와 `scripts\build_hunt_art.py --preview .temp\hunt.png`(수배서, 캐릭터마다 한 장)를 돌린다.
+
+### 비시뮬레이터 업적·기여 보상
+
+덱 빌딩·생태계, 대회·오프라인 입상 기록(`CSDeck`), 카드/캐릭터 평가, 리플레이 보관함, 콤보 루트 연구실, 오프라인 계산기, 프로필·계정 연차·활동(`UserData.activity`), 기여·기념(`contrib`) 묶음이 추가되었다(컬렉션과 미공개 루멘 파티는 제외).
+
+- 활동 기록(`common/activity.py`, 마이그레이션 `0037_userdata_activity`): 덱 캡처·내보내기·가져오기(`deck_share`), 언어 전환(`languages`), 룰북·Q&A 열람(`rules_read`), 앱 캐릭터 추천 뽑기(`random_picks`, `POST /api/mobile/v1/activity`)만 `UserData.activity` JSON에 기록한다.
+- 추가 보상 그림 프롬프트 17장은 `docs/gemini/PROFILE_COMMUNITY.md`에 있다. 패널 6장(`grand_library`, `lantern_courtyard`, `hall_of_fame`, `archive_vault`, `old_clocktower`, `babel_scroll`), 대전판 4장(`architect_desk`, `royal_marble`, `combo_atelier`, `autumn_path`), 테두리 7장(`quill`, `silver_crown`, `monocle`, `hourglass`, `compass`, `scarab_lens`, `scales`)까지 17장 모두 적용되어 있다.
 
 ### 비전서(튜토리얼 제작자 보상)
 

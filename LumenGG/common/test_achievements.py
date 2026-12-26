@@ -549,9 +549,195 @@ class PictureRequestTests(TestCase):
         from django.conf import settings
 
         folder = Path(settings.BASE_DIR).parent / 'docs' / 'gemini'
-        texts = [(folder / name).read_text(encoding='utf-8') for name in ('PROFILE_BOARDS.md', 'PROFILE_FRAMES.md', 'PROFILE_ACHIEVEMENTS.md')]
+        texts = [(folder / name).read_text(encoding='utf-8') for name in ('PROFILE_BOARDS.md', 'PROFILE_FRAMES.md', 'PROFILE_ACHIEVEMENTS.md', 'PROFILE_COMMUNITY.md')]
         asked = [re.findall(r'^## \d+\. `(\w+)`: ', text, re.M) for text in texts]
         for text, names in zip(texts, asked):
             self.assertIn(f'({len(names)} images)', text.splitlines()[0])
         wanted = [f'{item.kind}_{item.key}' for item in (*PICTURES, *PICTURE_PANELS)] + ['hunt_poster']
         self.assertEqual(sorted(name for names in asked for name in names), sorted(wanted))
+
+
+class CommunityAchievementTests(AchievementTestCase):
+    """시뮬레이터 외 영역 업적(덱·대회·평가·리플레이·콤보 연구·활동·기여·기념)."""
+
+    def test_deck_ecosystem_achievements(self):
+        from deck.models import Deck, DeckComment, DeckLike, Regulation, RegulationVersion, ReserveCardInDeck
+        from card.models import Card
+        from statistic.models import Championship, CSDeck
+
+        reg1 = Regulation.objects.create(name='Reg1')
+        rv1 = RegulationVersion.objects.create(regulation=reg1, version='1.0', rules={})
+        rv2 = RegulationVersion.objects.create(regulation=reg1, version='2.0', rules={})
+        card = Card.objects.create(name='테스트카드', character=self.characters[0], type='공격')
+        for idx in range(10):
+            deck = Deck.objects.create(
+                name=f'공개덱{idx}', author=self.user, character=self.characters[idx],
+                visibility=Deck.VISIBILITY_PUBLIC, description='가' * 500 if idx == 0 else '',
+                regulation_version=rv1 if idx == 0 else rv2 if idx == 1 else None,
+            )
+            if idx < 3:
+                ReserveCardInDeck.objects.create(deck=deck, card=card, count=1)
+            DeckLike.objects.create(deck=deck, author=self.other, like=True, bookmark=(idx < 5))
+        # 본인 추천·북마크는 제외된다.
+        first_deck = Deck.objects.get(name='공개덱0')
+        DeckLike.objects.create(deck=first_deck, author=self.user, like=True, bookmark=True)
+        for _ in range(4):
+            u = User.objects.create_user(f'liker-{User.objects.count()}')
+            DeckLike.objects.create(deck=first_deck, author=u, like=True)
+        # 타인의 공개 덱에 추천·북마크·댓글(10자 이상)
+        other_decks = [
+            Deck.objects.create(name=f'남의덱{n}', author=self.other, character=self.characters[0], visibility=Deck.VISIBILITY_PUBLIC)
+            for n in range(10)
+        ]
+        for idx, deck in enumerate(other_decks):
+            DeckLike.objects.create(deck=deck, author=self.user, like=True)
+            DeckComment.objects.create(deck=deck, author=self.user, content='정말 좋은 덱 구성이네요!' if idx < 5 else '짧음')
+        cs = Championship.objects.create(name='공식', description='', datetime='2026-12-01')
+        CSDeck.objects.create(cs=cs, deck=first_deck, place_num=1, user_model=self.other)
+        fresh = set(evaluate(self.user))
+        self.assertTrue({
+            'deck_characters_ext_10', 'deck_bookmarks_5', 'deck_curator_10', 'deck_critic_5',
+            'deck_side_master', 'deck_chronicle_2', 'long_guide', 'trendsetter',
+        } <= fresh)
+        self.assertNotIn('deck_characters_ext_15', fresh)
+
+    def test_tournament_achievements(self):
+        from statistic.models import Championship, CSDeck
+        from tournament.models import Tournament, TournamentMatch, TournamentParticipant, TournamentRound
+
+        players = [self.user, self.other, *(User.objects.create_user(f'tp-{n}') for n in range(2))]
+        # 스위스 전승 우승
+        swiss = Tournament.objects.create(
+            name='스위스', organizer=self.user, status=Tournament.STATUS_FINISHED,
+            format=Tournament.FORMAT_SWISS, play_mode=Tournament.PLAY_OFFLINE,
+        )
+        entries = [TournamentParticipant.objects.create(tournament=swiss, user=u) for u in players]
+        for r, opp in enumerate(entries[1:], start=1):
+            rd = TournamentRound.objects.create(tournament=swiss, number=r, status=TournamentRound.STATUS_FINISHED, set_count=3)
+            TournamentMatch.objects.create(
+                round=rd, table_no=1, player1=entries[0], player2=opp, winner=entries[0],
+                player1_score=2, player2_score=1 if r == 1 else 0, status=TournamentMatch.STATUS_REPORTED,
+            )
+        # 더블 엘리미네이션 패자조 2승 + 준우승/3·4위전
+        dbl = Tournament.objects.create(
+            name='더블', organizer=self.other, status=Tournament.STATUS_FINISHED,
+            format=Tournament.FORMAT_ELIMINATION, elimination_mode=Tournament.ELIMINATION_DOUBLE, play_mode=Tournament.PLAY_ONLINE,
+        )
+        d_entries = [TournamentParticipant.objects.create(tournament=dbl, user=u) for u in players]
+        rd_d = TournamentRound.objects.create(tournament=dbl, number=1, stage=TournamentRound.STAGE_ELIMINATION, status=TournamentRound.STATUS_FINISHED)
+        TournamentMatch.objects.create(
+            round=rd_d, table_no=1, bracket=TournamentMatch.BRACKET_LOSERS,
+            player1=d_entries[0], player2=d_entries[1], winner=d_entries[0], status=TournamentMatch.STATUS_REPORTED,
+        )
+        TournamentMatch.objects.create(
+            round=rd_d, table_no=2, bracket=TournamentMatch.BRACKET_LOSERS,
+            player1=d_entries[0], player2=d_entries[2], winner=d_entries[0], status=TournamentMatch.STATUS_REPORTED,
+        )
+        TournamentMatch.objects.create(
+            round=rd_d, table_no=3, bracket=TournamentMatch.BRACKET_THIRD_PLACE,
+            player1=d_entries[0], player2=d_entries[3], winner=d_entries[0], status=TournamentMatch.STATUS_REPORTED,
+        )
+        # 하이브리드 참가 + CSDeck 준우승 기록
+        hyb = Tournament.objects.create(name='하이브리드', organizer=self.other, status=Tournament.STATUS_RUNNING, format=Tournament.FORMAT_HYBRID)
+        TournamentParticipant.objects.create(tournament=hyb, user=self.user)
+        from deck.models import Deck
+        d = Deck.objects.create(name='입상', author=self.user, character=self.characters[0])
+        cs = Championship.objects.create(name='CS', description='', datetime='2026-12-01')
+        CSDeck.objects.create(cs=cs, deck=d, place_num=2, user_model=self.user)
+
+        fresh = set(evaluate(self.user))
+        self.assertTrue({
+            'all_modes', 'all_formats', 'cs_record_1', 'runner_up_1',
+            'third_place_win', 'losers_bracket', 'undefeated_champ', 'full_set_winner',
+        } <= fresh)
+
+    def test_reviews_replays_combos_and_activity(self):
+        from battlelog.models import BattleSession, ComboResearchRoute, SavedReplay
+        from card.models import Card, CardComment, CharacterComment
+        from common.activity import record_deck_share, record_language, record_random_pick, record_rule_read
+
+        c1 = Card.objects.create(name='A', character=self.characters[0], type='공격')
+        for idx in range(5):
+            u = User.objects.create_user(f'rev-{idx}')
+            CardComment.objects.create(author=u, card=c1, score=5, comment='좋은 카드라고 생각합니다.')
+        CardComment.objects.create(author=self.user, card=c1, score=1, comment='개인적으로는 좀 아쉬워요.')
+        CharacterComment.objects.create(
+            author=self.user, character=self.characters[0], comment='매우 재미있는 캐릭터입니다!',
+            power=5, combo=5, reversal=5, safety=5, tempo=5,
+        )
+        rec_other = SimulatorGameRecord.objects.create(
+            token='other-rec', player1_user=self.other, player2_controller='ai', winner='p1', status='finished',
+        )
+        rec_mine = self.game()
+        SavedReplay.objects.create(user=self.user, record=rec_other, title='명승부')
+        SavedReplay.objects.create(user=self.user, record=rec_mine, title='내 경기', is_public=True)
+        ComboResearchRoute.objects.create(
+            author=self.user, character_id=self.characters[0].id, character_name='캐0', name='원콤', damage=5200, is_public=True,
+        )
+        BattleSession.objects.create(
+            view_token='bv1', control_token='bc1', created_by=self.user, session_type=BattleSession.SESSION_STANDALONE, sudden_death=True,
+        )
+        BattleSession.objects.create(
+            view_token='bv2', control_token='bc2', created_by=self.user, session_type=BattleSession.SESSION_STANDALONE, sudden_death=True,
+        )
+        BattleSession.objects.create(
+            view_token='bv3', control_token='bc3', created_by=self.user, session_type=BattleSession.SESSION_STANDALONE, sudden_death=True,
+        )
+        record_deck_share(self.user)
+        for lang in ('ko', 'en', 'ja'):
+            record_language(self.user, lang)
+        for slug in ('guide', 'comprehensive', 'tournament', 'qna'):
+            record_rule_read(self.user, slug)
+        for _ in range(5):
+            record_random_pick(self.user)
+        User.objects.filter(pk=self.user.pk).update(date_joined=timezone.now() - timedelta(days=400))
+        self.user.refresh_from_db()
+
+        fresh = set(evaluate(self.user))
+        self.assertTrue({
+            'first_review', 'contrarian', 'character_scholar',
+            'replay_archive_1', 'replay_spectator', 'replay_publisher_1',
+            'combo_researcher_1', 'theoretical_max',
+            'sudden_death_fan', 'deck_share', 'rule_scholar', 'polyglot', 'indecisive',
+            'account_age_100', 'account_age_365', 'early_bird',
+        } <= fresh)
+
+    def test_manual_contrib_achievements_are_hidden_until_granted(self):
+        self.assertNotIn('bug_hunter', evaluate(self.user))
+        self.assertIsNone(self.row('bug_hunter'))
+        staff = User.objects.create_superuser('contrib-staff')
+        self.client.force_login(staff)
+        res = self.client.post(reverse('admin:common_userachievement_add'), {'user': self.user.id, 'special': 'bug_hunter'})
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(UserAchievement.objects.filter(user=self.user, key='bug_hunter').exists())
+        row = self.row('bug_hunter')
+        self.assertEqual(row['name'], '버그 헌터')
+        groups = {group['key']: group for group in achievement_groups(self.user, 'ko', progress=True, viewer=self.user)}
+        self.assertIn('contrib', groups)
+
+    def test_fashionista_counts_newly_unlocked_looks(self):
+        for n in range(10):
+            UserAchievement.objects.create(user=self.user, key=f'win-{self.characters[n].id}')
+        self.assertIn('fashionista_10', evaluate(self.user))
+
+    def test_all_new_achievements_and_rewards_are_translated(self):
+        keys = (
+            'deck_characters_ext', 'deck_likes_ext', 'deck_bookmarks', 'deck_curator', 'deck_critic',
+            'deck_side_master', 'deck_chronicle', 'deck_share', 'long_guide', 'trendsetter',
+            'multi_champion', 'organizer_pro', 'big_tournament', 'all_modes', 'all_formats', 'cs_record',
+            'runner_up', 'third_place_win', 'losers_bracket', 'undefeated_champ', 'full_set_winner',
+            'first_review', 'card_appraiser', 'character_scout', 'contrarian', 'character_scholar',
+            'replay_archive', 'replay_spectator', 'replay_publisher',
+            'combo_researcher', 'combo_lab', 'theoretical_max',
+            'profile_card_complete', 'fashionista', 'account_age',
+            'offline_duelist', 'sudden_death_fan', 'rule_scholar', 'polyglot', 'indecisive',
+            'early_bird', 'bug_hunter', 'translator', 'rule_contributor', 'staff_judge',
+        )
+        items = [ACHIEVEMENTS[key] for key in keys]
+        texts = [text for item in items for text in (item.name, item.description, *(tier.title for tier in item.tiers)) if text]
+        texts += [item.name for item in (*PICTURES, *PICTURE_PANELS)]
+        texts += [text for key, *group in achievements.GROUPS if key == 'contrib' for text in group]
+        for text in texts:
+            for language in ('en', 'ja'):
+                self.assertNotRegex(ui_text(text, language), '[가-힣]', (text, language))
+                self.assertEqual('{count' in ui_text(text, language), '{count' in text, text)

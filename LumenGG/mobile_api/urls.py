@@ -66,6 +66,7 @@ urlpatterns = [
     path('auth/nickname', views.nickname),
     path('profile', profile.profile),
     path('unlocks', profile.unlock_notices),
+    path('activity', profile.activity),
     path('catalog/manifest', views.manifest, name='manifest'),
     path('catalog/files/<str:version>', views.catalog_file),
     path('catalog/images/<str:filename>', views.catalog_image),
