@@ -225,7 +225,7 @@ class _Node:
 
 class ComboPlanner:
     def __init__(self, engine, role, *, routes=None, max_nodes=MAX_NODES, seconds=MAX_SECONDS, passes=PASSES,
-                 card_value=CARD_VALUE, near=0.0):
+                 card_value=CARD_VALUE, near=0.0, stock=None):
         self.source, self.role, self.rival = engine, role, _rival(role)
         character = (_player(engine, role).get('character') or {}).get('id')
         books = load_routes() if routes is None else routes
@@ -237,6 +237,8 @@ class ComboPlanner:
         self.finishing = False  # 첫 훑기: 시간이 다 돼도 한 길은 끝까지 잇는다
         self.start = {side: _hp(engine, side) for side in ('p1', 'p2')}
         self.start_counters = _counters(_player(engine, role))
+        # 쌓아 둔 것의 값(플레이어 → 데미지 단위). 이제벨의 거미처럼 콤보 중에 데미지로 바꿀 수 있는 것을 공짜로 여기지 않게 한다.
+        self.stock, self.start_stock = stock, stock(_player(engine, role)) if stock else 0.0
         self.root_values = {}   # 첫 수마다 가장 좋은 끝 값
         self.ends = None        # 서로 다른 끝마다 (값, 국면). 끝을 따로 판정할 때만 모은다
 
@@ -273,6 +275,8 @@ class ComboPlanner:
         value = dealt - taken - self.card_value * cards
         value += fp_worth(float(_player(engine, self.role).get('fp') or 0) - float(_player(engine, self.rival).get('fp') or 0))
         value += COUNTER_VALUE * (_counters(_player(engine, self.role)) - self.start_counters)
+        if self.stock:
+            value += self.stock(_player(engine, self.role)) - self.start_stock
         winner = engine.engine_state.get('winner')
         if winner:
             return value + (WIN_VALUE if winner == self.role else -WIN_VALUE)

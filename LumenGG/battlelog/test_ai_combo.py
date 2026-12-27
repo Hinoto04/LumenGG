@@ -116,6 +116,17 @@ class PlannerTests(SimpleTestCase):
 
         self.assertEqual(json.dumps(engine.state, sort_keys=True, default=str), before)
 
+    def test_what_is_saved_up_is_not_spent_for_a_little_damage(self):
+        """쌓아 둔 것의 값(``stock``, 이제벨의 거미 등)을 주면 그것을 쓰는 길의 데미지에서 뺀다."""
+        engine = combo_engine()
+        observation = engine.observe('p1', include_memory=True)
+
+        free = ai_combo.plan_combo(engine, observation, 'p1', routes={})
+        saved = ai_combo.plan_combo(engine, observation, 'p1', routes={}, stock=lambda player: 2000.0 * len(player['zones']['hand']))
+
+        self.assertGreater(free.damage, saved.damage)
+        self.assertGreater(len(free.route), len(saved.route))
+
     def test_book_route_is_found_with_a_tiny_budget(self):
         engine = combo_engine()
         codes = {card['instance_id']: card['code'] for card in engine.state['players']['p1']['zones']['hand']}

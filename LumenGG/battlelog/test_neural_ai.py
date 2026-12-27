@@ -91,6 +91,19 @@ def lumen_engine(target):
     return engine
 
 
+def order_engine():
+    """루멘 단계에 상대 체력을 깎는 두 효과가 함께 일어나 "무엇을 먼저"를 묻는 국면. 아무것도 고르지 않으면 둘 다 쓰지 않는다."""
+    p1 = [attack('p1-fast', 'p1', frame=4), attack('p1-slow', 'p1', frame=9, damage=900), defense('p1-guard', 'p1')]
+    p2 = [attack('p2-fast', 'p2', frame=5), defense('p2-guard', 'p2')]
+    rules, state = ruleset(*p1, *p2), base_state(p1, p2)
+    state['players']['p1']['zones']['passive'] = [{'instance_id': 'p1-trait', 'kind': 'card', 'owner': 'p1', 'code': 'TRAIT', 'name': '특성', 'type': '특성', 'face_up': True}]
+    rules['cards']['TRAIT'] = {'code': 'TRAIT', 'name': '특성', 'type': '특성', 'effect_definition': {'schema_version': 1, 'abilities': [{
+        'id': f'damage-{amount}', 'kind': 'effect', 'mode': 'optional', 'visibility': 'public', 'timing': 'function', 'trigger': {'event': 'turn_start'},
+        'active_zones': ['passive'], 'effects': [{'op': 'deal_damage', 'player': {'opponent': True}, 'amount': amount}],
+    } for amount in (600, 900)]}}
+    return AutomaticGameEngine.initialize(state, rules, now=datetime(2026, 8, 17, tzinfo=timezone.utc), seed='order-test')
+
+
 def observe(engine, role='p1'):
     return annotate_effect_codes(engine.observe(role, include_memory=True), engine.ruleset)
 
@@ -330,6 +343,20 @@ class NeuralDecisionTests(SimpleTestCase):
             self.assertEqual(bool(chosen) and chosen != ['decline'], wanted, target)
             self.assertEqual([(stop.state['turn'], stop.state['phase']) for stop in stops], [(1, 'ready')] * 2)      # 같은 턴의 레디에서 잰다
             self.assertEqual(repr((engine.state, engine.engine_state)), before)
+
+    def test_what_comes_first_is_played_out_only_for_effects_that_are_saved(self):
+        from .game.neural.play_ai import reserve
+
+        engine = order_engine()
+        pending = engine.engine_state['pending_decision']
+        self.assertEqual((pending['kind'], pending['minimum'], len(pending['options'])), ('effect_order', 0, 2))
+        self.assertNotIn('look', self.look(engine).details)          # 아끼지 않는 효과끼리의 차례는 정책이 고른다
+
+        with patch.object(reserve, 'MEASURED', frozenset({pending['options'][0]['ability_id']})):
+            decision = self.look(engine)
+
+        self.assertEqual(len(decision.details['look']['win']), 3)
+        self.assertEqual(len(decision.selections['selected']), 1)          # 정책만으로 고르던 때는 이런 물음을 그냥 넘기곤 했다
 
     def test_the_end_of_a_combo_is_judged_by_the_network(self):
         engine = combo_engine()

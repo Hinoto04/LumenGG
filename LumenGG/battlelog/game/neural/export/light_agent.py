@@ -27,6 +27,7 @@ from battlelog.game.neural.features import (
 from battlelog.game.neural.features.combo_feats import ComboView
 from battlelog.game.neural.features.state_encoder import STATE_FEAT_SLICE
 from battlelog.game.neural.lumen_bridge.fast_engine import AgentDecision
+from battlelog.game.neural.play_ai import reserve
 from battlelog.game.neural.play_ai.guess_bayes import solve_hand_guess
 from battlelog.game.neural.play_ai.ready_lookahead import (
     GET_TYPES, HAND_LIMIT, SKIP_FLAGS, discard_values, effect_values, foreseen_mix, fp_lead, get_values, guard_scores, guarded_mix, habit_distribution, look_rows,
@@ -454,6 +455,7 @@ class LightweightLumenAgent:
         look_mind: bool = False,
         look_pull: float = 0.0,
         look_fear: float = 0.0,
+        look_reserve: bool = False,
     ) -> None:
         self.name = name
         self.model, self.catalog, self.meta = NumpyLumenNet.load(export_dir)
@@ -497,6 +499,8 @@ class LightweightLumenAgent:
         # True면 상대가 내 카드를 예상하고 받아치는 심리를 예측에 넣는다(play_ai/rival_mind). look_pull이 0보다 크면 레디를 look_worst 대신, 상대가 내 확률을
         # 알아챈 만큼 이 세기로 매끄럽게 옮겨 온다고 보고 섞는다(foreseen_mix). look_fear는 그래도 가장 아픈 카드로 받아치는 상대의 몫이다.
         self.look_mind, self.look_pull, self.look_fear = look_mind, look_pull, look_fear
+        # True면 한 번 쓰면 사라지는 카드(세이프티 디스턴스 …)를, 지금의 이득이 앞으로 벌 수 있는 값보다 클 때만 쓴다(play_ai/reserve).
+        self.look_reserve = look_reserve
         # 상대의 버릇(``rival_mind.remember``). 대전마다 다르므로 판단할 때 넣어 준다. 모르면 ``None``.
         self.look_known: dict[str, Any] | None = None
         self.critic = NumpyLumenNet.load_helper(export_dir, 'critic') if self.ready_look > 0 else None
@@ -563,6 +567,9 @@ class LightweightLumenAgent:
 
     def _state_values(self, engine: Any, side: str, observations: list[dict[str, Any]]) -> np.ndarray:
         """평가 신경망으로 본 ``side``의 승률. 상대 레디를 담는 칸은 비워 둔다(이미 끝난 배틀 뒤의 국면이다)."""
+        cost: Any = 0.0
+        if self.look_reserve:          # 그사이 쓴 아끼는 카드는 되돌려 놓고 재고, 앞으로 벌 수 있던 값을 뺀다
+            observations, cost = reserve.settle(engine.state, side, observations)
         cards = engine.ruleset.get('cards') or {}
         states = [encode_state(o, side, self.catalog, combo_view=ComboView(cards, o, side), full_hand=self.critic.full_hand) for o in observations]
         size = max(len(s.card_ids) for s in states) + 1
@@ -580,7 +587,8 @@ class LightweightLumenAgent:
             np.stack([s.global_feats for s in states]).astype(np.float32), np.array([s.me_char_idx for s in states]),
             np.array([s.rival_char_idx for s in states]), ids, zones, flags, mask, compute_opp=False,
         )['value_logit']
-        return 1.0 / (1.0 + np.exp(-np.clip(out, -30.0, 30.0)))
+        wins = 1.0 / (1.0 + np.exp(-np.clip(out, -30.0, 30.0)))
+        return reserve.revalued(wins, cost, observations, side, engine.state) if self.look_reserve else wins
 
     def judge_plans(self, engine: Any, side: str, plans: list[Any]) -> list[float | None]:
         """콤보·캐치 계획마다 끝낸 뒤의 승률(``ai_combo.ComboPlanner.plan``의 ``judge``). 평가 신경망이 없으면 모두 ``None``."""
@@ -614,9 +622,9 @@ class LightweightLumenAgent:
 
     def _look_hand(self, engine: Any, side: str, candidates: list[Any], logits: np.ndarray, *, discard: bool) -> tuple[np.ndarray, dict[str, Any]] | None:
         """겟(또는 패 한도 버리기) 후보마다 다음 턴의 값이 가장 나은 후보보다 얼마나 낮은지. 재지 못하면 ``None``."""
+        value = lambda items: self._state_values(engine, side, items) + (reserve.in_hand(items, side) if self.look_reserve else 0.0)
         found = (discard_values if discard else get_values)(
-            engine, side, candidates, logits, lambda ahead, obs, rivals: self._rival_odds(ahead, obs, side, rivals), self._human_scores,
-            lambda items: self._state_values(engine, side, items), weights=self._rule_weights(), seconds=min(self._look_seconds(), self.look_hand_seconds),
+            engine, side, candidates, logits, lambda ahead, obs, rivals: self._rival_odds(ahead, obs, side, rivals), self._human_scores, value, weights=self._rule_weights(), seconds=min(self._look_seconds(), self.look_hand_seconds),
             **({'worst': self.look_worst or 0.5} if discard else {'whole': self.look_whole}),
         )
         if found is None:
@@ -688,6 +696,11 @@ class LightweightLumenAgent:
             sels = solve_hand_guess(observation, side, act)
             if sels is not None:
                 return AgentDecision(action=act, selections=sels, score=1.0)
+        if self.look_reserve:          # 규칙으로 정한 효과: 이번 턴에 끝낼 수 있을 때만 쓰는 처형의 밤, FP가 크게 앞설 때 켜는 차지
+            ended, candidates = reserve.ruled(pend, engine.state, side, candidates)
+            if ended is not None or len(candidates) == 1:
+                ended = ended or candidates[0]
+                return AgentDecision(action=ended.action, selections=ended.selections, score=1.0)
 
         types = {str(c.action.get('type') or '') for c in candidates}
         is_ready = ('ready_card' in types and pend_kind == '')
@@ -730,18 +743,27 @@ class LightweightLumenAgent:
 
         look = None
         discard = pend_kind == HAND_LIMIT
+        spends = reserve.spending(pend, candidates[0].action, candidates) if self.look_reserve and 'submit_decision' in types else None
+        measured = self.look_reserve and 'submit_decision' in types and reserve.measured(pend, candidates[0].action)
         if self.look_get and (discard or types & GET_TYPES) and self.critic is not None and self.rival_model is not None and self._look_seconds() > 0:
             look = self._look_hand(engine, side, candidates, np.asarray(pol_logits, np.float64), discard=discard)
             if look is not None:
+                pol_logits = reserve.without_habit(pol_logits, candidates, engine.state, side) if self.look_reserve else pol_logits
                 pol_logits = pol_logits + self.look_get * look[0]
                 pol_probs = _softmax(pol_logits, axis=-1)
         elif self.look_effect and 'submit_decision' in types and self.critic is not None and self._look_seconds() > 0:
             found = effect_values(engine, side, candidates, pend_kind, lambda items: self._state_values(engine, side, items), weights=self._rule_weights(),
-                                  score=self._human_scores if self.look_outside and self.rival_model is not None else None)
-            if found is not None:
-                pol_logits = pol_logits + self.look_effect * (found[0] - found[0].max())
+                                  score=self._human_scores if self.look_outside and self.rival_model is not None else None, order=measured)
+            if found is not None:          # 아끼고 쌓는 것을 물어볼 때마다 쓰던 정책의 버릇은 섞지 않는다
+                pol_logits = reserve.weighed(pend, candidates, pol_logits, found[0], self.look_effect) if measured else pol_logits + self.look_effect * (found[0] - found[0].max())
                 pol_probs = _softmax(pol_logits, axis=-1)
                 look = None, {'win': [round(float(v), 3) for v in found[0]], 'sec': round(found[1]['sec'], 2)}
+        if self.look_reserve and pend_kind == 'break_replenish':
+            pol_logits = pol_logits + self.look_effect * reserve.fetching(pend, engine.state, side, candidates)
+            pol_probs = _softmax(pol_logits, axis=-1)
+        if look is None and spends is not None and not spends.all():          # 재 보지 못했으면 아낀다
+            pol_logits = np.where(spends, -1e9, pol_logits)
+            pol_probs = _softmax(pol_logits, axis=-1)
 
         step_seed = f'{seed}:{step_index}'
 

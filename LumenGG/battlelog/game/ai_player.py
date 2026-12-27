@@ -50,7 +50,7 @@ def decide_action(
     from .ai_difficulty import apply_profile, decision_knobs, neural_choice, power_options
     from .ai_outcomes import build_ready_evaluator
     from .ai_thought import from_odds
-    from .neural_ai import choose_neural_action, combo_judge
+    from .neural_ai import choose_neural_action, combo_judge, combo_stock
 
     observation = without_worn_readies(engine, observation, role)
     power = power_options(difficulty, observation, role)
@@ -76,8 +76,9 @@ def decide_action(
         return replace(decision, thought=from_odds(observation, decision, odds)) if decision is not None and odds else decision
 
     if power['combo_plan']:
+        neural = neural_choice(power, profile)
         decision = choose_combo_action(
-            engine, observation, role, usual, judge=None if busy else combo_judge(engine, role, neural_choice(power, profile), weights=weights),
+            engine, observation, role, usual, judge=None if busy else combo_judge(engine, role, neural, weights=weights), stock=combo_stock(engine, role, neural),
             **({'seconds': BUSY_COMBO_SECONDS} if busy else {}),
         )
         if decision is not None:

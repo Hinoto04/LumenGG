@@ -14,6 +14,8 @@ import json
 import math
 from typing import Any
 
+from battlelog.game.neural.play_ai.reserve import KEPT, burns
+
 # 같은 효과라도 상황에 따라 다르게 쓴다. 쓸지 말지를 정하는 상황들(``facts``의 차례)
 FACTS = ('내 체력', '상대 체력', '내 FP', '상대 FP', '내 패', '상대 패', '루멘 단계', '배틀 단계', '회복 단계', '내가 때림', '내가 맞음', '턴')
 PHASES = ('lumen', 'battle', 'recovery')
@@ -29,8 +31,14 @@ def _load() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
 
 
 PEOPLE, OWN = _load()
+THRIFTY = {**OWN, **KEPT}          # 한 번 쓰면 사라지는 카드를 아끼는 AI(``reserve``)가 흔히 고르는 것
 RIVAL: dict[str, dict[str, Any]] | None = PEOPLE          # 상대 자리에 쓸 표와 AI 자리에 쓸 표. 견줄 때만 바꾼다(``None``이면 규칙 AI)
-MINE: dict[str, dict[str, Any]] | None = OWN
+MINE: dict[str, dict[str, Any]] | None = THRIFTY
+
+
+def thrifty() -> bool:
+    """지금 AI 자리가 아끼고 쌓는 규칙(``reserve``)대로 두는가."""
+    return MINE is THRIFTY
 
 
 def key(kind: str, ability: str, character: str) -> str:
@@ -101,6 +109,10 @@ def usual_choice(engine: Any, seat: str, action: dict[str, Any], own: bool) -> l
         return None
     pending = engine.engine_state.get('pending_decision') or {}
     kind, ability = str(pending.get('kind') or ''), str((pending.get('source') or {}).get('ability_id') or pending.get('ability_id') or '')
+    if own and table is THRIFTY and kind == 'optional_effect':
+        use = burns(engine, seat, ability)
+        if use is not None:
+            return ['accept' if use else 'decline']
     line = table.get(key(kind, ability, str(((engine.state['players'][seat].get('character')) or {}).get('id'))))
     if line is None:
         return None

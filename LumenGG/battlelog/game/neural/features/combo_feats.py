@@ -20,10 +20,15 @@ class ComboView:
     """한 결정 동안 쓰는 값. ``definitions``는 룰셋의 카드 정의(코드 → 정의)."""
 
     def __init__(self, definitions: dict[str, Any], observation: dict[str, Any], side: str) -> None:
-        from battlelog.game.ai_combo_estimate import estimate_followups, opens_combo
+        from battlelog.game import ai_combo_estimate as estimate
 
-        self._estimate, self._opens = estimate_followups, opens_combo
         self.definitions = definitions
+        state, foe = observation.get('state') or {}, 'p2' if side == 'p1' else 'p1'
+        # 내 패와 상대 패마다: 어느 국면의 누구 패인가, 카드마다 읽어 둔 규칙
+        self._where = {s: ({'state': state, 'side': s} if estimate.AWARE and s in (state.get('players') or {}) else {}) for s in (side, foe)}
+        self._links: dict[str, dict] = {side: {}, foe: {}}
+        self._side, self._foe = side, foe
+        self._estimate, self._judge = estimate.estimate_followups, estimate.opens_combo
         players = (observation.get('state') or {}).get('players') or {}
         me, rival = (((players.get(s) or {}).get('zones') or {}) for s in (side, 'p2' if side == 'p1' else 'p1'))
         cards = lambda items: [c for c in items or [] if isinstance(c, dict) and c.get('code')]
@@ -33,16 +38,21 @@ class ComboView:
         self._cache: dict[tuple, float] = {}
         self._best: float | None = None
 
+    def _opens(self, card: dict[str, Any], result: str, seat: str | None = None) -> bool:
+        return self._judge(card, result, definitions=self.definitions, **self._where[seat or self._side])
+
     def _followups(self, card: dict[str, Any], hand: list[dict[str, Any]], extra: dict[str, Any] | None = None) -> float:
         key = (id(card), id(extra), id(hand))
         if key not in self._cache:
+            seat = self._foe if hand is self.rival_hand else self._side
             rest = [c for c in hand if c is not card and c.get('instance_id') != card.get('instance_id')]
-            self._cache[key] = self._estimate(card, rest + [extra] if extra else rest, self.definitions)
+            self._cache[key] = self._estimate(card, rest + [extra] if extra else rest, self.definitions, links=self._links[seat], **self._where[seat])
         return self._cache[key]
 
     def opening(self, card: dict[str, Any], *, rival: bool = False) -> tuple[float, float]:
         """이 카드가 (히트, 카운터)로 콤보를 열 때 남은 패로 잇는 피해. 열지 못하면 0."""
-        hit, counter = self._opens(card, 'hit'), self._opens(card, 'counter')
+        seat = self._foe if rival else self._side
+        hit, counter = self._opens(card, 'hit', seat), self._opens(card, 'counter', seat)
         if not hit and not counter:
             return NONE
         value = min(2.5, self._followups(card, self.rival_hand if rival else self.hand) / SCALE)

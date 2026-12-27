@@ -48,7 +48,9 @@ LOOK_SECONDS = 4.0
 # 사람은 AI의 방식에 맞춰 둔다. 예측만 믿던 규칙(2026-12-24)은 배포 뒤 이득의 절반을 잃었다. 0.5로 둔 라이브 20판(레디 176번)을 채점하니
 # 0.35가 턴당 47 나았고, 읽혔을 때는 0.7%p만 더 잃었다. 근거는 docs/AI_DECK_PROFILE.md 「어려움 구성」.
 LOOK_WORST = 0.35
-LOOK_HABIT = 0.7
+# 버릇을 처음에 믿는 정도는 0.7이었다. 심리 읽기를 배포한 뒤의 라이브 레디 504번에서 버릇은 카드를 더 잘 맞히지만(손실 -0.02), 그 카드에만 몰아서 섞게 만들어 실제 카드에 대한
+# 승률은 레디마다 0.2%p 깎았다. 0.3이면 그 가운데 0.12~0.14%p를 되찾고, 그 전에 모은 1만 번에서는 0.7과 같다(2026-12-27).
+LOOK_HABIT = 0.3
 # 읽히지 않게 섞기: 최근에 냈거나 비슷한 FP 상황에서 냈던 카드의 확률을 낮추는 세기와, 승률이 이만큼 안에서 비슷한 카드끼리 더 섞는 정도.
 # 뚜렷이 나은 카드가 하나뿐이면 그대로 되풀이한다. 라이브 20판에서 거의 한 장만 내는 턴이 19% → 7%, 직전 카드를 또 낼 확률이 19% → 11%로 준다
 # (아무렇게나 섞을 때가 14%쯤이다).
@@ -66,6 +68,9 @@ LOOK_EFFECT = 200.0
 # 겟에서 "가져온 카드를 바로 냈을 때"의 값 대신 "그 카드가 든 손패 전체"의 값(평가 신경망)을 보는 비중. 1,600판을 맞붙여 51.0% ±1.4로
 # 조금 나은 쪽이다(그중 1,000판은 효과 표 ``effect_usual``과 함께 켰다).
 LOOK_WHOLE = 0.9
+# 한 번 쓰면 사라지는 카드(세이프티 디스턴스, 구사일생, 특수 얼티밋 …)를 아낀다: 지금의 이득이 그 카드로 앞으로 벌 수 있는 값보다 클 때만 쓴다
+# (``play_ai/reserve``). 평가 신경망은 들고 있는 값을 0으로 봐서 첫 기회에 써 버렸다. 근거는 docs/AI_DECK_PROFILE.md 「아껴 쓰기」.
+LOOK_RESERVE = True
 
 _agents = {}
 
@@ -184,7 +189,7 @@ def _agent(model, search, look=0.0):
                 **POLICY_OPTIONS, 'ready_look': float(look or 0), 'look_rivals': LOOK_RIVALS, 'look_seconds': LOOK_SECONDS,
                 'look_worst': LOOK_WORST, 'look_habit': LOOK_HABIT, 'look_get': LOOK_GET if look else 0.0,
                 'look_effect': LOOK_EFFECT if look else 0.0, 'look_outside': True, 'look_vary': LOOK_VARY, 'look_spread': LOOK_SPREAD,
-                'look_fear': LOOK_FEAR, 'look_whole': LOOK_WHOLE,
+                'look_fear': LOOK_FEAR, 'look_whole': LOOK_WHOLE, 'look_reserve': LOOK_RESERVE,
             }
             agent = _with_bonus(LightweightLumenAgent)(MODELS_DIR / model, name=f'neural:{model}', **options)
         except Exception:
@@ -220,6 +225,15 @@ def combo_judge(engine, role, neural, *, weights=None):
             return [None] * len(plans)
 
     return judge
+
+
+def combo_stock(engine, role, neural):
+    """콤보 계획이 쌓아 둔 것(이제벨의 거미)을 공짜로 쓰지 않게 하는 값(``ai_combo.ComboPlanner``의 ``stock``). 수읽기를 하지 않는 구성이면 ``None``."""
+    if not LOOK_RESERVE or not (neural and neural.get('look')) or load_agent(neural) is None:
+        return None
+    from .neural.play_ai.reserve import stock
+
+    return stock(engine.state, role)
 
 
 def _thought(agent, trace, observation, legal, decision):

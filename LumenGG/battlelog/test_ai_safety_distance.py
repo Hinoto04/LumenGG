@@ -3,7 +3,10 @@
 from django.test import SimpleTestCase
 
 from .game.ai import choose_action
+from .game import neural_ai
 from .game.ai_decisions import annotate_effect_codes, decide, effect_combo_codes
+from .game.ai_player import decide_action
+from .game.ai_difficulty import HARD_NEURAL
 from .game.ai_preview import rival_combo_threat
 from .game.ai_profile import ProfileError, parse_profile_text
 from .game.drafts import build_effect_draft
@@ -160,6 +163,62 @@ class SafetyDistanceDecisionTests(SimpleTestCase):
         self.assertEqual(self.choice('3').selections, {'selected': ['decline']})
 
 
+class NeuralSafetyDistanceTests(SimpleTestCase):
+    """신경망 AI("보통"·"어려움")의 세이프티 디스턴스: 물어볼 때마다 쓰지 않고, 앞으로 벌 값보다 지금의 이득이 클 때만 쓴다."""
+
+    HARD = {'level': 'hard', 'strength': 1.0}
+
+    def engine(self, *, my_frame, followups=(), hp=5000, extra=None):
+        """p1이 세이프티 디스턴스를 들고 공격을 냈다. p2의 6속도 공격은 콤보를 열고, 뒤를 이을 카드는 ``followups``(속도, 데미지)다."""
+        mine, spare = attack('mine', 'p1', code='MINE', frame=my_frame), defense('spare', 'p1')
+        theirs = attack('theirs', 'p2', code='THEIRS', frame=6, hit='콤보', counter='콤보')
+        rest = [attack(f'next{index}', 'p2', frame=frame, damage=damage) for index, (frame, damage) in enumerate(followups)]
+        distance = {
+            'instance_id': 'p1-distance', 'kind': 'card', 'owner': 'p1', 'code': 'CB03-AT-034', 'name': '세이프티 디스턴스', 'type': '특수', 'face_up': True,
+        }
+        state = base_state([mine, spare], [theirs, *rest], hp=hp)
+        state['players']['p1']['zones']['lumen'] = [distance]
+        rules = ruleset(mine, spare, theirs, *rest)
+        rules['cards']['THEIRS']['guard'] = '-3'
+        rules['cards']['CB03-AT-034'] = {
+            'code': 'CB03-AT-034', 'name': '세이프티 디스턴스', 'type': '특수', 'effect_definition': build_effect_draft('CB03-AT-034', SAFETY_DISTANCE_TEXT),
+        }
+        engine = AutomaticGameEngine.initialize(state, rules, seed='safety-neural', run_startup=False)
+        for role, kind, card in (('p1', 'pass_phase', None), ('p2', 'pass_phase', None), ('p1', 'ready_card', 'mine'), ('p2', 'ready_card', 'theirs')):
+            engine.submit_action(role, next(
+                a for a in engine.legal_actions(role) if a['type'] == kind and (card is None or a['payload'].get('card_instance_id') == card)
+            )['action_id'])
+        self.assertEqual(((engine.engine_state.get('pending_decision') or {}).get('source') or {}).get('ability_id'), 'cb03-at-034-n1')
+        return engine
+
+    def choice(self, engine, **kwargs):
+        if neural_ai.load_agent(HARD_NEURAL) is None:
+            self.skipTest('신경망 모델이 없다')
+        observation = annotate_effect_codes(engine.observe('p1', include_memory=True), engine.ruleset)
+        return decide_action(engine, observation, 'p1', weights=None, seed='safety', difficulty=self.HARD, **kwargs)
+
+    def test_it_is_kept_when_my_attack_wins_the_battle(self):
+        engine = self.engine(my_frame=4, followups=((7, 900), (8, 900), (9, 900)))
+
+        self.assertEqual(self.choice(engine).selections, {'selected': ['decline']})
+
+    def test_it_is_kept_when_there_is_little_to_block(self):
+        self.assertEqual(self.choice(self.engine(my_frame=9, followups=((7, 100),))).selections, {'selected': ['decline']})
+
+    def test_it_is_spent_to_survive_a_combo(self):
+        engine = self.engine(my_frame=9, followups=((7, 900), (8, 900), (9, 900)), hp=2000)
+
+        decision = self.choice(engine)
+
+        self.assertEqual(decision.selections, {'selected': ['accept']})
+        self.assertEqual(len(decision.details['look']['win']), 2)
+
+    def test_it_is_never_spent_without_looking(self):
+        engine = self.engine(my_frame=9, followups=((7, 900), (8, 900), (9, 900)), hp=2000)
+
+        self.assertEqual(self.choice(engine, busy=True).selections, {'selected': ['decline']})
+
+
 CHARGING_BARRIER_TEXT = (
     '①상쇄 시, 자신은 패에서 같은 위치 판정 기술 1장을 '
     '버리지 않으면 상쇄할 수 없다.\n'
@@ -210,3 +269,59 @@ class DefenseCostTests(SimpleTestCase):
 
         choice = choose_action(engine.observe('p1', include_memory=True), 'p1', seed='t', temperature=0, profile=profile)
         self.assertEqual(choice.selections, {'selected': ['decline']})
+
+
+class LifelineTests(SimpleTestCase):
+    """수읽기는 쓰지 않으면 지는 쪽이 살아남는 카드를 쓴다고 본다. 이것을 셈하지 않아 "반드시 이긴다"고 보고 체력을 100까지 깎는 승부를 걸었다가 막혔다(라이브의 한 판)."""
+
+    ESCAPE_TEXT = (
+        '게임 시작 시, 사이드 덱에서 루멘 존에 배치한다.\n①상대의 3콤보 사용 후, 패 1장을 버리고 루멘 존의 이 기술을 브레이크할 수 있다. 그 경우, 콤보 타임을 종료한다. '
+        '이 효과는 자신의 체력이 상대의 체력보다 낮을 경우에만 사용할 수 있다.'
+    )
+
+    def after(self, *, hp, code='CB03-AT-034', text=SAFETY_DISTANCE_TEXT, links=()):
+        """p2의 6속도 공격(300)이 맞으면 FP가 앞서 5속도 캐치(300)가 열린다. ``links``(속도, 데미지)가 있으면 그 캐치가 콤보도 연다. 배틀이 끝난 엔진."""
+        mine, spare = attack('mine', 'p1', code='MINE', frame=9), defense('spare', 'p1')
+        theirs = attack('theirs', 'p2', code='THEIRS', frame=6, hit='6', counter='6', damage=300)
+        catcher = attack('catcher', 'p2', code='CATCHER', frame=5, hit='콤보' if links else '2', damage=300)
+        rest = [attack(f'link{index}', 'p2', frame=frame, damage=damage) for index, (frame, damage) in enumerate(links)]
+        lifeline = {'instance_id': 'p1-lifeline', 'kind': 'card', 'owner': 'p1', 'code': code, 'name': code, 'type': '특수', 'face_up': True}
+        state = base_state([mine, spare], [theirs, catcher, *rest], hp=hp)
+        state['players']['p2']['hp'] = 5000
+        state['players']['p1']['zones']['lumen'] = [lifeline]
+        rules = ruleset(mine, spare, theirs, catcher, *rest)
+        rules['cards'][code] = {'code': code, 'name': code, 'type': '특수', 'effect_definition': build_effect_draft(code, text)}
+        engine = AutomaticGameEngine.initialize(state, rules, seed='lifeline', run_startup=False)
+        for role, kind, card in (('p1', 'pass_phase', None), ('p2', 'pass_phase', None), ('p1', 'ready_card', 'mine'), ('p2', 'ready_card', 'theirs')):
+            engine.submit_action(role, next(
+                a for a in engine.legal_actions(role) if a['type'] == kind and (card is None or a['payload'].get('card_instance_id') == card)
+            )['action_id'])
+        from .game.neural.play_ai import ready_lookahead
+
+        return ready_lookahead.play_battle(ready_lookahead.look_clone(engine), 'p2', None)
+
+    def left(self, engine):
+        """(p1의 남은 체력, 살아남는 카드를 아꼈나)"""
+        return engine.state['players']['p1']['hp'], any(card.get('instance_id') == 'p1-lifeline' for card in engine.state['players']['p1']['zones']['lumen'])
+
+    def test_it_is_kept_when_the_catch_does_not_kill(self):
+        self.assertEqual(self.left(self.after(hp=3000)), (2400, True))
+
+    def test_it_is_used_when_the_catch_would_kill(self):
+        end = self.after(hp=500)
+
+        self.assertIsNone(end.engine_state.get('winner'))
+        self.assertEqual(self.left(end), (200, False))
+
+    def test_nothing_saves_a_player_who_dies_to_the_first_hit(self):
+        self.assertEqual(self.after(hp=300).engine_state.get('winner'), 'p2')
+
+    def test_a_deadly_combo_is_cut_where_the_rival_can_cut_it(self):
+        """구사일생: 상대의 3콤보 뒤에 끊을 수 있다. 세 장으로는 많아야 1,400이고, 네 장을 이으면(300 + 캐치 300 + 300 + 300 + 300) 죽는다."""
+        links = ((6, 400), (7, 500), (8, 600))
+        deadly = self.after(hp=1450, code='PMP-AT-050', text=self.ESCAPE_TEXT, links=links)
+        harmless = self.after(hp=3000, code='PMP-AT-050', text=self.ESCAPE_TEXT, links=links)
+
+        self.assertIsNone(deadly.engine_state.get('winner'))
+        self.assertEqual(self.left(deadly), (250, False))
+        self.assertEqual(self.left(harmless), (1500, True))

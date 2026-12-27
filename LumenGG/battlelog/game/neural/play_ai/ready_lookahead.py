@@ -125,7 +125,7 @@ def habit_distribution(q: np.ndarray, codes: list[str], history: list[dict[str, 
             evidence += float(np.log(hit / HABIT_BASE))
     weight = 1.0 / (1.0 + np.exp(-(np.log(trust / (1.0 - trust)) + HABIT_GAIN * evidence)))
     near = np.exp(-np.abs(leads - lead) / HABIT_WIDTH)
-    seen = np.array([near[cards == code].sum() for code in codes])
+    seen = np.array([near[cards == code].sum() for code in codes]) * (q > 0)          # 지금 낼 수 없는 카드(위압 중의 공격, 조건이 안 맞는 카드)는 버릇이라도 못 낸다
     if seen.sum() <= 0.2:
         return q
     return (1.0 - weight) * q + weight * (seen + HABIT_PRIOR * q) / (seen.sum() + HABIT_PRIOR)
@@ -277,16 +277,54 @@ def guard_scores(
     return out
 
 
+# 쓰면 그 배틀에서 살아남을 수 있는 카드를 쓸지 묻는 능력: 세이프티 디스턴스, 구사일생
+LIFELINES = frozenset({'cb03-at-034-n1', 'pmp-at-050-n1'})
+
+
+def _lifeline(engine: Any, action: dict[str, Any], selections: dict[str, Any] | None) -> list[str] | None:
+    """``selections``가 살아남는 카드(``LIFELINES``, 그랩 무효)를 쓰지 않겠다는 답이면, 쓰겠다는 답. 아니면 ``None``."""
+    pending = engine.engine_state.get('pending_decision') or {}
+    kind, chosen = str(pending.get('kind') or ''), [str(x) for x in (selections or {}).get('selected') or []]
+    options = [str(o['id']) for o in action.get('options') or [] if isinstance(o, dict) and o.get('id') is not None]
+    if kind == 'optional_effect' and (pending.get('source') or {}).get('ability_id') in LIFELINES:
+        return ['accept'] if chosen == ['decline'] and 'accept' in options else None
+    if kind == 'grab_negation' and chosen in ([], ['decline']):
+        return next(([o] for o in options if o != 'decline'), None)
+    return None
+
+
+def _cut_short(engine: Any, plan: Any, side: str) -> Any:
+    """``side``가 이기는 콤보 계획 ``plan``을, 지는 쪽이 도중에 살아남는 카드로 끊은 직후의 엔진. 끊을 수 없으면 ``None``."""
+    from battlelog.game.ai_combo import move_name
+
+    now = look_clone(engine)
+    for who, kind, payload, chosen in plan.path:
+        action = next((a for a in now.player_actions(who) if a.get('type') == kind and move_name((who, a, chosen))[2] == payload), None)
+        if action is None:
+            return None
+        selections = {} if chosen is None else {'selected': list(chosen)}
+        saved = _lifeline(now, action, selections) if who != side and kind == 'submit_decision' else None
+        now.submit_chosen(who, action, {'selected': saved} if saved else selections, 'look-cut')
+        if saved:
+            return now
+    return None
+
+
 def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_NODES, memo: dict[Any, Any] | None = None) -> Any:
     """이번 배틀이 끝날 때(겟 직전)까지 둔 엔진. 콤보·캐치는 좁게 훑는 콤보 계획기, 효과는 흔히 고르는 것(``effect_usual``), 나머지는 규칙 AI.
 
     맞는 쪽이 얼마 남지 않게 되면(``NEAR_FINISH``) 끝내는 콤보가 있는지 넓게 이어 찾는다. 이것을 놓치면 지는 칸을 이기는 칸으로 본다.
+    쓰지 않으면 지는 배틀에서는 어느 쪽이든 살아남는 카드(``LIFELINES``)를 쓴다고 본다. 사람은 세이프티 디스턴스를 물음의 1%에서만 쓰지만 죽게 되면 쓴다. 이것을
+    셈하지 않아서, 체력을 100까지 깎는 블러디 메리를 "반드시 이긴다"고 보고 냈다가 막혀서 졌다(라이브의 한 판).
 
     계획기는 고른 길을 이미 끝까지 둬 봤으므로 그 국면에서 이어 간다. 한 장 낼 때마다 다시 계획하면 콤보가 긴 국면에서 몇 배 느리다.
     ``memo``는 같은 레디에서 갈라진 배틀끼리 찾은 콤보를 나눠 쓰는 곳이다(``plan_combo``).
     """
     from battlelog.game.ai import choose_action
     from battlelog.game.ai_combo import NEAR_FINISH, plan_combo
+
+    from battlelog.game.neural.play_ai.effect_usual import thrifty
+    from battlelog.game.neural.play_ai.reserve import stock
 
     turn = engine.state.get('turn')
     for step in range(STEP_LIMIT):
@@ -305,7 +343,8 @@ def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_
                 picks.append((0.0, side, actions[0], {}))
                 continue
             plan = plan_combo(engine, {'legal_actions': every, 'state': engine.state}, side, memo=memo,
-                              max_nodes=plan_nodes, passes=PLAN_PASSES, seconds=PLAN_SECONDS, near=NEAR_FINISH)
+                              max_nodes=plan_nodes, passes=PLAN_PASSES, seconds=PLAN_SECONDS, near=NEAR_FINISH,
+                              stock=stock(engine.state, side) if side == role and thrifty() else None)
             if plan is not None:
                 break
             usual = usual_choice(engine, side, actions[0], side == role) if actions[0]['type'] == 'submit_decision' else None
@@ -321,6 +360,10 @@ def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_
             if d is not None:
                 picks.append((d.score, side, d.action, d.selections))
         if plan is not None:
+            cut = _cut_short(engine, plan, side) if plan.end.engine_state.get('winner') == side else None
+            if cut is not None:
+                engine = cut
+                continue
             plan.end.__class__, engine = type(engine), plan.end
             engine.chosen = ()
             if plan.leave:
@@ -329,6 +372,14 @@ def play_battle(engine: Any, role: str, weights: Any, *, plan_nodes: int = PLAN_
         if not picks:
             return engine
         _s, side, action, selections = max(picks, key=lambda x: (x[0], x[1] == engine.state.get('priority_player')))
+        saved = _lifeline(engine, action, selections) if action['type'] == 'submit_decision' else None
+        if saved:          # 쓰지 않고 끝까지 둬 본다. 살아남으면 그대로 아낀 것이 답이고, 지면 쓴다
+            end = look_clone(engine)
+            end.submit_chosen(side, action, selections, f'look-{step}')
+            end = play_battle(end, role, weights, plan_nodes=plan_nodes, memo=memo)
+            if end.engine_state.get('winner') != ('p2' if side == 'p1' else 'p1'):
+                return end
+            selections = {'selected': saved}
         engine.submit_chosen(side, action, selections, f'look-{step}')
     return engine
 
@@ -935,7 +986,7 @@ SETTLED_KINDS = frozenset({'effect_order', 'hand_guess_card', 'hand_guess_parity
 
 def effect_values(
     engine: Any, role: str, cands: list[Any], kind: str, value: Callable[[list[dict[str, Any]]], np.ndarray], *, weights: Any = None,
-    seconds: float = 1.5, most: int = 10, score: Callable[[dict[str, Any], str, list[Any], Any], np.ndarray] | None = None,
+    seconds: float = 1.5, most: int = 10, score: Callable[[dict[str, Any], str, list[Any], Any], np.ndarray] | None = None, order: bool = False,
 ) -> tuple[np.ndarray, dict[str, Any]] | None:
     """효과 선택: 후보마다 그것을 고르고 배틀이 끝날 때까지 뒀을 때의 승률. 다 재지 못하면 ``None``.
 
@@ -944,9 +995,11 @@ def effect_values(
 
     배틀 밖(루멘·겟·회복 단계)의 선택은 ``score``(``next_ready``와 같은 꼴)를 줄 때만, 다음 레디 직전까지 진행한 국면으로 잰다. 봇 대전 28판의
     결정 216번에서 정책보다 0.4%p 나았다(겟 단계의 고르기는 0.9%p).
+
+    ``order``: 효과의 순서를 묻는 선택도 잰다. 쓸지 말지인 효과가 섞이면 먼저 고르는 것이 곧 쓰는 것이라 결과가 달라진다.
     """
     battle = engine.state.get('phase') == 'battle'
-    if (not battle and score is None) or kind in SETTLED_KINDS or not 2 <= len(cands) <= most:
+    if (not battle and score is None) or kind in SETTLED_KINDS and not (order and kind == 'effect_order') or not 2 <= len(cands) <= most:
         return None
     values, waiting, cells, memo, t0 = np.full(len(cands), np.nan), [], [], {}, time.monotonic()
     for i, c in enumerate(cands):
