@@ -25839,16 +25839,38 @@ def build_effect_draft(card_code, text, *, qna_ids=None, detail_text=''):
                 'allow_non_source_trigger': True,
                 'trigger': {'event': 'combo'},
                 'dedupe_trigger_key': 'st3-010-opponent-combo',
+                # 이번 배틀에 낸 카드일 때만 적용한다. 낸 뒤 상대 효과로 리스트에 가도
+                # 발동하지만(Q&A 542·592), 전부터 리스트에 있던 카드는 발동하지 않는다.
                 'condition': {
-                    'op': 'equals', 'left': 'context.event_controller',
-                    'right': {'opponent': True},
+                    'op': 'all',
+                    'conditions': [
+                        {
+                            'op': 'equals', 'left': 'context.event_controller',
+                            'right': {'opponent': True},
+                        },
+                        {
+                            'op': 'any',
+                            'conditions': [
+                                {
+                                    'op': 'equals',
+                                    'left': f'engine.battle.{side}.instance_id',
+                                    'right': {
+                                        'path': 'context.source_card_instance_id',
+                                    },
+                                }
+                                for side in ('p1', 'p2')
+                            ],
+                        },
+                    ],
                 },
                 'effects': [{
                     'op': 'modify_combo', 'player': {'opponent': True},
                     'optional_ignore_damage_penalty': True,
-                    # Combo proposals already allow at most one optional
-                    # waiver. Expiring this permission with each Combo makes
-                    # a later Catch-created Combo receive its own choice.
+                    # 콤보 타임 전체에서 1장(Q&A 334): 4콤보 이후로 이어도 다시 고르지 못한다.
+                    # 캐치로 새로 열린 콤보 타임에는 새로 1장을 고른다.
+                    'usage_key': 'st3-010-opponent-ignore-penalty',
+                    'usage_key_source_scoped': True,
+                    'usage_scope': 'combo', 'max_uses': 1,
                     'duration': 'combo',
                 }],
             },

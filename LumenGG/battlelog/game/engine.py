@@ -3173,6 +3173,8 @@ class AutomaticGameEngine:
             )
             if source_card and _is_attack(source_card) else None
         )
+        # 「콤보 타임 중 1장」(파키 디펜스 ②)은 콤보 타임마다 새로 센다.
+        self._reset_usage('combo')
         self.engine_state['combo'] = {
             'owner': owner_side, 'source': source, 'special': bool(special),
             'used': [], 'next_penalty': 0 if special else 100,
@@ -6502,8 +6504,12 @@ class AutomaticGameEngine:
         리스트 등 손패 밖의 카드를 쓰게 해 주는 허가가 여럿 겹치면 그중 하나만 쓴다. 횟수 제한이
         없는 허가(더스트 스윕: 리스트의 <13속도> 기술로 이을 수 있다)가 있으면 그것을 쓰고, 횟수가
         제한된 허가(어질리티 핸즈 ①: 턴당 1번 리스트의 핀프 기술)는 소모하지 않는다.
+
+        데미지 보정을 무시하는 허가가 겹쳐도 하나만 쓴다. 겟 페이즈를 잃는 허가(레이징 펀치)보다
+        대가가 없는 허가(상대 파키 디펜스 ②)를 먼저 쓴다.
         """
         consumed = []
+        waivers = []
         seen = set()
         zone_only = []
         unlimited_zone_permission = False
@@ -6521,7 +6527,9 @@ class AutomaticGameEngine:
             if rule.get('optional_ignore_speed') and not use_optional_speed_ignore:
                 continue
             seen.add(usage_key)
-            if (
+            if rule.get('optional_ignore_damage_penalty'):
+                waivers.append(rule)
+            elif (
                 found_zone != 'hand' and allow_zones
                 and set(rule) <= self._ZONE_PERMISSION_ONLY_KEYS
             ):
@@ -6530,6 +6538,8 @@ class AutomaticGameEngine:
                 consumed.append(rule)
         if zone_only and not unlimited_zone_permission:
             consumed.append(zone_only[0])
+        if waivers:
+            consumed.append(min(waivers, key=lambda rule: bool(rule.get('skip_get_on_use'))))
         return consumed
 
     def _limited_grant_available(self, grant, role):

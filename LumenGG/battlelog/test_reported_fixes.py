@@ -6860,3 +6860,128 @@ class ClimaxCatchBonusTests(SimpleTestCase):
     def test_bonus_needs_a_combo_judgment(self):
         self.assertEqual(self.caught_damage('3'), 300)
         self.assertEqual(self.caught_damage('콤보'), 400)
+
+
+class PakiDefenseOnlyWhenPlayedTests(SimpleTestCase):
+    """파키 디펜스 ②: 이번 배틀에 낸 카드일 때만, 콤보 타임 전체에서 1장만 보정을 무시한다(Q&A 334·542)."""
+
+    PAKI_TEXT = (
+        '①상쇄 시 판정에 <콤보>가 없는 공격 기술을 사용했다면 상대의 기술 데미지-500, '
+        '그 후 히트 판정을 <-5>로 변경한다. 이번 턴 자신은 캐치할 수 없다.\n'
+        '②상대 콤보 시 상대는 콤보 타임 중 사용하는 기술 중 1장은 데미지 보정을 적용하지 않을 수 있다.'
+    )
+
+    def make_engine(self, *, paki_zone, opener_code='OPENER', opener_definition=None):
+        from .game.drafts import build_effect_draft
+
+        opener = attack('opener', 'p1', code=opener_code, frame=5, hit='콤보', counter='콤보')
+        chain = [
+            attack(f'chain-{index}', 'p1', code=f'CHAIN-{index}', frame=index + 6, damage=600)
+            for index in range(4)
+        ]
+        paki = defense('paki', 'p2', top=None)
+        paki.update({'code': 'ST3-010', 'name': '파키 디펜스'})
+        guard = defense('standing-guard', 'p2', top=None)
+        guard['code'] = 'STANDING-GUARD'
+        definitions = {'ST3-010': build_effect_draft('ST3-010', self.PAKI_TEXT)}
+        if opener_definition:
+            definitions[opener_code] = opener_definition
+        state = base_state([opener, *chain], [guard, paki] if paki_zone == 'hand' else [guard])
+        if paki_zone == 'list':
+            state['players']['p2']['zones']['list'] = [paki]
+        release = ruleset(opener, *chain, paki, guard)
+        for code, definition in definitions.items():
+            release['cards'][code]['effect_definition'] = definition
+        return AutomaticGameEngine.initialize(state, release, seed='paki-played')
+
+    def start_combo(self, engine, defender):
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'opener')
+        _act(engine, 'p2', 'ready_card', defender)
+        self.assertIsNotNone(engine.engine_state.get('combo'))
+
+    def play_all_waiving_when_possible(self, engine):
+        """이을 수 있는 기술을 차례로 쓰면서, 고를 수 있으면 언제나 보정을 무시한다."""
+        for index in range(4):
+            actions = [
+                action for action in engine.legal_actions('p1')
+                if action['type'] in {'select_combo_first', 'select_combo_followup', 'play_combo_card'}
+                and action['payload'].get('card_instance_id') == f'chain-{index}'
+            ]
+            self.assertTrue(actions, index)
+
+            def waives(action):
+                value = action['payload'].get('ignore_damage_penalty')
+                if value is None:
+                    value = (action['payload'].get('proposal') or {}).get('ignore_damage_penalty')
+                return any(value) if isinstance(value, list) else bool(value)
+
+            engine.submit_action('p1', max(actions, key=waives)['action_id'])
+        return [
+            event['payload']['penalty_ignored'] for event in engine.events
+            if event['type'] == 'combo_card_used'
+        ]
+
+    def resolved(self, engine):
+        return sum(
+            event['type'] == 'effect_resolved'
+            and event['payload'].get('ability_id') == 'st3-010-opponent-combo'
+            for event in engine.events
+        )
+
+    def test_card_already_in_list_does_not_react(self):
+        engine = self.make_engine(paki_zone='list')
+        self.start_combo(engine, 'standing-guard')
+        self.assertEqual(self.resolved(engine), 0)
+        self.assertEqual(self.play_all_waiving_when_possible(engine), [False] * 4)
+
+    def test_played_card_waives_one_card_in_the_whole_combo(self):
+        engine = self.make_engine(paki_zone='hand')
+        self.start_combo(engine, 'paki')
+        self.assertEqual(self.resolved(engine), 1)
+        self.assertEqual(self.play_all_waiving_when_possible(engine), [True, False, False, False])
+
+    def test_played_card_sent_to_list_before_combo_still_reacts(self):
+        engine = self.make_engine(paki_zone='hand', opener_code='SENDS-TO-LIST', opener_definition={
+            'schema_version': 1, 'abilities': [{
+                'id': 'sends-n1', 'kind': 'effect', 'mode': 'mandatory', 'timing': 'hit',
+                'active_zones': ['battle'], 'trigger': {'event': 'hit'},
+                'effects': [{'op': 'move_card', 'card_instance_id': 'paki', 'to_zone': 'list'}],
+            }],
+        })
+        self.start_combo(engine, 'paki')
+        self.assertIsNotNone(engine._find_card('paki', owner='p2', zone='list'))
+        self.assertEqual(self.resolved(engine), 1)
+
+    def test_waiver_does_not_spend_raging_punch(self):
+        """레이징 펀치 ②와 겹치면 대가 없는 파키 디펜스를 먼저 쓰고, 두 장까지 무시할 수 있다."""
+        engine = self.make_engine(paki_zone='hand', opener_code='WAIVES', opener_definition={
+            'schema_version': 1, 'abilities': [{
+                'id': 'waives-n1', 'kind': 'effect', 'mode': 'mandatory', 'timing': 'combo',
+                'active_zones': ['battle'], 'trigger': {'event': 'combo'},
+                'condition': {
+                    'op': 'equals', 'left': 'context.event_card_instance_id',
+                    'right': {'path': 'context.source_card_instance_id'},
+                },
+                'effects': [{
+                    'op': 'modify_combo', 'player': {'controller': True},
+                    'optional_ignore_damage_penalty': True, 'skip_get_on_use': True,
+                    'usage_key': 'waives', 'usage_scope': 'battle', 'max_uses': 1, 'duration': 'combo',
+                }],
+            }],
+        })
+        self.start_combo(engine, 'paki')
+        actions = [
+            action for action in engine.legal_actions('p1')
+            if action['type'] == 'select_combo_first'
+            and action['payload']['card_instance_id'] == 'chain-0'
+            and action['payload']['ignore_damage_penalty']
+        ]
+        engine.submit_action('p1', actions[0]['action_id'])
+        _act(engine, 'p1', 'select_combo_followup', 'chain-1')
+        self.assertFalse((engine.engine_state.get('skip_get') or {}).get('p1'))
+        self.assertIn(True, [
+            action['payload']['ignore_damage_penalty'][0] for action in engine.legal_actions('p1')
+            if action['type'] == 'play_combo_card'
+        ])

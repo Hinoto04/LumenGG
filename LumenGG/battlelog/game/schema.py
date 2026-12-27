@@ -1379,7 +1379,7 @@ def _validate_effect(value, path, issues):
                 issues, f'{path}.max_uses',
                 '콤보 추가 사용 횟수는 1 이상의 정수여야 합니다.',
             )
-        if value.get('usage_scope') not in {None, 'turn', 'battle', 'game'}:
+        if value.get('usage_scope') not in {None, 'combo', 'turn', 'battle', 'game'}:
             _issue(
                 issues, f'{path}.usage_scope',
                 '콤보 추가 사용 제한 범위가 올바르지 않습니다.',

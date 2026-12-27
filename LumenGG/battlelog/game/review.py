@@ -97255,6 +97255,7 @@ def _run_st3_010_combo_scenario(
     definition, card_snapshot, owner, *, source_zone='battle',
     combo_owner='opponent', card_count=2, ignore_index=None,
     negated=False, rocket=False, max_combo=None, second_combo=False,
+    used_this_battle=True,
 ):
     other = 'p2' if owner == 'p1' else 'p1'
     actor = other if combo_owner == 'opponent' else owner
@@ -97272,7 +97273,9 @@ def _run_st3_010_combo_scenario(
     })
     support = None
     owner_battle = paki
-    if source_zone != 'battle':
+    # 낸 뒤 리스트로 간 파키 디펜스는 배틀 존에 없어도 이번 배틀에 낸 카드다.
+    left_battle = source_zone == 'list' and used_this_battle
+    if source_zone != 'battle' and not left_battle:
         support = _card(
             'REVIEW-ST3-010-COMBO-SUPPORT', owner,
             f'{owner}-paki-combo-support',
@@ -97299,6 +97302,8 @@ def _run_st3_010_combo_scenario(
         state['players'][owner]['zones']['battle'] = [
             copy.deepcopy(support),
         ]
+    elif left_battle:
+        state['players'][owner]['zones']['battle'] = []
     actor_battle = [copy.deepcopy(combo_source)]
     if actor == owner and source_zone == 'battle':
         actor_battle.insert(0, copy.deepcopy(paki))
@@ -97331,13 +97336,13 @@ def _run_st3_010_combo_scenario(
         seed=(
             f'st3-010-combo:{owner}:{source_zone}:{combo_owner}:'
             f'{card_count}:{ignore_index}:{negated}:{rocket}:'
-            f'{max_combo}:{second_combo}'
+            f'{max_combo}:{second_combo}:{used_this_battle}'
         ),
         now=datetime(2026, 6, 1, tzinfo=timezone.utc),
     )
     live_owner_battle = engine._find_card(owner_battle['instance_id'])
     live_combo_source = engine._find_card(combo_source['instance_id'])
-    engine.engine_state['battle'] = {
+    battle = {
         owner: {
             'instance_id': live_owner_battle['instance_id'],
             'card': live_owner_battle,
@@ -97347,6 +97352,7 @@ def _run_st3_010_combo_scenario(
             'card': live_combo_source,
         },
     }
+    engine.engine_state['battle'] = copy.deepcopy(battle)
     if max_combo is not None:
         engine.add_modifier({
             'op': 'modify_combo', 'controller': actor, 'player': actor,
@@ -97404,6 +97410,8 @@ def _run_st3_010_combo_scenario(
             **copy.deepcopy(second_card), 'effect_definition': no_effect,
         }
         engine.state['phase'] = 'battle'
+        # 캐치로 열린 콤보처럼 같은 배틀 안에서 두 번째 콤보 타임이 열린다.
+        engine.engine_state['battle'] = battle
         engine.grant_combo(actor, source=combo_source['instance_id'])
         for action in engine.legal_actions(actor):
             if action.get('type') != 'play_combo_card':
@@ -97497,8 +97505,31 @@ def _review_st3_010_definition(definition, card_snapshot, extra_root):
     expected_combo_effects = [{
         'op': 'modify_combo', 'player': {'opponent': True},
         'optional_ignore_damage_penalty': True,
+        'usage_key': 'st3-010-opponent-ignore-penalty',
+        'usage_key_source_scoped': True,
+        'usage_scope': 'combo', 'max_uses': 1,
         'duration': 'combo',
     }]
+    expected_combo_condition = {
+        'op': 'all',
+        'conditions': [
+            {
+                'op': 'equals', 'left': 'context.event_controller',
+                'right': {'opponent': True},
+            },
+            {
+                'op': 'any',
+                'conditions': [
+                    {
+                        'op': 'equals',
+                        'left': f'engine.battle.{side}.instance_id',
+                        'right': {'path': 'context.source_card_instance_id'},
+                    }
+                    for side in ('p1', 'p2')
+                ],
+            },
+        ],
+    }
     valid = bool(
         not extra_root and len(abilities) == 2
         and sorted((definition.get('source_refs') or {}).get('qna_ids') or [])
@@ -97523,10 +97554,7 @@ def _review_st3_010_definition(definition, card_snapshot, extra_root):
         and opponent_combo.get('trigger') == {'event': 'combo'}
         and opponent_combo.get('dedupe_trigger_key')
         == 'st3-010-opponent-combo'
-        and opponent_combo.get('condition') == {
-            'op': 'equals', 'left': 'context.event_controller',
-            'right': {'opponent': True},
-        }
+        and opponent_combo.get('condition') == expected_combo_condition
         and opponent_combo.get('effects') == expected_combo_effects
         and str((card_snapshot or {}).get('type') or '') == '수비'
         and all(
@@ -97626,7 +97654,7 @@ def _review_st3_010_definition(definition, card_snapshot, extra_root):
         ], 'selected_action_found': True,
             'damage_amounts': [400, 500], 'target_hp': 3100,
             'resolved_count': 1, 'modifier_count': 1,
-            'limited_use_count': 0}),
+            'limited_use_count': 1}),
         ('owner-p2-opponent-chooses-first-card', 'p2', {
             'ignore_index': 0,
         }, {'selected_action_found': True,
@@ -97652,6 +97680,11 @@ def _review_st3_010_definition(definition, card_snapshot, extra_root):
             'source_zone': 'list', 'card_count': 1, 'ignore_index': 0,
         }, {'patterns': [[False], [True]],
             'damage_amounts': [500], 'resolved_count': 1}),
+        ('list-source-not-used-this-battle-is-inactive', 'p1', {
+            'source_zone': 'list', 'used_this_battle': False,
+        }, {'patterns': [[False, False]], 'selected_action_found': True,
+            'damage_amounts': [400, 300], 'resolved_count': 0,
+            'modifier_count': 0}),
         ('owners-own-combo-does-not-receive-permission', 'p1', {
             'combo_owner': 'owner',
         }, {'patterns': [[False, False]], 'resolved_count': 0,
@@ -97671,7 +97704,7 @@ def _review_st3_010_definition(definition, card_snapshot, extra_root):
             'ignore_index': 0, 'second_combo': True,
         }, {'second_patterns': [[False], [True]],
             'resolved_count': 2, 'modifier_count': 2,
-            'limited_use_count': 0}),
+            'limited_use_count': 1}),
     ):
         first = _run_st3_010_combo_scenario(
             definition, card_snapshot, owner, **kwargs,

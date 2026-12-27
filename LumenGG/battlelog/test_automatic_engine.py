@@ -31350,7 +31350,7 @@ class AutomaticEngineTests(SimpleTestCase):
 
         self.assertTrue(review.passed, review.as_dict())
         self.assertEqual(
-            [len(item.scenarios) for item in review.abilities], [14, 11],
+            [len(item.scenarios) for item in review.abilities], [14, 12],
         )
         self.assertTrue(definition['abilities'][0]['recheck_condition'])
         by_id = {item.ability_id: item for item in review.abilities}
@@ -31413,7 +31413,11 @@ class AutomaticEngineTests(SimpleTestCase):
             'each-later-combo-receives-a-fresh-one-card-choice'
         ]
         self.assertEqual(fresh['second_patterns'], [[False], [True]])
-        self.assertEqual(fresh['limited_use_count'], 0)
+        self.assertEqual(fresh['limited_use_count'], 1)
+        self.assertEqual(
+            combo['list-source-not-used-this-battle-is-inactive']['patterns'],
+            [[False, False]],
+        )
 
         mutated = copy.deepcopy(definition)
         mutated['abilities'][0]['active_zones'] = ['battle']
@@ -39888,20 +39892,23 @@ class AutomaticEngineTests(SimpleTestCase):
         )
         self.submit_initial_combo_pair(engine, 'p2', bonus_second)
         self.assertEqual(engine.state['players']['p1']['hp'], 4100)
-        self.assertFalse(any(
+        self.assertEqual(sum(
             event['type'] == 'limited_use_consumed'
-            and event['payload'].get('usage_key')
-            == 'st3-010-opponent-ignore-penalty'
+            and event['payload'].get('usage_key', '').startswith(
+                'st3-010-opponent-ignore-penalty',
+            )
             for event in engine.events
-        ))
+        ), 1)
 
+        # 콤보 타임 전체에서 1장(Q&A 334): 3콤보에 썼으면 4콤보는 보정을 무시할 수 없다.
         self.assertIsNotNone(engine.engine_state.get('combo'))
-        self.assertTrue(any(
-            action.get('type') == 'play_combo_card'
+        self.assertEqual([
+            action['payload']['ignore_damage_penalty']
+            for action in engine.legal_actions('p2')
+            if action.get('type') == 'play_combo_card'
             and action['payload']['card_instance_id']
             == combo_cards[2]['instance_id']
-            for action in engine.legal_actions('p2')
-        ))
+        ], [[False]])
         self.assertFalse(any(
             event['type'] == 'combo_card_used'
             and event['payload'].get('card_instance_id') == combo_cards[2]['instance_id']
