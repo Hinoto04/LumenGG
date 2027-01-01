@@ -4,8 +4,8 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.core.exceptions import PermissionDenied
 from deck import test_regulations as fixtures
-from deck.validation import baseline
-from .preparation import create_preparation, apply_preparation, preparation_view, next_preparation
+from deck.validation import baseline, snapshot_deck, validate
+from .preparation import arrange_ai_setup, create_preparation, apply_preparation, preparation_view, next_preparation
 from .simulator_services import create_simulator_session, serialize_simulator_session
 from .preparation_services import perform_simulator_preparation
 
@@ -126,6 +126,75 @@ class PreparationTests(TestCase):
         version = session.version
         session = perform_simulator_preparation(session, request)
         self.assertEqual(session.version, version)
+
+
+class UnrestrictedSetupSizeTests(TestCase):
+    """무금제 덱도 손패 5장·리스트 9장(나머지 사이드)으로 시작한다. 5/10/5로 시작하던 제보(2027-01-02)."""
+
+    setUp = fixtures.RegulationTests.setUp
+    body = PreparationTests.body
+
+    def snapshot(self, size=20):
+        result = snapshot_deck(self.deck)
+        self.assertIsNone(result['regulation_rules'])
+        result['cards'] = result['cards'][:size]
+        return result
+
+    @staticmethod
+    def moved(snapshot, **changes):
+        """``changes``: 바꿀 칸(hand·side)과 그 칸의 장수."""
+        active = baseline(snapshot)
+        for index, row in enumerate(active['cards']):
+            hand = index < changes.get('hand', 5)
+            row.update(hand=int(hand), side=int(not hand and index >= len(active['cards']) - changes.get('side', 6)))
+        return active
+
+    def sizes(self, active):
+        hand = sum(row['hand'] for row in active['cards'])
+        side = sum(row['side'] for row in active['cards'])
+        return hand, sum(row['count'] for row in active['cards']) - hand - side, side
+
+    def test_only_five_nine_six_can_start(self):
+        snap = self.snapshot()
+        for hand, side, valid in ((5, 6, True), (5, 5, False), (5, 7, False), (4, 6, False), (6, 6, False), (4, 7, False)):
+            report = validate(snap, stage='setup', active=self.moved(snap, hand=hand, side=side))
+            self.assertEqual(report['is_valid'], valid, (hand, side, report['issues']))
+        report = validate(snap, stage='setup', active=self.moved(snap, side=5))
+        self.assertEqual([issue['message'] for issue in report['issues']], ['시작 리스트는 정확히 9장이어야 합니다. (현재 10장)'])
+
+    def test_ready_is_refused_but_the_draft_is_still_saved(self):
+        preparation = create_preparation({'p1': self.snapshot(), 'p2': self.snapshot()})
+        wrong = self.moved(self.snapshot(), side=5)
+        with self.assertRaisesMessage(ValueError, '시작 리스트는 정확히 9장'):
+            apply_preparation(preparation, 'p1', self.body(preparation, active=wrong))
+        saved, started = apply_preparation(preparation, 'p1', self.body(preparation, 'save', active=wrong))
+        self.assertFalse(started)
+        self.assertEqual(self.sizes(saved['players']['p1']['active']), (5, 10, 5))
+
+    def test_time_out_moves_the_extra_list_card_to_the_side(self):
+        from .preparation_timer import final_active
+
+        snap = self.snapshot()
+        active = final_active({'registered': snap, 'active': self.moved(snap, side=5)}, None)
+        self.assertEqual(self.sizes(active), (5, 9, 6))
+
+    def test_other_deck_sizes_fill_hand_then_list(self):
+        for size, expected in ((19, (5, 9, 5)), (14, (5, 9, 0)), (8, (5, 3, 0)), (3, (3, 0, 0))):
+            snap = self.snapshot(size)
+            preparation = create_preparation({'p1': snap, 'p2': snap}, ai_sides=('p2',))
+            arrange_ai_setup(preparation, ('p2',))
+            active = preparation['players']['p2']['active']
+            self.assertEqual(self.sizes(active), expected)
+            self.assertTrue(validate(snap, stage='setup', active=active)['is_valid'])
+
+    def test_ai_with_a_wrong_saved_setup_still_plays_the_next_game(self):
+        snap = self.snapshot(19)
+        preparation = create_preparation({'p1': self.snapshot(), 'p2': snap}, ai_sides=('p2',))
+        preparation['status'] = 'playing'
+        following, _ = apply_preparation(preparation, 'p1', self.body(preparation, 'next_game'), finished=True, ai_sides=('p2',))
+        self.assertEqual(self.sizes(following['players']['p2']['active']), (5, 9, 5))
+        _, started = apply_preparation(following, 'p1', self.body(following))
+        self.assertTrue(started)
 
 
 class PartialReleaseTests(TestCase):

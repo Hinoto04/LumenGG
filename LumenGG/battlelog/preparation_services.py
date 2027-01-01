@@ -161,7 +161,7 @@ def advance_ai_only_preparation(session):
     from deck.validation import validate
 
     from .play_match import ensure_next_game_allowed, game_finished
-    from .preparation import next_preparation
+    from .preparation import arrange_ai_setup, next_preparation
 
     with transaction.atomic():
         locked = LumenSimulatorSession.objects.select_for_update().select_related('ruleset_release').get(pk=session.pk)
@@ -188,6 +188,6 @@ def advance_ai_only_preparation(session):
                 ensure_next_game_allowed(document)
             except ValueError:
                 return None
-            updated = next_preparation(preparation, ai_sides=('p1', 'p2'))
+            updated = arrange_ai_setup(next_preparation(preparation, ai_sides=('p1', 'p2')), ('p1', 'p2'), ruleset)
             return _store_preparation(locked, document, preparation, updated, False)
         return None

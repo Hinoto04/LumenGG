@@ -16,6 +16,18 @@ def create_preparation(registrations, *, number=1, ai_sides=()):
     return {'version': 1, 'game_number': number, 'status': 'editing', 'players': players, 'receipts': {}}
 
 
+def arrange_ai_setup(preparation, ai_sides, ruleset=None):
+    """AI 자리의 시작 배치를 규칙에 맞춘다. AI는 준비 화면에서 직접 고칠 수 없다."""
+    from .preparation_timer import final_active
+
+    for side in ai_sides:
+        player = preparation['players'][side]
+        active = final_active(player, ruleset) if player['registered'] else None
+        if active is not None:
+            player['active'] = active
+    return preparation
+
+
 def apply_preparation(preparation, side, body, *, ruleset=None, finished=False, ai_sides=(), registration=None):
     if side not in SIDES:
         raise ValueError('자신의 좌석만 준비할 수 있습니다.')
@@ -34,7 +46,7 @@ def apply_preparation(preparation, side, body, *, ruleset=None, finished=False, 
     if body.get('preparation_action') == 'next_game':
         if preparation['status'] != 'playing' or not finished:
             raise ValueError('게임 종료 후 다음 게임을 준비할 수 있습니다.')
-        result = next_preparation(preparation, ai_sides=ai_sides)
+        result = arrange_ai_setup(next_preparation(preparation, ai_sides=ai_sides), ai_sides, ruleset)
         result['receipts'][request_id] = fingerprint
         return result, False
     if preparation['status'] != 'editing':

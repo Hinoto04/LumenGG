@@ -93,6 +93,8 @@ def setup_sizes(registered, active, ruleset=None, *, sudden_death=False):
     ``sudden_death``: 서든 데스의 시작 패는 체력 1000에서의 패 상한만큼이다(룰 5.2.2). 사이드 덱은 보통 준비와
     같은 장수(20장 덱이면 6장)이므로 패가 늘어난 만큼 리스트가 줄어든다. 손패·리스트에 둘 수 있는 기술(특수
     기술·얼티밋 제외)이 모자라면 있는 만큼만 손패, 리스트 순으로 채운다.
+
+    무금제 덱은 기술 카드가 20장이 아닐 수 있다. 손패 5장·리스트 9장을 먼저 채우고 나머지를 사이드에 둔다.
     """
     from .game_validation import _card_definition, _character_deck_rules, merge_deck_rules
 
@@ -113,18 +115,21 @@ def setup_sizes(registered, active, ruleset=None, *, sudden_death=False):
         ),
     )
     hand, listed = int(rules.get('opening_hand_size', 5)), int(rules.get('opening_list_size', 9))
+    placeable = 0
+    for row in rows:
+        card = catalog[str(row['card_id'])]
+        if not card.get('ultimate') and '특수' not in str(card.get('type') or '') and isinstance(row.get('count'), int):
+            placeable += row['count']
     if not sudden_death:
+        if registered.get('regulation_rules') is None:
+            hand = min(hand, placeable)
+            listed = min(listed, placeable - hand)
         return hand, listed
     released = ((ruleset or {}).get('characters') or {}).get(str(registered['character_id'])) or {}
     data = {
         **((released.get('datas') if released else registered['character'].get('datas')) or {}),
         **((trait or {}).get('trait_config') or {}),
     }
-    placeable = 0
-    for row in rows:
-        card = catalog[str(row['card_id'])]
-        if not card.get('ultimate') and '특수' not in str(card.get('type') or '') and isinstance(row.get('count'), int):
-            placeable += row['count']
     placed = min(hand + listed, placeable)
     hand = min(_hand_limit_at(data, SUDDEN_DEATH_HP), placeable)
     return hand, max(placed - hand, 0)
@@ -223,7 +228,10 @@ def validate(snapshot, *, stage='registration', active=None, ruleset=None, sudde
                     names = ' + '.join((catalog.get(str(pk)) or {}).get('name', str(pk)) for pk in matched)
                     issue(code, f'{"금지 카드" if key == "bans" else "제한 조합"}: {names}', matched)
     readable = not any(i['code'] in ('invalid_count', 'unknown_card', 'invalid_entry', 'invalid_entries', 'invalid_placement') for i in issues)
-    sizes = setup_sizes(snapshot, current, ruleset, sudden_death=True) if sudden_death and readable else None
+    sizes = (
+        setup_sizes(snapshot, current, ruleset, sudden_death=sudden_death)
+        if readable and (sudden_death or (unrestricted and stage == 'setup')) else None
+    )
     if not unrestricted and not any(i['code'] in ('invalid_count', 'unknown_card', 'invalid_entry', 'invalid_entries', 'invalid_placement', 'unreleased_card') for i in issues):
         from .game_validation import validate_automatic_deck
         character = SimpleNamespace(**snapshot['character'])
@@ -234,10 +242,19 @@ def validate(snapshot, *, stage='registration', active=None, ruleset=None, sudde
         for message in report.errors:
             issue('deck_composition', message, [int(pk) for pk, c in catalog.items() if c.get('name') and c['name'] in message])
     if unrestricted and stage == 'setup' and sizes:
-        # 보통 시작 패 장수는 무금제에서 따지지 않지만, 서든 데스의 시작 패는 체력 1000의 패 상한이다.
-        hand = sum(int(row.get('hand') or 0) for row in current['cards'] if not (catalog.get(str(row['card_id'])) or {}).get('ultimate'))
+        # 무금제는 덱 구성만 자유롭다. 시작 패·리스트 장수는 규정이 있는 덱과 같이 지킨다.
+        hand = listed = 0
+        for row in current['cards']:
+            card = catalog[str(row['card_id'])]
+            if card.get('ultimate') or is_passive_card(card) or '특수' in str(card.get('type') or ''):
+                continue
+            in_hand, in_side = int(row.get('hand') or 0), int(row.get('side') or 0)
+            hand += in_hand
+            listed += row['count'] - in_hand - in_side
         if hand != sizes[0]:
             issue('setup_hand', f'공개할 시작 패는 정확히 {sizes[0]}장이어야 합니다. (현재 {hand}장)')
+        if listed != sizes[1]:
+            issue('setup_list', f'시작 리스트는 정확히 {sizes[1]}장이어야 합니다. (현재 {listed}장)')
     if unrestricted and stage == 'setup':
         # 무금제여도 시작 배치 규칙(룰북 p20)은 적용한다.
         for row in current.get('cards', []) if isinstance(current.get('cards'), list) else []:

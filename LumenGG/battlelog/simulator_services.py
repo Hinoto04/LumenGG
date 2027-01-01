@@ -472,9 +472,12 @@ def create_simulator_session(
                 missing = unreleased_cards(deck, ruleset_release.snapshot)
                 if missing:
                     raise ValueError(unreleased_card_message(missing))
+            from .preparation import arrange_ai_setup
+            ai_sides = [side for side in ('p1', 'p2') if preparation['players'][side]['ready']]
+            arrange_ai_setup(preparation, ai_sides, ruleset_release.snapshot)
             for side in ('p1', 'p2'):
                 if preparation['players'][side]['ready']:
-                    report = validate(preparation['players'][side]['registered'], stage='setup', ruleset=ruleset_release.snapshot)
+                    report = validate(preparation['players'][side]['registered'], stage='setup', active=preparation['players'][side]['active'], ruleset=ruleset_release.snapshot)
                     if not report['is_valid']:
                         raise ValueError('AI 기본 덱의 시작 배치를 확인해주세요.')
         if preparation:

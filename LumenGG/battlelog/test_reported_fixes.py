@@ -474,9 +474,9 @@ class UnrestrictedSetupPlacementTests(SimpleTestCase):
     def snapshot(self, special_side, ultimate_side=0):
         from deck.validation import validate
         catalog = {
-            '1': {'id': 1, 'name': '특성', 'code': 'X-PS-001', 'type': '특성', 'character_id': 2},
-            '2': {'id': 2, 'name': '특수기', 'code': 'X-AT-002', 'type': '특수', 'character_id': 2},
-            '3': {'id': 3, 'name': '얼티밋', 'code': 'X-AT-003', 'type': '공격', 'character_id': 2, 'ultimate': True},
+            '1': {'id': 1, 'name': '특성', 'code': 'X-PS-001', 'type': '특성', 'character_id': 2, 'effect_definition': None},
+            '2': {'id': 2, 'name': '특수기', 'code': 'X-AT-002', 'type': '특수', 'character_id': 2, 'effect_definition': None},
+            '3': {'id': 3, 'name': '얼티밋', 'code': 'X-AT-003', 'type': '공격', 'character_id': 2, 'ultimate': True, 'effect_definition': None},
         }
         snapshot = {
             'character_id': 2, 'character': {'id': 2, 'name': 'X', 'datas': {}},
