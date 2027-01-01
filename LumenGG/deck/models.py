@@ -82,6 +82,8 @@ class Deck(models.Model):
     visibility = models.CharField(max_length=12, choices=VISIBILITY_CHOICES, default=VISIBILITY_PUBLIC)
     locked = models.BooleanField(default=False)
     deleted = models.BooleanField(default=False)
+    # 대회에 제출·등록할 때 만든 복사본. 원본과 두 번 세지 않도록 덱 통계와 업적에서 뺀다.
+    tournament_copy = models.BooleanField(default=False, editable=False)
     tags = models.CharField(max_length=255, default='', blank=True)
     created = models.DateTimeField(auto_now_add=True)
 

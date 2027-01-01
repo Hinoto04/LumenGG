@@ -297,6 +297,7 @@ def build_character_decks_and_tournaments(char, language):
         character=char,
         deleted=False,
         visibility=Deck.VISIBILITY_PUBLIC,
+        tournament_copy=False,
     )
     total_public_decks = public_qs.count()
     top_decks_rows = (

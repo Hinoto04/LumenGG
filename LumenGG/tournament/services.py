@@ -74,6 +74,7 @@ def copy_deck_for_tournament_submission(deck, user, tournament):
         description=deck.description,
         visibility=Deck.VISIBILITY_PRIVATE if private else Deck.VISIBILITY_UNLISTED,
         tags=_with_tournament_tags(deck.tags, tournament),
+        tournament_copy=True,
     )
     CardInDeck.objects.bulk_create([
         CardInDeck(

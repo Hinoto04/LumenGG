@@ -528,7 +528,7 @@ class PlayerStats:
     def _decks(self):
         from deck.models import Deck
 
-        return Deck.objects.filter(author=self.user, deleted=False)
+        return Deck.objects.filter(author=self.user, deleted=False, tournament_copy=False)
 
     @cached_property
     def _games(self):

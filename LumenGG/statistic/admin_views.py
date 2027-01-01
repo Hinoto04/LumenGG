@@ -496,7 +496,7 @@ def _tasks(user):
         ('tournament.view_tournament', '진행 중인 대회', '개', 'tournament_tournament', 'status__exact=running', False,
          lambda: Tournament.objects.filter(status=Tournament.STATUS_RUNNING).count()),
         (DECK_PERMISSION, '7일 동안 만든 덱', '개', 'deck_deck', '', False,
-         lambda: Deck.objects.filter(deleted=False, created__gte=week).count()),
+         lambda: Deck.objects.filter(deleted=False, tournament_copy=False, created__gte=week).count()),
         ('auth.view_user', '7일 동안 가입한 회원', '명', 'auth_user', '', False,
          lambda: User.objects.filter(date_joined__gte=week).count()),
     ]

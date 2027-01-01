@@ -66,7 +66,7 @@ def deck_entries(source, period, *, character_id=None, public_only=False, latest
 
 
 def _made_decks(period, public_only):
-    rows = period.filter(Deck.objects.filter(deleted=False), 'created')
+    rows = period.filter(Deck.objects.filter(deleted=False, tournament_copy=False), 'created')
     if public_only:
         rows = rows.filter(visibility=Deck.VISIBILITY_PUBLIC)
     return {pk: timezone.localtime(created).date() for pk, created in rows.values_list('id', 'created')}
