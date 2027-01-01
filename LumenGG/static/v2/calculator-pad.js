@@ -6,9 +6,9 @@
     if (!root || !pads || !display) return;
     const {el, button} = display.ui;
     const words = {
-        ko: {damage: '대미지', heal: '회복', shield: '보호막', shieldReset: '보호막 초기화', close: '닫기'},
-        en: {damage: 'Damage', heal: 'Heal', shield: 'Shield', shieldReset: 'Reset shield', close: 'Close'},
-        ja: {damage: 'ダメージ', heal: '回復', shield: 'シールド', shieldReset: 'シールドリセット', close: '閉じる'},
+        ko: {damage: '대미지', heal: '회복', shield: '보호막', shieldReset: '보호막 초기화', fp_up: 'FP +', fp_down: 'FP −', fpReset: 'FP 초기화', hp: '체력 입력', apply: '적용', back: '하나 지우기', close: '닫기'},
+        en: {damage: 'Damage', heal: 'Heal', shield: 'Shield', shieldReset: 'Reset shield', fp_up: 'FP +', fp_down: 'FP −', fpReset: 'Reset FP', hp: 'Set HP', apply: 'Apply', back: 'Delete one digit', close: 'Close'},
+        ja: {damage: 'ダメージ', heal: '回復', shield: 'シールド', shieldReset: 'シールドリセット', fp_up: 'FP +', fp_down: 'FP −', fpReset: 'FPリセット', hp: 'HP入力', apply: '適用', back: '1文字削除', close: '閉じる'},
     }[display.language] || {};
     const w = (key) => words[key] || key;
 
@@ -44,7 +44,8 @@
     }
     function describe(item) {
         if (item.kind === 'shield_reset') return w('shieldReset');
-        return `${item.kind.startsWith('shield') ? w('shield') : 'HP'} ${pads.padLabel(item)}`;
+        if (item.kind === 'fp_reset') return w('fpReset');
+        return `${item.kind.startsWith('shield') ? w('shield') : item.kind.startsWith('fp') ? 'FP' : 'HP'} ${pads.padLabel(item)}`;
     }
     window.calculatorPad = {draw};
 
@@ -70,61 +71,122 @@
             keypad.node.remove();
             const kind = keypad.kind;
             keypad = null;
-            if (focus) holder.querySelector(`[data-opener="${kind}"]`)?.focus();
+            if (focus) (kind === 'hp' ? hpBox : panel.querySelector(`[data-opener="${kind}"]`))?.focus();
         }
         function choose(item) { close(); send(target, item); }
-        function open(kind) {
+        /* 텐키 틀: 제목 줄과 숫자판. 체력 입력은 제목 줄에 적용 버튼이 더 있다. */
+        function frame(kind, keys, name, onKey, extra = []) {
             close();
             const node = el('div', `lc-keypad is-${kind}`);
             node.setAttribute('role', 'dialog');
             node.setAttribute('aria-label', w(kind));
             const head = el('div', 'lc-keypad-head');
-            const hp = el('strong');
+            const value = el('strong');
             const exit = button('lc-keypad-close', w('close'), () => close(true));
             exit.textContent = '✕';
-            head.append(el('span', '', w(kind)), hp, exit);
+            head.append(el('span', '', w(kind)), value, ...extra, exit);
             const grid = el('div', 'lc-keypad-grid');
-            for (const key of pads.keypadKeys(kind)) {
-                const cell = button('lc-key', describe(key.item), () => choose(key.item));
+            grid.style.gridTemplateRows = `repeat(${pads.keyRows(keys)}, minmax(0, 1fr))`;
+            for (const key of keys) {
+                const cell = button('lc-key', name(key), () => onKey(key));
                 cell.textContent = key.label;
                 cell.dataset.key = key.id;
                 cell.style.gridArea = `${key.row + 1} / ${key.column + 1} / auto / span ${key.span}`;
                 grid.append(cell);
             }
             node.append(head, grid);
+            panel.append(node);
+            keypad = {node, kind, value};
+            return {node, grid};
+        }
+        function open(kind) {
+            const {node, grid} = frame(kind, pads.keypadKeys(kind), (key) => describe(key.item), (key) => choose(key.item));
             node.addEventListener('keydown', (event) => {
                 if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return; }
                 const cell = /^[0-9]$/.test(event.key) && grid.querySelector(`[data-key="${event.key === '0' ? 'reset' : event.key}"]`);
                 if (cell) { event.preventDefault(); cell.click(); }
             });
-            panel.append(node);
-            keypad = {node, kind, hp};
             refresh();
             return grid;
+        }
+        /* 체력 숫자를 누르면 여는 텐키. 입력한 값이 그대로 체력이 된다. */
+        function openHp() {
+            if (locked()) return;
+            let text = '';
+            const apply = button('lc-keypad-apply', w('apply'), () => {
+                if (!text) return;
+                const amount = Number(text);
+                close(true);
+                window.dispatchEvent(new CustomEvent('lumen-calculator-input', {detail: {target, kind: 'hp_set', amount}}));
+            });
+            apply.textContent = w('apply');
+            const type = (key) => { text = pads.typeHp(text, key, display.state().players[target].initial_hp); refresh(); };
+            const {node, grid} = frame('hp', pads.HP_KEYS, (key) => (key.id === 'back' ? w('back') : key.label), (key) => type(key.id), [apply]);
+            keypad.sync = (player) => {
+                keypad.value.textContent = text || player.hp;
+                keypad.value.classList.toggle('is-empty', !text);
+                keypad.value.append(el('small', '', ` / ${player.initial_hp}`));
+                apply.disabled = !text;
+            };
+            node.addEventListener('keydown', (event) => {
+                const key = /^[0-9]$/.test(event.key) ? event.key : event.key === 'Backspace' ? 'back' : '';
+                if (key) { event.preventDefault(); type(key); }
+                else if (event.key === 'Enter' && text) { event.preventDefault(); apply.click(); }
+                else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
+            });
+            refresh();
+            grid.querySelector('button').focus({preventScroll: true});
+        }
+        const hpBox = panel.querySelector('[data-hp-box]');
+        hpBox?.addEventListener('click', openHp);
+        hpBox?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openHp(); }
+        });
+        function syncHpBox() {
+            if (!hpBox) return;
+            const off = locked();
+            hpBox.classList.toggle('is-editable', !off);
+            if (off) { ['role', 'tabindex', 'aria-label'].forEach((name) => hpBox.removeAttribute(name)); return; }
+            hpBox.setAttribute('role', 'button');
+            hpBox.tabIndex = 0;
+            const player = display.state().players[target];
+            const shield = window.CalculatorShieldModel?.shieldAmount(player) || 0;
+            hpBox.setAttribute('aria-label', `HP ${player.hp}${shield ? ` · ${w('shield')} ${shield}` : ''} · ${w('hp')}`);
         }
         function refresh() {
             if (!keypad) return;
             if (locked()) { close(); return; }
-            keypad.hp.textContent = display.state().players[target].hp;
+            const player = display.state().players[target];
+            if (keypad.sync) keypad.sync(player);
+            else keypad.value.textContent = keypad.kind.startsWith('fp') ? player.fp : player.hp;
         }
         /* 누르면 텐키를 열고, 누른 채 끌면 텐키 위로 옮겨 놓은 숫자를 바로 쓴다. */
         function opener(kind) {
-            let start = null;
-            let dragged = false;
             const node = button(`lc-opener is-${kind}`, w(kind), (event) => {
-                if (dragged) { dragged = false; return; }
                 const grid = open(kind);
                 if (event.detail === 0) grid.querySelector('button').focus();
             });
             node.textContent = pads.KEYPAD_SYMBOLS[kind];
-            node.dataset.opener = kind;
             node.dataset.padTarget = target;
+            return draggable(node, kind);
+        }
+        function draggable(node, kind) {
+            let start = null;
+            let dragged = false;
+            node.dataset.opener = kind;
+            // 끌기가 끝난 뒤 따라오는 click은 누르기로 보지 않는다(원래 click 동작보다 먼저 막는다).
+            window.addEventListener('click', (event) => {
+                if (!dragged || !node.contains(event.target)) return;
+                dragged = false;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }, true);
             const keyAt = (event) => {
                 const found = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-key]');
                 return found && keypad?.node.contains(found) ? found : null;
             };
             node.addEventListener('pointerdown', (event) => {
-                if (event.button !== 0 || node.disabled) return;
+                if (event.button !== 0 || node.disabled || panel.dataset.buttons !== '3') return;
                 dragged = false;
                 start = {x: event.clientX, y: event.clientY, id: event.pointerId};
                 node.setPointerCapture(event.pointerId);
@@ -145,17 +207,19 @@
                 if (!dragged) return;
                 const over = keyAt(event);
                 if (over) { window.calculatorFeedback?.play('tap'); over.click(); } else close();
-                // 끌기가 끝난 뒤 따라오는 click은 여는 동작으로 보지 않는다.
                 setTimeout(() => { dragged = false; }, 0);
             });
             node.addEventListener('pointercancel', () => { start = null; if (dragged) close(); dragged = false; });
-            node.addEventListener('contextmenu', (event) => event.preventDefault());
+            node.addEventListener('contextmenu', (event) => { if (panel.dataset.buttons === '3') event.preventDefault(); });
             return node;
         }
+        // FP의 +·−는 그대로 1씩 바꾸고, 3버튼일 때만 끌어서 텐키를 쓴다.
+        panel.querySelectorAll('[data-fp-step]').forEach((node) => draggable(node, Number(node.dataset.fpStep) > 0 ? 'fp_up' : 'fp_down'));
         function render() {
             const mode = panel.dataset.buttons;
-            if (mode !== '3') close();
+            if (mode !== '3' && keypad?.kind !== 'hp') close();
             refresh();
+            syncHpBox();
             if (mode !== '3' && mode !== 'custom') { if (drawn) { drawn = ''; holder.replaceChildren(); } return; }
             const layout = display.layoutOf(target);
             const next = JSON.stringify([mode, mode === 'custom' && [layout, display.get().shortNumbers, holder.clientWidth, holder.clientHeight]]);

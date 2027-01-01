@@ -270,11 +270,31 @@ button.lc-pad-button:not(:disabled):active { filter: brightness(1.6); }
 .lc-opener.is-damage, .lc-keypad.is-damage .lc-key { color: var(--lc-damage); border-color: #6d353b; background: #2b171c; }
 .lc-opener.is-heal, .lc-keypad.is-heal .lc-key { color: var(--lc-heal); border-color: #225c4c; background: #11241f; }
 .lc-opener.is-shield, .lc-keypad.is-shield .lc-key { color: #a9d6ff; border-color: #355a80; background: #13263a; }
+.lc-keypad:is(.is-fp_up, .is-fp_down) .lc-key { color: var(--lc-fp); border-color: #54447a; background: #1e1930; }
+.lc-keypad.is-hp .lc-key { color: var(--lc-text); border-color: var(--lc-line-strong); background: #171c28; }
 .lc-opener:disabled { opacity: .4; }
 .lc-opener:not(:disabled):active { filter: brightness(1.4); }
 .lc-keypad { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: rgba(9, 12, 18, .96); box-sizing: border-box; }
 .lc-keypad-head { flex: none; display: flex; align-items: center; gap: 10px; height: 36px; padding-left: 4px; color: var(--lc-muted); font-size: 15px; font-weight: 800; }
 .lc-keypad-head strong { flex: 1; font-size: 24px; font-weight: 900; color: var(--battle-hp-strong-color, var(--lc-heal)); }
+.lc-keypad:is(.is-fp_up, .is-fp_down) .lc-keypad-head strong { color: var(--lc-fp); }
+.lc-keypad-head strong.is-empty { color: var(--lc-faint); }
+.lc-keypad-head small { color: var(--lc-muted); font-size: .55em; font-weight: 700; }
+.lc-keypad-head > span, .lc-keypad-head strong { white-space: nowrap; }
+.lc-keypad { container-type: inline-size; }
+@container (max-width: 300px) {
+    .lc-keypad.is-hp .lc-keypad-head { gap: 6px; }
+    .lc-keypad.is-hp .lc-keypad-head > span { display: none; }
+    .lc-keypad.is-hp .lc-keypad-head strong { font-size: 20px; }
+    .lc-keypad.is-hp .lc-keypad-apply { padding: 0 12px; }
+    .lc-keypad.is-hp .lc-keypad-close { width: 36px; }
+}
+.lc-keypad-apply { height: 36px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--lc-gold); color: #17130a; font-size: 15px; font-weight: 900; white-space: nowrap; }
+.lc-keypad-apply:disabled { opacity: .35; }
+.lc-player[data-buttons="3"] .lc-fp .lc-step { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.lc-hp.is-editable { cursor: pointer; border-radius: 8px; }
+.lc-hp.is-editable::before { content: ""; position: absolute; inset: -6px -4px; }
+.lc-hp.is-editable:hover .lc-hp-value { filter: brightness(1.25); }
 .lc-keypad-close { width: 44px; height: 36px; border: 1px solid var(--lc-line-strong); border-radius: 10px; background: var(--lc-raise); color: var(--lc-text); font-size: 16px; }
 .lc-keypad-grid { flex: 1; min-height: 0; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 6px; }
 .lc-key { min-width: 0; min-height: 0; padding: 0; border: 1px solid; border-radius: 14px; font-size: clamp(24px, min(10vh, 12cqi), 64px); font-weight: 900; line-height: 1; }

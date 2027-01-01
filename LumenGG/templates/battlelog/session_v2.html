@@ -3,7 +3,7 @@
 {% load language_tags %}
 {% block title %}{{ session.player1_name }} vs {{ session.player2_name }} - {% tr "대전 계산기" %}{% endblock title %}
 {% block body_class %}v2-battle-mode lc-mode{% endblock body_class %}
-{% block style %}<link rel="stylesheet" href="{% static 'v2/lumen-party.css' %}"><link rel="stylesheet" href="{% static 'v2/calculator.css' %}?v=20261224d">{% endblock %}
+{% block style %}<link rel="stylesheet" href="{% static 'v2/lumen-party.css' %}"><link rel="stylesheet" href="{% static 'v2/calculator.css' %}?v=20270102b">{% endblock %}
 {% block content %}
 {% include "battlelog/_preparation.html" %}
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -193,12 +193,12 @@
 <script src="{% static 'v2/calculator-log.js' %}?v=20261119a"></script>
 <script src="{% static 'v2/calculator-layout.js' %}?v=20261224a"></script>
 <script src="{% static 'v2/calculator-passive-tray.js' %}?v=20261125a"></script>
-<script src="{% static 'v2/calculator-pad-model.js' %}?v=20261224a"></script>
+<script src="{% static 'v2/calculator-pad-model.js' %}?v=20270102a"></script>
 <script src="{% static 'v2/calculator-feedback-model.js' %}?v=20261224a"></script>
 <script src="{% static 'v2/calculator-hud.js' %}?v=20261224a"></script>
-<script src="{% static 'v2/calculator-pad.js' %}?v=20261224a"></script>
+<script src="{% static 'v2/calculator-pad.js' %}?v=20270102a"></script>
 <script src="{% static 'v2/calculator-layout-editor.js' %}?v=20261224a"></script>
 <script src="{% static 'v2/calculator-feedback.js' %}?v=20261224a" data-sounds="{% static 'v2/calculator-sounds/' %}"></script>
 <script src="{% static 'v2/calculator-match-tools.js' %}?v=20261223a"></script>
-<script src="{% static "v2/battle-calculator.js" %}?v=20261224b"></script>
+<script src="{% static "v2/battle-calculator.js" %}?v=20270102a"></script>
 {% endblock content %}

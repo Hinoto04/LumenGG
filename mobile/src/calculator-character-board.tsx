@@ -18,7 +18,7 @@ import { hpAppearance } from "./calculator-display";
 import { prefersShieldRow, shieldAmount, supportsShield } from "./calculator-shield";
 import { hpBar, hpButtonRows, HP_STEPS_4, HP_STEPS_8 } from "./calculator-layout";
 import { boardMode, keypadOpeners, KEYPAD_SYMBOLS, padInput, stepLabel, type PadItem } from "./calculator-pad";
-import { CustomPad, Keypad, KeypadOpeners, TONES, useKeypad } from "./calculator-pad-view";
+import { CustomPad, FpDragStep, HpKeypad, Keypad, KeypadOpeners, TONES, useKeypad } from "./calculator-pad-view";
 import { useCalculatorLayouts } from "./calculator-layouts-store";
 import { HpBadge, HpGhost, useHpFx } from "./calculator-hp-fx";
 import { playCalculatorSound, setCalculatorSoundEnabled } from "./calculator-sound";
@@ -82,7 +82,7 @@ export default function CharacterCalculatorBoard(props: CalculatorBoardProps) {
       onAction={action}
       appearance="character"
       setup={props.setup}
-      renderPlayer={(target, onDamage) => {
+      renderPlayer={(target) => {
         const stored = props.state?.players[target];
         if (!stored) return null;
         const entry =
@@ -128,12 +128,16 @@ export default function CharacterCalculatorBoard(props: CalculatorBoardProps) {
               intentUntil.current = Date.now() + 5000;
               props.onHp(target, amount, immediate);
             }}
-            onFp={(amount) => {
+            onFp={(amount, immediate) => {
               playCalculatorSound("tap");
               intentUntil.current = Date.now() + 5000;
-              props.onFp(target, amount);
+              props.onFp(target, amount, immediate);
             }}
-            onDamage={onDamage}
+            onSetHp={(value) => {
+              playCalculatorSound("tap");
+              intentUntil.current = Date.now() + 5000;
+              props.onSetHp?.(target, value);
+            }}
             onAction={action}
             ambientAllowed={!reduced && foreground}
             motionAllowed={() =>
@@ -227,8 +231,8 @@ type PlayerProps = {
   reduced: boolean;
   onShield: (amount: number, immediate?: boolean) => void;
   onHp: (amount: number, immediate?: boolean) => void;
-  onFp: (amount: number) => void;
-  onDamage: () => void;
+  onFp: (amount: number, immediate?: boolean) => void;
+  onSetHp: (value: number) => void;
   onAction: (action: Action) => Promise<void>;
   motionAllowed: () => boolean;
   ambientAllowed: boolean;
@@ -257,7 +261,7 @@ function CharacterPlayer({
   onShield,
   onHp,
   onFp,
-  onDamage,
+  onSetHp,
   onAction,
   motionAllowed,
   display,
@@ -317,9 +321,15 @@ function CharacterPlayer({
     if (!next || disabled) return;
     if (next.kind === "hp") onHp(next.amount, true);
     else if (next.kind === "shield") onShield(next.amount, true);
-    else void onAction({ action: "shield_reset", target });
+    else if (next.kind === "fp") onFp(next.amount, true);
+    else void onAction({ action: next.kind, target });
   };
+  const [hpOpen, setHpOpen] = useState(false);
+  useEffect(() => {
+    if (disabled) setHpOpen(false);
+  }, [disabled]);
   const keypad = useKeypad(mode === "3" && !disabled, input);
+  const drag = { disabled, area: keypad.area, onOpen: keypad.open, onOver: keypad.over, onChoose: keypad.choose, onCancel: keypad.close };
   const fx = useHpFx({ id: player.character?.id, hp: player.hp, initial: player.initial_hp, shield, sudden, reduced });
   // 패시브 칸은 패널 높이의 28%(96~150)까지만, 나머지 높이는 HP·FP 조작부가 쓴다.
   const [panelHeight, setPanelHeight] = useState(0);
@@ -378,9 +388,14 @@ function CharacterPlayer({
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${label} HP ${player.hp}${shield ? `, ${t("보호막")} ${shield}` : ""}, ${t("대미지 적용")}`}
+              accessibilityLabel={`${label} HP ${player.hp}${shield ? `, ${t("보호막")} ${shield}` : ""}, ${t("체력 입력")}`}
               disabled={disabled}
-              onPress={onDamage}
+              hitSlop={6}
+              onPress={() => {
+                playCalculatorSound("tap");
+                keypad.close();
+                setHpOpen(true);
+              }}
               style={[s.hp, mirrored && { flexDirection: "row-reverse" }]}
             >
               <Text maxFontSizeMultiplier={1} style={[s.hpValue, { color: player.hp <= 0 ? "#687183" : health.strong, fontSize: compact ? 26 : 40 }]}>
@@ -480,18 +495,13 @@ function CharacterPlayer({
             <KeypadOpeners
               mirrored={mirrored}
               gap={compact ? 6 : 10}
-              disabled={disabled}
               prefix={`${label} `}
-              area={keypad.area}
-              onOpen={keypad.open}
-              onOver={keypad.over}
-              onChoose={keypad.choose}
-              onCancel={keypad.close}
+              {...drag}
             />
           )}
         </View>
         <View style={[s.fp, { width: compact ? 54 : 76 }]}>
-          <Step label={`${label} FP +1`} text={pendingFp > 0 ? `+${pendingFp}` : "+"} disabled={disabled} compact={compact} onPress={() => onFp(1)} />
+          <Step label={`${label} FP +1`} text={pendingFp > 0 ? `+${pendingFp}` : "+"} disabled={disabled} compact={compact} onPress={() => onFp(1)} drag={mode === "3" ? { kind: "fp_up", ...drag } : undefined} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${label} FP ${player.fp}, ${t("초기화")}`}
@@ -509,7 +519,7 @@ function CharacterPlayer({
               {player.fp > 0 ? "+" + player.fp : player.fp}
             </Text>
           </Pressable>
-          <Step label={`${label} FP -1`} text={pendingFp < 0 ? `−${Math.abs(pendingFp)}` : "−"} disabled={disabled} compact={compact} onPress={() => onFp(-1)} />
+          <Step label={`${label} FP -1`} text={pendingFp < 0 ? `−${Math.abs(pendingFp)}` : "−"} disabled={disabled} compact={compact} onPress={() => onFp(-1)} drag={mode === "3" ? { kind: "fp_down", ...drag } : undefined} />
         </View>
       </View>
       <PassiveTray
@@ -529,19 +539,52 @@ function CharacterPlayer({
       {!!keypad.state && (
         <Keypad
           state={keypad.state}
-          hp={player.hp}
-          hpColor={health.strong}
+          value={keypad.state.kind.startsWith("fp") ? player.fp : player.hp}
+          valueColor={keypad.state.kind.startsWith("fp") ? C.fp : health.strong}
           prefix={`${label} `}
           area={keypad.area}
           onChoose={keypad.choose}
           onClose={keypad.close}
         />
       )}
+      {hpOpen && !disabled && (
+        <HpKeypad
+          hp={player.hp}
+          maximum={player.initial_hp}
+          prefix={`${label} `}
+          onApply={(value) => {
+            setHpOpen(false);
+            onSetHp(value);
+          }}
+          onClose={() => setHpOpen(false)}
+        />
+      )}
       <HpBadge fx={fx} size={compact ? 26 : 40} />
     </Animated.View>
   );
 }
-function Step({ label, text, disabled, compact, onPress }: { label: string; text: string; disabled: boolean; compact: boolean; onPress: () => void }) {
+function Step({ label, text, disabled, compact, onPress, drag }: {
+  label: string;
+  text: string;
+  disabled: boolean;
+  compact: boolean;
+  onPress: () => void;
+  /** 3버튼일 때: 끌면 FP 텐키를 연다. */
+  drag?: Omit<React.ComponentProps<typeof FpDragStep>, "label" | "style" | "pressedStyle" | "onTap" | "children">;
+}) {
+  const face = (
+    <Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.stepText, { fontSize: compact ? 32 : 44 }]}>
+      {text}
+    </Text>
+  );
+  const shape = [s.step, { flex: 1, minHeight: compact ? 34 : 44 }, disabled && { opacity: 0.4 }];
+  const pressedStyle = { transform: [{ scale: 0.96 }] };
+  if (drag)
+    return (
+      <FpDragStep {...drag} label={label} style={shape} pressedStyle={pressedStyle} onTap={onPress}>
+        {face}
+      </FpDragStep>
+    );
   return (
     <Pressable
       accessibilityRole="button"
@@ -549,11 +592,9 @@ function Step({ label, text, disabled, compact, onPress }: { label: string; text
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [s.step, { flex: 1, minHeight: compact ? 34 : 44 }, disabled && { opacity: 0.4 }, pressed && { transform: [{ scale: 0.96 }] }]}
+      style={({ pressed }) => [...shape, pressed && pressedStyle]}
     >
-      <Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.stepText, { fontSize: compact ? 32 : 44 }]}>
-        {text}
-      </Text>
+      {face}
     </Pressable>
   );
 }

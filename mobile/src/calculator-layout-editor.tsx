@@ -38,6 +38,10 @@ const KIND_NAMES: Record<PadKind, string> = {
   shield_up: "보호막 +",
   shield_reset: "보호막 리셋",
   shrink: "열 줄이기",
+  // 3버튼 텐키 전용이라 편집기에는 나오지 않는다.
+  fp_down: "FP −",
+  fp_up: "FP +",
+  fp_reset: "FP 초기화",
 };
 const CHIPS = [100, 200, 300, 500, 1000];
 const GAP = 6;

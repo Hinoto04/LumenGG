@@ -8,7 +8,8 @@ export type ButtonMode = "3" | "4" | "8" | "custom";
 export const BUTTON_MODES: ButtonMode[] = ["3", "4", "8", "custom"];
 export const isButtonMode = (value: unknown): value is ButtonMode => BUTTON_MODES.includes(value as ButtonMode);
 
-export type PadKind = "damage" | "heal" | "shield_down" | "shield_up" | "shield_reset" | "shrink";
+/** fp_*는 3버튼 텐키에서만 쓴다(자율 레이아웃에는 넣을 수 없다). */
+export type PadKind = "damage" | "heal" | "shield_down" | "shield_up" | "shield_reset" | "shrink" | "fp_down" | "fp_up" | "fp_reset";
 export const PAD_KINDS: PadKind[] = ["damage", "heal", "shield_down", "shield_up", "shield_reset", "shrink"];
 export type PadItem = { kind: PadKind; value: number };
 export type PadSlots = (PadItem | null)[];
@@ -21,7 +22,7 @@ export const PAD_SLOTS = PAD_ROWS * PAD_COLUMNS;
 export const PAD_MAX_VALUE = 9999;
 export const padLayoutsKey = "lumengg-calculator-layouts-v1";
 
-const hasValue = (kind: PadKind) => kind !== "shield_reset" && kind !== "shrink";
+const hasValue = (kind: PadKind) => kind !== "shield_reset" && kind !== "fp_reset" && kind !== "shrink";
 /** 버튼 수치. 1~9999의 정수만 쓴다. */
 export function padValue(value: unknown, fallback = 100): number {
   const number = Math.round(Number(value));
@@ -103,16 +104,17 @@ export function stepLabel(amount: number, short = false): string {
   return (amount > 0 ? "+" : "−") + shortValue(Math.abs(amount), short);
 }
 export function padLabel(item: PadItem, short = false): string {
-  if (item.kind === "shield_reset") return "RESET";
+  if (item.kind === "shield_reset" || item.kind === "fp_reset") return "RESET";
   if (item.kind === "shrink") return "";
-  return stepLabel(item.kind === "damage" || item.kind === "shield_down" ? -item.value : item.value, short);
+  return stepLabel(["damage", "shield_down", "fp_down"].includes(item.kind) ? -item.value : item.value, short);
 }
-export type PadTone = "damage" | "heal" | "shield" | "none";
+export type PadTone = "damage" | "heal" | "shield" | "fp" | "none";
 export function padTone(kind: PadKind): PadTone {
+  if (kind.startsWith("fp")) return "fp";
   return kind === "damage" ? "damage" : kind === "heal" ? "heal" : kind === "shrink" ? "none" : "shield";
 }
 /** 버튼이 보낼 조작. */
-export type PadInput = { kind: "hp" | "shield" | "shield_reset"; amount: number };
+export type PadInput = { kind: "hp" | "shield" | "shield_reset" | "fp" | "fp_reset"; amount: number };
 export function padInput(item: PadItem): PadInput | null {
   switch (item.kind) {
     case "damage":
@@ -125,6 +127,12 @@ export function padInput(item: PadItem): PadInput | null {
       return { kind: "shield", amount: item.value };
     case "shield_reset":
       return { kind: "shield_reset", amount: 0 };
+    case "fp_down":
+      return { kind: "fp", amount: -item.value };
+    case "fp_up":
+      return { kind: "fp", amount: item.value };
+    case "fp_reset":
+      return { kind: "fp_reset", amount: 0 };
     default:
       return null;
   }
@@ -246,31 +254,39 @@ export function padButtons(
 }
 
 /* ---------- 3버튼 텐키 ---------- */
-export type KeypadKind = "shield" | "damage" | "heal";
+export type OpenerKind = "shield" | "damage" | "heal";
+/** fp_up·fp_down은 FP의 +·− 버튼을 끌 때 열린다(그냥 누르면 평소처럼 1씩 바뀐다). */
+export type KeypadKind = OpenerKind | "fp_up" | "fp_down";
 /** 3버튼 순서. 2P는 바깥쪽부터 −가 오도록 뒤집는다. */
-export function keypadOpeners(mirrored: boolean): KeypadKind[] {
-  const order: KeypadKind[] = ["damage", "shield", "heal"];
+export function keypadOpeners(mirrored: boolean): OpenerKind[] {
+  const order: OpenerKind[] = ["damage", "shield", "heal"];
   return mirrored ? order.reverse() : order;
 }
-export const KEYPAD_SYMBOLS: Record<KeypadKind, string> = { damage: "−", shield: "0", heal: "+" };
+export const KEYPAD_SYMBOLS: Record<OpenerKind, string> = { damage: "−", shield: "0", heal: "+" };
 export type KeypadKey = { id: string; label: string; item: PadItem; row: number; column: number; span: number };
-/** 텐키 배치(위에서부터 789 · 456 · 123). 보호막은 789 자리에 RESET 하나를 둔다. */
+/** 텐키 배치(위에서부터 789 · 456 · 123). 보호막은 789 자리에, FP는 123 아래에 RESET 하나를 둔다. */
 export function keypadKeys(kind: KeypadKind): KeypadKey[] {
   const digits = (kind === "shield" ? [4, 5, 6, 1, 2, 3] : [7, 8, 9, 4, 5, 6, 1, 2, 3]).map((digit): KeypadKey => ({
     id: String(digit),
     label: String(digit),
-    item: padItem(kind === "damage" ? "damage" : kind === "heal" ? "heal" : "shield_up", digit * 100),
+    item: kind === "fp_up" || kind === "fp_down" ? padItem(kind, digit) : padItem(kind === "shield" ? "shield_up" : kind, digit * 100),
     row: 2 - Math.floor((digit - 1) / 3),
     column: (digit - 1) % 3,
     span: 1,
   }));
-  return kind === "shield"
-    ? [{ id: "reset", label: "RESET", item: padItem("shield_reset"), row: 0, column: 0, span: 3 }, ...digits]
-    : digits;
+  if (kind === "shield") return [{ id: "reset", label: "RESET", item: padItem("shield_reset"), row: 0, column: 0, span: 3 }, ...digits];
+  if (kind === "fp_up" || kind === "fp_down") return [...digits, { id: "reset", label: "RESET", item: padItem("fp_reset"), row: 3, column: 0, span: 3 }];
+  return digits;
 }
+type KeyCell = { row: number; column: number; span: number };
+export const keyRows = (keys: KeyCell[]) => Math.max(...keys.map((key) => key.row)) + 1;
 export function keypadRects(kind: KeypadKind, area: Rect, gap: number): (KeypadKey & Rect)[] {
-  const [w, h] = [(area.w - gap * 2) / 3, (area.h - gap * 2) / 3];
-  return keypadKeys(kind).map((key) => ({
+  return keyRects(keypadKeys(kind), area, gap);
+}
+function keyRects<T extends KeyCell>(keys: T[], area: Rect, gap: number): (T & Rect)[] {
+  const rows = keyRows(keys);
+  const [w, h] = [(area.w - gap * 2) / 3, (area.h - gap * (rows - 1)) / rows];
+  return keys.map((key) => ({
     ...key,
     x: area.x + key.column * (w + gap),
     y: area.y + key.row * (h + gap),
@@ -280,6 +296,31 @@ export function keypadRects(kind: KeypadKind, area: Rect, gap: number): (KeypadK
 }
 export function rectAt<T extends Rect>(rects: T[], x: number, y: number): T | null {
   return rects.find((rect) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h) || null;
+}
+
+/* ---------- 체력 입력 텐키 ---------- */
+export type HpKey = KeyCell & { id: string; label: string };
+/** 789 · 456 · 123 · 00/000/← */
+export const HP_KEYS: HpKey[] = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "00", "000", "back"].map((id, index) => ({
+  id,
+  label: id === "back" ? "←" : id,
+  row: Math.floor(index / 3),
+  column: index % 3,
+  span: 1,
+}));
+export const hpKeyRects = (area: Rect, gap: number) => keyRects(HP_KEYS, area, gap);
+/** 누른 키를 입력값에 더한다. 최대 체력을 넘으면 최대 체력으로 맞춘다(최대를 모르면 50000까지). */
+export function typeHp(text: string, key: string, maximum: number): string {
+  if (key === "back") return text.slice(0, -1);
+  if (!/^\d+$/.test(key)) return text;
+  return String(Math.min(Number(text + key), maximum > 0 ? maximum : 50000));
+}
+/** 체력을 value로 맞추는 조작. 보호막이 있으면 먼저 깎인 만큼을 되돌려 보호막은 그대로 둔다. */
+export function hpSetInputs(hp: number, shield: number, value: number): PadInput[] {
+  if (value > hp) return [{ kind: "hp", amount: value - hp }];
+  if (value === hp) return [];
+  const damage: PadInput = { kind: "hp", amount: value - hp - shield };
+  return shield > 0 ? [damage, { kind: "shield", amount: shield }] : [damage];
 }
 /** 이만큼 움직이면 누르기가 아니라 끌기로 본다(px). */
 export const DRAG_DISTANCE = 10;

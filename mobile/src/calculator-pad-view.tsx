@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BackHandler, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { BackHandler, PanResponder, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { useApp } from "./provider";
 import {
   DRAG_DISTANCE,
   KEYPAD_SYMBOLS,
+  hpKeyRects,
   isAction,
   keypadOpeners,
   keypadRects,
   padButtons,
   padLabel,
   rectAt,
+  typeHp,
   type KeypadKind,
+  type OpenerKind,
   type PadButton,
   type PadItem,
   type PadSlots,
@@ -24,13 +27,16 @@ export const TONES: Record<PadTone, { text: string; edge: string; face: string; 
   damage: { text: "#ff6f6f", edge: "#6d353b", face: "#2b171c", pressed: "#57262e" },
   heal: { text: "#45d0a0", edge: "#225c4c", face: "#11241f", pressed: "#1d4a3d" },
   shield: { text: "#a9d6ff", edge: "#355a80", face: "#13263a", pressed: "#244a70" },
+  fp: { text: "#b892ff", edge: "#54447a", face: "#1e1930", pressed: "#3a2f60" },
   none: { text: "#9ba4b4", edge: "#3b4252", face: "#171b25", pressed: "#232936" },
 };
-/** 화면 읽기용 이름: "HP −500", "보호막 +100", "보호막 초기화". */
+/** 화면 읽기용 이름: "HP −500", "보호막 +100", "FP +3", "보호막 초기화". */
 export function usePadName() {
   const { t } = useApp();
-  return (item: PadItem) =>
-    item.kind === "shield_reset" ? `${t("보호막")} ${t("초기화")}` : `${item.kind.startsWith("shield") ? t("보호막") : "HP"} ${padLabel(item)}`;
+  return (item: PadItem) => {
+    const subject = item.kind.startsWith("shield") ? t("보호막") : item.kind.startsWith("fp") ? "FP" : "HP";
+    return `${subject} ${item.kind.endsWith("_reset") ? t("초기화") : padLabel(item)}`;
+  };
 }
 
 const place = (rect: Rect) => ({ position: "absolute" as const, left: rect.x, top: rect.y, width: rect.w, height: rect.h });
@@ -128,23 +134,22 @@ export type KeypadState = { kind: KeypadKind; over: string | null } | null;
 /** 텐키 숫자판의 화면 좌표. 끌어서 고를 때 쓴다. */
 export type KeypadArea = React.RefObject<{ x: number; y: number; w: number; h: number } | null>;
 const KEY_GAP = 6;
-const KIND_LABEL: Record<KeypadKind, string> = { damage: "대미지", heal: "회복", shield: "보호막" };
+const KIND_LABEL: Record<KeypadKind, string> = { damage: "대미지", heal: "회복", shield: "보호막", fp_up: "FP +", fp_down: "FP −" };
+const kindTone = (kind: KeypadKind) => TONES[kind === "fp_up" || kind === "fp_down" ? "fp" : kind];
 
-function Opener({ kind, height, disabled, prefix, area, onOpen, onOver, onChoose, onCancel }: {
-  kind: KeypadKind;
-  height: number;
+type DragProps = {
   disabled: boolean;
-  prefix: string;
   area: KeypadArea;
   onOpen: (kind: KeypadKind) => void;
   onOver: (id: string | null) => void;
   onChoose: (item: PadItem) => void;
   onCancel: () => void;
-}) {
-  const { t } = useApp();
+};
+/** 누르면 onTap, 누른 채 끌면 텐키를 열어 놓은 자리의 숫자를 쓴다. */
+function useKeypadDrag(kind: KeypadKind, { area, ...props }: DragProps & { onTap: () => void }) {
   const [pressed, setPressed] = useState(false);
-  const live = useRef({ disabled, onOpen, onOver, onChoose, onCancel });
-  live.current = { disabled, onOpen, onOver, onChoose, onCancel };
+  const live = useRef(props);
+  live.current = props;
   const dragging = useRef(false);
   const [pan] = useState(() => {
     const keyAt = (x: number, y: number) => {
@@ -170,7 +175,7 @@ function Opener({ kind, height, disabled, prefix, area, onOpen, onOver, onChoose
       onPanResponderRelease: ({ nativeEvent }) => {
         setPressed(false);
         if (!dragging.current) {
-          live.current.onOpen(kind);
+          live.current.onTap();
           return;
         }
         // 빠르게 끌면 마지막 이동 위치가 뒤처지므로 손을 뗀 위치를 쓴다.
@@ -184,10 +189,16 @@ function Opener({ kind, height, disabled, prefix, area, onOpen, onOver, onChoose
       },
     });
   });
-  const tone = TONES[kind];
+  return { pressed, handlers: pan.panHandlers };
+}
+function Opener({ kind, height, prefix, ...drag }: DragProps & { kind: OpenerKind; height: number; prefix: string }) {
+  const { t } = useApp();
+  const { disabled, onOpen } = drag;
+  const { pressed, handlers } = useKeypadDrag(kind, { ...drag, onTap: () => onOpen(kind) });
+  const tone = kindTone(kind);
   return (
     <View
-      {...pan.panHandlers}
+      {...handlers}
       accessible
       accessibilityRole="button"
       accessibilityLabel={prefix + t(KIND_LABEL[kind])}
@@ -202,6 +213,32 @@ function Opener({ kind, height, disabled, prefix, area, onOpen, onOver, onChoose
     </View>
   );
 }
+/** 3버튼일 때의 FP + · −. 누르면 1씩, 끌면 FP 텐키. 모양은 부르는 쪽(FP 열)이 정한다. */
+export function FpDragStep({ kind, label, style, pressedStyle, onTap, children, ...drag }: DragProps & {
+  kind: "fp_up" | "fp_down";
+  label: string;
+  style: StyleProp<ViewStyle>;
+  pressedStyle: StyleProp<ViewStyle>;
+  onTap: () => void;
+  children: React.ReactNode;
+}) {
+  const { disabled } = drag;
+  const { pressed, handlers } = useKeypadDrag(kind, { ...drag, onTap });
+  return (
+    <View
+      {...handlers}
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      accessibilityActions={[{ name: "activate" }]}
+      onAccessibilityAction={() => !disabled && onTap()}
+      style={[style, pressed && pressedStyle]}
+    >
+      {children}
+    </View>
+  );
+}
 /** − · 0 · + 세 버튼. 누르면 텐키를 열고, 누른 채 끌면 놓은 자리의 숫자를 바로 쓴다. */
 export function KeypadOpeners({ mirrored, gap, ...rest }: { mirrored: boolean; gap: number } & Omit<React.ComponentProps<typeof Opener>, "kind" | "height">) {
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -212,20 +249,7 @@ export function KeypadOpeners({ mirrored, gap, ...rest }: { mirrored: boolean; g
     </View>
   );
 }
-/** 플레이어 영역 전체를 덮는 텐키. */
-export function Keypad({ state, hp, hpColor, prefix, area, onChoose, onClose }: {
-  state: NonNullable<KeypadState>;
-  hp: number;
-  hpColor: string;
-  prefix: string;
-  area: KeypadArea;
-  onChoose: (item: PadItem) => void;
-  onClose: () => void;
-}) {
-  const { t } = useApp();
-  const name = usePadName();
-  const grid = useRef<View>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+function useBackToClose(onClose: () => void) {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -235,14 +259,82 @@ export function Keypad({ state, hp, hpColor, prefix, area, onChoose, onClose }: 
     });
     return () => back.remove();
   }, []);
-  const tone = TONES[state.kind];
+}
+/** 체력 숫자를 누르면 여는 텐키. 입력한 값이 그대로 체력이 된다. */
+export function HpKeypad({ hp, maximum, prefix, onApply, onClose }: { hp: number; maximum: number; prefix: string; onApply: (value: number) => void; onClose: () => void }) {
+  const { t } = useApp();
+  const [text, setText] = useState("");
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useBackToClose(onClose);
+  const keys = size.w ? hpKeyRects({ x: 0, y: 0, ...size }, KEY_GAP) : [];
+  return (
+    <View style={[StyleSheet.absoluteFill, s.keypad]}>
+      <View style={s.keypadHead}>
+        {/* 좁은 화면에서는 입력값과 적용 버튼이 먼저다. */}
+        {size.w >= 290 && <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={s.keypadTitle}>{t("체력 입력")}</Text>}
+        <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1} style={[s.keypadHp, { color: text ? "#f2f0ea" : "#687183" }]}>
+          {text || hp}
+          {maximum > 0 && <Text style={s.keypadMax}> / {maximum}</Text>}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${prefix}${t("체력 입력")} ${t("적용")}`}
+          accessibilityState={{ disabled: !text }}
+          disabled={!text}
+          onPress={() => onApply(Number(text))}
+          style={({ pressed }) => [s.keypadApply, !text && { opacity: 0.35 }, pressed && { opacity: 0.7 }]}
+        >
+          <Text maxFontSizeMultiplier={1.1} style={{ color: "#17130a", fontSize: 15, fontWeight: "900" }}>{t("적용")}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("닫기")} onPress={onClose} style={({ pressed }) => [s.keypadClose, pressed && { opacity: 0.6 }]}>
+          <Text style={{ color: "#f2f0ea", fontSize: 16, fontWeight: "800" }}>✕</Text>
+        </Pressable>
+      </View>
+      <View style={{ flex: 1 }} onLayout={({ nativeEvent: { layout } }) => setSize({ w: layout.width, h: layout.height })}>
+        {keys.map((key) => (
+          <Pressable
+            key={key.id}
+            accessibilityRole="button"
+            accessibilityLabel={key.id === "back" ? t("하나 지우기") : key.label}
+            onPress={() => {
+              playCalculatorSound("tap");
+              setText((old) => typeHp(old, key.id, maximum));
+            }}
+            style={({ pressed }) => [place(key), s.center, s.key, { borderColor: "rgba(255,255,255,0.18)", backgroundColor: pressed ? "#333d54" : "#171c28" }]}
+          >
+            <Text maxFontSizeMultiplier={1} style={[s.label, { color: "#f2f0ea", fontSize: Math.max(18, Math.min(48, key.h * 0.5, key.w * 0.34)) }]}>
+              {key.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+/** 플레이어 영역 전체를 덮는 텐키. */
+export function Keypad({ state, value, valueColor, prefix, area, onChoose, onClose }: {
+  state: NonNullable<KeypadState>;
+  /** 제목 줄에 보여 줄 지금 값(체력 또는 FP). */
+  value: number;
+  valueColor: string;
+  prefix: string;
+  area: KeypadArea;
+  onChoose: (item: PadItem) => void;
+  onClose: () => void;
+}) {
+  const { t } = useApp();
+  const name = usePadName();
+  const grid = useRef<View>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useBackToClose(onClose);
+  const tone = kindTone(state.kind);
   const keys = size.w ? keypadRects(state.kind, { x: 0, y: 0, ...size }, KEY_GAP) : [];
   return (
     <View style={[StyleSheet.absoluteFill, s.keypad]}>
       <View style={s.keypadHead}>
         <Text style={s.keypadTitle}>{t(KIND_LABEL[state.kind])}</Text>
-        <Text maxFontSizeMultiplier={1} style={[s.keypadHp, { color: hpColor }]}>
-          {hp}
+        <Text maxFontSizeMultiplier={1} style={[s.keypadHp, { color: valueColor }]}>
+          {value}
         </Text>
         <Pressable accessibilityRole="button" accessibilityLabel={t("닫기")} onPress={onClose} style={({ pressed }) => [s.keypadClose, pressed && { opacity: 0.6 }]}>
           <Text style={{ color: "#f2f0ea", fontSize: 16, fontWeight: "800" }}>✕</Text>
@@ -313,6 +405,8 @@ const s = StyleSheet.create({
   keypadHead: { flexDirection: "row", alignItems: "center", gap: 10, height: 36, paddingLeft: 4 },
   keypadTitle: { color: "#9ba4b4", fontSize: 15, fontWeight: "800" },
   keypadHp: { flex: 1, fontSize: 24, fontWeight: "900", fontVariant: ["tabular-nums"] },
+  keypadMax: { color: "#9ba4b4", fontSize: 13, fontWeight: "700" },
+  keypadApply: { height: 36, paddingHorizontal: 16, borderRadius: 10, backgroundColor: "#e8bd62", alignItems: "center", justifyContent: "center" },
   keypadClose: { width: 48, height: 36, borderRadius: 10, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)", backgroundColor: "#1b2130", alignItems: "center", justifyContent: "center" },
   key: { borderWidth: 1, borderRadius: 14 },
 });

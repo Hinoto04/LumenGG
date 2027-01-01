@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  boardMode, emptySlots, flipSlots, keypadKeys, keypadOpeners, keypadRects, moveItem, padButtons, padInput, padItem,
-  padLabel, padLayout, padLayouts, PAD_PRESETS, placeItem, rectAt, stepLabel, type PadSlots,
+  boardMode, emptySlots, flipSlots, HP_KEYS, hpSetInputs, keypadKeys, keypadOpeners, keypadRects, moveItem, padButtons, padInput, padItem,
+  padLabel, padLayout, padLayouts, PAD_PRESETS, placeItem, rectAt, stepLabel, typeHp, type PadSlots,
 } from "../src/calculator-pad";
+import { applyHealthDelta, setShield, shieldAmount } from "../src/calculator-shield";
 
 const hit = padItem("damage", 100);
 const heal = padItem("heal", 100);
@@ -87,4 +88,38 @@ test("keypad follows the numeric pad and the shield pad puts RESET over 789", ()
   assert.equal(rectAt(shield, 5, 5), null);
   assert.deepEqual(padInput(shield.find((key) => key.id === "6")!.item), { kind: "shield", amount: 600 });
   assert.deepEqual(keypadOpeners(true), ["heal", "shield", "damage"]);
+});
+test("the FP pad changes FP by the digit and puts RESET under 123", () => {
+  const up = keypadKeys("fp_up");
+  assert.equal(up.map((key) => key.label).join(""), "789456123RESET");
+  assert.deepEqual(padInput(up.find((key) => key.id === "3")!.item), { kind: "fp", amount: 3 });
+  assert.deepEqual(padInput(keypadKeys("fp_down").find((key) => key.id === "3")!.item), { kind: "fp", amount: -3 });
+  assert.deepEqual(padInput(up.find((key) => key.id === "reset")!.item), { kind: "fp_reset", amount: 0 });
+  const rects = keypadRects("fp_up", { x: 0, y: 0, w: 308, h: 412 }, 4);
+  assert.deepEqual([rectAt(rects, 150, 405)!.id, rectAt(rects, 5, 300)!.id], ["reset", "1"]);
+  // 자율 레이아웃에는 FP 버튼을 넣지 않는다.
+  assert.equal(padLayout({ slots: [{ kind: "fp_up", value: 1 }] }), null);
+});
+test("HP entry types digits, deletes one and stops at the maximum", () => {
+  assert.deepEqual(HP_KEYS.map((key) => key.label).join(" "), "7 8 9 4 5 6 1 2 3 00 000 ←");
+  const type = (...keys: string[]) => keys.reduce((text, key) => typeHp(text, key, 5000), "");
+  assert.equal(type("4", "000"), "4000");
+  assert.equal(type("3", "5", "00", "back"), "350");
+  assert.equal(type("9", "000"), "5000");
+  assert.equal(type("00", "7"), "7");
+  assert.equal(type("4", "back", "back"), "");
+});
+test("setting HP lands on the value and keeps the shield", () => {
+  const run = (hp: number, shield: number, value: number) => {
+    const player: any = { hp, initial_hp: 5000, passive_state: {}, character: { id: 1 } };
+    if (shield) setShield(player, shield);
+    for (const next of hpSetInputs(hp, shield, value))
+      if (next.kind === "hp") applyHealthDelta(player, next.amount);
+      else setShield(player, shieldAmount(player) + next.amount);
+    return [player.hp, shieldAmount(player)];
+  };
+  assert.deepEqual(run(5000, 0, 3200), [3200, 0]);
+  assert.deepEqual(run(5000, 300, 3200), [3200, 300]);
+  assert.deepEqual(run(1000, 300, 4000), [4000, 300]);
+  assert.deepEqual(hpSetInputs(4000, 300, 4000), []);
 });

@@ -39,7 +39,9 @@ def native_passive(character, language='ko', with_tokens=True):
             for k, v in initial_passive_state_for_character(character).items() if isinstance(v, dict) and k != SHIELD_KEY
         ]
         if not options['controls']:
-            options['controls'] = [{'type': 'counter', 'key': str(card['id']), 'label': card['name']} for card in _passive_cards(character, language)]
+            cards = _passive_cards(character, language)
+            toggles = _toggle_trait_ids(cards)
+            options['controls'] = [{'type': 'toggle' if card['id'] in toggles else 'counter', 'key': str(card['id']), 'label': card['name']} for card in cards]
     for control in options.get('controls') or []:
         if isinstance(control, dict) and control.get('key') in COUNTER_MAX_OVERRIDES:
             control['max'] = COUNTER_MAX_OVERRIDES[control['key']]
@@ -57,6 +59,15 @@ COUNTER_MAX_OVERRIDES = {'foresight_counter': 5}
 # 부쿠키의 서리는 상대에게 거는 상태인데 부쿠키 쪽 패시브 칸에서 켜고 끄므로, 누구의 상태인지 이름에 적는다.
 LABEL_OVERRIDES = {'frost': {'ko': '상대 서리 상태', 'en': 'Opponent Frost', 'ja': '相手の霜状態'}}
 _TOKEN_NAME_NOISE = re.compile(r'[「」『』【】\[\]()\s]|토큰')
+
+
+# 패시브 구성이 따로 없는 특성은 이름을 단 카운터로 보이는데, 아래 특성은 켜짐/꺼짐 상태라 토글로 보인다.
+TOGGLE_TRAIT_CODES = ('CB03-PS-001',)  # 미녕이 「하이텐션」
+
+
+def _toggle_trait_ids(cards):
+    from card.models import Card
+    return set(Card.objects.filter(pk__in=[card['id'] for card in cards], code__in=TOGGLE_TRAIT_CODES).values_list('id', flat=True))
 
 
 def _with_only_trait(character):

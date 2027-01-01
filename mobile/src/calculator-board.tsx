@@ -59,7 +59,7 @@ export function CalculatorBoard({
   renderPlayer,
   appearance,
 }: {
-  renderPlayer?: (target: "p1" | "p2", onDamage: () => void) => React.ReactNode;
+  renderPlayer?: (target: "p1" | "p2") => React.ReactNode;
   appearance?: "character";
   state: CalcState | null;
   mode: string;
@@ -79,7 +79,9 @@ export function CalculatorBoard({
   pendingShield: PendingHp;
   /** immediate: 8버튼·3버튼·자율처럼 모으지 않고 바로 보낸다. */
   onHp: (target: HpTarget, amount: number, immediate?: boolean) => void;
-  onFp: (target: HpTarget, amount: number) => void;
+  onFp: (target: HpTarget, amount: number, immediate?: boolean) => void;
+  /** 체력 텐키로 입력한 값으로 체력을 맞춘다. 보호막은 그대로 둔다. */
+  onSetHp?: (target: HpTarget, value: number) => void;
   onShield: (target: HpTarget, amount: number, immediate?: boolean) => void;
   onPartyReturn?: () => void;
   onPartyComplete?: () => void;
@@ -404,7 +406,7 @@ export function CalculatorBoard({
         <View style={[board.layout, portrait && { flexDirection: "column", gap: 6 }]}>
           {state ? (
             renderPlayer ? (
-              renderPlayer("p1", () => setDamageTarget("p1"))
+              renderPlayer("p1")
             ) : (
               playerPanel("p1")
             )
@@ -580,7 +582,7 @@ export function CalculatorBoard({
           </View>
           {state ? (
             renderPlayer ? (
-              renderPlayer("p2", () => setDamageTarget("p2"))
+              renderPlayer("p2")
             ) : (
               playerPanel("p2")
             )

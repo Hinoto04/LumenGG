@@ -1,6 +1,7 @@
 from django.test import TestCase
 
 from card.models import Card, Character
+from deck.traits import setup_character
 from mobile_api.passives import native_passive
 
 
@@ -53,3 +54,12 @@ class CalculatorPassiveTokenTests(TestCase):
         foresight = self.controls(yohan)['foresight_counter']
         self.assertEqual(foresight['max'], 5)
         self.assertEqual(foresight['token']['code'], 'PMP-CS-009')
+
+    def test_high_tension_is_a_toggle_and_other_plain_traits_stay_counters(self):
+        for name, code, kind in (('미녕이', 'CB03-PS-001', 'toggle'), ('이오몽', 'TST-PS-001', 'counter')):
+            character = Character.objects.create(name=name, description='', group='', img='', datas={'hand': {'5000': 6}})
+            trait = Card.objects.create(character=character, code=code, name=name + ' 특성', type='특성', img='', img_sm='', img_mid='')
+            for target in (character, setup_character(character, trait)):
+                with self.subTest(name=name, trait=target is not character):
+                    control = self.controls(target)[str(trait.id)]
+                    self.assertEqual((control['type'], control['label']), (kind, trait.name))

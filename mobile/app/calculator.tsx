@@ -45,7 +45,8 @@ import {
   Segmented,
   colors,
 } from "../src/ui";
-import { healRoom } from "../src/calculator-shield";
+import { hpSetInputs } from "../src/calculator-pad";
+import { healRoom, shieldAmount } from "../src/calculator-shield";
 import { FighterSelect } from "../src/calculator-fighter-select";
 import { MatchToolsPanel, useMatchTools } from "../src/calculator-match-tools-view";
 import { CalculatorAppearanceRows } from "../src/calculator-appearance-settings";
@@ -535,11 +536,23 @@ export default function Calculator() {
               if (immediate) return hpQueue.current?.flush();
             });
         }}
-        onFp={(target, amount) => {
+        onSetHp={(target, value) => {
+          if (!availableRef.current) return;
+          void (async () => {
+            // 모으고 있던 입력을 먼저 보내고, 그 뒤의 체력을 기준으로 차이를 계산한다.
+            await flushInputs();
+            const player = (mode === "shared" ? playersRef.current : localRef.current?.players)?.[target];
+            if (!player || !availableRef.current) return;
+            const actions: Action[] = hpSetInputs(player.hp, shieldAmount(player), value).map((next) => ({ action: next.kind, target, amount: next.amount }));
+            if (actions.length) await action(actions.length === 1 ? actions[0]! : { action: "batch", actions });
+          })();
+        }}
+        onFp={(target, amount, immediate) => {
           if (availableRef.current) {
             void passiveQueue.current?.flush().then(() => {
               hpQueue.current?.setAvailable(availableRef.current);
               hpQueue.current?.add(target, amount, "fp");
+              if (immediate) return hpQueue.current?.flush();
             });
           }
         }}

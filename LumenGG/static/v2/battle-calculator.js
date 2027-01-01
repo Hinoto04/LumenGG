@@ -1185,7 +1185,20 @@
         if (!state.can_control || state.is_expired || partyExchangeBusy || !player?.character) return;
         flushResourceDelta(pendingShield, 'shield', target, optimisticShield);
         flushResourceDelta(pendingHp, 'hp', target, optimisticHp);
-        if (kind === 'hp') {
+        if (kind === 'hp_set') {
+            // 체력 텐키: 입력한 값이 체력이 되도록 차이만큼 보낸다. 보호막은 그대로 둔다.
+            const current = state.players[target];
+            for (const input of window.CalculatorPadModel.hpSetInputs(current.hp, shields.shieldAmount(current), amount)) {
+                const optimistic = input.kind === 'hp' ? optimisticHp : optimisticShield;
+                postAction({action: input.kind, target, amount: input.amount}, optimistic(target, input.amount), cloneState());
+            }
+        } else if (kind === 'fp') {
+            flushResourceDelta(pendingFp, 'fp', target, optimisticFp);
+            postAction({action: 'fp', target, amount}, optimisticFp(target, amount), cloneState());
+        } else if (kind === 'fp_reset') {
+            clearQueuedDelta(pendingFp, 'fp', target);
+            postAction({action: 'fp_reset', target}, optimisticFpReset(target));
+        } else if (kind === 'hp') {
             if (!amount || (amount > 0 && !shields.healRoom(player))) return;
             postAction({ action: 'hp', target, amount }, optimisticHp(target, amount), cloneState());
         } else if (shields.supportsShield(player)) {

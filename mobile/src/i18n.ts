@@ -819,6 +819,8 @@ const words: Record<string, [string, string]> = {
   "저장하지 못했습니다.": ["Could not save.", "保存できませんでした。"],
   "대미지": ["Damage", "ダメージ"],
   "회복": ["Heal", "回復"],
+  "체력 입력": ["Set HP", "HP入力"],
+  "하나 지우기": ["Delete one digit", "1文字削除"],
   "룰북": ["Rulebook", "ルールブック"],
   "관련 규칙": ["Related rules", "関連ルール"],
   "규칙 실험실": ["Rule lab", "ルール実験室"],
