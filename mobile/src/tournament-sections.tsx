@@ -365,14 +365,20 @@ export function JoinSheet({
 export function StandingsSection({
   standings,
   finished,
+  hidden = false,
 }: {
   standings: Standing[];
   finished: boolean;
+  hidden?: boolean;
 }) {
   const { t } = useApp();
   const [open, setOpen] = useState<number | null>(null);
-  if (!standings.length) return <Notice text="아직 참가자가 없습니다." />;
-  return (
+  const hiddenNotice = hidden && (
+    <Notice text="다른 참가자의 정보는 대회가 시작된 뒤 공개됩니다." />
+  );
+  if (!standings.length)
+    return hiddenNotice || <Notice text="아직 참가자가 없습니다." />;
+  const table = (
     <View style={sectionStyles.table}>
       {standings.map((row, index) => {
         const expanded = open === row.participant_id;
@@ -445,6 +451,12 @@ export function StandingsSection({
         );
       })}
     </View>
+  );
+  return (
+    <>
+      {hiddenNotice}
+      {table}
+    </>
   );
 }
 

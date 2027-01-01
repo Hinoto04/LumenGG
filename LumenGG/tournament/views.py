@@ -51,6 +51,18 @@ def _is_operator(user, tournament):
     return user.is_authenticated and (user == tournament.organizer or user.is_staff)
 
 
+def participants_hidden(user, tournament):
+    """접수 중에는 누가 어떤 덱으로 신청했는지 운영자만 본다. 첫 라운드가 시작되면 모두에게 공개한다."""
+    return tournament.status == Tournament.STATUS_REGISTRATION and not _is_operator(user, tournament)
+
+
+def visible_standings(standings, user, tournament):
+    """``user``에게 보여 줄 순위표 줄. 참가자를 숨기는 동안에는 자기 줄만 남긴다."""
+    if not participants_hidden(user, tournament):
+        return standings
+    return [row for row in standings if user.is_authenticated and row['participant'].user_id == user.id]
+
+
 def _visible_tournament_q(user):
     if user.is_staff:
         return Q()
@@ -351,6 +363,8 @@ def detailV2(req, id):
         )
 
     standings = build_standings(tournament)
+    participant_count = len(standings)
+    standings = visible_standings(standings, req.user, tournament)
     _attach_standing_submissions(tournament, standings, req.user)
     rounds = list(tournament.rounds.prefetch_related(
         'matches',
@@ -423,6 +437,8 @@ def detailV2(req, id):
         'join_deck_slots': _join_deck_slots(join_form, tournament),
         'round_form': round_form,
         'standings': standings,
+        'participant_count': participant_count,
+        'participants_hidden': participants_hidden(req.user, tournament),
         'rounds': rounds,
         'current_round': current_round,
         'elimination_winner': elimination_winner,

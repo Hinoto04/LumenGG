@@ -572,6 +572,7 @@ export default function TournamentScreen() {
             <StandingsSection
               standings={data.standings}
               finished={data.status === "finished"}
+              hidden={data.participants_hidden}
             />
           )}
           {active === "rounds" && (

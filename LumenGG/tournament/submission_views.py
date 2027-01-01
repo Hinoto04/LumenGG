@@ -3,17 +3,21 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, render
 from deck.validation import validate, snapshot_deck
 from deck.regulations import accessible_versions
-from .models import TournamentDeckSubmission
+from .models import Tournament, TournamentDeckSubmission
 
 
 def detail(request, id, submission_id):
     from .views import _can_view_submitted_deck, _is_operator
     submission = get_object_or_404(TournamentDeckSubmission.objects.select_related('participant__tournament', 'deck__character', 'deck__regulation_version'), pk=submission_id, participant__tournament_id=id)
     tournament = submission.participant.tournament
-    if not _can_view_submitted_deck(request.user, tournament, submission.deck):
+    own = request.user.is_authenticated and submission.participant.user_id == request.user.id
+    # 제출 덱은 대회가 끝난 뒤에만 다른 사람에게 보인다(대회 상세 화면과 같다).
+    if not own and not _is_operator(request.user, tournament) and (
+        tournament.status != Tournament.STATUS_FINISHED or not _can_view_submitted_deck(request.user, tournament, submission.deck)
+    ):
         raise PermissionDenied()
     snapshot = copy.deepcopy(submission.snapshot or snapshot_deck(submission.deck, tournament.regulation_version))
-    can_private = _is_operator(request.user, tournament) or submission.participant.user_id == getattr(request.user, 'id', None)
+    can_private = own or _is_operator(request.user, tournament)
     catalog = snapshot['catalog']
     def entries(rows):
         return [{**catalog[str(row['card_id'])], 'count': row['count']} for row in rows if str(row['card_id']) in catalog]

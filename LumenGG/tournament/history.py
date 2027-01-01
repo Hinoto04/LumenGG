@@ -38,6 +38,10 @@ def hosted_tournaments(target, viewer):
 
 def _site_entries(target, viewer):
     visible = _apply_visible_tournament_filter(Tournament.objects.filter(participants__user=target), viewer)
+    if not viewer.is_staff and viewer.pk != target.pk:
+        # 접수 중인 대회의 참가자는 본인과 운영자에게만 보인다(대회 상세 화면과 같다).
+        organized = Tournament.objects.filter(organizer_id=viewer.pk).values('pk')
+        visible = visible.exclude(Q(status=Tournament.STATUS_REGISTRATION) & ~Q(pk__in=organized))
     return (
         TournamentParticipant.objects.filter(user=target, ai_deck__isnull=True, tournament__in=visible.values('pk'))
         .select_related('tournament', 'user__data')

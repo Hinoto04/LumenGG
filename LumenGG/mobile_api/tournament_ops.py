@@ -31,6 +31,8 @@ from tournament.views import (
     _can_report_match,
     _is_operator,
     _normalize_join_code,
+    participants_hidden,
+    visible_standings,
 )
 from common.language import normalize_language
 from .tournaments import match_payload, my_matches
@@ -197,7 +199,7 @@ def overview_payload(tournament, request):
     if user.is_authenticated:
         participant = TournamentParticipant.objects.filter(tournament=tournament, user=user).first()
 
-    standings = build_standings(tournament)
+    standings = visible_standings(build_standings(tournament), user, tournament)
     _attach_standing_submissions(tournament, standings, user)
     show_decklists = tournament.require_decklist and (tournament.status == Tournament.STATUS_FINISHED or operator)
     elimination_started = tournament.rounds.filter(stage=TournamentRound.STAGE_ELIMINATION).exists()
@@ -261,6 +263,8 @@ def overview_payload(tournament, request):
             for m in my_matches(user).filter(round__tournament=tournament).order_by('-round__number', 'table_no')
         ] if participant else [],
         'standings': standing_rows,
+        # 접수 중에는 운영자가 아니면 순위표에 자기 줄만 있다.
+        'participants_hidden': participants_hidden(user, tournament),
         'rounds': [_round_payload(r, tournament, user, operator) for r in rounds],
         'winner': winner.name if winner else '',
         'operator': None,

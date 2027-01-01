@@ -755,6 +755,7 @@ const words: Record<string, [string, string]> = {
   "3·4위전": ["Third-place match", "3位決定戦"],
   "3·4위전 만들기": ["Create third-place match", "3位決定戦を作成"],
   "3·4위전을 만들었습니다.": ["Third-place match created.", "3位決定戦を作成しました。"],
+  "다른 참가자의 정보는 대회가 시작된 뒤 공개됩니다.": ["Other participants are shown after the tournament starts.", "他の参加者の情報は大会開始後に公開されます。"],
   "참가자 내보내기": ["Remove participants", "参加者を外す"],
   "내보내기": ["Remove", "外す"],
   "대회를 시작하기 전에만 할 수 있습니다.": ["Only available before the tournament starts.", "大会の開始前にのみ行えます。"],

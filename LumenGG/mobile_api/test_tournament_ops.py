@@ -65,9 +65,18 @@ class MobileTournamentOpsTests(TestCase):
         self.assertIsNone(data['operator'])
         self.assertTrue(data['registration']['open'])
         self.assertEqual(data['registration']['decklist_required_count'], 1)
-        self.assertEqual([row['name'] for row in data['standings']], ['bob'])
-        # 대회가 끝나기 전에는 운영자가 아니면 덱 리스트를 보여 주지 않는다.
-        self.assertEqual(data['standings'][0]['decks'], [])
+        # 접수 중에는 누가 신청했는지 운영자만 본다. 인원만 보인다.
+        self.assertEqual((data['standings'], data['participants_hidden'], data['participant_count']), ([], True, 1))
+        self.join(self.carol)
+        data = self.client.get(f'{API}/{self.public.id}/overview').data
+        self.assertEqual([row['name'] for row in data['standings']], ['carol'])
+
+        # 시작한 뒤에는 모두 보이지만, 덱 리스트는 대회가 끝나야 보인다.
+        Tournament.objects.filter(pk=self.public.pk).update(status='running')
+        data = self.client.get(f'{API}/{self.public.id}/overview').data
+        self.assertEqual({row['name'] for row in data['standings']}, {'bob', 'carol'})
+        self.assertFalse(data['participants_hidden'])
+        self.assertEqual([row['decks'] for row in data['standings']], [[], []])
 
         self.client.force_authenticate(self.host)
         data = self.client.get(f'{API}/{self.unlisted.id}/overview').data

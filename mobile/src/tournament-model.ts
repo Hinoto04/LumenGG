@@ -139,6 +139,8 @@ export interface TournamentOverview extends TournamentListItem {
   } | null;
   my_matches: TournamentMatch[];
   standings: Standing[];
+  /** 접수 중이라 다른 참가자를 가렸는지(옛 서버에는 없다). */
+  participants_hidden?: boolean;
   rounds: OverviewRound[];
   winner: string;
   operator: {

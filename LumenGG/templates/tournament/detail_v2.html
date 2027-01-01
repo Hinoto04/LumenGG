@@ -274,10 +274,11 @@
             <div class="v2-section-head-line">
                 <h2 class="v2-section-title">{% tr "순위표" %}</h2>
                 <div class="v2-chip-row">
-                    <span class="v2-chip">{% tr "참가" %} {{ standings|length }}{% tr "명" %}</span>
+                    <span class="v2-chip">{% tr "참가" %} {{ participant_count }}{% tr "명" %}</span>
                     {% if show_top_cut_line %}<span class="v2-chip">{% tr "토너먼트 진출" %} TOP {{ tournament.top_cut_count }}</span>{% endif %}
                 </div>
             </div>
+            {% if participants_hidden %}<p class="v2-tournament-note">{% tr "다른 참가자의 정보는 대회가 시작된 뒤 공개됩니다." %}</p>{% endif %}
             <div class="v2-panel v2-tournament-table-wrap">
                 <table class="v2-tournament-table">
                     <thead>
@@ -335,7 +336,7 @@
                         </tr>
                         {% endif %}
                         {% empty %}
-                        <tr><td colspan="6">{% tr "아직 참가자가 없습니다." %}</td></tr>
+                        <tr><td colspan="6">{% if participants_hidden and participant_count %}{% tr "참가자 비공개" %}{% else %}{% tr "아직 참가자가 없습니다." %}{% endif %}</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
