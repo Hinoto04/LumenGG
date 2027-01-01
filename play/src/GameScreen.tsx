@@ -6,6 +6,7 @@ import { DecisionFrames } from "./components/DecisionFrames";
 import { DragMask } from "./components/DragMask";
 import { OpeningReview } from "./components/OpeningReview";
 import { RevealPanel } from "./components/RevealPanel";
+import { TakenWindows } from "./components/TakenWindows";
 import { FxLayer } from "./components/FxLayer";
 import { TutorialCoach } from "./components/TutorialCoach";
 import { PlayerSheet } from "./components/Manual";
@@ -131,6 +132,7 @@ export function GameScreen({ mode }: { mode: Exclude<AppMode, { kind: "lobby" | 
           {/* 시점이 바뀌면 같은 카드가 다른 진영으로 옮겨 가므로 보드를 새로 그린다 */}
           <Board key={envelope.role} envelope={board ?? envelope} onAction={onAction} busy={busy} />
           {decision && <DecisionPanel envelope={envelope} action={decision} busy={busy} onSubmit={onSubmit} />}
+          <TakenWindows key={`taken-${envelope.id}-${envelope.role}`} envelope={envelope} />
           <DecisionFrames envelope={envelope} />
           <DragMask />
           {!compact && <CardSidePanel />}

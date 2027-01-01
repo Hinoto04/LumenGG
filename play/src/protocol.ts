@@ -310,6 +310,10 @@ export interface CardMovedPayload {
   card_id?: number | null;
   card_code?: string | null;
   card_label?: string;
+  /** 패로 들어간 카드를 공개했다 */
+  revealed?: boolean;
+  /** 패로 가져오게 한 효과의 카드(공개된 카드일 때만) */
+  source_card?: { card_id?: number | null; code?: string | null; name?: string };
 }
 
 /** 다른 플레이어의 비공개 이벤트. 정체는 가리고 애니메이션에 필요한 존 정보만 남는다. */

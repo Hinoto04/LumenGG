@@ -5,7 +5,7 @@ import { usePlay } from "../store";
 
 /**
  * 보드를 뺀 창들을 한꺼번에 숨기고 보이는 토글. Tab 키나 오른쪽 아래 눈 버튼으로 쓴다.
- * 대상: 기록, 선택 창(목록·보드 안내), 펼친 더미(ZoneDock), 카드 정보 패널(CardSidePanel)과 사용 버튼, 영역 목록(ZoneSheet).
+ * 대상: 기록, 선택 창(목록·보드 안내), 펼친 더미(ZoneDock), 상대가 가져간 카드(TakenWindows), 카드 정보 패널(CardSidePanel)과 사용 버튼, 영역 목록(ZoneSheet).
  *
  * - 하나라도 보이면 숨긴다: 기록을 닫고 나머지를 모두 가린다.
  * - 아무것도 보이지 않으면 보인다: 기록을 열고, 가린 창을 모두 다시 보인다.
@@ -21,6 +21,9 @@ interface PanelStore {
   allHidden: boolean;
   /** 펼친 더미가 지금 펼쳐질 더미가 있는지(ZoneDock이 알린다) */
   dockPresent: boolean;
+  /** 상대가 가져간 카드 창을 가렸는지, 보여 줄 창이 있는지(TakenWindows가 알린다) */
+  takenHidden: boolean;
+  takenPresent: boolean;
 }
 
 export const usePanels = create<PanelStore>(() => ({
@@ -29,6 +32,8 @@ export const usePanels = create<PanelStore>(() => ({
   cardHidden: false,
   allHidden: false,
   dockPresent: false,
+  takenHidden: false,
+  takenPresent: false,
 }));
 
 export function setLogOpen(logOpen: boolean) {
@@ -41,6 +46,14 @@ export function setDecisionHidden(decisionHidden: boolean) {
 
 export function setDockPresent(dockPresent: boolean) {
   if (usePanels.getState().dockPresent !== dockPresent) usePanels.setState({ dockPresent });
+}
+
+export function setTakenHidden(takenHidden: boolean) {
+  usePanels.setState(takenHidden ? { takenHidden } : { takenHidden, allHidden: false });
+}
+
+export function setTakenPresent(takenPresent: boolean) {
+  if (usePanels.getState().takenPresent !== takenPresent) usePanels.setState({ takenPresent });
 }
 
 // 카드를 새로 고르거나 우클릭하면 카드 정보 패널을 다시 보인다.
@@ -56,7 +69,8 @@ function anyOpen(state: PanelStore, decisionPresent: boolean, cardPresent: boole
     state.logOpen ||
     (decisionPresent && !state.decisionHidden) ||
     (cardPresent && !state.cardHidden) ||
-    (state.dockPresent && !dockHidden)
+    (state.dockPresent && !dockHidden) ||
+    (state.takenPresent && !state.takenHidden)
   );
 }
 
@@ -68,12 +82,12 @@ function cardShown(): boolean {
 export function togglePanels(decisionPresent: boolean) {
   const play = usePlay.getState();
   if (anyOpen(usePanels.getState(), decisionPresent, cardShown(), play.dockHidden) || play.openZone) {
-    usePanels.setState({ logOpen: false, decisionHidden: true, cardHidden: true, allHidden: true });
+    usePanels.setState({ logOpen: false, decisionHidden: true, cardHidden: true, takenHidden: true, allHidden: true });
     play.setDockHidden(true);
     play.setOpenZone(null);
   } else {
     // 보이기는 언제나 기록을 연다(기록이 없는 픽스처 화면에서는 열 것이 없다).
-    usePanels.setState({ logOpen: true, decisionHidden: false, cardHidden: false, allHidden: false });
+    usePanels.setState({ logOpen: true, decisionHidden: false, cardHidden: false, takenHidden: false, allHidden: false });
     play.setDockHidden(false);
   }
 }

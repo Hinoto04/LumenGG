@@ -7,12 +7,13 @@ import { PHASE_LABELS } from "../labels";
 import { replayUrl, type ReplayTarget } from "../mode";
 import { accountGet, accountPost, appBridge } from "../net/account";
 import { getJson } from "../net/http";
-import type { PlayEnvelope, Side } from "../protocol";
+import type { GameEvent, PlayEnvelope, Side } from "../protocol";
 import { usePlay } from "../store";
 import { RESULT_LABELS } from "./recordResult";
 import { logEntries } from "../logEntries";
 import { LogPanel, type ReplayLogEntry } from "./LogPanel";
 import { setLogOpen, usePanels } from "./PanelToggle";
+import { useReplayEvents } from "./TakenWindows";
 import { ReplayChoice, replayAnswer } from "./ReplayChoice";
 import { ReplayThought, thoughtsAt, type ReplayThoughts } from "./ReplayThought";
 
@@ -91,6 +92,13 @@ function replayLog(frames: PlayEnvelope[]): ReplayLogEntry[] {
   return entries;
 }
 
+/** 장면마다 나뉜 이벤트를 한 줄로 잇는다(상대가 가져간 카드 창). */
+function replayEvents(frames: PlayEnvelope[]): GameEvent[] {
+  const bySeq = new Map<number, GameEvent>();
+  for (const frame of frames) for (const event of frame.events ?? []) bySeq.set(event.seq, event);
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
 function sceneLabel(envelope: PlayEnvelope | undefined): string {
   const state = envelope?.state;
   if (!state) return "";
@@ -117,6 +125,10 @@ export function ReplayBar({ target }: { target: ReplayTarget }) {
   const last = Math.max(frames.length - 1, 0);
   const logOpen = usePanels((s) => s.logOpen);
   const log = useMemo(() => replayLog(frames), [frames]);
+  useEffect(() => {
+    useReplayEvents.setState({ events: replayEvents(frames) });
+    return () => useReplayEvents.setState({ events: null });
+  }, [frames]);
   const answer = useMemo(() => replayAnswer(frames, index), [frames, index]);
   const ai = loaded?.ai ?? null;
   const [thoughtOpen, setThoughtOpen] = useState(savedThoughtOpen);

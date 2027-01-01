@@ -7298,7 +7298,7 @@ class AutomaticGameEngine:
                 # 배틀 존에서 패로 가져온다.
                 catch_owner, catch_zone, _index, _catch_card = self._find_location(catch_card_id)
                 if catch_owner == role and catch_zone == 'battle':
-                    self.move_card(catch_card_id, 'hand', reason='granted_catch_return_after_use')
+                    self.move_card(catch_card_id, 'hand', reason='granted_catch_return_after_use', cause=source_id)
                     self.emit('catch_card_returned', role, {
                         'card_instance_id': catch_card_id,
                         'source_card_instance_id': source_id,
@@ -7306,7 +7306,7 @@ class AutomaticGameEngine:
             if grant.get('return_source_to_hand') and source_id:
                 source_owner, source_zone, _index, _source_card = self._find_location(source_id)
                 if source_owner == role and source_zone not in {None, 'hand', 'side', 'break'}:
-                    self.move_card(source_id, 'hand', reason='granted_catch_source_return')
+                    self.move_card(source_id, 'hand', reason='granted_catch_source_return', cause=source_id)
                     self.emit('catch_source_returned', role, {
                         'card_instance_id': source_id,
                         'catch_card_instance_id': pipeline.get('card_instance_id'),
@@ -8750,7 +8750,7 @@ class AutomaticGameEngine:
         catch_id = pipeline.get('card_instance_id')
         catch_card = fast_deepcopy(pipeline.get('card') or {})
         if catch_id and self._find_card(catch_id, owner=attacker, zone='battle'):
-            self.move_card(catch_id, 'hand', reason='grab_negated')
+            self.move_card(catch_id, 'hand', reason='grab_negated', cause=hand_grab_id)
         self.engine_state['catch'] = None
         self.engine_state['granted_catches'] = []
         self.engine_state['restart_ready_after_cleanup'] = True
@@ -8790,7 +8790,7 @@ class AutomaticGameEngine:
             entry = (self.engine_state.get('battle') or {}).get(side) or {}
             instance_id = entry.get('instance_id')
             if self._find_card(instance_id, owner=side, zone='battle'):
-                self.move_card(instance_id, 'hand', reason='grab_negated')
+                self.move_card(instance_id, 'hand', reason='grab_negated', cause=hand_grab_id)
         self.state['phase'] = 'ready'
         self.engine_state['step'] = 'ready_actions'
         self.engine_state['ready_cards'] = {}
@@ -9133,6 +9133,22 @@ class AutomaticGameEngine:
             return None
         return card
 
+    def _public_source_card(self, instance_id):
+        """카드를 옮긴 효과의 카드(화면의 원인 표시용). 공개된 카드가 아니면 None."""
+        card = self._find_card(instance_id) if instance_id else None
+        if not card:
+            return None
+        if not card.get('face_up') and not any(
+            event['type'] == 'effect_resolved' and event['visibility'] == 'public'
+            and event['payload'].get('card_instance_id') == instance_id
+            for event in reversed(self.events)
+        ):
+            return None
+        return {
+            'card_id': card.get('card_id'), 'code': card.get('code'),
+            'name': card.get('name') or card.get('code') or '카드',
+        }
+
     def _hand_move_blocked(self, card):
         """Return whether this card currently cannot enter its owner's Hand."""
         if not isinstance(card, dict):
@@ -9158,7 +9174,9 @@ class AutomaticGameEngine:
         preserve_attachment=False, block_hand_until=None, set_flags=None,
         allow_special_destination=False, face_up=None,
         defer_triggers=False, trigger_queue=None, _skip_effect_checks=False,
+        cause=None,
     ):
+        # cause: 화면에 원인으로 보여 줄 카드의 instance_id(판정에는 쓰지 않는다). 기본은 effect_source.
         from_player, from_zone, index, card = self._find_location(instance_id)
         if not card:
             raise EngineError(f'카드를 찾을 수 없습니다: {instance_id}')
@@ -9314,12 +9332,14 @@ class AutomaticGameEngine:
         revealed_on_move = to_zone == 'hand' and (
             from_zone != 'hand' or from_player != target
         )
+        source_card = self._public_source_card(cause or effect_source) if revealed_on_move else None
         self.emit('card_moved', owner, {
             'card_instance_id': instance_id, 'from_player': from_player, 'from_zone': from_zone,
             'to_player': target, 'to_zone': to_zone, 'reason': reason,
             'card_id': card.get('card_id'), 'card_code': card.get('code'),
             'card_label': card.get('name') or card.get('code') or '카드',
             **({'revealed': True} if revealed_on_move else {}),
+            **({'source_card': source_card} if source_card else {}),
             **({'token_created': True} if created_from_supply else {}),
             # 개수로만 보여 주는 토큰(거미·단검): 화면은 카드 대신 개수를 바꾼다.
             **({'counter_token': PLAYER_STATE_TOKEN_KEYS[card.get('token_key')]}
@@ -9448,12 +9468,20 @@ class AutomaticGameEngine:
             (second, second_zone, first_zone),
         )
         for card, from_zone, to_zone in moved_contexts:
+            # 패로 들어가는 카드는 move_card와 같이 공개한 뒤 넣는다.
+            revealed = to_zone == 'hand' and from_zone != 'hand'
+            source_card = self._public_source_card(effect_source) if revealed else None
             self.emit('card_moved', first_side, {
                 'card_instance_id': card.get('instance_id'),
                 'from_player': first_side, 'from_zone': from_zone,
                 'to_player': first_side, 'to_zone': to_zone,
                 'reason': reason or 'exchange',
-            }, visibility='public' if card.get('face_up') else 'private')
+                **({
+                    'card_id': card.get('card_id'), 'card_code': card.get('code'),
+                    'card_label': card.get('name') or card.get('code') or '카드', 'revealed': True,
+                } if revealed else {}),
+                **({'source_card': source_card} if source_card else {}),
+            }, visibility='public' if card.get('face_up') or revealed else 'private')
         if 'list' in {first_zone, second_zone}:
             self._enforce_list_limit(first_side)
         # Reconcile only after both cards occupy their final zones. This keeps
@@ -9875,12 +9903,12 @@ class AutomaticGameEngine:
             # 보충을 부른 브레이크 카드(턴 끝 보충처럼 특정 카드가 없으면 None)
             self.engine_state['pending_decision']['broken_card'] = fast_deepcopy(broken) if broken else None
 
-    def draw_cards(self, side, count, *, from_zone='list'):
+    def draw_cards(self, side, count, *, from_zone='list', cause=None):
         for _ in range(max(0, _number(count))):
             cards = self._zone(side, from_zone)
             if not cards:
                 break
-            self.move_card(cards[0].get('instance_id'), 'hand', reason='draw')
+            self.move_card(cards[0].get('instance_id'), 'hand', reason='draw', cause=cause)
 
     def set_card_visibility(
         self, instance_id, face_up, *, effect_controller=None, effect_source=None,

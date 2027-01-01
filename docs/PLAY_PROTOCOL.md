@@ -156,12 +156,16 @@ GET simulator/<view_token>/card-metadata/?ids=109,110   (최대 200개)
 | type | payload |
 |---|---|
 | `phase_started` | `phase`, `turn` |
-| `card_moved` | `card_instance_id`, `from_player`, `from_zone`, `to_player`, `to_zone`, `reason`, `card_label` |
+| `card_moved` | `card_instance_id`, `from_player`, `from_zone`, `to_player`, `to_zone`, `reason`, `card_label`. 패로 들어가면 `revealed: true`와, 효과 때문이고 그 카드가 공개돼 있으면 `source_card {card_id, code, name}` |
 | `battle_revealed`, `battle_judged` | 양쪽 배틀 카드, 판정 결과 |
 | `hp_changed`, `fp_changed` | `before`, `after`, `amount`, `source`, `source_card_instance_id`(원인 카드를 알 때만) |
 | `damage_dealt` | `target`, `amount`, `source` |
 | `card_broken` | `card_instance_id`, `reason` |
 | `game_finished` | 승자, 사유 |
+
+상대가 가져간 카드 창(`takenCards.ts`, `components/TakenWindows.tsx`): 상대 패로 들어간 `card_moved`를 턴과 원인(겟 페이즈·`source_card`)마다
+한 창에 모아 앞면으로 보여 준다. 관전자는 양쪽을 본다. ×로 닫거나 다음 턴 리커버리 페이즈의 `phase_started`에 닫힌다. 창 숨기기·보이기(눈 버튼·Tab)에
+함께 묶이고, 그 버튼이 없는 좁은 화면은 "접기"로 접는다. 숨긴 동안 새로 가져가면 다시 보인다. 이벤트로만 만들므로 새로고침·리플레이에서도 같다.
 
 ### 비공개 이벤트
 
@@ -694,16 +698,16 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
   `{type: "practice_put_back", payload: {card_instance_id}}`로 영역의 카드(덱에 있던 카드 포함)를 게임 바깥에 되돌린다(`*_ack`).
   수동 모드 상태는 `initial_state`에 이벤트를 다시 적용한 결과이므로, 이때 지금 상태를 새 기준점으로 삼는다(그 전 수동 행동은 되돌릴 수 없다).
   판정 직전 배치로 돌아가면 게임 바깥도 그때(`practice.arrangement_outside`)로 돌아간다.
-- 세트(CMYK): 판정은 배틀 페이즈부터라 잼 데이의 배치·세트를 거치지 않으므로 배치에서 미리 세트한다. 배치 중에
-  `{type: "practice_set", payload: {card_instance_id, attached}}` → `practice_set_ack`. `attached: true`는 카드를(어느 영역이든, 게임 바깥
-  포함) 그 주인의 배틀 존으로 옮겨 세트하고, `false`는 세트만 풀어 배틀 존에 둔다. 한쪽에 3장까지이고 CMYK가 가진 CMYK 기술만 된다.
-  envelope `practice.settable`이 세트할 수 있는 카드의 `instance_id` 목록이다. 기술보다 먼저 세트하거나 세트한 뒤 기술을 바꿔도 되고,
 - 게임 시작 토큰: 훈련장은 "게임 시작 시" 효과를 거치지 않으므로, 그 캐릭터의 카드가 게임 시작 시 만드는 토큰(CMYK 뉴 싱글 10장,
   델피 개러지 3장)을 게임 바깥에서 꺼낸다. 규칙 릴리스의 `game_start` 효과에서 찾고 덱에 그 카드가 없어도 준다.
   `document.practice.tokens[side]`에는 `{card, limit}`만 두고, `practice.outside`에는 보드에 있는 장수를 뺀 만큼 카드 묶음으로 보낸다
   (다 꺼내면 빠진다). 소멸한 토큰은 다시 꺼낼 수 있다. 토큰 묶음에는 놓을 수 있는 영역 `zones`가 있다(루멘·리스트, 뉴 싱글은 패도).
   꺼내기·되돌리기·세트는 카드와 같은 메시지를 쓴다. 뉴 싱글은 패에서 CMYK 기술로 취급되므로 세트할 수 있다.
   CMYK의 "10장 생성"은 이미 꺼낸 만큼 빼고 만든다. 엔진이 읽지 않는 델피의 "개러지 토큰" 숫자는 훈련장에서 보내지 않는다.
+- 세트(CMYK): 판정은 배틀 페이즈부터라 잼 데이의 배치·세트를 거치지 않으므로 배치에서 미리 세트한다. 배치 중에
+  `{type: "practice_set", payload: {card_instance_id, attached}}` → `practice_set_ack`. `attached: true`는 카드를(어느 영역이든, 게임 바깥
+  포함) 그 주인의 배틀 존으로 옮겨 세트하고, `false`는 세트만 풀어 배틀 존에 둔다. 한쪽에 3장까지이고 CMYK가 가진 CMYK 기술만 된다.
+  envelope `practice.settable`이 세트할 수 있는 카드의 `instance_id` 목록이다. 기술보다 먼저 세트하거나 세트한 뒤 기술을 바꿔도 되고,
   판정을 시작할 때 배틀 존의 기술에 붙인다. 이후는 레디에서 세트한 것과 같다(배틀이 끝나면 패로 돌아온다).
 
 ## 픽스처

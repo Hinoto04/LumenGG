@@ -6985,3 +6985,55 @@ class PakiDefenseOnlyWhenPlayedTests(SimpleTestCase):
             action['payload']['ignore_damage_penalty'][0] for action in engine.legal_actions('p1')
             if action['type'] == 'play_combo_card'
         ])
+
+
+class TakenCardSourceTests(SimpleTestCase):
+    """상대가 패로 가져간 카드 창: card_moved가 원인 카드를 알려 준다(docs/PLAY_PROTOCOL.md)."""
+
+    def setUp(self):
+        self.source = attack('taken-source', 'p1', code='TAKEN-SOURCE')
+        self.card = attack('taken-card', 'p1', code='TAKEN-CARD')
+        self.other = attack('taken-other', 'p1', code='TAKEN-OTHER')
+        self.engine = AutomaticGameEngine.initialize(
+            base_state([self.source, self.card, self.other], [defense('taken-p2', 'p2')]),
+            ruleset(self.source, self.card, self.other), seed='taken-source',
+        )
+        self.engine.move_card('taken-card', 'list')
+        self.engine.move_card('taken-other', 'list')
+
+    def moved(self):
+        return next(event for event in reversed(self.engine.events) if event['type'] == 'card_moved')
+
+    def test_effect_names_its_public_source_card(self):
+        self.engine.move_card('taken-source', 'lumen')
+        self.engine.move_card('taken-card', 'hand', reason='effect', effect_source='taken-source')
+        event = self.moved()
+        self.assertEqual(event['visibility'], 'public')
+        self.assertTrue(event['payload']['revealed'])
+        self.assertEqual(event['payload']['source_card']['code'], 'TAKEN-SOURCE')
+        self.engine.draw_cards('p1', 1, cause='taken-source')
+        self.assertEqual(self.moved()['payload']['source_card']['code'], 'TAKEN-SOURCE')
+
+    def test_hidden_source_and_get_have_no_source_card(self):
+        # 패에 있는 카드는 상대에게 비공개다. 발동을 알린 적이 없으면 이름을 알려 주지 않는다.
+        self.engine.move_card('taken-card', 'hand', reason='effect', effect_source='taken-source')
+        self.assertNotIn('source_card', self.moved()['payload'])
+        self.engine.move_card('taken-other', 'hand', to_player='p1', reason='get')
+        self.assertNotIn('source_card', self.moved()['payload'])
+
+    def test_source_announced_by_its_effect_is_named_even_in_hand(self):
+        self.engine.emit('effect_resolved', 'p1', {'card_instance_id': 'taken-source'})
+        self.engine.move_card('taken-card', 'hand', reason='effect', effect_source='taken-source')
+        self.assertEqual(self.moved()['payload']['source_card']['code'], 'TAKEN-SOURCE')
+
+    def test_exchange_reveals_only_the_card_that_enters_the_hand(self):
+        self.engine.move_card('taken-card', 'side')
+        self.assertTrue(self.engine.exchange_cards('taken-source', 'taken-card', reason='effect'))
+        events = {
+            event['payload']['card_instance_id']: event for event in self.engine.events[-6:]
+            if event['type'] == 'card_moved' and event['payload']['reason'] == 'effect'
+        }
+        self.assertEqual(events['taken-card']['visibility'], 'public')
+        self.assertEqual(events['taken-card']['payload']['card_code'], 'TAKEN-CARD')
+        self.assertEqual(events['taken-source']['visibility'], 'private')
+        self.assertNotIn('card_code', events['taken-source']['payload'])

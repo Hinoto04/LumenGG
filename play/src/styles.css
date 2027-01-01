@@ -12332,3 +12332,150 @@ a.record-row:focus-visible {
 .lobby-card .combo-field {
   display: grid;
 }
+
+/* ------------------------------------------------------------------ 상대가 가져간 카드 (TakenWindows) */
+
+/* PC: 왼쪽 위(상대 초상 위 빈 곳)에서 오른쪽으로 늘어놓는다. 카드 정보 패널(34)보다 아래 */
+.taken-windows {
+  position: fixed;
+  z-index: 33;
+  top: 12px;
+  left: var(--gutter);
+  width: min(38vw, 620px);
+  display: flex;
+  /* 줄을 바꾸면 상대 체력을 가리므로 한 줄로 두고 옆으로 넘긴다 */
+  align-items: flex-start;
+  gap: 0.5em;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  pointer-events: none;
+}
+
+.taken-windows > * {
+  pointer-events: auto;
+}
+
+/* 훈련장 조작 줄 · 운영자 관전 도구 아래로 내린다 */
+.app:has(.practice-dock) .taken-windows,
+.app:has(.judge-bar) .taken-windows {
+  top: 8.4em;
+}
+
+.taken-window {
+  flex: none;
+  max-width: 100%;
+  min-width: 8.5em;
+  box-sizing: border-box;
+  padding: 0.4em 0.55em 0.55em;
+  border-radius: 10px;
+  background: rgba(27, 27, 27, 0.94);
+  border: 1px solid rgba(255, 155, 159, 0.45);
+  box-shadow: 0 0.6em 1.6em rgba(0, 0, 0, 0.5);
+}
+
+.taken-window header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  margin-bottom: 0.3em;
+}
+
+.taken-window strong {
+  min-width: 0;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8em;
+}
+
+.taken-close {
+  flex: none;
+  width: 1.7em;
+  height: 1.7em;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.taken-close:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.taken-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em;
+}
+
+.taken-fold,
+.taken-tab {
+  padding: 0.35em 0.7em;
+  border: 1px solid rgba(255, 155, 159, 0.45);
+  border-radius: 999px;
+  background: rgba(27, 27, 27, 0.94);
+  color: #fff;
+  font-size: 0.75em;
+  cursor: pointer;
+}
+
+.taken-tab {
+  position: fixed;
+  z-index: 33;
+}
+
+@media (orientation: portrait), (max-width: 760px), (max-height: 500px) {
+  /* 좁은 화면: 상대 배틀 존(왼쪽)을 가리지 않게 상대 필드 오른쪽 아래에 한 줄로 늘어놓고 옆으로 넘긴다 */
+  .taken-windows,
+  .app:has(.practice-dock) .taken-windows,
+  .app:has(.judge-bar) .taken-windows {
+    top: auto;
+    bottom: 60.5%;
+    left: auto;
+    right: 8px;
+    width: auto;
+    max-width: calc(68vw - 8px);
+    align-items: flex-end;
+  }
+
+  .taken-window {
+    min-width: 7em;
+  }
+
+  .taken-cards {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .taken-fold {
+    flex: none;
+  }
+
+  .taken-tab {
+    bottom: 60.5%;
+    right: 8px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .taken-windows,
+  .app:has(.practice-dock) .taken-windows,
+  .app:has(.judge-bar) .taken-windows,
+  .taken-tab {
+    top: 0.4em;
+    bottom: auto;
+    width: auto;
+  }
+}
+
+/* 태블릿: 왼쪽 위 전체화면 버튼 자리를 비운다 */
+@media (orientation: landscape) and (min-width: 761px) and (min-height: 501px) {
+  body:has(.fullscreen-btn) .taken-windows {
+    left: calc(var(--gutter) + 6em);
+  }
+}

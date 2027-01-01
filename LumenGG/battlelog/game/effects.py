@@ -2116,7 +2116,7 @@ class EffectResolver:
                 )
         elif op == 'draw':
             count = int(resolve_value(effect.get('count', 1), self.state, context) or 0)
-            self.engine.draw_cards(target, count, from_zone=effect.get('from_zone', 'list'))
+            self.engine.draw_cards(target, count, from_zone=effect.get('from_zone', 'list'), cause=context.get('source_card_instance_id'))
         elif op == 'shuffle_zone':
             self.engine.shuffle_zone(
                 target if target in PLAYER_SIDES else controller,
