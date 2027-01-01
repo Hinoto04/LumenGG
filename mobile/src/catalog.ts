@@ -6,6 +6,7 @@ import * as Crypto from "expo-crypto";
 import type { Catalog, Manifest } from "./types";
 import { BASE_URL, request, absoluteUrl } from "./api";
 import { isCatalogUnavailable } from "./catalog-status";
+import { playImageKey, type PlayImageRequest } from "./play-images";
 import { preference, setPreference, userDb, write } from "./storage";
 
 const directory = FileSystem.documentDirectory + "catalogs/";
@@ -190,6 +191,8 @@ export async function updateCatalog(force = false): Promise<Catalog | null> {
 export async function cachedImage(
   url: string,
   thumbnail = true,
+  /** 저장된 파일이 없을 때 받을 주소(기본은 url). 대전 화면은 그림 서버에서 받아 카탈로그 이름으로 저장한다. */
+  source = absoluteUrl(url),
 ): Promise<string> {
   if (!url) return "";
   const absolute = absoluteUrl(url),
@@ -219,7 +222,7 @@ export async function cachedImage(
       absolute,
     );
     const path = imageDirectory + name;
-    const result = await FileSystem.downloadAsync(absolute, path);
+    const result = await FileSystem.downloadAsync(source, path);
     if (result.status !== 200) {
       await FileSystem.deleteAsync(path, { idempotent: true });
       throw new Error("Image unavailable.");
@@ -241,6 +244,17 @@ export async function cachedImage(
   })().finally(() => inFlightImages.delete(absolute));
   inFlightImages.set(absolute, flight);
   return flight;
+}
+/** 대전 화면에 넘길 그림(base64). 저장된 파일이 없으면 받아서 저장한다. */
+export async function playImage(
+  catalog: Catalog | null,
+  request: PlayImageRequest,
+): Promise<string> {
+  const { key, thumbnail } = playImageKey(catalog, request);
+  const path = await cachedImage(key, thumbnail, request.url);
+  return FileSystem.readAsStringAsync(path, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
 }
 export async function cacheThumbnails(catalog: Catalog) {
   const urls = [

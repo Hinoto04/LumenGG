@@ -232,6 +232,7 @@ no migration. It does not create/join/administer tournaments from the native app
 - GET `simulator/quick/status`에 `live`(관전할 수 있는 게임 수), GET `simulator/watch/random`: 랜덤 관전 WebView 주소. 없으면 404.
 - GET `simulator/replays/saved`(로그인), `simulator/replays/public?q=&kind=&offset=`: 저장·공개 리플레이.
 - 로그인 다리: 대전 화면 WebView에는 로그인이 없다. 앱이 `window.LumenAppBridge = {version, signedIn}`을 넣고, 페이지(`play/src/net/account.ts`)가 `postMessage`로 요청을 맡기면 앱(`mobile/src/play-bridge.ts`)이 허용 목록에 있는 것만 JWT로 보내 `lumen-app-reply` 이벤트로 답한다. 토큰은 페이지에 넘기지 않는다. 다리가 없는 브라우저·예전 앱은 직접 요청한다.
+- 그림 다리: 앱이 `images: true`를 알리면 페이지(`play/src/net/appImages.ts`)가 `images.hinoto.kr` 그림을 직접 받지 않고 `image-request`(주소, 카드 번호, 크기)로 앱에 부탁한다. 앱(`mobile/src/play-images.ts`)은 카탈로그에서 같은 카드의 저장된 파일을 찾아 base64로 `lumen-app-image` 이벤트로 답하고, 없으면 그림 서버에서 한 번 받아 저장한다. 작은 그림은 카드 목록과 같은 파일을 쓰고, 중간·원본은 300MB 한도로 오래 안 쓴 것부터 지운다. 12초 안에 답이 없거나 앱이 못 구하면 페이지가 직접 받는다. 휴대폰·태블릿(`pointer: coarse`)에서는 원본(한 장 700KB쯤)을 미리 받지 않고 카드를 확대할 때만 받는다.
 - 다리로 부르는 API: `simulator/combo-routes`, `simulator/combo-routes/<id>`, `simulator/replays/<token>/account|save|unsave`. 웹 뷰(`play_views.py`)를 JWT 계정으로 그대로 부른다.
 - 콤보 루트 목록은 `/battlelog/play/?combos=1`(`play/src/ComboPage.tsx`)을 WebView로 연다.
 - 대회 운영자: POST `tournaments/<id>/third-place`, `tournaments/<id>/participants/<participant>/kick`. overview의 `operator.third_place`(더할 수 있는 대진), `operator.kickable`(시작 전 참가자), 경기의 `third_place`.

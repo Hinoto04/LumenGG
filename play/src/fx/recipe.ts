@@ -9,6 +9,7 @@ import type { Side, VisibleCard } from "../protocol";
 import { condMet, type FxCondContext } from "./conditions";
 import { hasSyncedProp, isPanCard } from "../anim/strikeChoreo";
 import { consumeNabiRound } from "../components/UltimateFx";
+import { imageSource } from "../net/appImages";
 import { playFxSound, type FxSoundName } from "../sound/sfx";
 import { isRefinedFx, refinedArtAdjust, refinedCardTint, rgbToHex, styledArtUrl } from "./style";
 import type { ArtStep, FxAnchor, FxStep, FxText, Range } from "./types";
@@ -538,7 +539,7 @@ function runStep(step: FxStep, place: FxPlace, speed: number): number {
       const info = place.info ?? place.cond;
       const self = info?.self;
       const card = info?.selfCard;
-      const picture = step.picture === "@character" ? (self?.character?.img ?? undefined) : step.picture ? effectUrl(step.picture) : undefined;
+      const picture = step.picture === "@character" ? (self?.character?.img ? imageSource(String(self.character.img)) : undefined) : step.picture ? effectUrl(step.picture) : undefined;
       const ms = Math.max(400, step.ms ?? 1400);
       if (step.word?.startsWith("@sig:") && !isRefinedFx()) return hold;
       if (step.word === "@sig:nabi_bang_rival" || step.word === "@sig:nabi_bang_self") consumeNabiRound();

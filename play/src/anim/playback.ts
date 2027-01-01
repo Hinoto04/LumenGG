@@ -1,4 +1,5 @@
 import { cardImage, requestCards, useCatalog } from "../catalog";
+import { imageSource } from "../net/appImages";
 import { withPending } from "../net/optimistic";
 import { PHASE_LABELS, PHASE_ORDER, ZONE_LABELS } from "../labels";
 import type { BoardCard, GameEvent, PlayEnvelope, Side, VisibleCard, ZoneName } from "../protocol";
@@ -846,7 +847,8 @@ function volleyEvent(base: PlayEnvelope, event: GameEvent, speed: number): { env
       const at = volleyTarget(from === "p1" ? "p2" : "p1", run.hits);
       if (at) {
         const meta = useCatalog.getState().cards[String(payload.card_id ?? card.card_id ?? "")];
-        throwCard({ instanceId: id, owner: from, zone: fromZone, image: cardImage(meta ?? null, "sm") }, at, speed);
+        const smallImage = cardImage(meta ?? null, "sm");
+        throwCard({ instanceId: id, owner: from, zone: fromZone, image: smallImage && imageSource(smallImage) }, at, speed);
       }
       playSound("card_move");
       return { envelope, ms: at ? VOLLEY_FLIGHT_MS : 0 };

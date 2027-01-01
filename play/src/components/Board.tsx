@@ -28,6 +28,7 @@ import {
 import { Floats } from "./FxLayer";
 import { FieldBoard, PassiveBackdrop } from "./PassiveBackdrop";
 import { traitsNegated } from "../backdrops";
+import { AppImage } from "./AppImage";
 import { playFxSound } from "../sound/sfx";
 import { ZoneDock, pileMovable } from "./ZoneDock";
 import { OutsidePileButton } from "./OutsidePile";
@@ -286,10 +287,10 @@ function Portrait({
         />
       )}
       <Floats side={side} />
-      {character.img && <img className="portrait-body" src={String(character.img)} alt="" draggable={false} />}
+      {character.img && <AppImage className="portrait-body" src={String(character.img)} alt="" draggable={false} />}
       <div className={`portrait-face ${frame?.image ? "has-frame" : ""}`}>
         {face ? (
-          <img src={String(face)} alt="" draggable={false} />
+          <AppImage src={String(face)} alt="" draggable={false} />
         ) : (
           <span>{String(character.name ?? side).slice(0, 1)}</span>
         )}

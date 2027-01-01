@@ -2,6 +2,7 @@ import { animate, motion, useIsPresent, useMotionValue, type MotionStyle } from 
 import { useEffect, useRef, useState } from "react";
 import type { BoardCard, CardRef, Side, VisibleCard, ZoneName } from "../protocol";
 import { showCardInfo, usePlay } from "../store";
+import { imageSource, SAVE_DATA } from "../net/appImages";
 import { cardImage, isImageLoaded, loadedFallbackImage, preloadImage, useCardView, type CardView, type ImageSize } from "../catalog";
 import { cardTypeClass } from "../labels";
 import { useSleeveClass } from "../profile";
@@ -139,7 +140,8 @@ export function Card({
   };
   const view = useCardView(card);
   const sleeve = useSleeveClass(card.owner);
-  const image = cardImage(view, IMAGE_SIZE[size]);
+  // 발동 연출처럼 잠깐 크게 뜨는 사본은 휴대폰에서 중간 크기로 충분하다. 원본은 직접 확대한 카드에만 쓴다.
+  const image = cardImage(view, size === "large" && detached && SAVE_DATA ? "md" : IMAGE_SIZE[size]);
   const [failed, setFailed] = useState<string | null>(null);
   // 아직 받지 않은 이미지는 받는 동안 빈 칸으로 보이므로, 받을 때까지 받아 둔 다른 크기나 그린 면을 쓴다.
   const [readyImage, setReadyImage] = useState<string | null>(null);
@@ -245,7 +247,7 @@ export function Card({
     >
       {!view && <span className="card-back-mark">L</span>}
       {view && showImage && (
-        <img className="card-image" src={shownImage!} alt="" draggable={false} onError={() => setFailed(shownImage)} />
+        <img className="card-image" src={imageSource(shownImage!)} alt="" draggable={false} onError={() => setFailed(shownImage)} />
       )}
       {view && !showImage && <DrawnFace view={view} />}
       {hasStatChanges && view && <StatChangeOverlay

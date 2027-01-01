@@ -11,6 +11,8 @@ import { getJson, postJson, RequestError, uid } from "./http";
 interface AppBridge {
   version: number;
   signedIn: boolean;
+  /** 기기에 저장된 그림을 건넬 수 있는 앱(net/appImages.ts) */
+  images?: boolean;
 }
 
 interface AppReply {

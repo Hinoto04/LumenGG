@@ -48,5 +48,5 @@ test("scripts deliver the reply without breaking out of the string", () => {
   assert.equal(events[0].type, "lumen-app-reply");
   assert.deepEqual(events[0].init.detail, { id: "a-1", status: 200, data });
   new Function("window", bridgeSetupScript(true))(window);
-  assert.deepEqual(window.LumenAppBridge, { version: 1, signedIn: true });
+  assert.deepEqual(window.LumenAppBridge, { version: 1, signedIn: true, images: true });
 });

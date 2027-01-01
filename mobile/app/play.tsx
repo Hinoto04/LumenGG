@@ -6,6 +6,8 @@ import { WebView } from "react-native-webview";
 import { ApiError, request as apiRequest } from "../src/api";
 import { SITE_ORIGIN } from "../src/battle";
 import { classifyNavigation } from "../src/battle-nav";
+import { playImage } from "../src/catalog";
+import { playImageReplyScript, playImageRequest } from "../src/play-images";
 import { bridgeReplyScript, bridgeRequest, bridgeSetupScript } from "../src/play-bridge";
 import { useApp } from "../src/provider";
 import { colors, styles } from "../src/ui";
@@ -13,6 +15,7 @@ import { colors, styles } from "../src/ui";
 /**
  * 대전 화면: 사이트의 게임 클라이언트(/battlelog/play/)를 WebView로 연다.
  * 좌석 토큰이 주소에 들어 있으므로 WebView에 로그인 정보를 넘기지 않는다.
+ * 카드 그림은 기기에 저장된 것을 건네 데이터를 아낀다(src/play-images.ts).
  * 콤보 루트·리플레이 저장처럼 계정이 필요한 요청은 앱이 대신 보낸다(src/play-bridge.ts).
  */
 export default function Play() {
@@ -21,12 +24,18 @@ export default function Play() {
   const canGoBack = useRef(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const { language, user } = useApp();
+  const { language, user, catalog } = useApp();
   const allowed = typeof url === "string" && classifyNavigation(url, SITE_ORIGIN) === "allow" ? url : null;
   // 대전 화면은 앱 언어로 연다. 웹은 ?lang=을 세션에 담아 이어지는 요청도 같은 언어로 답한다.
   const target = allowed ? withLanguage(allowed, language) : null;
 
   const answerPage = async (raw: string, pageUrl: string) => {
+    const wanted = playImageRequest(raw, pageUrl, SITE_ORIGIN);
+    if (wanted) {
+      const data = await playImage(catalog, wanted).catch(() => null);
+      web.current?.injectJavaScript(playImageReplyScript(wanted.id, data));
+      return;
+    }
     const call = bridgeRequest(raw, pageUrl, SITE_ORIGIN);
     if (!call) return;
     let status = 200;

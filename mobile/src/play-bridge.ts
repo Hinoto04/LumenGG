@@ -51,9 +51,9 @@ export function bridgeRequest(raw: string, pageUrl: string, origin: string): Bri
   return null;
 }
 
-/** 페이지가 뜨기 전에 넣는 스크립트: 다리가 있음을 알린다. */
+/** 페이지가 뜨기 전에 넣는 스크립트: 다리가 있음을 알린다. images는 저장된 그림을 건넬 수 있다는 뜻(play-images.ts). */
 export function bridgeSetupScript(signedIn: boolean): string {
-  return `window.LumenAppBridge=${JSON.stringify({ version: 1, signedIn })};true;`;
+  return `window.LumenAppBridge=${JSON.stringify({ version: 1, signedIn, images: true })};true;`;
 }
 
 /** 요청 결과를 페이지에 돌려주는 스크립트 */

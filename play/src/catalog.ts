@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { BoardCard, CardMeta, PlayEnvelope, VisibleCard } from "./protocol";
 import { LANGUAGE } from "./i18n";
 import { plainMarkup } from "./markup";
+import { loadImageSource, registerCardImage, SAVE_DATA } from "./net/appImages";
 
 const LOCALIZED_FIELDS = ["name", "text", "text_label", "detail_text", "detail_text_label", "type_label", "pos_label"];
 
@@ -24,7 +25,8 @@ export const useCatalog = create<CatalogStore>((set) => ({
 
 // ---------------------------------------------------------------------------
 // 이미지 미리 받기: 효과 발동·겟 강조처럼 카드가 갑자기 크게 뜰 때 이미지가 아직 없어
-// 흰 화면이나 테두리만 보이지 않도록, 카드 정보를 받는 즉시 모든 크기를 받아 둔다.
+// 흰 화면이나 테두리만 보이지 않도록, 카드 정보를 받는 즉시 받아 둔다. 원본(img_lg)은 한 장에 700KB쯤이라
+// 휴대폰·태블릿에서는 미리 받지 않고, 확대해서 볼 때 받는다(그동안은 중간 크기를 보인다).
 
 const loadedImages = new Set<string>();
 const loadingImages = new Map<string, Promise<boolean>>();
@@ -46,7 +48,9 @@ export function preloadImage(url: string): Promise<boolean> {
       loadingImages.delete(url);
       resolve(false);
     };
-    image.src = url;
+    void loadImageSource(url).then((source) => {
+      image.src = source;
+    });
   });
   loadingImages.set(url, promise);
   return promise;
@@ -58,7 +62,13 @@ export function isImageLoaded(url: string | null | undefined): boolean {
 
 /** 작은 이미지부터 받는다(보드에 먼저 쓰이고, 큰 이미지를 받는 동안 대신 보여 줄 수 있다). */
 function preloadCardImages(cards: CardMeta[]): void {
-  for (const key of ["img_sm", "img", "img_lg"] as const) {
+  for (const card of cards) {
+    registerCardImage(card.img_sm, card.card_id, "sm");
+    registerCardImage(card.img, card.card_id, "md");
+    registerCardImage(card.img_lg, card.card_id, "lg");
+  }
+  const keys = SAVE_DATA ? (["img_sm", "img"] as const) : (["img_sm", "img", "img_lg"] as const);
+  for (const key of keys) {
     for (const card of cards) {
       const url = (card as Record<string, unknown>)[key];
       if (typeof url === "string" && url) void preloadImage(url);

@@ -25,6 +25,8 @@ import {
 import { cardCount, seconds, t } from "../i18n";
 import { DeckPicker, type DeckRow } from "../DeckPicker";
 import { matchScoreText } from "../matchFormat";
+import { AppImage } from "../components/AppImage";
+import { registerCardImage } from "../net/appImages";
 
 const ZONE_LABELS: Record<PrepZone, string> = {
   list: t("리스트"),
@@ -80,7 +82,7 @@ function CopyTile({
         if (event.key === "Enter" || event.key === " ") onPreview();
       }}
     >
-      {image ? <img src={String(image)} alt="" draggable={false} loading="lazy" /> : <span>{card.name}</span>}
+      {image ? <AppImage src={String(image)} alt="" draggable={false} loading="lazy" /> : <span>{card.name}</span>}
     </div>
   );
 }
@@ -93,7 +95,7 @@ function Thumb({ card, onPreview }: { card: PrepCatalogCard; onPreview: (card: P
   const image = card.img_sm || card.img_mid || card.img;
   return (
     <button type="button" className="prep-thumb" onClick={() => onPreview(card)} aria-label={t("{card} 크게 보기", { card: card.name ?? "" })}>
-      {image ? <img src={image} alt="" draggable={false} loading="lazy" /> : <span>{card.name.slice(0, 2)}</span>}
+      {image ? <AppImage src={image} alt="" draggable={false} loading="lazy" /> : <span>{card.name.slice(0, 2)}</span>}
     </button>
   );
 }
@@ -104,7 +106,7 @@ function Preview({ card, onClose }: { card: PrepCatalogCard | null; onClose: () 
       {card && (
         <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <motion.div className="inspector" initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }}>
-            {(card.img || card.img_mid) && <img className="prep-preview-image" src={String(card.img || card.img_mid)} alt="" />}
+            {(card.img || card.img_mid) && <AppImage className="prep-preview-image" src={String(card.img || card.img_mid)} alt="" />}
             <div className="inspector-body">
               <h2>{card.name}</h2>
               <span className="inspector-code">{card.code}</span>
@@ -311,6 +313,11 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
   const rules = registered.regulation_rules;
   const ready = mine.ready;
   const catalog = registered.catalog;
+  for (const card of Object.values(catalog)) {
+    registerCardImage(card.img_sm, card.id, "sm");
+    registerCardImage(card.img_mid, card.id, "md");
+    registerCardImage(card.img, card.id, "lg");
+  }
   const rows = [...draft.cards].sort((a, b) => String(catalog[a.card_id]?.code).localeCompare(String(catalog[b.card_id]?.code)));
   const techniqueRows = rows.filter((row) => !isUltimate(catalog[row.card_id]));
   const ultimateRows = rows.filter((row) => isUltimate(catalog[row.card_id]));
@@ -475,7 +482,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
             style={{ "--char-color": rival.character.color, ...panelStyle(rivalProfile?.panel) } as CSSProperties}
           >
             {(rival.character.icon_img || rival.character.img) && (
-              <img src={String(rival.character.icon_img || rival.character.img)} alt="" draggable={false} />
+              <AppImage src={String(rival.character.icon_img || rival.character.img)} alt="" draggable={false} />
             )}
             <span>
               <small className="muted">
@@ -592,7 +599,7 @@ export function PreparationScreen({ envelope }: { envelope: PlayEnvelope }) {
       <Preview card={preview} onClose={() => setPreview(null)} />
       {drag && dragCard && (
         <div className="prep-drag-ghost" style={{ left: drag.x, top: drag.y }} aria-hidden>
-          {(dragCard.img_mid || dragCard.img_sm || dragCard.img) && <img src={String(dragCard.img_mid || dragCard.img_sm || dragCard.img)} alt="" />}
+          {(dragCard.img_mid || dragCard.img_sm || dragCard.img) && <AppImage src={String(dragCard.img_mid || dragCard.img_sm || dragCard.img)} alt="" />}
         </div>
       )}
     </main>
