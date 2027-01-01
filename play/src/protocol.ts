@@ -578,8 +578,8 @@ export interface PracticeView {
   settable?: string[];
 }
 
-/** 게임 바깥의 카드 묶음. instance_id는 다음에 꺼낼 카드 */
-export type OutsideCard = VisibleCard & { count: number };
+/** 게임 바깥의 카드 묶음. instance_id는 다음에 꺼낼 카드. zones는 토큰을 놓을 수 있는 영역(카드에는 없다) */
+export type OutsideCard = VisibleCard & { count: number; zones?: ZoneName[] };
 
 /** 튜토리얼 안내가 가리키는 곳 */
 export type TutorialFocus =

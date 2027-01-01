@@ -100,7 +100,7 @@ export function outsideAvailable(envelope: PlayEnvelope): boolean {
 export function outsidePlan(envelope: PlayEnvelope, owner: Side, card: OutsideCard, index: number): DragPlan | null {
   if (!outsideAvailable(envelope)) return null;
   const { me } = perspective(envelope);
-  const targets = MANUAL_ZONES.map((zone) => {
+  const targets = (card.zones ?? MANUAL_ZONES).map((zone) => {
     const target = { owner, zone };
     return {
       ...target,

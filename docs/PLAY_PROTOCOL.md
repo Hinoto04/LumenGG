@@ -698,6 +698,12 @@ opponent{name, character, controller}, turn, phase, game_number, updated_at`. �
   `{type: "practice_set", payload: {card_instance_id, attached}}` → `practice_set_ack`. `attached: true`는 카드를(어느 영역이든, 게임 바깥
   포함) 그 주인의 배틀 존으로 옮겨 세트하고, `false`는 세트만 풀어 배틀 존에 둔다. 한쪽에 3장까지이고 CMYK가 가진 CMYK 기술만 된다.
   envelope `practice.settable`이 세트할 수 있는 카드의 `instance_id` 목록이다. 기술보다 먼저 세트하거나 세트한 뒤 기술을 바꿔도 되고,
+- 게임 시작 토큰: 훈련장은 "게임 시작 시" 효과를 거치지 않으므로, 그 캐릭터의 카드가 게임 시작 시 만드는 토큰(CMYK 뉴 싱글 10장,
+  델피 개러지 3장)을 게임 바깥에서 꺼낸다. 규칙 릴리스의 `game_start` 효과에서 찾고 덱에 그 카드가 없어도 준다.
+  `document.practice.tokens[side]`에는 `{card, limit}`만 두고, `practice.outside`에는 보드에 있는 장수를 뺀 만큼 카드 묶음으로 보낸다
+  (다 꺼내면 빠진다). 소멸한 토큰은 다시 꺼낼 수 있다. 토큰 묶음에는 놓을 수 있는 영역 `zones`가 있다(루멘·리스트, 뉴 싱글은 패도).
+  꺼내기·되돌리기·세트는 카드와 같은 메시지를 쓴다. 뉴 싱글은 패에서 CMYK 기술로 취급되므로 세트할 수 있다.
+  CMYK의 "10장 생성"은 이미 꺼낸 만큼 빼고 만든다. 엔진이 읽지 않는 델피의 "개러지 토큰" 숫자는 훈련장에서 보내지 않는다.
   판정을 시작할 때 배틀 존의 기술에 붙인다. 이후는 레디에서 세트한 것과 같다(배틀이 끝나면 패로 돌아온다).
 
 ## 픽스처

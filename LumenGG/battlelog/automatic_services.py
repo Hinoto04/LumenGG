@@ -398,6 +398,11 @@ def initialize_automatic_scenario_document(
         state, ruleset, now=timezone.now(), seed=seed, settings=scenario_settings,
         run_startup=False,
     )
+    # 세트된 카드는 패에서 왔다. 패에서 기술로 취급되는 토큰(뉴 싱글)은 세트된 뒤에도 그 형태를 유지한다.
+    for side in ('p1', 'p2'):
+        for card in engine._zone(side, 'battle'):
+            if card.get('attached_to'):
+                engine._apply_card_form(card, 'hand')
     engine.state['priority_player'] = priority_player
     engine.state['phase'] = phase
     automatic = engine.engine_state

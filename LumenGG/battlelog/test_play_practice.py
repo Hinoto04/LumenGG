@@ -288,6 +288,130 @@ class PracticeTests(TestCase):
             [item['instance_id'] for item in session.document['state']['players']['p2']['zones']['battle']],
         )
 
+    def create_with_start_tokens(self, *, cmyk=False):
+        """AIH-019가 게임 시작 시 뉴 싱글 10장과 개러지 3장을 만들게 한다."""
+        from card.models import Card
+
+        snapshot = self.release.snapshot
+        definitions = {
+            'TOK-SINGLE': {'card_form': {
+                'active_zones': ['hand'], 'token_key': 'new_single', 'frame': 1, 'type': '공격',
+            }},
+            'TOK-GARAGE': {'token_key': 'garage', 'token_usage': ['token', 'counter']},
+        }
+        for index, (code, definition) in enumerate(definitions.items()):
+            card = Card.objects.create(name=code, code=code, character=self.character, type='토큰')
+            snapshot['cards'].pop(f'AI-DUMMY-{100 + index}')
+            snapshot['cards'][code] = {
+                'id': card.id, 'code': code, 'name': code, 'type': '토큰', 'character_id': self.character.id,
+                'effect_definition': {'schema_version': 1, 'reviewed': True, 'abilities': [], **definition},
+            }
+        snapshot['cards']['AIH-019']['effect_definition'] = {
+            'schema_version': 1, 'reviewed': True, 'abilities': [{
+                'id': 'start-tokens', 'kind': 'effect', 'mode': 'mandatory', 'visibility': 'public',
+                'trigger': {'event': 'game_start'}, 'timing': 'game_start', 'source_refs': {'rulebook_pages': [36]},
+                'effects': [
+                    {'op': 'create_token', 'repeat': 10, 'zone': 'lumen', 'code': 'TOK-SINGLE', 'card': {'token_key': 'new_single'}},
+                    {'op': 'create_token', 'repeat': 3, 'zone': 'lumen', 'card': {'token_key': 'garage'}},
+                ],
+            }],
+        }
+        if cmyk:
+            return self.create_cmyk()
+        RulesetRelease.objects.filter(pk=self.release.pk).update(snapshot=snapshot, content_hash=_json_hash(snapshot))
+        _cached_ruleset.cache_clear()
+        return self.create()[0]
+
+    def token(self, session, side, code):
+        return next((
+            card for card in self.envelope(session)['practice']['outside'][side] if card['code'] == code
+        ), None)
+
+    def take(self, session, card, zone):
+        return take_outside_card(
+            session, 'p1', session.player1_token, card_instance_id=card['instance_id'], to_zone=zone,
+        )
+
+    def test_game_start_tokens_can_be_taken_from_outside(self):
+        session = self.create_with_start_tokens()
+        single, garage = self.token(session, 'p1', 'TOK-SINGLE'), self.token(session, 'p1', 'TOK-GARAGE')
+        self.assertEqual((single['count'], single['zones']), (10, ['lumen', 'hand', 'list']))
+        self.assertEqual((garage['count'], garage['zones']), (3, ['lumen', 'list']))
+        validate_play_envelope(self.envelope(session))
+        with self.assertRaisesMessage(ValueError, '그 영역에 놓을 수 없습니다'):
+            self.take(session, garage, 'hand')
+        for left in (2, 1, 0):
+            session = self.take(session, self.token(session, 'p1', 'TOK-GARAGE'), 'lumen')
+            self.assertEqual((self.token(session, 'p1', 'TOK-GARAGE') or {'count': 0})['count'], left)
+        self.assertEqual(self.token(session, 'p2', 'TOK-GARAGE')['count'], 3)
+        placed = self.zone(session, 'p1', 'lumen')
+        self.assertEqual(len({card['instance_id'] for card in placed}), 3)
+        self.assertEqual({(card['kind'], card['token_key']) for card in placed}, {('token', 'garage')})
+        self.assertNotIn('count', placed[0])
+
+        # 되돌리거나 소멸하면 다시 꺼낼 수 있고, 남은 토큰과 id가 겹치지 않는다.
+        session = put_back_outside_card(
+            session, 'p1', session.player1_token, card_instance_id=placed[0]['instance_id'],
+        )
+        self.move(session, placed[1]['instance_id'], 'break')
+        self.assertEqual(self.token(session, 'p1', 'TOK-GARAGE')['count'], 2)
+        session = self.take(session, self.token(session, 'p1', 'TOK-GARAGE'), 'lumen')
+        self.assertEqual(len({card['instance_id'] for card in self.zone(session, 'p1', 'lumen')}), 2)
+
+        # 판정에서는 엔진이 만든 토큰과 같다. 패의 뉴 싱글은 기술로 취급된다.
+        session = self.take(session, self.token(session, 'p1', 'TOK-SINGLE'), 'hand')
+        self.put_attacks_in_battle(session)
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        garages = [card for card in self.zone(session, 'p1', 'lumen') if card.get('token_key') == 'garage']
+        self.assertEqual([card['token_usage'] for card in garages], [['token', 'counter']] * 2)
+        held = next(card for card in self.zone(session, 'p1', 'hand') if card['kind'] == 'token')
+        self.assertEqual((held['type'], held['frame'], held['token_key']), ('공격', 1, 'new_single'))
+        session = return_to_arrangement(session, 'p1', session.player1_token)
+        self.assertEqual(self.token(session, 'p1', 'TOK-SINGLE')['count'], 9)
+
+    def test_new_single_can_be_set_before_the_battle(self):
+        session = self.create_with_start_tokens(cmyk=True)
+        single = self.token(session, 'p1', 'TOK-SINGLE')
+        settable = self.envelope(session)['practice']['settable']
+        self.assertIn(single['instance_id'], settable)
+        self.assertNotIn(self.token(session, 'p1', 'TOK-GARAGE')['instance_id'], settable)
+        self.move(session, self.hand_card(session, 'p1', 'AIH-001'), 'battle')
+        self.move(session, self.hand_card(session, 'p2', 'AIH-002'), 'battle')
+        session.refresh_from_db()
+        session = self.set_card(session, single['instance_id'])
+        session = start_practice_battle(session, 'p1', session.player1_token)
+        self.assertEqual(self.set_damage(session), [-100])
+        token = next(
+            card for zone in ('battle', 'list', 'hand') for card in self.zone(session, 'p1', zone)
+            if card.get('kind') == 'token'
+        )
+        self.assertEqual((token['type'], token['frame']), ('공격', 1))
+
+    def test_create_all_new_singles_fills_up_to_ten(self):
+        """CMYK의 "10장 생성"은 게임 바깥에서 꺼낸 만큼 빼고 만들고, 만든 토큰도 엔진이 뉴 싱글로 안다."""
+        session = self.create_with_start_tokens(cmyk=True)
+        session = self.take(session, self.token(session, 'p1', 'TOK-SINGLE'), 'hand')
+        perform_simulator_action(session, {
+            'action': 'cmyk_new_single', 'seat': 'p1', 'seat_token': session.player1_token,
+            'payload': {'target': 'p1'},
+        })
+        session.refresh_from_db()
+        lumen = self.zone(session, 'p1', 'lumen')
+        self.assertEqual([card['token_key'] for card in lumen], ['new_single'] * 9)
+
+    def test_garage_counter_that_the_engine_ignores_is_hidden(self):
+        self.character.datas = {**self.character.datas, 'battle_passive_ui': {
+            'template': 'battlelog/passive_ui/configurable.html',
+            'options': {'controls': [
+                {'type': 'toggle', 'key': 'down_stance', 'label': '다운 스탠스'},
+                {'type': 'counter', 'key': 'garage_token', 'label': '개러지 토큰', 'max': 3},
+            ]},
+        }}
+        self.character.save()
+        session = self.create_with_start_tokens()
+        controls = self.envelope(session)['state']['players']['p1']['character']['passive_ui']['options']['controls']
+        self.assertEqual([control['key'] for control in controls], ['down_stance'])
+
     def test_practice_is_not_recorded_or_listed_as_an_active_game(self):
         from .play_active import active_games
         from .play_records import _recordable

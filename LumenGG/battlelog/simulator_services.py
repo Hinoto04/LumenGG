@@ -1720,7 +1720,7 @@ def _apply_nia_lumen_cards_to_list(state, payload, actor):
     payload['count'] = len(moved)
 
 
-def _new_single_cards(actor, payload):
+def _new_single_cards(actor, payload, count=10):
     cards = copy.deepcopy(payload.get('cards') or [])
     if cards:
         return cards
@@ -1731,7 +1731,7 @@ def _new_single_cards(actor, payload):
         card = None
 
     cards = []
-    for index in range(10):
+    for index in range(count):
         instance_id = f'{actor}-new-single-{uuid.uuid4().hex[:12]}-{index + 1}'
         if card:
             cards.append(_card_payload(card, actor, instance_id, face_up=True, kind='token'))
@@ -1744,6 +1744,8 @@ def _new_single_cards(actor, payload):
                 'type': '토큰',
                 'face_up': True,
             })
+        # 훈련장에서 자동 판정으로 넘어가도 엔진이 만든 뉴 싱글과 같게 다룬다.
+        cards[-1]['token_key'] = 'new_single'
     payload['cards'] = copy.deepcopy(cards)
     return cards
 
@@ -1762,7 +1764,14 @@ def _apply_cmyk_new_single(state, payload, actor):
     if created_state.get('value'):
         raise ValueError('뉴 싱글 토큰은 이미 생성했습니다.')
 
-    cards = _new_single_cards(actor, payload)
+    # 훈련장에서 게임 바깥의 뉴 싱글을 이미 꺼냈으면 모자란 만큼만 만든다.
+    placed = sum(
+        1 for owner in state['players'].values() for zone in (owner.get('zones') or {}).values() for card in zone
+        if card.get('token_key') == 'new_single' and card.get('owner') == actor
+    )
+    if placed >= 10:
+        raise ValueError('뉴 싱글 토큰은 이미 생성했습니다.')
+    cards = _new_single_cards(actor, payload, 10 - placed)
     for card in cards:
         imported = copy.deepcopy(card)
         imported['owner'] = actor
@@ -2646,6 +2655,10 @@ def serialize_simulator_session(session, seat='', token='', language=DEFAULT_LAN
         ),
         'event_count': archived_event_count + len(raw_events),
     }
+    if (document.get('practice') or {}).get('enabled'):
+        from .play_practice import hide_token_counters
+
+        hide_token_counters(document, payload['state'])
     if include_events:
         limited_events = _limited_events(raw_events, event_limit)
         first_index = len(raw_events) - len(limited_events)

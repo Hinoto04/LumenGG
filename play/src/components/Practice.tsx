@@ -130,7 +130,7 @@ function ArrangeSheet({ envelope, open, onClose }: { envelope: PlayEnvelope; ope
             </header>
             <p className="muted">{t("카드마다 놓을 영역을 고르세요. 양쪽 배틀 존에 기술이 1장씩 있으면 자동 판정을 시작할 수 있습니다.")}</p>
             {envelope.practice?.outside && (
-              <p className="muted">{t("게임 바깥에는 그 캐릭터가 쓸 수 있는 카드가 넣을 수 있는 장수만큼 있습니다. 게임 바깥을 눌러 펼치고 찾은 카드의 영역을 고르면 한 장을 꺼냅니다.")}</p>
+              <p className="muted">{t("게임 바깥에는 그 캐릭터가 쓸 수 있는 카드가 넣을 수 있는 장수만큼 있고, 뉴 싱글·개러지처럼 게임 시작 시 얻는 토큰도 있습니다. 게임 바깥을 눌러 펼치고 찾은 카드의 영역을 고르면 한 장을 꺼냅니다.")}</p>
             )}
             {!!envelope.practice?.settable?.length && (
               <p className="muted">{t("CMYK의 기술은 배틀 존의 기술에 3장까지 세트해 둘 수 있습니다. 레디까지 마친 상태로 판정을 시작합니다.")}</p>
@@ -238,7 +238,7 @@ function OutsideRow({ card, side, settable }: { card: OutsideCard; side: Side; s
           {t("꺼낼 영역")}
         </option>
         {settable && <option value={SET}>{t("세트")}</option>}
-        {ARRANGE_ZONES.map((target) => (
+        {(card.zones ?? ARRANGE_ZONES).map((target) => (
           <option key={target} value={target}>
             {ZONE_LABELS[target]}
           </option>

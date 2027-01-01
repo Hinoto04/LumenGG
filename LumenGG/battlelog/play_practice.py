@@ -14,6 +14,9 @@
 게임 바깥(``practice.outside``): 그 캐릭터가 덱에 넣을 수 있는 카드(규칙 릴리스에 있는 기술·얼티밋)를
 같은 이름 제한 장수만큼 미리 만들어 둔 영역이다. 배치 중에 ``take_outside_card``로 꺼내 원하는 영역에
 놓고, ``put_back_outside_card``로 되돌린다. 엔진의 영역이 아니라 훈련장 문서에 두므로 판정에는 끼지 않는다.
+"게임 시작 시" 효과가 만드는 토큰(뉴 싱글 10장, 개러지 3장)도 게임 바깥에서 꺼낸다(``practice.tokens``).
+배치는 게임 시작 효과를 거치지 않기 때문이다. 토큰은 종류와 최대 장수만 적어 두고, 남은 장수는 보드에 있는
+장수를 빼서 구한다. 그래서 판정 중에 소멸했거나 브레이크 존으로 옮겨 사라진 토큰도 다시 꺼낼 수 있다.
 
 세트(``set_practice_card``): 판정은 배틀 페이즈부터 시작하므로 잼 데이의 배치(루멘 페이즈)·세트(레디)를 거치지
 않는다. CMYK 기술을 배치에서 미리 세트해 두면 레디까지 마친 상태와 같게 판정을 시작한다.
@@ -37,6 +40,9 @@ SEAT_ONLY_ACTIONS = frozenset({
 })
 # 게임 바깥에서 꺼낸 카드를 놓을 수 있는 영역(캐릭터·패시브 존 제외)
 OUTSIDE_TAKE_ZONES = ('hand', 'battle', 'side', 'list', 'lumen', 'break', 'ultimate')
+# 토큰을 꺼낼 수 있는 영역. 다른 곳의 토큰은 소멸한다(Q-AUTO-029). 패에서 기술로 취급되는 토큰은 패에도 놓는다.
+TOKEN_TAKE_ZONES = ('lumen', 'list')
+HAND_TOKEN_TAKE_ZONES = ('lumen', 'hand', 'list')
 
 # 잼 데이: 레디한 기술에 CMYK 기술을 3장까지 세트한다.
 SET_LIMIT = 3
@@ -102,6 +108,10 @@ def start_practice_session(user, *, player1_deck_id, player2_deck_id):
     }
     document['practice']['outside'] = {
         side: build_outside_pool(Deck.objects.select_related('character', 'trait_card').get(pk=int(deck_id)), release.snapshot, side)
+        for side, deck_id in (('p1', player1_deck_id), ('p2', player2_deck_id))
+    }
+    document['practice']['tokens'] = {
+        side: start_tokens(Deck.objects.select_related('character', 'trait_card').get(pk=int(deck_id)), release.snapshot, side)
         for side, deck_id in (('p1', player1_deck_id), ('p2', player2_deck_id))
     }
     owner = _user_id(user)
@@ -177,6 +187,96 @@ def build_outside_pool(deck, ruleset, side):
     return pool
 
 
+def _created_tokens(effects):
+    for effect in effects or []:
+        if effect.get('op') == 'create_token':
+            yield effect
+        yield from _created_tokens(effect.get('then'))
+
+
+def start_tokens(deck, ruleset, side):
+    """그 캐릭터의 카드가 "게임 시작 시" 만드는 토큰과 최대 장수. ``[{card, limit}]``.
+
+    그 카드가 덱에 없어도 게임 바깥에서 꺼낼 수 있으므로 토큰도 덱과 상관없이 준비한다.
+    """
+    from card.models import Card
+    from deck.game_validation import NEUTRAL_CHARACTER_ID, _character_deck_rules
+
+    from .simulator_services import _card_payload
+
+    released = (ruleset or {}).get('cards') or {}
+    rules = _character_deck_rules(deck, ruleset)
+    allowed = set(rules.get('allowed_character_ids') or [deck.character_id, NEUTRAL_CHARACTER_ID])
+    definitions = {code: (card or {}).get('effect_definition') or {} for code, card in released.items()}
+    codes_by_key = {
+        (definition.get('token_key') or (definition.get('card_form') or {}).get('token_key')): code
+        for code, definition in definitions.items() if '토큰' in str((released[code] or {}).get('type') or '')
+    }
+    limits = {}
+    for code, definition in definitions.items():
+        if (released[code] or {}).get('character_id') not in allowed:
+            continue
+        for ability in definition.get('abilities') or []:
+            trigger = ability.get('trigger')
+            if not isinstance(trigger, dict) or trigger.get('event') != 'game_start':
+                continue
+            for effect in _created_tokens(ability.get('effects')):
+                token_key = (effect.get('card') or {}).get('token_key')
+                token_code = effect.get('code') or codes_by_key.get(token_key)
+                if token_code in released:
+                    limit = (token_key, int(effect.get('repeat') or 1))
+                    limits[token_code] = max(limits.get(token_code, limit), limit, key=lambda item: item[1])
+    tokens = []
+    for card in Card.objects.filter(code__in=limits).order_by('code'):
+        token_key, limit = limits[card.code]
+        payload = _card_payload(card, side, f'{side}-outside-token-{card.code}', face_up=True, kind='token')
+        tokens.append({'card': {**payload, 'token_key': token_key}, 'limit': limit})
+    return tokens
+
+
+def _token_take_zones(card):
+    from .game.engine import HAND_TECHNIQUE_TOKEN_KEYS
+
+    return HAND_TOKEN_TAKE_ZONES if card.get('token_key') in HAND_TECHNIQUE_TOKEN_KEYS else TOKEN_TAKE_ZONES
+
+
+def token_groups(document, side):
+    """게임 바깥에 남은 토큰. ``outside_groups``와 같은 모양에 놓을 수 있는 영역(``zones``)을 더한다."""
+    players = ((document or {}).get('state') or {}).get('players') or {}
+    board = [
+        card for player in players.values() for cards in (player.get('zones') or {}).values() for card in cards
+    ]
+    used_ids = {card.get('instance_id') for card in board}
+    groups = []
+    for token in (((document or {}).get('practice') or {}).get('tokens') or {}).get(side) or []:
+        card = token['card']
+        placed = sum(
+            1 for item in board
+            if item.get('code') == card['code'] and item.get('owner') == side and not item.get('token_supply')
+        )
+        if placed >= token['limit']:
+            continue
+        index = next(n for n in range(1, len(board) + 2) if f'{card["instance_id"]}-{n}' not in used_ids)
+        groups.append({
+            **card, 'instance_id': f'{card["instance_id"]}-{index}',
+            'count': token['limit'] - placed, 'zones': list(_token_take_zones(card)),
+        })
+    return groups
+
+
+def _outside_token(document, side, card_instance_id):
+    """게임 바깥에서 다음에 꺼낼 토큰이면 새 카드를 만든다."""
+    for group in token_groups(document, side):
+        if group['instance_id'] == card_instance_id:
+            return {key: copy.deepcopy(value) for key, value in group.items() if key not in ('count', 'zones')}
+    return None
+
+
+def _is_start_token(document, side, card):
+    tokens = ((document.get('practice') or {}).get('tokens') or {}).get(side) or []
+    return any(token['card']['code'] == card.get('code') for token in tokens)
+
+
 def outside_groups(cards):
     """화면용: 같은 카드끼리 묶어 남은 장수와 다음에 꺼낼 카드를 알려 준다."""
     groups = {}
@@ -224,6 +324,12 @@ def take_outside_card(session, seat, token, *, card_instance_id, to_zone):
     with transaction.atomic():
         locked, document, outside = _locked_arrangement(session, seat, token)
         for side in PRACTICE_SIDES:
+            token = _outside_token(document, side, card_instance_id)
+            if token is not None:
+                if to_zone not in _token_take_zones(token):
+                    raise ValueError('이 토큰은 그 영역에 놓을 수 없습니다.')
+                document['state']['players'][side]['zones'].setdefault(to_zone, []).append(token)
+                return _save_arrangement(locked, document)
             cards = outside.get(side) or []
             index = next((i for i, card in enumerate(cards) if card.get('instance_id') == card_instance_id), None)
             if index is None:
@@ -252,7 +358,9 @@ def put_back_outside_card(session, seat, token, *, card_instance_id):
                     card.pop(key, None)
                 card['face_up'] = True
                 owner = card.get('owner') if card.get('owner') in PRACTICE_SIDES else side
-                outside.setdefault(owner, []).append(card)
+                # 게임 시작 토큰은 보드에서 빼기만 하면 남은 장수가 늘어난다(token_groups).
+                if not _is_start_token(document, owner, card):
+                    outside.setdefault(owner, []).append(card)
                 return _save_arrangement(locked, document)
         raise ValueError('되돌릴 카드를 찾을 수 없습니다.')
 
@@ -262,7 +370,11 @@ def put_back_outside_card(session, seat, token, *, card_instance_id):
 
 
 def can_set_card(state, side, card):
-    """그 자리가 배치에서 세트할 수 있는 카드인가(CMYK가 가진 CMYK 기술)."""
+    """그 자리가 배치에서 세트할 수 있는 카드인가(CMYK가 가진 CMYK 기술).
+
+    패에서 CMYK 기술로 취급되는 뉴 싱글 토큰도 세트할 수 있다.
+    """
+    from .game.engine import HAND_TECHNIQUE_TOKEN_KEYS
     from .simulator_services import _card_character_id, _is_technique_card
 
     character = (((state or {}).get('players') or {}).get(side) or {}).get('character') or {}
@@ -271,7 +383,7 @@ def can_set_card(state, side, card):
         and bool(character.get('id'))
         and card.get('kind') != 'character'
         and not card.get('ultimate')
-        and _is_technique_card(card)
+        and (_is_technique_card(card) or card.get('token_key') in HAND_TECHNIQUE_TOKEN_KEYS)
         and _card_character_id(card) == character['id']
     )
 
@@ -323,6 +435,9 @@ def set_practice_card(session, seat, token, *, card_instance_id, attached=True):
         for side in PRACTICE_SIDES:
             zones = state['players'][side]['zones']
             sources = [zones.get(zone) or [] for zone in OUTSIDE_TAKE_ZONES] + [outside.get(side) or []]
+            token = _outside_token(document, side, card_instance_id)
+            if token is not None:
+                sources.append([token])
             for cards in sources:
                 card = next((item for item in cards if item.get('instance_id') == card_instance_id), None)
                 if card is None:
@@ -346,14 +461,16 @@ def set_practice_card(session, seat, token, *, card_instance_id, attached=True):
         raise ValueError('세트할 카드를 찾을 수 없습니다.')
 
 
-def _settable_ids(state, outside):
+def _settable_ids(document):
     """화면이 "세트"를 보여 줄 카드(게임 바깥은 묶음마다 다음에 꺼낼 카드)."""
+    state, outside = document['state'], document['practice']['outside']
     return [
         card['instance_id']
         for side in PRACTICE_SIDES
         for cards in [
             *(state['players'][side]['zones'].get(zone) or [] for zone in OUTSIDE_TAKE_ZONES),
             outside_groups(outside.get(side)),
+            token_groups(document, side),
         ]
         for card in cards
         if card.get('instance_id') and card.get('owner', side) == side and can_set_card(state, side, card)
@@ -365,11 +482,12 @@ def _settable_ids(state, outside):
 
 
 def battle_candidates(state, side):
-    """배틀 존에서 판정에 쓸 기술(세트 카드가 아닌 공격·수비·특수 기술)."""
+    """배틀 존에서 판정에 쓸 기술(세트 카드도 토큰도 아닌 공격·수비·특수 기술)."""
     zones = (((state or {}).get('players') or {}).get(side) or {}).get('zones') or {}
     return [
         card for card in zones.get('battle') or []
         if not card.get('attached_to')
+        and card.get('kind') != 'token'
         and any(label in str(card.get('type') or '') for label in TECHNIQUE_LABELS)
     ]
 
@@ -384,6 +502,22 @@ def start_issues(state):
                 f'{side.upper()} 배틀 존에 기술이 1장 있어야 합니다(지금 {count}장).'
             )
     return issues
+
+
+def hide_token_counters(document, state):
+    """보내는 state에서 게임 시작 토큰의 수동 카운터(델피 "개러지 토큰")를 뺀다.
+
+    엔진은 루멘 존의 토큰 카드만 세므로, 훈련장에서 이 숫자를 올려도 판정에 반영되지 않는다.
+    """
+    for side, tokens in ((document.get('practice') or {}).get('tokens') or {}).items():
+        keys = {f'{token["card"].get("token_key")}_token' for token in tokens}
+        character = ((state.get('players') or {}).get(side) or {}).get('character') or {}
+        ui = character.get('passive_ui') or {}
+        options = ui.get('options') or {}
+        controls = options.get('controls') or []
+        kept = [control for control in controls if control.get('key') not in keys]
+        if len(kept) != len(controls):
+            character['passive_ui'] = {**ui, 'options': {**options, 'controls': kept}}
 
 
 def practice_view(session, document, role):
@@ -401,12 +535,12 @@ def practice_view(session, document, role):
         'has_arrangement': bool(practice.get('arrangement')),
         # 게임 바깥: 같은 카드끼리 묶은 목록. 예전 훈련장에는 없다(null).
         'outside': (
-            {side: outside_groups(cards) for side, cards in practice['outside'].items()}
+            {side: outside_groups(cards) + token_groups(document, side) for side, cards in practice['outside'].items()}
             if isinstance(practice.get('outside'), dict) else None
         ),
         # 배치에서 세트할 수 있는 카드의 instance_id(CMYK 기술).
         'settable': (
-            _settable_ids(document['state'], practice['outside'])
+            _settable_ids(document)
             if stage == STAGE_ARRANGE and isinstance(practice.get('outside'), dict) else []
         ),
     }
