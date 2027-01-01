@@ -157,15 +157,18 @@ GET simulator/<view_token>/card-metadata/?ids=109,110   (최대 200개)
 |---|---|
 | `phase_started` | `phase`, `turn` |
 | `card_moved` | `card_instance_id`, `from_player`, `from_zone`, `to_player`, `to_zone`, `reason`, `card_label`. 패로 들어가면 `revealed: true`와, 효과 때문이고 그 카드가 공개돼 있으면 `source_card {card_id, code, name}` |
+| `card_visibility_changed` | `card_instance_id`, `face_up`, `was_face_up`. 앞면이 되면 `card`, `zone`과, 원인 카드가 공개돼 있으면 `source_card` |
 | `battle_revealed`, `battle_judged` | 양쪽 배틀 카드, 판정 결과 |
 | `hp_changed`, `fp_changed` | `before`, `after`, `amount`, `source`, `source_card_instance_id`(원인 카드를 알 때만) |
 | `damage_dealt` | `target`, `amount`, `source` |
 | `card_broken` | `card_instance_id`, `reason` |
 | `game_finished` | 승자, 사유 |
 
-상대가 가져간 카드 창(`takenCards.ts`, `components/TakenWindows.tsx`): 상대 패로 들어간 `card_moved`를 턴과 원인(겟 페이즈·`source_card`)마다
-한 창에 모아 앞면으로 보여 준다. 관전자는 양쪽을 본다. ×로 닫거나 다음 턴 리커버리 페이즈의 `phase_started`에 닫힌다. 창 숨기기·보이기(눈 버튼·Tab)에
-함께 묶이고, 그 버튼이 없는 좁은 화면은 "접기"로 접는다. 숨긴 동안 새로 가져가면 다시 보인다. 이벤트로만 만들므로 새로고침·리플레이에서도 같다.
+확인한 상대 패 창(`takenCards.ts`, `components/TakenWindows.tsx`): 시작 패(`setup_completed`), 상대 패로 들어간 카드(`card_moved`), 효과로 공개된
+손패(`card_visibility_changed`의 `zone: "hand"`, `card_inspected`의 `mutual`, `card_guess_resolved`)를 페이즈와 원인(시작 패·겟 페이즈·`source_card`)마다
+한 창에 모아 앞면으로 보여 준다. 관전자는 양쪽을 본다. ×로 닫거나 다음 턴에 확인한 페이즈와 같은 페이즈가 시작되면 닫힌다. 한 줄로 늘어놓고
+(스크롤 바 없음, 휠·밀기) 새로 확인한 카드가 있으면 맨 앞의 그 창으로 당긴다. 창 숨기기·보이기(눈 버튼·Tab)에 함께 묶이고, 그 버튼이 없는
+좁은 화면은 "접기"로 접는다. 숨긴 동안 새로 확인하면 다시 보인다. 이벤트로만 만들므로 새로고침·리플레이에서도 같다.
 
 ### 비공개 이벤트
 

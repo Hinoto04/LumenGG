@@ -12333,7 +12333,7 @@ a.record-row:focus-visible {
   display: grid;
 }
 
-/* ------------------------------------------------------------------ 상대가 가져간 카드 (TakenWindows) */
+/* ------------------------------------------------------------------ 확인한 상대 패 (TakenWindows) */
 
 /* PC: 왼쪽 위(상대 초상 위 빈 곳)에서 오른쪽으로 늘어놓는다. 카드 정보 패널(34)보다 아래 */
 .taken-windows {
@@ -12347,8 +12347,15 @@ a.record-row:focus-visible {
   align-items: flex-start;
   gap: 0.5em;
   overflow: auto hidden;
-  scrollbar-width: thin;
+  /* 모서리에 걸친 닫기 버튼이 잘리지 않게 위·오른쪽을 비운다 */
+  padding: 0.7em 0.8em 0 0;
+  scrollbar-width: none;
   pointer-events: none;
+}
+
+.taken-windows::-webkit-scrollbar,
+.taken-cards::-webkit-scrollbar {
+  display: none;
 }
 
 .taken-windows > * {
@@ -12362,9 +12369,9 @@ a.record-row:focus-visible {
 }
 
 .taken-window {
+  position: relative;
   flex: none;
   max-width: 100%;
-  min-width: 8.5em;
   box-sizing: border-box;
   padding: 0.4em 0.55em 0.55em;
   border-radius: 10px;
@@ -12375,10 +12382,9 @@ a.record-row:focus-visible {
 
 .taken-window header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5em;
   margin-bottom: 0.3em;
+  /* 모서리의 닫기 버튼과 글자가 겹치지 않게 */
+  padding-right: 0.6em;
 }
 
 .taken-window strong {
@@ -12390,27 +12396,39 @@ a.record-row:focus-visible {
   font-size: 0.8em;
 }
 
+/* 창 테두리의 오른쪽 위 모서리에 걸친다 */
 .taken-close {
-  flex: none;
-  width: 1.7em;
-  height: 1.7em;
+  position: absolute;
+  z-index: 2;
+  top: -0.75em;
+  right: -0.75em;
+  width: 1.6em;
+  height: 1.6em;
   padding: 0;
-  border: 0;
+  border: 1px solid rgba(255, 155, 159, 0.6);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  color: inherit;
+  background: #2b2b2b;
+  color: #fff;
   line-height: 1;
   cursor: pointer;
 }
 
 .taken-close:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: #4a4a4a;
+}
+
+/* 누르는 자리는 보이는 것보다 넓게 */
+.taken-close::after {
+  content: "";
+  position: absolute;
+  inset: -0.4em;
 }
 
 .taken-cards {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.3em;
+  overflow: auto hidden;
+  scrollbar-width: none;
 }
 
 .taken-fold,
@@ -12441,15 +12459,6 @@ a.record-row:focus-visible {
     width: auto;
     max-width: calc(68vw - 8px);
     align-items: flex-end;
-  }
-
-  .taken-window {
-    min-width: 7em;
-  }
-
-  .taken-cards {
-    flex-wrap: nowrap;
-    overflow-x: auto;
   }
 
   .taken-fold {

@@ -7026,6 +7026,15 @@ class TakenCardSourceTests(SimpleTestCase):
         self.engine.move_card('taken-card', 'hand', reason='effect', effect_source='taken-source')
         self.assertEqual(self.moved()['payload']['source_card']['code'], 'TAKEN-SOURCE')
 
+    def test_revealed_hand_card_names_its_zone_and_source(self):
+        self.engine.move_card('taken-source', 'lumen')
+        self.engine.move_card('taken-card', 'hand')
+        self.engine.set_card_visibility('taken-card', True, effect_source='taken-source')
+        payload = self.engine.events[-1]['payload']
+        self.assertEqual((payload['zone'], payload['source_card']['code']), ('hand', 'TAKEN-SOURCE'))
+        self.engine.set_card_visibility('taken-card', False, effect_source='taken-source')
+        self.assertNotIn('source_card', self.engine.events[-1]['payload'])
+
     def test_exchange_reveals_only_the_card_that_enters_the_hand(self):
         self.engine.move_card('taken-card', 'side')
         self.assertTrue(self.engine.exchange_cards('taken-source', 'taken-card', reason='effect'))

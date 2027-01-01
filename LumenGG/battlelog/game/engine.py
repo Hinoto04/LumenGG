@@ -9929,6 +9929,11 @@ class AutomaticGameEngine:
                 'card_instance_id': instance_id, 'face_up': bool(face_up),
                 'was_face_up': was_face_up,
             }
+            source_card = self._public_source_card(effect_source) if face_up else None
+            if face_up:
+                payload['zone'] = zone
+            if source_card:
+                payload['source_card'] = source_card
             if face_up or was_face_up:
                 payload.update({
                     'card_id': card.get('card_id'),
@@ -10617,10 +10622,12 @@ class AutomaticGameEngine:
         })
         for key in ('code', 'name', 'type', 'frame', 'g_top', 'g_mid', 'g_bot'):
             inspected.setdefault(key, fast_deepcopy(selected.get(key)))
+        source_card = self._public_source_card(source)
         self.emit('card_inspected', side, {
             'card_instance_id': selected.get('instance_id'),
             'card': inspected,
             'source': source,
+            **({'source_card': source_card} if source_card else {}),
             'mutual': True,
             'defense_copied': _is_defense(selected),
         })
