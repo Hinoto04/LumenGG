@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.db.models import Case, When
 
 from card.models import Card, Character
-from card.search import card_matches_search, split_character_query
+from card.search import filter_cards, split_character_query
 from common.language import DEFAULT_LANGUAGE, get_language, translated_card_field
 from ..models import Deck, CardInDeck, DeckLike, DeckComment, is_forced_side_card
 from ..forms import DeckSearchForm, DeckMakeForm
@@ -345,7 +345,7 @@ def can_view_deck(user, deck):
 
 
 from deck.services import (
-    is_deck_locked_by_tournament, normalize_deck_visibility, get_max_deck_size,
+    is_deck_locked_by_tournament, submitted_tournament_name, normalize_deck_visibility, get_max_deck_size,
     count_main_deck_cards, validate_submitted_deck_size, normalize_submitted_deck,
     merge_deck_entries, build_card_in_deck, replace_deck_cards,
 )
@@ -520,10 +520,7 @@ def createSearch(req):
 
     cards = Card.objects.filter(q).prefetch_related('translations').order_by('id')
     if keyword != '':
-        cards = [
-            card for card in cards
-            if card_matches_search(card, keyword, include_keywords=True) or keyword in (card.pos or '')
-        ]
+        cards = filter_cards(cards, keyword)
 
     data = [
         {
@@ -639,6 +636,8 @@ def _update(req, id=0, template_name='deck/update.html', detail_route='deck:deta
             replace_deck_cards(deck, normalized_deck)
             from deck.extensions import apply_extensions
             apply_extensions(deck, data, req.user)
+            from tournament.services import refresh_submissions_of
+            refresh_submissions_of(deck)
         
         content = {
             'status': 100,
@@ -676,6 +675,9 @@ def delete(req, id):
         return render(req, 'error.html', context={'error':'대회에 사용된 덱은 삭제하실 수 없습니다.'})
     if is_deck_locked_by_tournament(deck):
         return render(req, 'error.html', context={'error':'진행 중이거나 종료된 대회에 제출된 덱은 삭제하실 수 없습니다.'})
+    tournament_name = submitted_tournament_name(deck)
+    if tournament_name:
+        return render(req, 'error.html', context={'error': f'"{tournament_name}" 대회에 제출한 덱입니다. 다른 덱으로 바꾸거나 참가를 취소한 뒤 삭제해주세요.'})
     
     if deck.author == req.user:
         deck.deleted = True

@@ -1,3 +1,4 @@
+import { cardQueryMatcher, parseCardQuery } from "./card-query";
 import { localized, normalizeSearch } from "./core";
 import type { Card, Catalog, Character, Language } from "./types";
 
@@ -57,6 +58,37 @@ export function splitCharacterQuery(
     }
   }
   return { ids, rest: rest.join(" ") };
+}
+/**
+ * 검색어에 맞는 카드인지 보는 함수. 카드명·번호·키워드와 "5 상단 손" 같은 조건(card-query.ts)을 함께 읽는다.
+ * characters를 주면 그 캐릭터의 이름("니아 5 상단")도 조건으로 본다. 웹의 filter_cards(card/search.py)와 같은 규칙이다.
+ */
+export function cardMatcher(
+  query: string,
+  characters: Pick<Character, "id" | "localized">[] = [],
+): (card: Card) => boolean {
+  const { ids, rest } = splitCharacterQuery(query, characters);
+  const matchesText = (card: Card, text: string) => {
+    const needle = normalizeSearch(text);
+    return (card.search || namesOf(card) + normalizeSearch(card.code || "")).includes(needle);
+  };
+  const matchesName = (card: Card, text: string) => {
+    const needle = normalizeSearch(text);
+    return !!needle && namesOf(card).includes(needle);
+  };
+  const matches = cardQueryMatcher<Card>(rest, matchesText, matchesName);
+  if (!ids.size) return matches;
+  // 캐릭터 이름이 카드명·키워드에 든 다른 카드도 예전처럼 함께 보여 준다.
+  const fallback = parseCardQuery(rest).hasFilters ? matchesName : matchesText;
+  return (card) =>
+    (ids.has(card.character_id) && matches(card)) || fallback(card, query);
+}
+/** 모든 언어의 카드명. 이름끼리 이어져 잘못 맞지 않게 빈칸으로 나눈다. */
+function namesOf(card: Card): string {
+  return Object.values(card.localized)
+    .flatMap((fields) => [fields?.name, fields?.ruby])
+    .map((name) => normalizeSearch(String(name || "")))
+    .join(" ");
 }
 function numeric(value: unknown): number | null {
   if (typeof value === "number") return Number.isFinite(value) ? value : null;

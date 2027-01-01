@@ -204,7 +204,8 @@ def _join_deck_slots(form, tournament):
         slots.append({
             'slot': slot,
             'field': form[field_name],
-            'deck': form.selected_decks_by_slot.get(slot),
+            'deck': (deck := form.selected_decks_by_slot.get(slot)),
+            'is_copy': bool(deck) and deck.id in form.copy_sources,
         })
     return slots
 
@@ -779,11 +780,10 @@ def joinV2(req, id):
 
     form = TournamentJoinForm(req.POST, user=req.user, tournament=tournament, instance=participant, language=get_language(req))
     if form.is_valid():
-        _entry, copied_deck_count = save_entry(form, tournament, req.user)
-        if copied_deck_count:
-            messages.success(req, f'타인의 덱 {copied_deck_count}개를 참가용 덱으로 복사한 뒤 참가 정보를 저장했습니다.')
-        else:
-            messages.success(req, '참가 정보를 저장했습니다.')
+        _entry, copied_count, _external_count = save_entry(form, tournament, req.user)
+        messages.success(req, '참가 정보를 저장했습니다.')
+        if copied_count:
+            messages.info(req, ui_text('대회용 덱 복사본 {count}개를 만들어 제출했습니다. 대회 시작 전에 덱을 고치려면 원본이 아니라 복사본을 수정해주세요.', get_language(req)).format(count=copied_count))
     else:
         messages.error(req, '참가 정보를 확인해주세요.')
     return redirect('tournament:detail', id=tournament.id)

@@ -225,11 +225,11 @@ def overview_payload(tournament, request):
     registration = tournament.status == Tournament.STATUS_REGISTRATION
     me = None
     if participant:
-        submissions = participant.deck_submissions.select_related('deck').order_by('slot')
+        submissions = participant.deck_submissions.select_related('deck', 'participant__tournament').order_by('slot')
         me = {
             'participant_id': participant.id, 'name': participant.name, 'display_name': participant.display_name,
             'dropped': participant.dropped,
-            'decks': [_submission_payload(s) for s in submissions],
+            'decks': [{**_submission_payload(s), 'is_copy': s.is_copy} for s in submissions],
             'can_edit': registration and (active_participant or tournament.can_join),
             'can_drop': registration and active_participant,
         }
@@ -325,8 +325,9 @@ def join(request, tournament_id):
     if not form.is_valid():
         errors = _form_errors(form)
         return _error(errors[0] if errors else '참가 정보를 확인해주세요.', errors=errors)
-    _entry, copied = save_entry(form, tournament, request.user)
-    return Response({'ok': True, 'copied_decks': copied, 'tournament': overview_payload(tournament, request)})
+    _entry, copied, external = save_entry(form, tournament, request.user)
+    # copied_decks는 예전 앱이 '타인의 덱 N개'로 읽는다. 대회용 복사본 전체 수는 submitted_copies로 보낸다.
+    return Response({'ok': True, 'copied_decks': external, 'submitted_copies': copied, 'tournament': overview_payload(tournament, request)})
 
 
 @api_view(['POST'])

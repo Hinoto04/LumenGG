@@ -646,6 +646,11 @@ const words: Record<string, [string, string]> = {
   // 덱 작성 화면
   "카드 검색": ["Card search", "カード検索"],
   덱리스트: ["Deck list", "デッキリスト"],
+  "카드명·캐릭터, 5 상단 손": ["Name, character, or 5 high hand", "カード名・キャラ、5 上段 手"],
+  "카드 이름·효과, 5 상단 손": ["Name, effect, or 5 high hand", "カード名・効果、5 上段 手"],
+  "제출하면 대회용 복사본이 만들어집니다. 제출한 뒤에는 원본이 아니라 복사본을 수정해야 대회에 반영되며, 대회가 시작되면 복사본은 수정할 수 없습니다.": ["Submitting creates a tournament copy. After that, edit the copy, not the original, for changes to count. The copy can't be edited once the tournament starts.", "提出すると大会用のコピーが作られます。提出後は元のデッキではなくコピーを編集すると大会に反映されます。大会が始まるとコピーは編集できません。"],
+  "대회용 덱 복사본을 만들어 제출했습니다. 대회 시작 전에 덱을 고치려면 원본이 아니라 복사본을 수정해주세요.": ["A tournament copy of your deck was created and submitted. To change it before the tournament starts, edit the copy, not the original.", "大会用のデッキコピーを作成して提出しました。大会開始前に直すには、元のデッキではなくコピーを編集してください。"],
+  "제출한 덱은 대회용 복사본입니다. 대회 시작 전까지 덱 목록의 복사본을 수정하면 대회에 반영됩니다.": ["Submitted decks are tournament copies. Edits to the copy in your deck list count until the tournament starts.", "提出したデッキは大会用のコピーです。大会開始前までデッキ一覧のコピーを編集すると大会に反映されます。"],
   "카드명·번호·캐릭터 검색": [
     "Card name, number or character",
     "カード名・番号・キャラクター検索",

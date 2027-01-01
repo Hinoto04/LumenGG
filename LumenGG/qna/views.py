@@ -8,6 +8,7 @@ from django.db.models import Q, Count
 from .models import QNA, QNARelation
 from .forms import QnaSearchForm, QnaForm
 from card.models import Card
+from card.search import filter_cards
 from common.language import get_language
 from common.rule_links import build_rule_lookup_index, related_rules_for_qna
 from decorators import permission_required
@@ -139,11 +140,7 @@ def createSearch(req):
     keyword = req.GET.get('keyword', '')
     
     if keyword != '':
-        q = Q()
-        q.add(Q(name__contains=keyword), q.OR)
-        q.add(Q(keyword__contains=keyword), q.OR)
-        cards = Card.objects.filter(q)
-        
+        cards = filter_cards(Card.objects.prefetch_related('translations').order_by('id'), keyword)
         sdata = serializers.serialize('json', cards)
         return JsonResponse(sdata, safe=False)
     else:

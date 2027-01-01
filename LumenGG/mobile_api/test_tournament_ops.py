@@ -89,7 +89,11 @@ class MobileTournamentOpsTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         me = response.data['tournament']['me']
         self.assertEqual(me['name'], '앨리스')
-        self.assertEqual([d['deck_id'] for d in me['decks']], [self.decks['alice'].id])
+        # 고른 덱의 대회용 복사본이 제출된다. 타인의 덱을 세는 copied_decks는 예전 앱을 위해 그대로 둔다.
+        submission = TournamentDeckSubmission.objects.get(participant__user=self.alice)
+        self.assertEqual(submission.source_deck, self.decks['alice'])
+        self.assertEqual([(d['deck_id'], d['is_copy']) for d in me['decks']], [(submission.deck_id, True)])
+        self.assertEqual((response.data['copied_decks'], response.data['submitted_copies']), (0, 1))
         self.assertTrue(me['can_drop'])
 
         # 덱 없이 신청하면 웹 양식과 같은 오류를 돌려준다.

@@ -28,6 +28,8 @@ export interface SubmittedDeck {
   deck_id: number | null;
   name: string;
   character_id: number;
+  /** 내 제출 덱이 대회용 복사본인지(예전 서버는 보내지 않는다) */
+  is_copy?: boolean;
   validation: {
     is_valid?: boolean | null;
     issues?: { message: string; severity: string }[];

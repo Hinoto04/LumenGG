@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from card.models import Card, Character
-from card.search import card_matches_search
+from card.search import filter_cards
 from common.language import get_language, javascript_i18n, translated_character_field, ui_text
 from common.nicknames import name_q
 from deck.models import CardInDeck, Deck, DeckLike
@@ -674,8 +674,7 @@ def cardLoad(req):
         cards = Card.objects.prefetch_related('translations').order_by('id')
         data = [
             {'name': card.name, 'img': card.img}
-            for card in cards
-            if card_matches_search(card, keyword, include_keywords=False)
+            for card in filter_cards(cards, keyword, include_keywords=False)
         ]
     else:
         data = []

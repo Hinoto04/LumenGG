@@ -1,4 +1,5 @@
 import copy
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
@@ -26,7 +27,7 @@ def _split_tag_text(value):
     ]
 
 
-def _append_tag_text(value, tag):
+def _append_tag_text(value, tag, max_length=255):
     normalized_tag = str(tag or '').strip().lstrip('#')
     if not normalized_tag:
         return value or ''
@@ -35,20 +36,44 @@ def _append_tag_text(value, tag):
     existing_tags = {existing_tag.casefold() for existing_tag in tags}
     if normalized_tag.casefold() not in existing_tags:
         tags.append(normalized_tag)
+        # 칸을 넘치면 대회 태그를 남기고 원래 있던 태그를 뒤에서부터 뺀다.
+        while len('/'.join(tags)) > max_length and len(tags) > 1:
+            tags.pop(-2)
     return '/'.join(tags)
 
 
+def tournament_deck_tags(tournament):
+    """대회에 제출한 덱에 붙이는 태그: 대회 이름과 대회에 설정한 태그."""
+    return [tournament.name.replace('/', ' ').replace(',', ' '), *tournament.tag_list]
+
+
+def _with_tournament_tags(value, tournament):
+    # 이름이 마지막에 들어가야 칸이 모자라도 남는다.
+    for tag in reversed(tournament_deck_tags(tournament)):
+        value = _append_tag_text(value, tag)
+    return value
+
+
+def _without_tournament_tags(value, tournament):
+    removed = {tag.casefold() for tag in tournament_deck_tags(tournament)}
+    return '/'.join(tag for tag in _split_tag_text(value) if tag.casefold() not in removed)
+
+
 def copy_deck_for_tournament_submission(deck, user, tournament):
+    """제출용 복사본을 만든다. 원본은 대회와 상관없이 계속 고칠 수 있고, 대회가 시작되면 복사본만 잠긴다."""
+    own = deck.author_id == user.id
+    name = f'[{tournament.name}] {deck.name}' if own else f'[{tournament.name}] 참가용 from {deck.author.nickname}'
+    # 대회가 끝나기 전에 공개 덱 목록에서 제출 덱이 보이지 않게 한다(종료하면 tag_submitted_decks가 되돌린다).
+    private = own and (deck.private or deck.visibility == Deck.VISIBILITY_PRIVATE)
     copied_deck = Deck.objects.create(
-        name=f'[{tournament.name}] 참가용 from {deck.author.nickname}',
+        name=name[:255],
         author=user,
         character=deck.character,
         version=deck.version,
-        keyword=deck.keyword,
+        keyword=_with_tournament_tags(deck.keyword, tournament),
         description=deck.description,
-        visibility=Deck.VISIBILITY_UNLISTED,
-        private=False,
-        tags=deck.tags,
+        visibility=Deck.VISIBILITY_PRIVATE if private else Deck.VISIBILITY_UNLISTED,
+        tags=_with_tournament_tags(deck.tags, tournament),
     )
     CardInDeck.objects.bulk_create([
         CardInDeck(
@@ -65,36 +90,90 @@ def copy_deck_for_tournament_submission(deck, user, tournament):
     return copied_deck
 
 
-def copy_external_submitted_decks(tournament):
+def copy_uncopied_submissions(tournament):
+    """복사본이 아닌 제출 덱을 복사본으로 바꾼다(타인의 덱, 그리고 제출 때 복사하지 않던 때에 낸 자기 덱).
+
+    자기 덱은 대회를 시작할 때만 바꾼다. 이미 시작한 대회의 제출 덱은 그대로 둔다.
+    """
     copied_count = 0
     # AI 참가자(tournament/ai_entries.py)의 덱은 AI 덱 원본 그대로 쓴다. 복사·잠금·태그를 하지 않는다.
     submissions = TournamentDeckSubmission.objects.filter(participant__tournament=tournament, participant__ai_deck__isnull=True).select_related(
         'participant',
+        'participant__tournament',
         'participant__user',
         'deck',
         'deck__author',
         'deck__character',
     )
+    starting = tournament.status == Tournament.STATUS_REGISTRATION
     for submission in submissions:
-        if submission.deck.author_id == submission.participant.user_id:
+        if submission.deck.author_id == submission.participant.user_id and (submission.is_copy or not starting):
             continue
-        original_deck_id = submission.deck_id
+        original_deck = submission.deck
         copied_deck = copy_deck_for_tournament_submission(
-            submission.deck,
+            original_deck,
             submission.participant.user,
             tournament,
         )
         submission.deck = copied_deck
-        submission.save(update_fields=['deck'])
-        if submission.participant.deck_id == original_deck_id:
+        submission.source_deck = original_deck
+        submission.save(update_fields=['deck', 'source_deck'])
+        if submission.participant.deck_id == original_deck.pk:
             submission.participant.deck = copied_deck
             submission.participant.save(update_fields=['deck'])
         copied_count += 1
     return copied_count
 
 
+def release_replaced_copy(deck, tournament):
+    """다른 덱으로 바꿔 내서 쓰지 않게 된 복사본. 고친 내용이 있을 수 있어 지우지 않고 대회 태그만 뗀다."""
+    if TournamentDeckSubmission.objects.filter(deck=deck).exists():
+        return
+    deck.keyword = _without_tournament_tags(deck.keyword, tournament)
+    deck.tags = _without_tournament_tags(deck.tags, tournament)
+    deck.save(update_fields=['keyword', 'tags'])
+
+
+def submitted_deck_errors(deck, tournament, slot, *, snapshot=None):
+    """제출 덱이 대회 규정(온라인 대회의 첫 덱은 자동 판정 지원 카드까지)에 맞지 않는 까닭."""
+    from deck.validation import snapshot_deck, validate
+
+    errors = []
+    if tournament.regulation_version_id or deck.schema_version >= 2:
+        report = validate(snapshot or snapshot_deck(deck, tournament.regulation_version))
+        errors = [issue['message'] for issue in report['issues'] if issue['severity'] == 'error']
+    if tournament.is_online and slot == 1:
+        # 온라인 대전은 첫 번째 제출 덱으로 자동 판정 시뮬레이터에서 겨룬다.
+        from battlelog.automatic_services import automatic_mode_release
+        from deck.game_validation import unreleased_card_message, unreleased_cards
+
+        release = automatic_mode_release()
+        missing = unreleased_cards(deck, release.snapshot) if release else None
+        if missing:
+            errors.append(unreleased_card_message(missing))
+    return errors
+
+
+def refresh_submissions_of(deck):
+    """접수 중인 대회에 낸 덱을 고쳤을 때 제출 기록도 지금 구성으로 바꾼다. 규정에 맞지 않으면 저장을 막는다."""
+    from deck.validation import snapshot_deck
+
+    submissions = TournamentDeckSubmission.objects.filter(
+        deck=deck, participant__tournament__status=Tournament.STATUS_REGISTRATION, participant__ai_deck__isnull=True,
+    ).select_related('participant__tournament__regulation_version')
+    for submission in submissions:
+        tournament = submission.participant.tournament
+        snapshot = snapshot_deck(deck, tournament.regulation_version)
+        errors = [] if submission.participant.dropped else submitted_deck_errors(deck, tournament, submission.slot, snapshot=snapshot)
+        if errors:
+            raise ValidationError(f'"{tournament.name}" 대회에 제출한 덱이라 대회 규정에 맞아야 저장할 수 있습니다: ' + '; '.join(errors))
+        submission.snapshot = snapshot
+        submission.validation = {}
+        submission.save(update_fields=['snapshot', 'validation', 'submitted_at'])
+
+
 def lock_submitted_decks(tournament):
-    copy_external_submitted_decks(tournament)
+    copy_uncopied_submissions(tournament)
     Deck.objects.filter(
         tournament_submissions__participant__tournament=tournament,
         tournament_submissions__participant__ai_deck__isnull=True,
@@ -102,24 +181,27 @@ def lock_submitted_decks(tournament):
 
 
 def tag_submitted_decks(tournament):
-    tournament_tag = tournament.name
-    decks = Deck.objects.filter(
-        tournament_submissions__participant__tournament=tournament,
-        tournament_submissions__participant__ai_deck__isnull=True,
-    ).distinct()
-    for deck in decks:
+    submissions = TournamentDeckSubmission.objects.filter(
+        participant__tournament=tournament, participant__ai_deck__isnull=True,
+    ).select_related('deck', 'source_deck')
+    for submission in submissions:
+        deck, source = submission.deck, submission.source_deck
         update_fields = []
-        next_keyword = _append_tag_text(deck.keyword, tournament_tag)
-        if next_keyword != deck.keyword:
-            deck.keyword = next_keyword
-            update_fields.append('keyword')
-        next_tags = _append_tag_text(deck.tags, tournament_tag)
-        if next_tags != deck.tags:
-            deck.tags = next_tags
-            update_fields.append('tags')
+        for name in ('keyword', 'tags'):
+            value = _with_tournament_tags(getattr(deck, name), tournament)
+            if value != getattr(deck, name):
+                setattr(deck, name, value)
+                update_fields.append(name)
         if not deck.locked:
             deck.locked = True
             update_fields.append('locked')
+        # 공개 덱을 냈다면 대회가 끝난 뒤에는 복사본도 공개한다.
+        if (
+            source and source.author_id == deck.author_id and deck.visibility == Deck.VISIBILITY_UNLISTED
+            and source.visibility == Deck.VISIBILITY_PUBLIC and not source.private and not source.deleted
+        ):
+            deck.visibility = Deck.VISIBILITY_PUBLIC
+            update_fields.append('visibility')
         if update_fields:
             deck.save(update_fields=update_fields)
 

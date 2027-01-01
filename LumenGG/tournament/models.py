@@ -228,6 +228,8 @@ class TournamentDeckSubmission(models.Model):
     validation = models.JSONField(default=dict, blank=True)
     participant = models.ForeignKey(TournamentParticipant, on_delete=models.CASCADE, related_name='deck_submissions')
     deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name='tournament_submissions')
+    # 제출할 때 고른 원본 덱. ``deck``은 그때 만든 대회용 복사본이다. 복사본을 만들기 전에 낸 기록은 비어 있다.
+    source_deck = models.ForeignKey(Deck, on_delete=models.SET_NULL, related_name='+', null=True, blank=True)
     slot = models.PositiveSmallIntegerField(default=1)
     submitted_at = models.DateTimeField(auto_now=True)
 
@@ -242,6 +244,11 @@ class TournamentDeckSubmission(models.Model):
 
     def __str__(self):
         return f'{self.participant.name} #{self.slot} - {self.deck.name}'
+
+    @property
+    def is_copy(self):
+        """제출 덱이 대회용 복사본인지. 원본 기록이 없던 때의 복사본은 이름으로 알아본다."""
+        return self.source_deck_id is not None or self.deck.name.startswith(f'[{self.participant.tournament.name}]')
 
     def save(self, *args, **kwargs):
         if not self.snapshot and self.deck_id:

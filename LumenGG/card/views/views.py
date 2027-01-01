@@ -34,7 +34,7 @@ from deck.models import Deck
 from ..forms import CardForm, TagCreateForm, CardTagEditForm, CardCreateForm, CardUpdateForm, CardTranslationUpdateForm, CardCommentForm
 from ..effect_review import CardEffectReviewForm, card_effect_review_context
 from ..dsl_docs import reference_context
-from ..search import card_matches_search, card_matches_search_exact
+from ..search import card_matches_search, card_matches_search_exact, filter_cards
 from ..seo import card_description
 from common.seo import set_canonical
 from decorators import permission_required
@@ -481,8 +481,7 @@ def index(req, template_name='card/list.html'):
 
     if keyword:
         matched_ids = [
-            card.id for card in data
-            if card_matches_search(card, keyword, include_keywords=True)
+            card.id for card in filter_cards(data, keyword, characters=Character.objects.all())
         ]
         data = data.filter(id__in=matched_ids)
     

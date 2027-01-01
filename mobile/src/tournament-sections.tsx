@@ -115,7 +115,7 @@ export function JoinSheet({
   onClose: () => void;
   onSaved: (data: TournamentOverview, message: string) => void;
 }) {
-  const { user, online, decks, catalog, language, t } = useApp();
+  const { user, online, decks, catalog, language, t, sync } = useApp();
   const required = overview.registration.decklist_required_count;
   const [name, setName] = useState(overview.me?.display_name || "");
   const [code, setCode] = useState(initialCode);
@@ -161,10 +161,12 @@ export function JoinSheet({
       if (result.tournament)
         onSaved(
           result.tournament,
-          result.copied_decks
-            ? `타인의 덱 ${result.copied_decks}개를 참가용 덱으로 복사한 뒤 참가 정보를 저장했습니다.`
+          result.submitted_copies
+            ? "대회용 덱 복사본을 만들어 제출했습니다. 대회 시작 전에 덱을 고치려면 원본이 아니라 복사본을 수정해주세요."
             : "참가 정보를 저장했습니다.",
         );
+      // 서버가 만든 복사본을 덱 목록으로 받아 바로 수정할 수 있게 한다.
+      if (result.submitted_copies) sync().catch(() => undefined);
       onClose();
     } catch (err) {
       setMessage(userMessage(err));
@@ -229,6 +231,7 @@ export function JoinSheet({
               <Text style={sectionStyles.label}>
                 {t("제출 덱")} · {required}
               </Text>
+              <Notice text="제출하면 대회용 복사본이 만들어집니다. 제출한 뒤에는 원본이 아니라 복사본을 수정해야 대회에 반영되며, 대회가 시작되면 복사본은 수정할 수 없습니다." />
               {overview.play_mode === "online" && (
                 <Notice text="온라인 대회는 첫 번째 제출 덱으로 시뮬레이터에서 대전합니다." />
               )}

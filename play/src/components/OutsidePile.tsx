@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cardQueryMatcher } from "../cardQuery";
 import { useCatalog } from "../catalog";
 import { OUTSIDE_ZONE, outsideAvailable, outsidePlan, targetAt, insideSource } from "../dragMoves";
 import { useLive } from "../net/live";
@@ -18,7 +19,7 @@ import { Card } from "./Card";
 const NEUTRAL_CHARACTER_ID = 1;
 
 /** 정렬: 캐릭터(세츠메이는 맨 아래) → 속도(빠른 순, 속도 없는 카드는 뒤) → 카드명 */
-export function sortOutside(cards: OutsideCard[], nameOf: (card: OutsideCard) => string): OutsideCard[] {
+function sortOutside(cards: OutsideCard[], nameOf: (card: OutsideCard) => string): OutsideCard[] {
   const characterRank = (card: OutsideCard) => {
     const id = Number(card.character_id ?? 0);
     return id === NEUTRAL_CHARACTER_ID ? Number.MAX_SAFE_INTEGER : id;
@@ -29,17 +30,26 @@ export function sortOutside(cards: OutsideCard[], nameOf: (card: OutsideCard) =>
   );
 }
 
-/** 정렬하고 카드명·종류·카드 번호로 거른다. 다른 언어에서는 카탈로그(card-metadata)의 이름·종류도 본다. */
+const plain = (value: unknown) => String(value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/**
+ * 정렬하고 카드명·종류·카드 번호와 "5 상단 손" 같은 조건(cardQuery.ts)으로 거른다.
+ * 다른 언어에서는 카탈로그(card-metadata)의 이름·종류도 본다.
+ */
 export function useOutsideCards(cards: OutsideCard[], query: string): OutsideCard[] {
   const catalog = useCatalog((state) => state.cards);
-  const nameOf = (card: OutsideCard) => String(catalog[String(card.card_id)]?.name ?? card.name ?? "");
-  const needle = query.trim().toLowerCase();
-  return sortOutside(cards, nameOf).filter((card) => {
-    if (!needle) return true;
-    return [nameOf(card), card.name, card.type, catalog[String(card.card_id)]?.type, card.code].some((value) =>
-      String(value ?? "").toLowerCase().includes(needle),
-    );
-  });
+  const metaOf = (card: OutsideCard) => catalog[String(card.card_id)];
+  const nameOf = (card: OutsideCard) => String(metaOf(card)?.name ?? card.name ?? "");
+  const has = (values: unknown[], text: string) => {
+    const needle = plain(text);
+    return !!needle && values.some((value) => plain(value).includes(needle));
+  };
+  const matches = cardQueryMatcher<OutsideCard>(
+    query,
+    (card, text) => has([nameOf(card), card.name, card.type, metaOf(card)?.type, card.code], text),
+    (card, text) => has([nameOf(card), card.name], text),
+  );
+  return sortOutside(cards, nameOf).filter(matches);
 }
 
 function total(cards: OutsideCard[]): number {
@@ -93,7 +103,7 @@ export function OutsideDockSection({ envelope, side, title }: { envelope: PlayEn
         className="zone-dock-search"
         value={query}
         autoFocus={!compact}
-        placeholder={t("카드명·종류 검색")}
+        placeholder={t("카드명 또는 5 상단 손")}
         aria-label={t("게임 바깥 카드 검색")}
         onChange={(event) => setQuery(event.target.value)}
       />

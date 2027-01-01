@@ -11,7 +11,7 @@ from card.models import Character
 from collection.models import COLLECTION_CATEGORY_COUNT, Collected, CollectionCard
 from deck.models import Deck, DeckLike
 from deck.services import (
-    is_deck_locked_by_tournament, normalize_submitted_deck, merge_deck_entries,
+    is_deck_locked_by_tournament, submitted_tournament_name, normalize_submitted_deck, merge_deck_entries,
     validate_submitted_deck_size, replace_deck_cards,
 )
 from deck.utils import get_deck_version_from_entries
@@ -74,6 +74,9 @@ def _deck_operation(user, operation):
         raise ValidationError('This deck is locked. Your local draft has been kept.')
     if operation.get('action') == 'delete':
         if deck:
+            tournament_name = submitted_tournament_name(deck)
+            if tournament_name:
+                raise ValidationError(f'"{tournament_name}" 대회에 제출한 덱입니다. 다른 덱으로 바꾸거나 참가를 취소한 뒤 삭제해주세요.')
             deck.deleted = True
             deck.save(update_fields=['deleted'])
         else:
@@ -133,6 +136,8 @@ def _deck_operation(user, operation):
     from django.core.exceptions import ValidationError as ModelValidationError
     try:
         apply_extensions(deck, data, user)
+        from tournament.services import refresh_submissions_of
+        refresh_submissions_of(deck)
     except ModelValidationError as exc:
         raise ValidationError(exc.messages) from exc
     return {'uuid': str(deck.mobile_id), 'id': deck.pk}

@@ -87,6 +87,7 @@
             {% if tournament.decklist_required_count %}
             <p class="v2-tournament-note">{% tr "이 대회는 덱 리스트" %} {{ tournament.decklist_required_count }}{% tr "개 제출이 필요합니다." %}</p>
             <p class="v2-tournament-note">{% tr "공개 덱은 유저명이나 덱 이름으로 검색할 수 있고, 일부 공개 덱은 덱 ID를 입력하면 선택할 수 있습니다. 타인의 덱은 내 덱으로 복사된 뒤 제출됩니다." %}</p>
+            <p class="v2-tournament-note">{% tr "덱을 제출하면 대회용 복사본이 만들어지고 대회 태그가 붙습니다. 제출한 뒤에는 원본이 아니라 복사본을 수정해야 대회에 반영되며, 대회가 시작되면 복사본은 수정할 수 없습니다." %}</p>
             {% for deck_slot in join_deck_slots %}
             <div class="v2-admin-field v2-tournament-deck-picker" data-deck-picker {% if deck_slot.deck %}data-selected-owner="{% if deck_slot.deck.author_id == user.id %}self{% else %}other{% endif %}"{% endif %}>
                 <label for="deck_search_{{ deck_slot.slot }}">{{ deck_slot.field.label|ui:current_language }}</label>
@@ -97,6 +98,9 @@
                     {% if deck_slot.deck %}
                     <strong>#{{ deck_slot.deck.id }} {{ deck_slot.deck.name }}</strong>
                     <span>{{ deck_slot.deck.author.nickname }} / {{ deck_slot.deck.character|character_name:current_language }} / {{ deck_slot.deck.get_visibility_display|ui:current_language }}</span>
+                    {% if deck_slot.is_copy and tournament.status == "registration" %}
+                    <a class="v2-button" href="{% url "deck:update" deck_slot.deck.id %}">{% tr "대회용 복사본 수정" %}</a>
+                    {% endif %}
                     {% else %}
                     <span>{% tr "선택된 덱이 없습니다." %}</span>
                     {% endif %}

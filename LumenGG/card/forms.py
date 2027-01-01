@@ -96,7 +96,7 @@ class CardForm(forms.Form):
         widget = forms.TextInput(
             attrs = {
                 'class': 'form-control 배경색1 w-100',
-                'placeholder': '카드명, 키워드 검색'}),
+                'placeholder': '카드명, 키워드, 캐릭터, 5 상단 손'}),
     )
     sort = forms.ChoiceField(
         label = "정렬",
@@ -143,7 +143,7 @@ class CardForm(forms.Form):
         self.fields['frametype'].choices = _localized_choices([
             ('일치', '일치'), ('이상', '이상'), ('이하', '이하')
         ], language)
-        self.fields['keyword'].widget.attrs['placeholder'] = ui_text('카드명, 키워드 검색', language)
+        self.fields['keyword'].widget.attrs['placeholder'] = ui_text('카드명, 키워드, 캐릭터, 5 상단 손', language)
         self.fields['sort'].label = ui_text('정렬', language)
         self.fields['sort'].choices = [
             ('', ui_text('정렬', language)),

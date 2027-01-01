@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { router, Stack } from "expo-router";
 import { useApp } from "../src/provider";
-import { localized, normalizeSearch } from "../src/core";
+import { localized } from "../src/core";
 import {
   Badge,
   Button,
@@ -29,6 +29,7 @@ import {
 } from "../src/ui";
 import { preference, setPreference } from "../src/storage";
 import {
+  cardMatcher,
   sortCards,
   isCardSort,
   type CardDisplay,
@@ -101,10 +102,9 @@ export default function Cards() {
   const [filterVisible, setFilterVisible] = useState(false);
   const [filters, setFilters] = useState<CardFilters>({ ...emptyCardFilters });
   const [preview, setPreview] = useState<Card | null>(null);
-  const needle = normalizeSearch(query);
+  const matchesQuery = cardMatcher(query, catalog?.characters);
   const filteredCards = (catalog?.cards || []).filter(
-    (c) =>
-      (!needle || c.search?.includes(needle)) && matchesCardFilters(c, filters),
+    (c) => matchesQuery(c) && matchesCardFilters(c, filters),
   );
   const cards = sortCards(
     filteredCards,
@@ -172,7 +172,7 @@ export default function Cards() {
         <SearchInput
           value={query}
           onChangeText={setQuery}
-          placeholder="카드 이름·효과 검색"
+          placeholder="카드 이름·효과, 5 상단 손"
           containerStyle={landscape ? { flex: 1, marginBottom: 0 } : undefined}
         />
         <View style={cardStyles.toolbar}>

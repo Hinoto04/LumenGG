@@ -232,10 +232,14 @@ class TournamentJoinForm(forms.ModelForm):
             )
 
         submitted_by_slot = {}
+        # 이미 제출한 대회용 복사본: 덱 번호 → 원본 번호
+        self.copy_sources = {}
         if self.instance and self.instance.pk:
-            submitted_by_slot = {
-                submission.slot: submission.deck
-                for submission in self.instance.deck_submissions.all()
+            submissions = list(self.instance.deck_submissions.all())
+            submitted_by_slot = {submission.slot: submission.deck for submission in submissions}
+            self.copy_sources = {
+                submission.deck_id: submission.source_deck_id or submission.deck_id
+                for submission in submissions if submission.is_copy
             }
 
         deck_count = tournament.decklist_required_count if tournament else 0
@@ -300,26 +304,19 @@ class TournamentJoinForm(forms.ModelForm):
 
         if len(decks) != self.tournament.decklist_required_count:
             raise forms.ValidationError(ui_text('요구된 수만큼 덱 리스트를 제출해야 합니다.', self.language))
-        deck_ids = [deck.id for deck in decks]
+        deck_ids = [self.copy_sources.get(deck.id, deck.id) for deck in decks]
         if len(deck_ids) != len(set(deck_ids)):
             raise forms.ValidationError(ui_text('같은 덱을 중복 제출할 수 없습니다.', self.language))
-        from deck.validation import snapshot_deck, validate
+        from .services import submitted_deck_errors
         for index, deck in enumerate(decks, start=1):
-            if self.tournament.regulation_version_id or deck.schema_version >= 2:
-                report = validate(snapshot_deck(deck, self.tournament.regulation_version))
-                if not report['is_valid']:
-                    self.add_error(f'deck_{index}', forms.ValidationError('; '.join(i['message'] for i in report['issues'] if i['severity'] == 'error')))
+            errors = submitted_deck_errors(deck, self.tournament, index)
+            if errors:
+                self.add_error(f'deck_{index}', forms.ValidationError('; '.join(errors)))
         if self.tournament.is_online and decks:
-            # 온라인 대전은 첫 번째 제출 덱으로 자동 판정 시뮬레이터에서 겨룬다.
             from battlelog.automatic_services import automatic_mode_release
-            from deck.game_validation import unreleased_card_message, unreleased_cards
 
-            release = automatic_mode_release()
-            if not release:
+            if not automatic_mode_release():
                 raise forms.ValidationError(ui_text('검증된 카드 규칙 릴리스가 없어 온라인 대회에 참가할 수 없습니다.', self.language))
-            missing = unreleased_cards(decks[0], release.snapshot)
-            if missing:
-                self.add_error('deck_1', forms.ValidationError(unreleased_card_message(missing)))
         return cleaned_data
 
     def submitted_decks(self):

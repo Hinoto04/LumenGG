@@ -7,7 +7,8 @@ import {
   filterStyles,
 } from "./filter-sheet";
 import { useApp } from "./provider";
-import { localized, normalizeSearch } from "./core";
+import { cardMatcher } from "./card-search";
+import { localized } from "./core";
 import {
   emptyCardFilters,
   filterError,
@@ -35,11 +36,9 @@ export function CardFilterScreen({
     if (visible) setDraft({ ...value });
   }, [visible, value]);
   const error = filterError(draft);
-  const needle = normalizeSearch(query);
+  const matchesQuery = cardMatcher(query, catalog?.characters);
   const count = (catalog?.cards || []).filter(
-    (card) =>
-      (!needle || card.search?.includes(needle)) &&
-      matchesCardFilters(card, draft),
+    (card) => matchesQuery(card) && matchesCardFilters(card, draft),
   ).length;
   function set(key: keyof CardFilters, value: string) {
     setDraft((current) => ({ ...current, [key]: value }));

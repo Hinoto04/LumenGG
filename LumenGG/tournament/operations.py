@@ -6,38 +6,54 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import TournamentDeckSubmission, TournamentMatch, TournamentRound
-from .services import complete_round_if_ready, copy_deck_for_tournament_submission, set_match_result
+from .services import complete_round_if_ready, copy_deck_for_tournament_submission, release_replaced_copy, set_match_result
 
 
 def save_entry(form, tournament, user):
-    """검증을 마친 ``TournamentJoinForm``으로 참가 정보를 저장한다. 타인의 덱은 참가용으로 복사한다.
+    """검증을 마친 ``TournamentJoinForm``으로 참가 정보를 저장한다. 고른 덱은 대회용 복사본을 만들어 제출한다.
 
-    (참가자, 복사한 덱 수)를 돌려준다.
+    이미 제출한 복사본을 그대로 고르면 새로 복사하지 않는다.
+    (참가자, 새로 만든 복사본 수, 그중 타인의 덱 수)를 돌려준다.
     """
     from deck.validation import snapshot_deck
 
     submitted_decks = form.submitted_decks()
     with transaction.atomic():
-        copied_deck_count = 0
-        prepared_decks = []
-        for deck in submitted_decks:
-            if deck.author_id == user.id:
-                prepared_decks.append(deck)
-                continue
-            prepared_decks.append(copy_deck_for_tournament_submission(deck, user, tournament))
-            copied_deck_count += 1
         entry = form.save(commit=False)
         entry.tournament = tournament
         entry.user = user
-        entry.deck = prepared_decks[0] if prepared_decks else None
+        previous = {}
+        if entry.pk:
+            previous = {
+                submission.deck_id: submission
+                for submission in entry.deck_submissions.select_related('deck', 'source_deck', 'participant__tournament')
+                if submission.is_copy and submission.deck.author_id == user.id
+            }
+        copied_count = external_count = 0
+        prepared = []
+        for deck in submitted_decks:
+            if deck.pk in previous:
+                prepared.append((deck, previous[deck.pk].source_deck))
+                continue
+            prepared.append((copy_deck_for_tournament_submission(deck, user, tournament), deck))
+            copied_count += 1
+            external_count += deck.author_id != user.id
+        entry.deck = prepared[0][0] if prepared else None
         entry.dropped = False
         entry.save()
         TournamentDeckSubmission.objects.filter(participant=entry).delete()
         TournamentDeckSubmission.objects.bulk_create([
-            TournamentDeckSubmission(participant=entry, deck=deck, slot=index, snapshot=snapshot_deck(deck, tournament.regulation_version))
-            for index, deck in enumerate(prepared_decks, start=1)
+            TournamentDeckSubmission(
+                participant=entry, deck=deck, source_deck=source, slot=index,
+                snapshot=snapshot_deck(deck, tournament.regulation_version),
+            )
+            for index, (deck, source) in enumerate(prepared, start=1)
         ])
-    return entry, copied_deck_count
+        kept = {deck.pk for deck, _source in prepared}
+        for deck_id, submission in previous.items():
+            if deck_id not in kept:
+                release_replaced_copy(submission.deck, tournament)
+    return entry, copied_count, external_count
 
 
 def report_match(match, user, winner_value, player1_score, player2_score, *, can_report):

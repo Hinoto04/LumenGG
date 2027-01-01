@@ -19,7 +19,7 @@ import {
 import * as Crypto from "expo-crypto";
 import { NEUTRAL_CHARACTER_ID } from "../src/character-pool";
 import { useApp } from "../src/provider";
-import { localized, normalizeSearch } from "../src/core";
+import { localized } from "../src/core";
 import {
   copyAvailability,
   deckIssues,
@@ -36,7 +36,7 @@ import {
 } from "../src/deck-edit";
 import { deckSections } from "../src/deck-display";
 import { importDeckCode } from "../src/deck-exchange";
-import { sortCards, splitCharacterQuery } from "../src/card-search";
+import { cardMatcher, sortCards, splitCharacterQuery } from "../src/card-search";
 import { cardImageFor, columnsFor } from "../src/layout";
 import { CharacterGrid } from "../src/character-picker";
 import { request } from "../src/api";
@@ -769,21 +769,18 @@ function SearchPage({
       />
     );
   const { ids: named, rest } = splitCharacterQuery(query, nameable);
-  const needle = normalizeSearch(rest);
+  const matchesQuery = cardMatcher(rest);
   const counts = new Map(deck.cards.map((e) => [e.card_id, e.count]));
   // 매수 제한만큼 넣은 카드는 결과에서 빼서 같은 카드를 더 넣지 못하게 한다.
   const results = sorted.filter(
     (c) =>
       usableBy(c, deck.character_id) &&
       (!named.size || named.has(c.character_id)) &&
+      matchesQuery(c) &&
       (!kind ||
         (kind === "ultimate"
           ? c.ultimate
           : !c.ultimate && c.type.includes(kind))) &&
-      (!needle ||
-        (
-          c.search || normalizeSearch(`${localized(c, language)} ${c.code}`)
-        ).includes(needle)) &&
       available(c) > 0,
   );
   const gap = space.sm;
@@ -795,7 +792,7 @@ function SearchPage({
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.md }}>
         <SearchInput
           accessibilityLabel={t("추가할 카드 검색")}
-          placeholder="카드명·번호·캐릭터 검색"
+          placeholder="카드명·캐릭터, 5 상단 손"
           value={query}
           onChangeText={setQuery}
         />

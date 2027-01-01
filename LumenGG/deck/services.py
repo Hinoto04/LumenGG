@@ -23,6 +23,16 @@ def is_deck_locked_by_tournament(deck):
     ).exists()
 
 
+def submitted_tournament_name(deck):
+    """접수 중인 대회에 제출해 둔 덱이면 그 대회 이름. 참가를 취소했거나 다른 덱으로 바꿨으면 None."""
+    from tournament.models import Tournament, TournamentDeckSubmission
+
+    return TournamentDeckSubmission.objects.filter(
+        deck=deck, participant__dropped=False, participant__ai_deck__isnull=True,
+        participant__tournament__status=Tournament.STATUS_REGISTRATION,
+    ).values_list('participant__tournament__name', flat=True).first()
+
+
 def normalize_deck_visibility(value):
     valid_values = {choice[0] for choice in Deck.VISIBILITY_CHOICES}
     if value in valid_values:
