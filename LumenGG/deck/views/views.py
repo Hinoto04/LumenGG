@@ -83,7 +83,7 @@ def index(req, template_name='deck/list.html'):
     visible_q = Q(visibility=Deck.VISIBILITY_PUBLIC)
     if bookmark_filter:
         # 북마크는 링크로만 공개된 덱에도 걸 수 있으므로, 북마크 필터에서는 일부 공개 덱도 보여준다.
-        visible_q.add(Q(visibility=Deck.VISIBILITY_UNLISTED), Q.OR)
+        visible_q.add(Q(visibility=Deck.VISIBILITY_UNLISTED) & ~Q(pk__in=hidden_tournament_copies(req.user)), Q.OR)
         q.add(Q(pk__in=DeckLike.objects.filter(author=req.user, bookmark=True).values('deck_id')), q.AND)
     if req.user.is_authenticated:
         visible_q.add(
@@ -323,8 +323,10 @@ def copyV2(req, id=0):
 
 def can_view_deck(user, deck):
     visibility = Deck.VISIBILITY_PRIVATE if deck.private else deck.visibility
-    if visibility in (Deck.VISIBILITY_PUBLIC, Deck.VISIBILITY_UNLISTED):
+    if visibility == Deck.VISIBILITY_PUBLIC:
         return True
+    if visibility == Deck.VISIBILITY_UNLISTED:
+        return not is_hidden_tournament_copy(user, deck)
     if not user.is_authenticated:
         return False
     if deck.author_id == user.id:
@@ -345,7 +347,7 @@ def can_view_deck(user, deck):
 
 
 from deck.services import (
-    is_deck_locked_by_tournament, submitted_tournament_name, normalize_deck_visibility, get_max_deck_size,
+    hidden_tournament_copies, is_deck_locked_by_tournament, is_hidden_tournament_copy, submitted_tournament_name, normalize_deck_visibility, get_max_deck_size,
     count_main_deck_cards, validate_submitted_deck_size, normalize_submitted_deck,
     merge_deck_entries, build_card_in_deck, replace_deck_cards,
 )

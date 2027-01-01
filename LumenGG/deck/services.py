@@ -23,6 +23,32 @@ def is_deck_locked_by_tournament(deck):
     ).exists()
 
 
+def hidden_tournament_copies(user):
+    """아직 끝나지 않은 대회의 제출용 복사본 가운데 ``user``가 볼 수 없는 덱 번호(하위 조회).
+
+    복사본은 '일부 공개'라 번호를 알면 열리므로, 대회가 끝날 때까지 작성자·대회 생성자·스태프에게만 보여 준다.
+    """
+    from django.db.models import F, Q, Value
+    from django.db.models.functions import Concat
+    from tournament.models import Tournament, TournamentDeckSubmission
+
+    if user and user.is_staff:
+        return TournamentDeckSubmission.objects.none().values('deck_id')
+    rows = TournamentDeckSubmission.objects.filter(
+        # 원본 기록이 없던 때의 복사본은 이름으로 알아본다(TournamentDeckSubmission.is_copy).
+        Q(source_deck__isnull=False) | Q(deck__name__startswith=Concat(Value('['), F('participant__tournament__name'), Value(']'))),
+        participant__ai_deck__isnull=True,
+        participant__tournament__status__in=[Tournament.STATUS_REGISTRATION, Tournament.STATUS_RUNNING],
+    )
+    if user and user.is_authenticated:
+        rows = rows.exclude(deck__author_id=user.pk).exclude(participant__tournament__organizer_id=user.pk)
+    return rows.values('deck_id')
+
+
+def is_hidden_tournament_copy(user, deck):
+    return hidden_tournament_copies(user).filter(deck_id=deck.pk).exists()
+
+
 def submitted_tournament_name(deck):
     """접수 중인 대회에 제출해 둔 덱이면 그 대회 이름. 참가를 취소했거나 다른 덱으로 바꿨으면 None."""
     from tournament.models import Tournament, TournamentDeckSubmission

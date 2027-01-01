@@ -683,8 +683,11 @@ def cardLoad(req):
 def deckLoad(req):
     id = req.GET.get('id', '')
     try:
-        deck = Deck.objects.get(id=id)
-    except Deck.DoesNotExist:
+        deck = Deck.objects.get(id=id, deleted=False)
+    except (Deck.DoesNotExist, ValueError):
+        deck = None
+    # 비공개 덱과 대회용 복사본은 볼 수 있는 사람에게만 준다. 없는 덱과 구별하지 않는다.
+    if deck is None or not can_view_deck_for_simulator(req.user, deck):
         data = {'status': '404'}
     else:
         data = {'status': '200'}

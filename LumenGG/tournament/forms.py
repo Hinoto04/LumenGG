@@ -266,7 +266,11 @@ class TournamentJoinForm(forms.ModelForm):
             return False
         if deck.author_id == self.user.id:
             return True
-        return deck.visibility in [Deck.VISIBILITY_PUBLIC, Deck.VISIBILITY_UNLISTED]
+        if deck.visibility == Deck.VISIBILITY_UNLISTED:
+            from deck.services import is_hidden_tournament_copy
+
+            return not is_hidden_tournament_copy(self.user, deck)
+        return deck.visibility == Deck.VISIBILITY_PUBLIC
 
     def _get_submittable_deck(self, deck_id):
         try:

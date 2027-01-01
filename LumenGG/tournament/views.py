@@ -577,7 +577,9 @@ def deckSearchV2(req):
 
     visible_q = Q(author=req.user) | Q(visibility=Deck.VISIBILITY_PUBLIC)
     if query_is_id:
-        visible_q.add(Q(id=int(query), visibility=Deck.VISIBILITY_UNLISTED), Q.OR)
+        from deck.services import hidden_tournament_copies
+
+        visible_q.add(Q(id=int(query), visibility=Deck.VISIBILITY_UNLISTED) & ~Q(pk__in=hidden_tournament_copies(req.user)), Q.OR)
 
     search_q = Q(name__icontains=query) | name_q('author', 'icontains', query)
     if query_is_id:

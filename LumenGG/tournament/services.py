@@ -126,12 +126,15 @@ def copy_uncopied_submissions(tournament):
 
 
 def release_replaced_copy(deck, tournament):
-    """다른 덱으로 바꿔 내서 쓰지 않게 된 복사본. 고친 내용이 있을 수 있어 지우지 않고 대회 태그만 뗀다."""
+    """다른 덱으로 바꿔 내서 쓰지 않게 된 복사본. 고친 내용이 있을 수 있어 지우지 않고, 대회 태그를 떼고 비공개로 둔다."""
     if TournamentDeckSubmission.objects.filter(deck=deck).exists():
         return
     deck.keyword = _without_tournament_tags(deck.keyword, tournament)
     deck.tags = _without_tournament_tags(deck.tags, tournament)
-    deck.save(update_fields=['keyword', 'tags'])
+    if deck.visibility == Deck.VISIBILITY_UNLISTED:
+        # 제출 기록이 없어져도 번호로 열어 어떤 덱을 준비했는지 볼 수 없게 한다.
+        deck.visibility = Deck.VISIBILITY_PRIVATE
+    deck.save(update_fields=['keyword', 'tags', 'visibility'])
 
 
 def submitted_deck_errors(deck, tournament, slot, *, snapshot=None):
@@ -940,4 +943,10 @@ def kick_participant(tournament, participant):
 
         remove_ai_participant(tournament, participant)
         return
+    copies = [
+        submission.deck for submission in participant.deck_submissions.select_related('deck', 'participant__tournament')
+        if submission.is_copy and submission.deck.author_id == participant.user_id
+    ]
     participant.delete()
+    for deck in copies:
+        release_replaced_copy(deck, tournament)

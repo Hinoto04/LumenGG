@@ -19,10 +19,12 @@ def _bookmark_annotation(request):
 
 
 def _visible_decks(request):
+    from deck.services import hidden_tournament_copies
+
     visible = Q(visibility__in=[Deck.VISIBILITY_PUBLIC, Deck.VISIBILITY_UNLISTED], private=False)
     if request.user.is_authenticated:
         visible |= Q(author=request.user)
-    return Deck.objects.filter(visible, deleted=False)
+    return Deck.objects.filter(visible, deleted=False).exclude(pk__in=hidden_tournament_copies(request.user))
 
 
 @api_view(['GET'])

@@ -335,8 +335,12 @@ def seat_user(session, side):
 
 def can_view_deck_for_simulator(user, deck):
     visibility = Deck.VISIBILITY_PRIVATE if deck.private else deck.visibility
-    if visibility in (Deck.VISIBILITY_PUBLIC, Deck.VISIBILITY_UNLISTED):
+    if visibility == Deck.VISIBILITY_PUBLIC:
         return True
+    if visibility == Deck.VISIBILITY_UNLISTED:
+        from deck.services import is_hidden_tournament_copy
+
+        return not is_hidden_tournament_copy(user, deck)
     if not user or not user.is_authenticated:
         return False
     if deck.author_id == user.id or user.is_staff:
