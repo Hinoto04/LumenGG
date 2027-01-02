@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppProvider, useApp } from "../src/provider";
 import { Icon, colors } from "../src/ui";
+import { TournamentAlerts } from "../src/tournament-alerts";
 import { UnlockNotice } from "../src/unlock-notice";
 export default function RootLayout() {
   return (
@@ -12,6 +13,7 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <Navigation />
       <UnlockNotice />
+      <TournamentAlerts />
     </AppProvider>
   );
 }

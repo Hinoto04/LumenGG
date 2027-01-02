@@ -28,6 +28,7 @@ import {
   space,
   styles,
 } from "../src/ui";
+import { TournamentAlertsRow, alertsSupported } from "../src/tournament-alerts";
 import { displayName, type Language } from "../src/types";
 export default function Settings() {
   const app = useApp(),
@@ -300,6 +301,12 @@ export default function Settings() {
         </>
       )}
       <Notice text={message} />
+
+      {user && alertsSupported && (
+        <ListSection title="알림">
+          <TournamentAlertsRow />
+        </ListSection>
+      )}
 
       <ListSection title="DB 버전" footer={app.error || undefined}>
         <ListRow

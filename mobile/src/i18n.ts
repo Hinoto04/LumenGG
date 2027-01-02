@@ -1,5 +1,9 @@
 import type { Language } from "./types";
 const words: Record<string, [string, string]> = {
+  "알림": ["Notifications", "通知"],
+  "대회 알림": ["Tournament notifications", "大会の通知"],
+  "라운드 시작, 남은 시간, 남은 매치를 알림으로 봅니다.": ["See round starts, time left and remaining matches in your notifications.", "ラウンドの開始、残り時間、残りの試合を通知で確認できます。"],
+  "기기 설정에서 LumenDB의 알림을 허용해주세요.": ["Allow notifications for LumenDB in your device settings.", "端末の設定でLumenDBの通知を許可してください。"],
   "마이페이지": ["My page", "マイページ"],
   "닉네임": ["Nickname", "ニックネーム"],
   "닉네임 (비워 두면 아이디로 표시)": ["Nickname (leave empty to show your ID)", "ニックネーム（空欄ならIDを表示）"],

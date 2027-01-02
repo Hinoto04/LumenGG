@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   RefreshControl,
@@ -45,6 +45,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  ListSection,
   Notice,
   Segmented,
   Skeleton,
@@ -54,13 +55,28 @@ import {
   styles,
   type,
 } from "../../src/ui";
+import {
+  TournamentAlertsRow,
+  alertsSupported,
+} from "../../src/tournament-alerts";
 import { PageRules } from "../../src/site-info";
 import { InfoLine, statusTone } from "../../src/tournament-ui";
 
 type Section = "info" | "standings" | "rounds" | "operator";
 
 export default function TournamentScreen() {
-  const { id, code } = useLocalSearchParams<{ id: string; code?: string }>();
+  const {
+    id,
+    code,
+    section: linkedSection,
+    enter,
+  } = useLocalSearchParams<{
+    id: string;
+    code?: string;
+    /** 알림에서 온 바로 가기: 열 탭, 바로 입장할 내 매치 */
+    section?: string;
+    enter?: string;
+  }>();
   const { user, online, scope, language, t } = useApp();
   const ownerRef = useRef(user?.id);
   ownerRef.current = user?.id;
@@ -145,6 +161,33 @@ export default function TournamentScreen() {
       setOpening(false);
     }
   }
+  const loaded = !!data;
+  // 알림의 바로 가기. 저장해 둔 옛 상세가 먼저 보일 수 있으므로 새 응답에서 그 매치를 찾을 때까지 기다린다.
+  useEffect(() => {
+    // 꺼진 앱이 알림으로 열리면 첫 화면이 준비되기 전이라 주소를 고칠 수 없다(고치면 앱이 죽는다). 상세를 받은 뒤에 한다.
+    if (!linkedSection || !loaded) return;
+    if (linkedSection in { info: 1, standings: 1, rounds: 1, operator: 1 })
+      setSection(linkedSection as Section);
+    router.setParams({ section: undefined });
+  }, [linkedSection, loaded]);
+  const enterRef = useRef<(match: TournamentMatch) => Promise<void>>(
+    async () => {},
+  );
+  enterRef.current = (match) =>
+    match.game_entry_path ? enterBattle(match) : open(match);
+  const linkedMatch = enter
+    ? data?.my_matches.find((match) => String(match.id) === enter)
+    : undefined;
+  const canEnter =
+    linkedMatch?.round_status === "running" &&
+    linkedMatch.status === "pending" &&
+    !linkedMatch.is_bye;
+  useEffect(() => {
+    if (!enter || !linkedMatch || !user || !online) return;
+    router.setParams({ enter: undefined });
+    setSection("info");
+    if (canEnter) void enterRef.current(linkedMatch);
+  }, [enter, linkedMatch, canEnter, user, online]);
   // 운영자: 온라인 대회 테이블을 관전한다(대전 화면을 WebView로 연다).
   async function watch(match: OverviewMatch) {
     if (!user || !online || opening) return;
@@ -387,6 +430,16 @@ export default function TournamentScreen() {
     <>
       {registrationCard}
       {myMatches}
+      {alertsSupported &&
+        !!user &&
+        data.status !== "finished" &&
+        (joined || data.is_operator) && (
+          <View style={{ marginTop: space.lg }}>
+            <ListSection>
+              <TournamentAlertsRow />
+            </ListSection>
+          </View>
+        )}
       {me && (
         <View style={{ marginTop: space.lg }}>
           <SubmittedDecks title="제출한 덱" decks={me.decks} />

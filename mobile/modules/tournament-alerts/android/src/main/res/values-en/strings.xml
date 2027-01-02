@@ -1,0 +1,4 @@
+<resources>
+  <string name="lumen_channel_live">Tournament status</string>
+  <string name="lumen_channel_news">Tournament news</string>
+</resources>

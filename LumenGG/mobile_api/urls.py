@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from . import views
-from . import decks, encyclopedia, party, profile, simulator, tournament_ops, tournaments
+from . import alerts, decks, encyclopedia, party, profile, simulator, tournament_ops, tournaments
 from deck import api as deck_api
 
 app_name = 'mobile_api'
@@ -18,6 +18,10 @@ urlpatterns = [
     # 대회 둘러보기·참가 신청·운영자 도구(앱 1.6.0~). 위 경로의 응답은 예전 앱을 위해 그대로 둔다.
     path('tournaments/browse', tournament_ops.browse),
     path('tournaments/join-code/<str:code>', tournament_ops.join_code),
+    # 대회 알림(앱 1.13.0~): 지금 띄울 알림과 푸시 기기 등록
+    path('tournaments/live', alerts.live),
+    path('push/devices', alerts.register_device),
+    path('push/devices/remove', alerts.remove_device),
     path('tournaments/stats', encyclopedia.tournament_stats),
     path('tournaments/<int:tournament_id>/overview', tournament_ops.overview),
     path('tournaments/<int:tournament_id>/join', tournament_ops.join),

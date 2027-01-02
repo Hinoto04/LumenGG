@@ -252,3 +252,11 @@ referenced by the app. To regenerate with Pillow installed, run
 `python mobile/scripts/optimize-calculator-assets.py` from the repository root.
 The script always reads original artwork, avoiding repeated lossy encoding.
 No offline catalog or app feature is removed to reduce the download size.
+
+## Tournament notifications
+
+`modules/tournament-alerts` is a local Android Expo module that shows round status and
+news for tournaments the account plays in or organizes. Push needs
+`mobile/google-services.json` (not committed) at build time; without it the app still
+builds, and notifications only update while the app is open. See
+`docs/TOURNAMENT_ALERTS.md`.

@@ -58,3 +58,7 @@ PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
 # AI는 테스트에서 요청 안에서 바로 움직인다(battlelog.ai_runner).
 LUMEN_AI_BACKGROUND = False
 LUMEN_AI_PROCESS_POOL = False
+
+# 테스트에서는 실제 푸시를 보내지 않고, 보낼 때는 커밋 뒤에 바로 처리한다(mobile_api.push).
+FCM_SERVICE_ACCOUNT_FILE = ''
+PUSH_BACKGROUND = False

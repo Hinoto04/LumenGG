@@ -4,3 +4,6 @@
 
 expo-env.d.ts
 # @end expo-cli
+
+# Firebase 설정(docs/TOURNAMENT_ALERTS.md)
+google-services.json

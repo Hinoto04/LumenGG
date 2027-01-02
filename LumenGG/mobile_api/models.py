@@ -1,3 +1,5 @@
+import hashlib
+
 from django.conf import settings
 from django.db import models
 
@@ -36,3 +38,18 @@ class CalculatorReceipt(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['session', 'action_id'], name='mobile_calc_receipt_unique')]
+
+
+class PushDevice(models.Model):
+    """대회 알림을 켠 앱 기기. 토큰은 길어서 해시로 찾는다(MySQL 고유 키 길이 제한)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='push_devices')
+    token = models.TextField()
+    token_hash = models.CharField(max_length=64, unique=True)
+    language = models.CharField(max_length=5, default='ko')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @staticmethod
+    def hash_token(token):
+        return hashlib.sha256(token.encode()).hexdigest()

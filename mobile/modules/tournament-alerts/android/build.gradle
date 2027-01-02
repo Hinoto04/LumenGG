@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'kr.hinoto.lumen'
+version = '1.0.0'
+
+android {
+  namespace "kr.hinoto.lumen.alerts"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.13.1'
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+}

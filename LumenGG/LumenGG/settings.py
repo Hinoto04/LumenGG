@@ -317,4 +317,7 @@ MARTOR_TOOLBAR_BUTTONS = [
     'link', 'image-link', 'emoji', 'help'
 ]
 
+# 앱 대회 알림(docs/TOURNAMENT_ALERTS.md). Firebase 서비스 계정 JSON 파일 경로. 비어 있으면 푸시를 보내지 않는다.
+FCM_SERVICE_ACCOUNT_FILE = getattr(SECRET_KEYS, 'FCM_SERVICE_ACCOUNT_FILE', '')
+
 BATTLELOG_EXPIRED_SESSION_CLEANUP_INTERVAL_SECONDS = 86400

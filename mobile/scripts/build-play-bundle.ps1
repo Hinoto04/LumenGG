@@ -16,6 +16,9 @@ if (-not $VersionCode) {
         if ($VersionCode -lt 1) { throw 'Set android.versionCode in app.config.ts.' }
     } finally { Pop-Location }
 }
+if (-not (Test-Path -LiteralPath (Join-Path $mobileRoot 'google-services.json'))) {
+    Write-Warning 'mobile/google-services.json is missing: tournament push notifications will not work in this build (docs/TOURNAMENT_ALERTS.md).'
+}
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path (Split-Path -Parent $mobileRoot) 'artifacts'
 }

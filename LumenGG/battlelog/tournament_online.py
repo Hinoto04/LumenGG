@@ -354,6 +354,12 @@ def notify_tournament_board(session):
     tournament_id = info.get('id')
     if not tournament_id:
         return
+    try:
+        from mobile_api.push import notify_game_change
+
+        notify_game_change(session)
+    except Exception:
+        logger.exception('Failed to push the game change of tournament %s', tournament_id)
     from django.core.cache import cache
 
     try:

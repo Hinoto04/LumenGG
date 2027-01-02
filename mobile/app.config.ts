@@ -1,4 +1,8 @@
+import { existsSync } from "node:fs";
 import type { ExpoConfig } from "expo/config";
+
+// 대회 알림 푸시용 Firebase 설정(docs/TOURNAMENT_ALERTS.md). 저장소에 올리지 않으며, 없으면 푸시 없이 빌드된다.
+const googleServices = "./google-services.json";
 
 const config: ExpoConfig = {
   name: "LumenDB",
@@ -16,6 +20,9 @@ const config: ExpoConfig = {
   android: {
     package: "kr.hinoto.lumen",
     versionCode: 38,
+    ...(existsSync(`${__dirname}/${googleServices}`)
+      ? { googleServicesFile: googleServices }
+      : {}),
     // Android 13–15 must deliver Back to React Native's navigation handlers.
     // React Native registers the Android 16 dispatcher callback itself.
     predictiveBackGestureEnabled: false,
@@ -34,6 +41,7 @@ const config: ExpoConfig = {
     "expo-status-bar",
     "./plugins/with-screen-orientations",
     "./plugins/with-optional-hardware",
+    "./plugins/with-relaunch-links",
     "./plugins/with-upload-signing",
     "./plugins/with-release-optimization",
   ],
