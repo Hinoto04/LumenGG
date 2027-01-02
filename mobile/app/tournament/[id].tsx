@@ -38,6 +38,7 @@ import {
   OperatorPanel,
   RoundsSection,
   StandingsSection,
+  SubmittedDeckVisibility,
   SubmittedDecks,
 } from "../../src/tournament-sections";
 import { deckDescription } from "../../src/deck-display";
@@ -443,6 +444,7 @@ export default function TournamentScreen() {
       {me && (
         <View style={{ marginTop: space.lg }}>
           <SubmittedDecks title="제출한 덱" decks={me.decks} />
+          <SubmittedDeckVisibility overview={data} onUpdated={updated} />
           {data.registration.open && me.decks.some((deck) => deck.is_copy) && (
             <Notice text="제출한 덱은 대회용 복사본입니다. 대회 시작 전까지 덱 목록의 복사본을 수정하면 대회에 반영됩니다." />
           )}

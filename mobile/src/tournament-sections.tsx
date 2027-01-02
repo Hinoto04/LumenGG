@@ -101,6 +101,72 @@ export function SubmittedDecks({
   );
 }
 
+const deckVisibilities = [
+  { key: "public", label: "공개" },
+  { key: "unlisted", label: "일부 공개" },
+  { key: "private", label: "비공개" },
+];
+
+/** 끝난 대회에 낸 내 덱의 공개 범위. 제출 덱은 잠겨 있어 덱 편집 화면에서는 바꿀 수 없다. */
+export function SubmittedDeckVisibility({
+  overview,
+  onUpdated,
+}: {
+  overview: TournamentOverview;
+  onUpdated: (data: TournamentOverview, message: string) => void;
+}) {
+  const { user, online, language, t } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const decks = overview.me?.decks.filter((deck) => deck.can_set_visibility);
+  if (!decks?.length) return null;
+  const change = async (deck: SubmittedDeck, visibility: string) => {
+    if (!user || busy || visibility === deck.visibility) return;
+    if (!online) {
+      setMessage("인터넷에 연결한 뒤 바꿀 수 있습니다.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await tournamentAction(
+        user.id,
+        `/tournaments/${overview.id}/submissions/${deck.submission_id}/visibility?language=${language}`,
+        { visibility },
+      );
+      if (result.tournament)
+        onUpdated(result.tournament, "제출 덱의 공개 범위를 바꿨습니다.");
+    } catch (err) {
+      setMessage(userMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={[styles.panel, { gap: space.sm }]}>
+      <Text style={[styles.text, { fontWeight: "800" }]}>
+        {t("내 제출 덱 공개 범위")}
+      </Text>
+      <Text style={styles.muted}>
+        {t("공개하면 덱 목록에 나옵니다. 원본 덱은 바뀌지 않습니다.")}
+      </Text>
+      {decks.map((deck) => (
+        <View key={deck.submission_id}>
+          <Text style={sectionStyles.label} numberOfLines={1}>
+            #{deck.slot} {deck.name}
+          </Text>
+          <Choices
+            values={deckVisibilities}
+            value={deck.visibility || ""}
+            onChange={(value) => void change(deck, value)}
+          />
+        </View>
+      ))}
+      <Notice text={message} />
+    </View>
+  );
+}
+
 // ── 참가 신청 ───────────────────────────────────────────────
 
 /** 참가 신청·수정 화면. 표시 이름, (일부 공개 대회 첫 참가) 참가 코드, 요구 수만큼의 덱을 고른다. */
@@ -729,6 +795,26 @@ export function OperatorPanel({
         },
       ],
     );
+  const publishDecks = () =>
+    Alert.alert(
+      t("제출 덱 공개"),
+      t(
+        "제출 덱을 덱 목록에 공개합니다. 작성자가 비공개로 둔 덱은 바뀌지 않습니다.",
+      ),
+      [
+        { text: t("취소"), style: "cancel" },
+        {
+          text: t("공개"),
+          onPress: () =>
+            void run(
+              "publish",
+              `/tournaments/${overview.id}/publish-decks`,
+              {},
+              () => "제출 덱을 공개했습니다.",
+            ),
+        },
+      ],
+    );
   const addThirdPlace = () =>
     void run("third", `/tournaments/${overview.id}/third-place`, {}, (result) =>
       ["3·4위전을 만들었습니다.", ...(result.warnings || [])].join("\n"),
@@ -913,6 +999,14 @@ export function OperatorPanel({
       )}
 
       <ListSection title="그 밖의 운영">
+        {!!tools.submitted_decks?.unlisted && (
+          <ListRow
+            icon="eye-outline"
+            title={t("제출 덱 모두 공개")}
+            subtitle={`${t("공개하지 않은 제출 덱")} ${tools.submitted_decks.unlisted}`}
+            onPress={publishDecks}
+          />
+        )}
         {tools.can_finish && (
           <ListRow
             icon="flag-outline"

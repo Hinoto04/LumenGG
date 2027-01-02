@@ -30,6 +30,10 @@ export interface SubmittedDeck {
   character_id: number;
   /** 내 제출 덱이 대회용 복사본인지(예전 서버는 보내지 않는다) */
   is_copy?: boolean;
+  /** 내 제출 덱의 공개 범위(예전 서버는 보내지 않는다) */
+  visibility?: string;
+  /** 끝난 대회라 공개 범위를 바꿀 수 있는지 */
+  can_set_visibility?: boolean;
   validation: {
     is_valid?: boolean | null;
     issues?: { message: string; severity: string }[];
@@ -150,6 +154,8 @@ export interface TournamentOverview extends TournamentListItem {
     can_delete: boolean;
     can_start_round: boolean;
     can_finish: boolean;
+    /** 끝난 대회에서 아직 공개하지 않은 제출 덱 수(예전 서버는 보내지 않는다) */
+    submitted_decks?: { unlisted: number; private: number } | null;
     /** 지금 더할 수 있는 3·4위전 대진(준결승 패자) */
     third_place?: { p1: OverviewPlayer; p2: OverviewPlayer } | null;
     /** 대회 시작 전에 내보낼 수 있는 참가자. 시작한 뒤에는 비어 있다. */
