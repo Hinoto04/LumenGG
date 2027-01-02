@@ -229,6 +229,7 @@ document.querySelectorAll("[data-match-result-form]").forEach((form) => {
 });
 
 function tournamentHpRatio(hp, initialHp) {
+    if (hp === "" || hp === null || hp === undefined) return null;
     const current = Number(hp);
     const initial = Number(initialHp);
     if (!Number.isFinite(current) || !Number.isFinite(initial) || initial <= 0) return null;
@@ -247,7 +248,46 @@ function safeCssUrl(value) {
     return url ? `url("${url.replaceAll('"', "%22")}")` : "none";
 }
 
+/** 테이블 보드의 체력바. ``previous``가 있으면 달라진 만큼 피해·회복 효과를 보여 준다. */
+function updateTournamentHpBar(matchRow, side, hp, initialHp, previous) {
+    const bar = matchRow.querySelector(`[data-battle-hp-bar="${side}"]`);
+    if (!bar) return;
+    const ratio = tournamentHpRatio(hp, initialHp);
+    bar.classList.toggle("is-empty", ratio === null);
+    bar.classList.toggle("is-low", ratio !== null && ratio > 0 && ratio <= 0.25);
+    bar.classList.toggle("is-ko", ratio === 0);
+    bar.style.setProperty("--board-hp", String(ratio ?? 0));
+    if (ratio === null) {
+        bar.removeAttribute("aria-valuenow");
+        return;
+    }
+    bar.style.setProperty("--board-hp-tick", `${100000 / Number(initialHp)}%`);
+    bar.setAttribute("aria-valuemax", String(initialHp));
+    bar.setAttribute("aria-valuenow", String(hp));
+
+    const change = previous === null ? 0 : Number(hp) - previous;
+    if (!change) return;
+    const delta = document.createElement("span");
+    delta.className = `v2-board-hp-delta ${change < 0 ? "is-damage" : "is-heal"}`;
+    delta.textContent = change < 0 ? String(change) : `+${change}`;
+    delta.setAttribute("aria-hidden", "true");
+    bar.append(delta);
+    window.setTimeout(() => delta.remove(), 1500);
+    if (change < 0) {
+        bar.classList.remove("is-hit");
+        void bar.offsetWidth; // 연달아 맞아도 흔들림을 처음부터 다시 보여 준다.
+        bar.classList.add("is-hit");
+    }
+}
+
 function applyTournamentMatchVisual(matchRow, summary) {
+    // 다음 게임으로 넘어가 체력이 다시 찬 것은 회복으로 보여 주지 않는다.
+    const sameGame = !!summary && matchRow.dataset.battleSetNumber === String(summary.set_number ?? "");
+    const previousHp = (value) => (sameGame && value !== undefined && value !== "" ? Number(value) : null);
+    const previous = {
+        p1: previousHp(matchRow.dataset.battleP1Hp),
+        p2: previousHp(matchRow.dataset.battleP2Hp),
+    };
     const p1Hp = summary ? summary.p1_hp : matchRow.dataset.battleP1Hp;
     const p1InitialHp = summary ? summary.p1_initial_hp : matchRow.dataset.battleP1InitialHp;
     const p1CharacterImg = summary ? summary.p1_character_img : matchRow.dataset.battleP1CharacterImg;
@@ -260,7 +300,11 @@ function applyTournamentMatchVisual(matchRow, summary) {
     matchRow.style.setProperty("--tournament-p1-character-img", safeCssUrl(p1CharacterImg));
     matchRow.style.setProperty("--tournament-p2-character-img", safeCssUrl(p2CharacterImg));
 
+    updateTournamentHpBar(matchRow, "p1", p1Hp, p1InitialHp, previous.p1);
+    updateTournamentHpBar(matchRow, "p2", p2Hp, p2InitialHp, previous.p2);
+
     if (summary) {
+        matchRow.dataset.battleSetNumber = summary.set_number ?? "";
         matchRow.dataset.battleP1Hp = summary.p1_hp ?? "";
         matchRow.dataset.battleP1InitialHp = summary.p1_initial_hp ?? "";
         matchRow.dataset.battleP1CharacterImg = summary.p1_character_img || "";
@@ -294,10 +338,9 @@ function tournamentHpText(summary, side) {
 }
 
 function renderTournamentBattleState(data) {
-    if (tournamentBoardNeedsReload(data)) {
-        window.clearTimeout(tournamentBoardReloadTimer);
-        tournamentBoardReloadTimer = window.setTimeout(() => window.location.reload(), 800);
-        return;
+    // 마지막 피해와 K.O.를 체력바로 보여 준 뒤 다시 불러온다.
+    if (!tournamentBoardReloadTimer && tournamentBoardNeedsReload(data)) {
+        tournamentBoardReloadTimer = window.setTimeout(() => window.location.reload(), 2000);
     }
     document.querySelectorAll("[data-battle-match-id]").forEach((matchRow) => {
         const summary = data[String(matchRow.dataset.battleMatchId)];

@@ -37,6 +37,7 @@
         data-battle-match-id="{{ match.id }}"
         data-match-status="{{ match.status }}"
         {% if match.battle_summary %}
+        data-battle-set-number="{{ match.battle_summary.set_number|default_if_none:"" }}"
         data-battle-p1-hp="{{ match.battle_summary.p1_hp|default_if_none:"" }}"
         data-battle-p1-initial-hp="{{ match.battle_summary.p1_initial_hp|default_if_none:"" }}"
         data-battle-p1-character-img="{{ match.battle_summary.p1_character_img|default_if_none:"" }}"
@@ -60,6 +61,11 @@
         <div class="v2-table-board-players">
             <div class="{% if match.status == "reported" and match.winner_id and match.winner_id == match.player1_id %}is-winner{% elif match.status == "reported" and match.winner_id %}is-loser{% endif %}">
                 <strong>{{ match.player1.name }}</strong>
+                {% if match.player2 %}
+                <div class="v2-board-hp is-empty" data-battle-hp-bar="p1" role="meter" aria-label="HP" aria-valuemin="0">
+                    <i class="v2-board-hp-trail"></i><i class="v2-board-hp-fill"></i><i class="v2-board-hp-ticks"></i><b>K.O.</b>
+                </div>
+                {% endif %}
                 {% if match.battle_summary %}
                 {% if match.battle_summary.p1_ready %}
                 <span data-battle-hp="p1">{{ match.battle_summary.p1_hp }} HP / FP {{ match.battle_summary.p1_fp }}</span>
@@ -76,6 +82,9 @@
             <div class="{% if match.status == "reported" and match.winner_id and match.winner_id == match.player2_id %}is-winner{% elif match.status == "reported" and match.winner_id or match.is_bye %}is-loser{% endif %}">
                 <strong>{% if match.player2 %}{{ match.player2.name }}{% else %}BYE{% endif %}</strong>
                 {% if match.player2 %}
+                <div class="v2-board-hp is-empty" data-battle-hp-bar="p2" role="meter" aria-label="HP" aria-valuemin="0">
+                    <i class="v2-board-hp-trail"></i><i class="v2-board-hp-fill"></i><i class="v2-board-hp-ticks"></i><b>K.O.</b>
+                </div>
                 {% if match.battle_summary %}
                 {% if match.battle_summary.p2_ready %}
                 <span data-battle-hp="p2">{{ match.battle_summary.p2_hp }} HP / FP {{ match.battle_summary.p2_fp }}</span>
@@ -144,5 +153,5 @@
         }
     };
 </script>
-<script src="{% static "v2/tournament.js" %}?v=20261215-board"></script>
+<script src="{% static "v2/tournament.js" %}?v=20270103-hpbar"></script>
 {% endblock content %}

@@ -7072,6 +7072,178 @@ a.v2-character-list-title:hover {
     opacity: .5;
 }
 
+/* 테이블 보드 체력바: 두 바가 가운데(vs)를 향해 마주 보고, 바깥쪽부터 깎인다. */
+.v2-board-hp {
+    --board-hp: 0;
+    --board-hp-tick: 20%;
+    --board-hp-color: var(--tournament-p1-hp-color);
+    --board-hp-origin: right;
+    --board-hp-skew: 18deg;
+    position: relative;
+    height: 20px;
+    border: 2px solid color-mix(in srgb, var(--v2-text) 34%, transparent);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, .55);
+    transform: skewX(var(--board-hp-skew));
+}
+
+.v2-table-board-players > div:last-child .v2-board-hp {
+    --board-hp-color: var(--tournament-p2-hp-color);
+    --board-hp-origin: left;
+    --board-hp-skew: -18deg;
+}
+
+.v2-board-hp > i {
+    position: absolute;
+    inset: 0;
+    border-radius: 1px;
+    transform-origin: var(--board-hp-origin) center;
+}
+
+.v2-board-hp-trail {
+    background: #fff3d6;
+    transform: scaleX(var(--board-hp));
+    transition: transform .7s cubic-bezier(.4, 0, .2, 1) .45s;
+}
+
+.v2-board-hp-fill {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, .42), transparent 46%, rgba(0, 0, 0, .22)),
+        var(--board-hp-color);
+    transform: scaleX(var(--board-hp));
+    transition: transform .16s ease-out, background-color .3s;
+}
+
+/* 1000 HP마다 눈금. 가운데 쪽(체력이 남는 쪽)부터 센다. */
+.v2-board-hp-ticks {
+    background: repeating-linear-gradient(to left, transparent 0 calc(var(--board-hp-tick) - 2px), rgba(0, 0, 0, .5) calc(var(--board-hp-tick) - 2px) var(--board-hp-tick));
+}
+
+.v2-table-board-players > div:last-child .v2-board-hp-ticks {
+    background: repeating-linear-gradient(to right, transparent 0 calc(var(--board-hp-tick) - 2px), rgba(0, 0, 0, .5) calc(var(--board-hp-tick) - 2px) var(--board-hp-tick));
+}
+
+.v2-board-hp > b {
+    display: none;
+    position: absolute;
+    inset: 0;
+    place-items: center;
+    color: #fff;
+    font-size: .8rem;
+    font-weight: 900;
+    letter-spacing: .12em;
+    line-height: 1;
+    transform: skewX(calc(var(--board-hp-skew) * -1));
+}
+
+.v2-board-hp.is-empty {
+    border-style: dashed;
+    background: transparent;
+    opacity: .5;
+}
+
+.v2-board-hp.is-empty > i {
+    visibility: hidden;
+}
+
+.v2-board-hp.is-low {
+    border-color: var(--v2-red);
+    animation: v2-board-hp-low 1s ease-in-out infinite;
+}
+
+.v2-board-hp.is-ko {
+    border-color: var(--v2-red);
+    background: color-mix(in srgb, var(--v2-red) 62%, #000);
+}
+
+.v2-board-hp.is-ko > b {
+    display: grid;
+}
+
+.v2-board-hp.is-ko > .v2-board-hp-ticks {
+    visibility: hidden;
+}
+
+.v2-board-hp.is-hit {
+    animation: v2-board-hp-hit .42s ease-out;
+}
+
+.v2-board-hp.is-hit.is-low {
+    animation: v2-board-hp-hit .42s ease-out, v2-board-hp-low 1s ease-in-out .42s infinite;
+}
+
+.v2-table-board-card.is-finished .v2-board-hp {
+    animation: none;
+}
+
+.v2-table-board-players .v2-board-hp-delta {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    z-index: 2;
+    font-size: 1.35rem;
+    font-weight: 900;
+    line-height: 1;
+    pointer-events: none;
+    text-shadow: 0 0 3px #000, 0 2px 4px #000;
+    white-space: nowrap;
+    animation: v2-board-hp-delta 1.4s ease-out forwards;
+}
+
+.v2-table-board-players > div:last-child .v2-board-hp-delta {
+    right: auto;
+    left: 0;
+}
+
+.v2-table-board-players .v2-board-hp-delta.is-damage {
+    color: #ff7a6b;
+}
+
+.v2-table-board-players .v2-board-hp-delta.is-heal {
+    color: #7be08f;
+}
+
+.v2-table-board-players [data-battle-hp] {
+    color: var(--v2-text);
+    font-size: .92rem;
+    font-variant-numeric: tabular-nums;
+}
+
+@keyframes v2-board-hp-low {
+    50% {
+        box-shadow: 0 0 14px 2px var(--v2-red);
+    }
+}
+
+@keyframes v2-board-hp-hit {
+    0% { transform: translateX(0) skewX(var(--board-hp-skew)); filter: brightness(2.1); }
+    20% { transform: translateX(-6px) skewX(var(--board-hp-skew)); }
+    40% { transform: translateX(5px) skewX(var(--board-hp-skew)); }
+    60% { transform: translateX(-3px) skewX(var(--board-hp-skew)); filter: brightness(1.3); }
+    80% { transform: translateX(2px) skewX(var(--board-hp-skew)); }
+    100% { transform: translateX(0) skewX(var(--board-hp-skew)); filter: none; }
+}
+
+@keyframes v2-board-hp-delta {
+    0% { opacity: 0; transform: skewX(calc(var(--board-hp-skew) * -1)) translateY(10px) scale(.6); }
+    14% { opacity: 1; transform: skewX(calc(var(--board-hp-skew) * -1)) scale(1.25); }
+    28% { transform: skewX(calc(var(--board-hp-skew) * -1)) scale(1); }
+    70% { opacity: 1; }
+    100% { opacity: 0; transform: skewX(calc(var(--board-hp-skew) * -1)) translateY(-14px) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .v2-board-hp.is-hit,
+    .v2-board-hp.is-low,
+    .v2-board-hp.is-hit.is-low {
+        animation: none;
+    }
+
+    .v2-board-hp > i {
+        transition: none;
+    }
+}
+
 .v2-table-board-bottom {
     display: flex;
     flex-wrap: wrap;

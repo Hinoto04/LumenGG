@@ -48,6 +48,9 @@ class TableBoardTests(OnlineTournamentFixture, TestCase):
         response = self.board(tournament)
         self.assertContains(response, f'{players["p1"]["hp"]} HP / FP')
         self.assertContains(response, f'data-battle-p1-initial-hp="{players["p1"]["initial_hp"]}"')
+        for side in ('p1', 'p2'):
+            self.assertContains(response, f'data-battle-hp-bar="{side}"', count=1)
+        self.assertContains(response, 'data-battle-set-number="1"')
 
         state = serialize_tournament_battle_state(tournament)
         self.assertEqual(state[str(match.id)]['p2_hp'], players['p2']['hp'])
