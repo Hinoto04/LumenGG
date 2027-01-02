@@ -7205,8 +7205,13 @@ a.v2-character-list-title:hover {
 
 .v2-table-board-players [data-battle-hp] {
     color: var(--v2-text);
-    font-size: .92rem;
     font-variant-numeric: tabular-nums;
+    letter-spacing: -.02em;
+}
+
+/* 한쪽 글이 두 줄이 되어도 두 체력바의 높이를 맞춘다. */
+.v2-table-board-players > div:has(.v2-board-hp) {
+    align-self: start;
 }
 
 @keyframes v2-board-hp-low {
