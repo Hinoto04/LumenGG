@@ -69,8 +69,13 @@ EYE, EYE_SAVED = 'crs-ps-002-n1', None
 ENGINE, FINISHER = 'unc-ps-001-counter-gain', 'PMP-AT-037'
 # 요한의 프로페테스(체력 2000 이하에서 얼티밋을 브레이크하고 상대 패를 맞힌다): 물으면 늘 쓴다(사람 31번 모두, 까닭은 ``WAIT``의 설명)
 PROPHET = 'cb01-at-034-n1'
+# 사람들이 쓰는 때에만 쓰는 효과(``effect_usual.as_people``). 요한의 「오더: 기가스」 ①은 상대 패 한 장의 홀짝을 맞히면 콤보지만 틀리면 히트 판정이 5에서 1로 준다.
+# 자가대국의 AI는 늘 썼고(88%) 사람은 42%만 쓴다
+LIKE_PEOPLE = frozenset({'crs-at-018-n1'})
+# 리타의 레기온에 들어갈지. 정책의 버릇 없이 둬 본 값으로만 고른다(사람 수준 봇과 그때의 AI를 상대로 +3.8%p ±3.1, 721짝)
+LEGION = 'lmi-ps-001-bless'
 # 자가대국 정책의 버릇을 섞지 않고 둬 본 값으로만 고를 선택(쓰고 쌓는 것)
-MEASURED = frozenset({*ASKS, BLOOD_ECHO, HUNT, INTIMIDATE, ATELIER, EMPRESS, FLAME, CHARGE})
+MEASURED = frozenset({*ASKS, BLOOD_ECHO, HUNT, INTIMIDATE, ATELIER, EMPRESS, FLAME, CHARGE, LEGION})
 # 다음 레디 직전에 손에 들고 있으면 평가 신경망이 본 것보다 나은 카드 → (그때인가, 나은 만큼의 승률). 겟과 버리기에서만 더한다.
 # - 진•오몽!! 킥!!: 쓸 수 있는 체력이 되면 바로 가져온 쪽이 +10.1%p ±9.2(114판). 두고 보면 다른 카드보다 1~2%p 낮게 봐서 놓쳤다
 # - 냉기 방출: 들고만 있어도 상대가 가드를 덜 낸다. 부쿠키를 상대하는 사람은 이 카드가 보이면 FP가 같거나 뒤질 때 공격을 10%p 더 냈고(레디 3,900번), 부쿠키를 잡은 사람은
@@ -79,14 +84,20 @@ MEASURED = frozenset({*ASKS, BLOOD_ECHO, HUNT, INTIMIDATE, ATELIER, EMPRESS, FLA
 #   이겼다(71판). 자가대국의 정책은 이 카드를 1% 말고는 가져오지 않았다. 양 2개부터 쥐게 하면 +3.9%p ±7.8(96짝)
 # - 컴뱃센스: 레디로는 못 쓰지만, 루멘 존의 「앤서 캐논」이 태우면 200 데미지에 1FP다. 핀프를 잡은 사람은 이 카드로만 캐논을 쏘고(손에 없으면 물음의 9%), 들고 있던 턴에
 #   4.8%p ±2.4를 더 벌었다(같은 판 안에서, 160턴). AI는 이 카드를 버리고 쓸 만한 공격을 태웠다
+# - 오더: 아이기스, 호러블 킨드레드, 이제벨의 점프: 사람은 쥐고 있는데 AI는 버리던 수비(아이기스를 든 레디는 17 → 75%, 킨드레드 47 → 76%). 연휴 동안 가설 1,300개를
+#   거르고 새 시드로 확인한 것이다(2026-12-28~2027-01-02, 6만 판). 함께 고친 덱까지 켜면 요한 +9.7%p ±3.5, 이제벨 +9.1%p ±3.6(720짝씩, 절반으로 나눠도 같다)
+EZEBEL = '13'          # 캐릭터 번호
 IN_HAND: dict[str, tuple[Callable[[dict[str, Any], dict[str, Any]], bool], float]] = {
     'CB01-AT-001': (lambda me, foe: float(me.get('hp') or 0) <= 2500.0, 0.04),
     'CB04-AT-013': (lambda me, foe: 1.0 <= float(me.get('fp') or 0) - float(foe.get('fp') or 0) <= 4.0, 0.025),
     'PMP-AT-037': (lambda me, foe: counted(me, 'yang') >= 3 and float(me.get('fp') or 0) >= float(foe.get('fp') or 0), 0.03),
     'CRS-AT-052': (lambda me, foe: any(isinstance(c, dict) and c.get('code') == 'RFS-AT-019' for c in (me.get('zones') or {}).get('lumen') or []), 0.03),
+    'CB03-AT-022': (lambda me, foe: True, 0.03),
+    'PMP-AT-012': (lambda me, foe: True, 0.03),
+    'ST1-014': (lambda me, foe: str((me.get('character') or {}).get('id')) == EZEBEL, 0.03),
 }
 # 브레이크 보충에서 사이드 덱의 다른 카드보다 먼저 리스트로 올릴 카드 → 더할 승률
-FETCH = {'PMP-AT-037': 0.03}
+FETCH = {'PMP-AT-037': 0.03, 'CB03-AT-022': 0.03}
 
 
 def counted(player: dict[str, Any], name: str) -> int:
@@ -191,10 +202,10 @@ def stock(state: dict[str, Any], side: str) -> Any:
 
 def burns(engine: Any, seat: str, ability: str) -> bool | None:
     """미리 둬 볼 때 AI 자리에서 쌓아 둔 것을 쓰는가. 이 규칙이 정하지 않는 능력이면 ``None``."""
-    from battlelog.game.ai_combo import hp_worth
-
     if ability not in (BLOOD_ECHO, ATELIER, EMPRESS, HUNT, FLAME):
         return None
+    from battlelog.game.ai_combo import hp_worth
+
     each, held = rates(engine.state, seat), stacked(engine.state['players'][seat])
     more = each['spider'] if held['spider'] <= STACKS['spider'][0] else 0.0
     if ability == BLOOD_ECHO:          # 콤보 계획과 같은 식: 데미지 200의 값이 거미 한 장의 값보다 클 때
@@ -233,7 +244,7 @@ def fetching(pending: dict[str, Any], state: dict[str, Any], side: str, candidat
 
 # 겟의 버릇(정책 점수)까지 지울 카드. 정책은 거의 쓰지 않은 카드를 승률 4~5%p어치 막아서, 값만 더하면 양극을 3%에서만 쥐었다(지우면 31%, 사람은 33%).
 # 냉기 방출은 지우면 앞설 때 81%를 쥐고 한 판에 두 번씩 내서 손해였고(46.4 ±4.6 40짝, 35.4 ±7.9 17짝), 컴뱃센스는 0 → 26%로 쥐지만 득이 없었다(47.4 ±6.1, 46.9 ±7.4)
-UNBLOCKED = frozenset({'CB01-AT-001', 'PMP-AT-037'})
+UNBLOCKED = frozenset({'CB01-AT-001', 'PMP-AT-037', 'CB03-AT-022'})
 
 
 def wanted(state: dict[str, Any], side: str) -> set[str]:
@@ -266,8 +277,13 @@ def without_habit(logits: np.ndarray, candidates: list[Any], state: dict[str, An
 
 def ruling(ability: str | None, state: dict[str, Any], side: str) -> str | None:
     """규칙으로 정한 효과의 답(accept·decline이나 갈래): 끝낼 때만 쓰는 효과(``FINISHERS``), FP로 정하는 차지(``CHARGE``), 마지막 하나를 남기는 서드아이(``EYE``),
-    양부터 채우는 팔괘엔진(``ENGINE``), 늘 쓰는 프로페테스(``PROPHET``). 규칙이 없으면 ``None``."""
+    양부터 채우는 팔괘엔진(``ENGINE``), 늘 쓰는 프로페테스(``PROPHET``), 사람처럼 쓰는 효과(``LIKE_PEOPLE``). 규칙이 없으면 ``None``."""
     me, foe = state['players'][side], state['players'][other(side)]
+    if ability in LIKE_PEOPLE:
+        from battlelog.game.neural.play_ai.effect_usual import as_people
+
+        use = as_people(ability, state, side)
+        return None if use is None else 'accept' if use else 'decline'
     if ability == CHARGE and CHARGE_LEAD:
         lead = float(me.get('fp') or 0) - float(foe.get('fp') or 0)
         return 'accept' if lead >= CHARGE_LEAD[0] else 'decline' if lead <= CHARGE_LEAD[1] else None
@@ -293,7 +309,10 @@ def ruled(pending: dict[str, Any], state: dict[str, Any], side: str, candidates:
         return next((c for c, picks in zip(candidates, chosen) if answer and picks == [answer]), None), candidates
     if kind != 'effect_order':
         return None, candidates
-    said = {str(o.get('id')): ruling(o.get('ability_id'), state, side) for o in candidates[0].action.get('options') or [] if isinstance(o, dict) and o.get('effect_mode') == 'optional'}
+    names = {str(o.get('id')): o.get('ability_id') for o in candidates[0].action.get('options') or [] if isinstance(o, dict) and o.get('effect_mode') == 'optional'}
+    said = {i: ruling(ability, state, side) for i, ability in names.items()}
+    if any(said[i] == 'accept' and ability in FINISHERS for i, ability in names.items()):          # 끝내는 효과는 위압에 들어간 다음에 쓴다. 남은 효과는 엔진이 다시 묻는다
+        said = {i: 'accept' if ability == INTIMIDATE else said[i] if INTIMIDATE not in names.values() else None for i, ability in names.items()}
     wanted = next((c for c, picks in zip(candidates, chosen) if any(said.get(x) == 'accept' for x in picks)), None)
     return wanted, [c for c, picks in zip(candidates, chosen) if not any(said.get(x) == 'decline' for x in picks)] or candidates
 

@@ -14,6 +14,7 @@ import json
 import math
 from typing import Any
 
+from battlelog.game.neural.play_ai import reserve
 from battlelog.game.neural.play_ai.reserve import KEPT, burns
 
 # 같은 효과라도 상황에 따라 다르게 쓴다. 쓸지 말지를 정하는 상황들(``facts``의 차례)
@@ -102,6 +103,17 @@ def answer(line: dict[str, Any], kind: str, low: int, high: int, options: list[t
     return [o[0] for o in sorted(real, key=worth, reverse=True)[:size]]
 
 
+def as_people(ability: str, state: dict[str, Any], seat: str) -> bool | None:
+    """쓸지 말지인 효과 ``ability``를 이 국면에서 사람들이 쓰는가. 모르면 ``None``."""
+    line = PEOPLE.get(f'optional_effect|{ability}')
+    return None if line is None else answer(line, 'optional_effect', 1, 1, [('accept', '', ''), ('decline', '', '')], facts(state, seat)) == ['accept']
+
+
+def own_use(engine: Any, seat: str, ability: str) -> bool | None:
+    """미리 둬 볼 때 AI 자리에서 이 효과를 쓰는가. ``reserve``의 규칙이 정하지 않는 것이면 ``None``."""
+    return as_people(ability, engine.state, seat) if ability in reserve.LIKE_PEOPLE else burns(engine, seat, ability)
+
+
 def usual_choice(engine: Any, seat: str, action: dict[str, Any], own: bool) -> list[str] | None:
     """엔진이 기다리는 ``seat``의 효과 선택(``action``: ``submit_decision``)에서 흔히 고르는 것. ``own``이면 AI 자리다. 모르면 ``None``."""
     table = MINE if own else RIVAL
@@ -110,7 +122,7 @@ def usual_choice(engine: Any, seat: str, action: dict[str, Any], own: bool) -> l
     pending = engine.engine_state.get('pending_decision') or {}
     kind, ability = str(pending.get('kind') or ''), str((pending.get('source') or {}).get('ability_id') or pending.get('ability_id') or '')
     if own and table is THRIFTY and kind == 'optional_effect':
-        use = burns(engine, seat, ability)
+        use = own_use(engine, seat, ability)
         if use is not None:
             return ['accept' if use else 'decline']
     line = table.get(key(kind, ability, str(((engine.state['players'][seat].get('character')) or {}).get('id'))))
