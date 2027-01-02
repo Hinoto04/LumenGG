@@ -10430,6 +10430,20 @@ class AutomaticGameEngine:
             if value not in values:
                 values.append(value)
             value = ' · '.join(values)
+        timed = duration not in {None, 'continuous'}
+        printed = before
+        if timed:
+            # 발동한 효과의 변경이 지속 효과의 변경보다 나중이다. 지속 효과가 걸어 둔 값은 더는
+            # 되돌릴 대상이 아니므로 놓아 주고, 만료 때 돌아갈 원래 판정만 넘겨받는다.
+            tracked = self._release_continuous_judgment(
+                side, instance_id, field, pipeline=pipeline_target,
+            )
+            if tracked and tracked.get('applied') == before:
+                printed = tracked.get('baseline')
+                if before == value:
+                    self._track_temporary_judgment(
+                        instance_id, field, printed, value, duration,
+                    )
         if before == value:
             return True
         card[field] = value
@@ -10439,14 +10453,17 @@ class AutomaticGameEngine:
             and isinstance(pipeline.get('card'), dict)
         ):
             pipeline['card'][field] = value
-        if duration not in {None, 'continuous'}:
+        if timed:
             # 판정에 쓰는 배틀 기록의 카드와 배틀 존(화면)의 카드가 따로 있다.
             # 화면에도 바뀐 판정이 보이도록 같이 바꾸고, 만료 시 둘 다 되돌린다.
             live = self._find_card(instance_id, owner=side, zone='battle')
-            if isinstance(live, dict) and live is not card and live.get(field) == before:
+            if (
+                isinstance(live, dict) and live is not card
+                and live.get(field) in (before, printed)
+            ):
                 live[field] = value
         self._track_temporary_judgment(
-            instance_id, field, before, value, duration,
+            instance_id, field, printed, value, duration,
         )
         battle = self.engine_state.get('battle') or {}
         side_result = (battle.get('result') or {}).get(side)
@@ -10465,6 +10482,12 @@ class AutomaticGameEngine:
             if not battle['combo_judged']:
                 self.engine_state.pop('combo_time', None)
                 self.engine_state.pop('combo_time_sides', None)
+            else:
+                # 상대의 콤보 판정만 남았다. 취소된 쪽은 콤보 타임 중이 아니다.
+                self.engine_state['combo_time_sides'] = [
+                    item for item in self.engine_state.get('combo_time_sides') or []
+                    if item != side
+                ]
         self._emit_judgment_modified(side, {
             'card_instance_id': instance_id, 'field': field,
             'before': before, 'after': value, 'source': source, 'mode': mode,
@@ -10488,6 +10511,25 @@ class AutomaticGameEngine:
             if change in announced:
                 return
         self.emit('judgment_modified', side, payload)
+
+    def _release_continuous_judgment(self, side, instance_id, field, *, pipeline=False):
+        name, key = (
+            ('continuous_pipeline_judgments', instance_id) if pipeline
+            else ('continuous_judgments', side)
+        )
+        return ((self.engine_state.get(name) or {}).get(key) or {}).pop(field, None)
+
+    def _judgment_changed_by_effect(self, instance_id, field):
+        """발동한 효과가 이 카드의 판정을 바꿔 두었는지.
+
+        판정은 인쇄된 값 → 지속 효과(수류포·지룡의 「조화」) → 발동한 효과의 변경(스트리트 룰,
+        처리한 순서대로, Q&A 195·692) 순으로 정한다. 지속 효과는 상태가 바뀔 때마다 다시
+        적용되므로, 이미 바뀐 판정을 덮어쓰지 않게 여기서 확인한다(Q-AUTO-042).
+        """
+        return any(
+            item.get('card_instance_id') == instance_id and item.get('field') == field
+            for item in self.engine_state.get('temporary_judgments') or []
+        )
 
     def _track_temporary_judgment(
         self, instance_id, field, before, after, duration,
@@ -10978,6 +11020,8 @@ class AutomaticGameEngine:
                     )
                     if source_scoped and pipeline_is_source and not battle_is_source:
                         field = str(effect.get('field') or '')
+                        if self._judgment_changed_by_effect(source_id, field):
+                            continue
                         before = current_pipeline_card.get(field)
                         value = str(effect.get('value') or '')
                         mode = effect.get('mode') or 'replace'
@@ -11011,7 +11055,13 @@ class AutomaticGameEngine:
                         continue
                     if source_scoped and not battle_is_source:
                         continue
-                    if target_card:
+                    if target_card and (
+                        # 항상 제거하는 효과(「장막을 두른 칼날」)는 나중에 얻은 판정도 제거한다(Q&A 552).
+                        effect.get('mode') == 'clear'
+                        or not self._judgment_changed_by_effect(
+                            target_entry.get('instance_id'), str(effect.get('field') or ''),
+                        )
+                    ):
                         before = target_card.get(str(effect.get('field') or ''))
                         self.modify_judgment(
                             target, str(effect.get('field') or ''), str(effect.get('value') or ''),

@@ -6726,6 +6726,188 @@ class ContinuousJudgmentLogTests(SimpleTestCase):
         self.assertEqual(logged, [2, 2, 2, 2, 4, 4])
 
 
+class ContinuousJudgmentOverwriteTests(SimpleTestCase):
+    """발동한 효과가 바꾼 판정을 지속 효과가 다시 덮어쓰지 않는다.
+
+    제2회 뉴-네오 LCDCS 5라운드(세션 3731, 2게임 23턴): 「조화」의 수류포(히트 <콤보>)를 스트리트 룰이
+    상쇄해 <-5>로 바꾸고 5FP를 잃었는데, 곧바로 수류포의 지속 효과가 <콤보>로 되돌려 콤보 타임이 열렸다.
+    """
+
+    @staticmethod
+    def continuous(field, value, state='harmony', **extra):
+        return {'schema_version': 1, 'abilities': [{
+            'id': f'continuous-{field}', 'kind': 'effect', 'mode': 'continuous', 'timing': 'function',
+            'condition': {'op': 'has_state', 'player': {'controller': True}, 'state': state},
+            'effects': [{
+                'op': 'modify_judgment', 'player': {'controller': True}, 'field': field,
+                'value': value, 'duration': 'continuous', **extra,
+            }],
+        }]}
+
+    @staticmethod
+    def timed(event, field, value, **extra):
+        return {'schema_version': 1, 'abilities': [{
+            'id': f'timed-{field}', 'kind': 'effect', 'mode': 'mandatory', 'timing': event,
+            'active_zones': ['battle'], 'trigger': {'event': event},
+            'effects': [{
+                'op': 'modify_judgment', 'player': {'opponent': True}, 'field': field, 'value': value, **extra,
+            }],
+        }]}
+
+    def battle(self, mine, mine_rule, other, other_rule, *, state='harmony', followups=(), foe_followups=()):
+        rules = ruleset(mine, other, *followups, *foe_followups)
+        rules['cards'][mine['code']]['effect_definition'] = mine_rule
+        rules['cards'][other['code']]['effect_definition'] = other_rule
+        document = base_state([mine, *followups], [other, *foe_followups])
+        document['players']['p1']['passive_state'][state] = {'value': True}
+        engine = AutomaticGameEngine.initialize(document, rules, seed='judgment-overwrite', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', mine['instance_id'])
+        _act(engine, 'p2', 'ready_card', other['instance_id'])
+        return engine
+
+    def changes(self, engine, instance_id, field):
+        return [
+            (event['payload']['before'], event['payload']['after']) for event in engine.events
+            if event['type'] == 'judgment_modified'
+            and event['payload']['card_instance_id'] == instance_id and event['payload']['field'] == field
+        ]
+
+    def followups(self):
+        return [
+            attack('first', 'p1', code='FIRST', frame=9), attack('second', 'p1', code='SECOND', frame=10),
+        ]
+
+    def test_clash_change_is_kept_and_opens_no_combo_time(self):
+        for value, fp in (('-5', -5), ('+6', 6)):
+            with self.subTest(value=value):
+                engine = self.battle(
+                    attack('flow', 'p1', code='PMP-AT-038', frame=8, damage=0, hit='0'),
+                    self.continuous('hit', '콤보'),
+                    {**defense('rule', 'p2', top='상쇄'), 'code': 'LMI-AT-020'},
+                    self.timed('clash', 'hit', value), followups=self.followups(),
+                )
+                self.assertEqual(self.changes(engine, 'flow', 'hit'), [('0', '콤보'), ('콤보', value)])
+                self.assertEqual([
+                    event['payload']['amount'] for event in engine.events
+                    if event['type'] == 'fp_changed' and event['actor'] == 'p1'
+                    and event['payload'].get('source') == 'judgment'
+                ], [fp])
+                self.assertNotIn('combo_started', [event['type'] for event in engine.events])
+                self.assertFalse(any(
+                    action['type'] == 'select_combo_first' for action in engine.legal_actions('p1')
+                ))
+
+    def test_unchanged_combo_judgment_still_opens_combo_time(self):
+        engine = self.battle(
+            attack('flow', 'p1', code='PMP-AT-038', frame=8, damage=0, hit='0'),
+            self.continuous('hit', '콤보'),
+            defense('rule', 'p2', top='상쇄'), {'schema_version': 1, 'abilities': []},
+            followups=self.followups(),
+        )
+        self.assertTrue(any(
+            action['type'] == 'select_combo_first' for action in engine.legal_actions('p1')
+        ))
+
+    def test_special_judgment_changed_before_judgment_decides_the_result(self):
+        # 크레센트 ①: 「차지」 루시드 디거의 <중단 회피>를 <중단 상쇄>로 바꾸면 회피가 아니라 상쇄다.
+        engine = self.battle(
+            attack('digger', 'p1', code='ST2-006', frame=10, position='상단', special='하단 회피'),
+            self.continuous('special', '중단 회피', state='charge'),
+            attack('crescent', 'p2', code='AWL-AT-005', frame=7, position='중단'),
+            self.timed('before_judgment', 'special', '중단 상쇄'), state='charge',
+        )
+        self.assertEqual(
+            self.changes(engine, 'digger', 'special'),
+            [('하단 회피', '중단 회피'), ('중단 회피', '중단 상쇄')],
+        )
+        [judged] = [event for event in engine.events if event['type'] == 'battle_judged']
+        self.assertEqual(judged['payload']['result'], {'p1': 'clash', 'p2': 'clash'})
+
+    def in_battle(self):
+        engine = self.battle(
+            attack('flow', 'p1', code='PMP-AT-038', frame=8, hit='0'), self.continuous('hit', '콤보'),
+            defense('rule', 'p2', top='상쇄'), {'schema_version': 1, 'abilities': []},
+        )
+        flow = engine._find_card('flow')
+        flow['hit'] = '0'
+        engine.move_card('flow', 'battle', to_player='p1', reason='test')
+        entry = {'instance_id': 'flow', 'card': copy.deepcopy(engine._find_card('flow'))}
+        engine.engine_state['battle'] = {'p1': entry}
+        engine.engine_state.update({'temporary_judgments': [], 'continuous_judgments': {}})
+        harmony = engine.state['players']['p1']['passive_state'].setdefault('harmony', {})
+        return engine, entry['card'], harmony
+
+    def test_changed_judgment_stays_when_the_condition_toggles(self):
+        engine, card, harmony = self.in_battle()
+        for start in (True, False):
+            with self.subTest(harmony_before_change=start):
+                harmony['value'] = start
+                engine._refresh_continuous_rules()
+                self.assertEqual(card['hit'], '콤보' if start else '0')
+                engine.modify_judgment('p1', 'hit', '-5', source='rule', effect_controller='p2')
+                for active in (True, False, True):
+                    harmony['value'] = active
+                    engine._refresh_continuous_rules()
+                    self.assertEqual(card['hit'], '-5')
+                # 화면에 보이는 배틀 존의 카드도 같은 판정을 보이고, 끝나면 인쇄된 판정으로 돌아간다.
+                self.assertEqual(engine._find_card('flow')['hit'], '-5')
+                engine._expire_temporary_judgments('battle')
+                self.assertEqual(engine._find_card('flow')['hit'], '0')
+                self.assertEqual(card['hit'], '0')
+                engine._refresh_continuous_rules()
+                self.assertEqual(card['hit'], '콤보')
+
+    def test_same_value_from_an_effect_survives_the_end_of_the_condition(self):
+        engine, card, harmony = self.in_battle()
+        harmony['value'] = True
+        engine._refresh_continuous_rules()
+        engine.modify_judgment('p1', 'hit', '콤보', source='other')
+        harmony['value'] = False
+        engine._refresh_continuous_rules()
+        self.assertEqual(card['hit'], '콤보')
+        engine._expire_temporary_judgments('battle')
+        self.assertEqual(card['hit'], '0')
+
+    def test_constant_removal_still_removes_a_judgment_gained_later(self):
+        # 「장막을 두른 칼날」: 나중에 얻은 특수 판정도 제거한다(Q&A 552).
+        passive = {**attack('curtain', 'p2', code='CURTAIN'), 'type': '특성'}
+        mine = attack('gain', 'p1', code='GAIN', frame=8)
+        foe = attack('foe', 'p2', code='FOE', frame=9)
+        rules = ruleset(mine, foe, passive)
+        gained = self.timed('before_judgment', 'special', '중단 회피', mode='append')
+        gained['abilities'][0]['effects'][0]['player'] = {'controller': True}
+        rules['cards']['GAIN']['effect_definition'] = gained
+        curtain = self.continuous('special', '', mode='clear', scope='all_zones')
+        curtain['abilities'][0].update({'condition': None, 'active_zones': ['passive']})
+        curtain['abilities'][0]['effects'][0]['player'] = {'opponent': True}
+        rules['cards']['CURTAIN']['effect_definition'] = curtain
+        document = base_state([mine], [foe])
+        document['players']['p2']['zones']['passive'] = [passive]
+        engine = AutomaticGameEngine.initialize(document, rules, seed='curtain', run_startup=False)
+        _act(engine, 'p1', 'pass_phase')
+        _act(engine, 'p2', 'pass_phase')
+        _act(engine, 'p1', 'ready_card', 'gain')
+        _act(engine, 'p2', 'ready_card', 'foe')
+        self.assertEqual(self.changes(engine, 'gain', 'special')[-1], ('중단 회피', ''))
+
+    def test_cancelled_side_leaves_combo_time_when_only_the_opponent_keeps_it(self):
+        # 모라스는 자신의 히트 판정도 <콤보>라 상쇄 뒤 모라스 쪽 콤보 타임만 남는다.
+        engine = self.battle(
+            attack('dragon', 'p1', code='UNC-AT-003', frame=7, hit='0'), self.continuous('hit', '콤보'),
+            attack('moras', 'p2', code='CRS-AT-040', frame=12, hit='콤보', special='상단 상쇄'),
+            self.timed('clash', 'hit', '+0'), foe_followups=[
+                attack('foe-first', 'p2', code='FOE-FIRST', frame=13),
+                attack('foe-second', 'p2', code='FOE-SECOND', frame=14),
+            ],
+        )
+        [judged] = [event for event in engine.events if event['type'] == 'battle_judged']
+        self.assertEqual(judged['payload']['result'], {'p1': 'clash', 'p2': 'clash'})
+        self.assertEqual(self.changes(engine, 'dragon', 'hit'), [('0', '콤보'), ('콤보', '+0')])
+        self.assertEqual(engine.engine_state.get('combo_time_sides'), ['p2'])
+
+
 class ClimaxComboBonusExpiryTests(SimpleTestCase):
     """클라이막스! ②의 "이번 턴 콤보 타임 중" 데미지+100은 콤보 타임이 없었어도 그 배틀과 함께 끝난다."""
 
