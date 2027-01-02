@@ -222,6 +222,8 @@ export function JoinSheet({
           display_name: name.trim(),
           join_code: code.trim(),
           deck_ids: slots,
+          // 아래 공개 안내를 보고 냈다고 서버에 남긴다.
+          deck_publish_notice: true,
         },
       );
       if (result.tournament)
@@ -298,6 +300,7 @@ export function JoinSheet({
                 {t("제출 덱")} · {required}
               </Text>
               <Notice text="제출하면 대회용 복사본이 만들어집니다. 제출한 뒤에는 원본이 아니라 복사본을 수정해야 대회에 반영되며, 대회가 시작되면 복사본은 수정할 수 없습니다." />
+              <Notice text="대회가 끝나면 주최자가 제출 덱을 공개할 수 있습니다. 비공개로 둔 덱도 포함됩니다." />
               {overview.play_mode === "online" && (
                 <Notice text="온라인 대회는 첫 번째 제출 덱으로 시뮬레이터에서 대전합니다." />
               )}
@@ -799,7 +802,7 @@ export function OperatorPanel({
     Alert.alert(
       t("제출 덱 공개"),
       t(
-        "제출 덱을 덱 목록에 공개합니다. 작성자가 비공개로 둔 덱은 바뀌지 않습니다.",
+        "제출 덱을 덱 목록에 공개합니다. 공개 안내가 없던 때에 비공개로 낸 덱은 바뀌지 않습니다.",
       ),
       [
         { text: t("취소"), style: "cancel" },
@@ -999,11 +1002,11 @@ export function OperatorPanel({
       )}
 
       <ListSection title="그 밖의 운영">
-        {!!tools.submitted_decks?.unlisted && (
+        {!!tools.submitted_decks?.publishable && (
           <ListRow
             icon="eye-outline"
             title={t("제출 덱 모두 공개")}
-            subtitle={`${t("공개하지 않은 제출 덱")} ${tools.submitted_decks.unlisted}`}
+            subtitle={`${t("공개하지 않은 제출 덱")} ${tools.submitted_decks.publishable}`}
             onPress={publishDecks}
           />
         )}

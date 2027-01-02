@@ -230,6 +230,8 @@ class TournamentDeckSubmission(models.Model):
     deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name='tournament_submissions')
     # 제출할 때 고른 원본 덱. ``deck``은 그때 만든 대회용 복사본이다. 복사본을 만들기 전에 낸 기록은 비어 있다.
     source_deck = models.ForeignKey(Deck, on_delete=models.SET_NULL, related_name='+', null=True, blank=True)
+    # 대회가 끝나면 비공개 덱도 공개될 수 있다는 안내를 보고 냈는지. 안내가 없던 때나 예전 앱에서 낸 비공개 덱은 공개하지 않는다.
+    publish_notice = models.BooleanField(default=False)
     slot = models.PositiveSmallIntegerField(default=1)
     submitted_at = models.DateTimeField(auto_now=True)
 

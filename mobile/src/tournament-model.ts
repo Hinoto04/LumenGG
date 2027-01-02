@@ -154,8 +154,8 @@ export interface TournamentOverview extends TournamentListItem {
     can_delete: boolean;
     can_start_round: boolean;
     can_finish: boolean;
-    /** 끝난 대회에서 아직 공개하지 않은 제출 덱 수(예전 서버는 보내지 않는다) */
-    submitted_decks?: { unlisted: number; private: number } | null;
+    /** 끝난 대회의 제출 덱 수: 공개할 수 있는 덱, 안내 없이 내서 비공개로 남는 덱(예전 서버는 보내지 않는다) */
+    submitted_decks?: { publishable: number; private: number } | null;
     /** 지금 더할 수 있는 3·4위전 대진(준결승 패자) */
     third_place?: { p1: OverviewPlayer; p2: OverviewPlayer } | null;
     /** 대회 시작 전에 내보낼 수 있는 참가자. 시작한 뒤에는 비어 있다. */

@@ -44,7 +44,7 @@ from .services import (
     lock_submitted_decks,
     publish_submitted_decks,
     set_submitted_deck_visibility,
-    submitted_deck_ids,
+    submitted_deck_groups,
     tag_submitted_decks,
     third_place_pairing,
 )
@@ -463,8 +463,9 @@ def detailV2(req, id):
     }
     if tournament.status == Tournament.STATUS_FINISHED:
         if is_operator:
-            context['publishable_deck_count'] = len(submitted_deck_ids(tournament, Deck.VISIBILITY_UNLISTED))
-            context['private_deck_count'] = len(submitted_deck_ids(tournament, Deck.VISIBILITY_PRIVATE))
+            publishable, kept_private = submitted_deck_groups(tournament)
+            context['publishable_deck_count'] = len(publishable)
+            context['private_deck_count'] = len(kept_private)
         if participant:
             context['my_finished_submissions'] = [s for s in participant.deck_submissions.all() if s.deck.author_id == req.user.id]
             context['deck_visibility_choices'] = Deck.VISIBILITY_CHOICES
@@ -792,7 +793,7 @@ def joinV2(req, id):
 
     form = TournamentJoinForm(req.POST, user=req.user, tournament=tournament, instance=participant, language=get_language(req))
     if form.is_valid():
-        _entry, copied_count, _external_count = save_entry(form, tournament, req.user)
+        _entry, copied_count, _external_count = save_entry(form, tournament, req.user, publish_notice=req.POST.get('deck_publish_notice') == '1')
         messages.success(req, '참가 정보를 저장했습니다.')
         if copied_count:
             messages.info(req, ui_text('대회용 덱 복사본 {count}개를 만들어 제출했습니다. 대회 시작 전에 덱을 고치려면 원본이 아니라 복사본을 수정해주세요.', get_language(req)).format(count=copied_count))

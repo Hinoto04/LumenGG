@@ -12,7 +12,6 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from tournament.forms import RoundStartForm, TournamentJoinForm
-from deck.models import Deck
 from tournament.models import Tournament, TournamentDeckSubmission, TournamentMatch, TournamentParticipant, TournamentRound
 from tournament.operations import report_match, save_entry, sudden_death_round
 from tournament.services import (
@@ -24,7 +23,7 @@ from tournament.services import (
     lock_submitted_decks,
     publish_submitted_decks,
     set_submitted_deck_visibility,
-    submitted_deck_ids,
+    submitted_deck_groups,
     tag_submitted_decks,
     third_place_pairing,
 )
@@ -284,10 +283,9 @@ def overview_payload(tournament, request):
             'can_start_round': tournament.status != Tournament.STATUS_FINISHED and not winner
             and not tournament.rounds.filter(status=TournamentRound.STATUS_RUNNING).exists(),
             'can_finish': tournament.status != Tournament.STATUS_FINISHED,
-            'submitted_decks': {
-                'unlisted': len(submitted_deck_ids(tournament, Deck.VISIBILITY_UNLISTED)),
-                'private': len(submitted_deck_ids(tournament, Deck.VISIBILITY_PRIVATE)),
-            } if tournament.status == Tournament.STATUS_FINISHED else None,
+            # 안내 없이 낸 비공개 덱(private)은 작성자만 공개할 수 있다.
+            'submitted_decks': dict(zip(('publishable', 'private'), map(len, submitted_deck_groups(tournament))))
+            if tournament.status == Tournament.STATUS_FINISHED else None,
             'third_place': _third_place_pair(tournament),
             'kickable': _kickable_participants(tournament),
             'round_form': _round_form_payload(tournament, language),
@@ -318,7 +316,8 @@ def _form_errors(form):
 
 @api_view(['POST'])
 def join(request, tournament_id):
-    """참가 신청·수정. body: display_name, join_code(일부 공개 대회 첫 참가), deck_ids(제출할 덱 id, 순서대로)."""
+    """참가 신청·수정. body: display_name, join_code(일부 공개 대회 첫 참가), deck_ids(제출할 덱 id, 순서대로),
+    deck_publish_notice(대회가 끝나면 비공개 덱도 공개될 수 있다고 알린 화면에서 냈으면 true. 예전 앱은 보내지 않는다)."""
     tournament = _tournament(tournament_id)
     body = request.data if isinstance(request.data, dict) else {}
     participant = TournamentParticipant.objects.filter(tournament=tournament, user=request.user).first()
@@ -337,7 +336,7 @@ def join(request, tournament_id):
     if not form.is_valid():
         errors = _form_errors(form)
         return _error(errors[0] if errors else '참가 정보를 확인해주세요.', errors=errors)
-    _entry, copied, external = save_entry(form, tournament, request.user)
+    _entry, copied, external = save_entry(form, tournament, request.user, publish_notice=body.get('deck_publish_notice') is True)
     # copied_decks는 예전 앱이 '타인의 덱 N개'로 읽는다. 대회용 복사본 전체 수는 submitted_copies로 보낸다.
     return Response({'ok': True, 'copied_decks': external, 'submitted_copies': copied, 'tournament': overview_payload(tournament, request)})
 
@@ -442,7 +441,7 @@ def finish(request, tournament_id):
 
 @api_view(['POST'])
 def publish_decks(request, tournament_id):
-    """운영자: 끝난 대회의 제출 덱을 한 번에 공개한다(웹 publishDecksV2). 비공개 덱은 그대로 둔다."""
+    """운영자: 끝난 대회의 제출 덱을 한 번에 공개한다(웹 publishDecksV2)."""
     tournament, denied = _operator_tournament(request, tournament_id)
     if denied:
         return denied

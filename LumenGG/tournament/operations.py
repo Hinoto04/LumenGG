@@ -9,10 +9,11 @@ from .models import TournamentDeckSubmission, TournamentMatch, TournamentRound
 from .services import complete_round_if_ready, copy_deck_for_tournament_submission, release_replaced_copy, set_match_result
 
 
-def save_entry(form, tournament, user):
+def save_entry(form, tournament, user, *, publish_notice=False):
     """검증을 마친 ``TournamentJoinForm``으로 참가 정보를 저장한다. 고른 덱은 대회용 복사본을 만들어 제출한다.
 
     이미 제출한 복사본을 그대로 고르면 새로 복사하지 않는다.
+    ``publish_notice``는 대회가 끝나면 비공개 덱도 공개될 수 있다고 알린 화면에서 냈는지다.
     (참가자, 새로 만든 복사본 수, 그중 타인의 덱 수)를 돌려준다.
     """
     from deck.validation import snapshot_deck
@@ -33,9 +34,9 @@ def save_entry(form, tournament, user):
         prepared = []
         for deck in submitted_decks:
             if deck.pk in previous:
-                prepared.append((deck, previous[deck.pk].source_deck))
+                prepared.append((deck, previous[deck.pk].source_deck, publish_notice or previous[deck.pk].publish_notice))
                 continue
-            prepared.append((copy_deck_for_tournament_submission(deck, user, tournament), deck))
+            prepared.append((copy_deck_for_tournament_submission(deck, user, tournament), deck, publish_notice))
             copied_count += 1
             external_count += deck.author_id != user.id
         entry.deck = prepared[0][0] if prepared else None
@@ -44,12 +45,12 @@ def save_entry(form, tournament, user):
         TournamentDeckSubmission.objects.filter(participant=entry).delete()
         TournamentDeckSubmission.objects.bulk_create([
             TournamentDeckSubmission(
-                participant=entry, deck=deck, source_deck=source, slot=index,
+                participant=entry, deck=deck, source_deck=source, slot=index, publish_notice=notice,
                 snapshot=snapshot_deck(deck, tournament.regulation_version),
             )
-            for index, (deck, source) in enumerate(prepared, start=1)
+            for index, (deck, source, notice) in enumerate(prepared, start=1)
         ])
-        kept = {deck.pk for deck, _source in prepared}
+        kept = {row[0].pk for row in prepared}
         for deck_id, submission in previous.items():
             if deck_id not in kept:
                 release_replaced_copy(submission.deck, tournament)

@@ -88,6 +88,8 @@
             <p class="v2-tournament-note">{% tr "이 대회는 덱 리스트" %} {{ tournament.decklist_required_count }}{% tr "개 제출이 필요합니다." %}</p>
             <p class="v2-tournament-note">{% tr "공개 덱은 유저명이나 덱 이름으로 검색할 수 있고, 일부 공개 덱은 덱 ID를 입력하면 선택할 수 있습니다. 타인의 덱은 내 덱으로 복사된 뒤 제출됩니다." %}</p>
             <p class="v2-tournament-note">{% tr "덱을 제출하면 대회용 복사본이 만들어지고 대회 태그가 붙습니다. 제출한 뒤에는 원본이 아니라 복사본을 수정해야 대회에 반영되며, 대회가 시작되면 복사본은 수정할 수 없습니다." %}</p>
+            <p class="v2-tournament-note"><strong>{% tr "대회가 끝나면 주최자가 제출 덱을 공개할 수 있습니다. 비공개로 둔 덱도 포함됩니다." %}</strong></p>
+            <input type="hidden" name="deck_publish_notice" value="1">
             {% for deck_slot in join_deck_slots %}
             <div class="v2-admin-field v2-tournament-deck-picker" data-deck-picker {% if deck_slot.deck %}data-selected-owner="{% if deck_slot.deck.author_id == user.id %}self{% else %}other{% endif %}"{% endif %}>
                 <label for="deck_search_{{ deck_slot.slot }}">{{ deck_slot.field.label|ui:current_language }}</label>
@@ -154,8 +156,8 @@
         <form action="{% url "tournament:publishDecks" tournament.id %}" method="post" class="v2-panel v2-tournament-join" onsubmit="return confirm('{% tr "제출 덱을 덱 목록에 공개할까요?" %}');">
             {% csrf_token %}
             <h2>{% tr "제출 덱 공개" %}</h2>
-            <p class="v2-tournament-note">{% tr "공개하지 않은 제출 덱" %} {{ publishable_deck_count }}{% if private_deck_count %} · {% tr "비공개 덱" %} {{ private_deck_count }}{% endif %}</p>
-            <p class="v2-tournament-note">{% tr "작성자가 비공개로 둔 덱은 바뀌지 않습니다. 작성자가 이 화면에서 직접 공개할 수 있습니다." %}</p>
+            <p class="v2-tournament-note">{% tr "공개하지 않은 제출 덱" %} {{ publishable_deck_count }}{% if private_deck_count %} · {% tr "비공개로 남는 덱" %} {{ private_deck_count }}{% endif %}</p>
+            {% if private_deck_count %}<p class="v2-tournament-note">{% tr "공개 안내가 없던 때에 비공개로 낸 덱은 바뀌지 않습니다. 작성자가 이 화면에서 직접 공개할 수 있습니다." %}</p>{% endif %}
             <button class="v2-button v2-button-primary" type="submit"{% if not publishable_deck_count %} disabled{% endif %}>{% tr "제출 덱 모두 공개" %}</button>
         </form>
         {% endif %}

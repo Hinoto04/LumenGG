@@ -14,7 +14,7 @@ class PublishDeckTests(TestCase):
 
     def setUp(self):
         DeckCopyTests.setUp(self)
-        # alice는 일부 공개, bob은 비공개 덱을 낸다.
+        # alice는 일부 공개, bob은 비공개 덱을 안내가 없던 때처럼 낸다(DeckCopyTests.join은 안내 값을 보내지 않는다).
         Deck.objects.filter(pk=self.decks[self.alice].pk).update(visibility=Deck.VISIBILITY_UNLISTED)
         Deck.objects.filter(pk=self.decks[self.bob].pk).update(visibility=Deck.VISIBILITY_PRIVATE, private=True)
         self.entries = {user: self.join(user)[1] for user in (self.alice, self.bob)}
@@ -53,6 +53,34 @@ class PublishDeckTests(TestCase):
         self.assertEqual(self.decks[self.alice].visibility, Deck.VISIBILITY_UNLISTED)
         listed = APIClient().get('/api/mobile/v1/decks').json()['decks']
         self.assertEqual([row['id'] for row in listed], [self.entries[self.alice].deck_id])
+
+    def test_private_deck_submitted_with_the_notice_is_published(self):
+        detail = reverse('tournament:detail', args=[self.tournament.pk])
+        self.client.force_login(self.bob)
+        self.assertContains(self.client.get(detail), 'name="deck_publish_notice" value="1"')
+        join = reverse('tournament:join', args=[self.tournament.pk])
+        deck_id = self.entries[self.bob].deck_id
+        self.client.post(join, {'deck_1': deck_id, 'deck_publish_notice': '1'})
+        # 같은 복사본을 안내가 없는 예전 앱에서 다시 저장해도 안내를 본 기록은 남는다.
+        self.client.post(join, {'deck_1': deck_id})
+        self.entries[self.bob] = type(self.entries[self.bob]).objects.get(participant__user=self.bob)
+        self.assertEqual((self.entries[self.bob].deck_id, self.entries[self.bob].publish_notice), (deck_id, True))
+        self.assertEqual(self.visibility(self.bob), Deck.VISIBILITY_PRIVATE)
+        self.finish()
+        # 종료만으로는 공개되지 않는다.
+        self.assertEqual(self.visibility(self.bob), Deck.VISIBILITY_PRIVATE)
+        self.client.post(self.url)
+        deck = Deck.objects.get(pk=deck_id)
+        self.assertEqual((deck.visibility, deck.private), (Deck.VISIBILITY_PUBLIC, False))
+        self.decks[self.bob].refresh_from_db()
+        self.assertEqual(self.decks[self.bob].visibility, Deck.VISIBILITY_PRIVATE)
+
+    def test_app_join_records_the_notice_only_when_shown(self):
+        bob = self.api(self.bob)
+        for body, expected in (({}, False), ({'deck_publish_notice': 'yes'}, False), ({'deck_publish_notice': True}, True)):
+            response = bob.post(f'{self.api_url}/join', {'deck_ids': [self.decks[self.bob].pk], **body}, format='json')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(type(self.entries[self.bob]).objects.get(participant__user=self.bob).publish_notice, expected)
 
     def test_only_the_operator_can_publish(self):
         self.finish()
@@ -107,9 +135,9 @@ class PublishDeckTests(TestCase):
         self.assertIsNone(host.get(f'{self.api_url}/overview').json()['operator']['submitted_decks'])
         self.assertFalse(bob.get(f'{self.api_url}/overview').json()['me']['decks'][0]['can_set_visibility'])
         self.finish()
-        self.assertEqual(host.get(f'{self.api_url}/overview').json()['operator']['submitted_decks'], {'unlisted': 1, 'private': 1})
+        self.assertEqual(host.get(f'{self.api_url}/overview').json()['operator']['submitted_decks'], {'publishable': 1, 'private': 1})
         result = host.post(f'{self.api_url}/publish-decks').json()
-        self.assertEqual((result['published'], result['tournament']['operator']['submitted_decks']), (1, {'unlisted': 0, 'private': 1}))
+        self.assertEqual((result['published'], result['tournament']['operator']['submitted_decks']), (1, {'publishable': 0, 'private': 1}))
 
         url = f'{self.api_url}/submissions/{self.entries[self.bob].pk}/visibility'
         self.assertEqual(host.post(url, {'visibility': 'public'}, format='json').status_code, 403)
