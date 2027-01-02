@@ -7,6 +7,7 @@ from django.test import SimpleTestCase
 from deck.game_validation import validate_automatic_deck
 
 from .automatic_services import _remove_game_start_counter_grants
+from .game.effects import EffectResolutionError
 from .game.engine import AutomaticGameEngine
 from .test_automatic_engine import attack, base_state, defense, ruleset
 
@@ -3713,6 +3714,69 @@ class SnowCountryEndsBattleAfterReplenishTests(SimpleTestCase):
         engine._continue()
         self.assertNotEqual(engine.state['phase'], 'battle')
         self.assertFalse(engine.engine_state.get('end_battle_requested'))
+
+
+class OverLimitUnpayableUpkeepTests(SimpleTestCase):
+    """「오버 리밋」: 리커버리 유지 비용을 둘 다 낼 수 없으면 아무 일 없이 넘어가고 오버 리밋을
+    유지한다(Q-AUTO-041, 운영진 결정 2027-01-02). 예전에는 오류로 게임이 멈췄다."""
+
+    SELECTOR = {'kind': 'card', 'player': {'controller': True}, 'where': {'is_technique': True}}
+
+    def definition(self, ability_id):
+        pay = lambda zones, count, op: {
+            'selector_available': {**self.SELECTOR, 'zones': zones, 'min': count, 'max': count},
+            'effects': [{'op': op, 'selector': {**self.SELECTOR, 'zones': zones, 'min': count, 'max': count}}],
+        }
+        return {'schema_version': 1, 'abilities': [{
+            'id': ability_id, 'kind': 'effect', 'mode': 'mandatory', 'timing': 'function',
+            'active_zones': ['passive'], 'trigger': {'event': 'phase_start'},
+            'condition': {'op': 'all', 'conditions': [
+                {'op': 'phase_is', 'phase': 'recovery'},
+                {'op': 'has_state', 'player': {'controller': True}, 'state': 'over_limit'},
+            ]},
+            'effects': [{
+                'op': 'choose_effect', 'player': {'controller': True}, 'default': 'send_two',
+                'options': [
+                    {'id': 'break_nya', 'label': '브레이크', **pay(['lumen'], 1, 'break_card')},
+                    {'id': 'send_two', 'label': '2장 보내기', **pay(['hand', 'list'], 2, 'move_card')},
+                ],
+            }],
+        }]}
+
+    def recovery(self, hand, ability_id='st1-ps1-over-limit-recovery'):
+        passive = {**attack('passive', 'p1', code='ST1-PS1'), 'type': '특성', 'frame': None, 'damage': None}
+        cards = [attack(f'own-{n}', 'p1', code=f'OWN{n}') for n in range(hand)]
+        foe = attack('foe', 'p2', code='FOE')
+        state = base_state(cards, [foe])
+        state['phase'] = 'recovery'
+        state['players']['p1']['zones']['passive'] = [passive]
+        state['players']['p1']['passive_state']['over_limit'] = {'value': True, 'label': 'over_limit'}
+        rules = ruleset(passive, foe, *cards)
+        rules['cards']['ST1-PS1']['effect_definition'] = self.definition(ability_id)
+        engine = AutomaticGameEngine(state, rules, seed='over-limit-upkeep')
+        engine._fire('phase_start', {'phase': 'recovery'})
+        return engine
+
+    def test_over_limit_stays_when_neither_cost_can_be_paid(self):
+        for hand in (0, 1):
+            with self.subTest(hand=hand):
+                engine = self.recovery(hand)
+                self.assertIsNone(engine.engine_state.get('pending_decision'))
+                player = engine.state['players']['p1']
+                self.assertTrue(player['passive_state']['over_limit']['value'])
+                self.assertEqual(len(player['zones']['hand']), hand)
+                self.assertEqual(player['zones'].get('lumen') or [], [])
+                skipped = [e for e in engine.events if e['type'] == 'effect_choice_skipped']
+                self.assertEqual(len(skipped), 1)
+
+    def test_payable_cost_is_still_asked(self):
+        decision = self.recovery(2).engine_state['pending_decision']
+        self.assertEqual(decision['kind'], 'effect_branch')
+        self.assertEqual([option['id'] for option in decision['options']], ['send_two'])
+
+    def test_other_forced_choices_still_stop(self):
+        with self.assertRaises(EffectResolutionError):
+            self.recovery(0, ability_id='some-other-n1')
 
 
 class HiddenCardChoiceShuffleTests(SimpleTestCase):

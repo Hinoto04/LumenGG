@@ -126,6 +126,11 @@ KNOWN_COMBO_MEMBERSHIP_REQUIRED_ABILITIES = {
     'pmp-at-007-n2', 'pmp-at-009-n2', 'rfs-at-035-n2',
 }
 
+# 고를 수 있는 선택지가 하나도 없으면 아무 일 없이 넘어가는 강제 선택.
+# 오버 리밋의 리커버리 유지 비용을 둘 다 낼 수 없으면 오버 리밋을 유지한다
+# (운영진 결정 2027-01-02, Q-AUTO-041). 룰이 정해지지 않은 다른 강제 선택은 지금처럼 오류로 멈춘다.
+SKIP_WITHOUT_OPTIONS_ABILITIES = {'st1-ps1-over-limit-recovery'}
+
 
 def _trigger_info(item):
     """선택 창에 '어떤 타이밍에 유발된 효과인지' 보여 줄 정보(유발 이벤트와 카드 텍스트의 타이밍)."""
@@ -2508,6 +2513,13 @@ class EffectResolver:
             if not options:
                 if multiple and effect.get('optional'):
                     # 여러 개를 고르는 선택 효과는 고를 것이 없으면 그대로 넘어간다.
+                    return
+                if context.get('ability_id') in SKIP_WITHOUT_OPTIONS_ABILITIES:
+                    self.engine.emit('effect_choice_skipped', controller, {
+                        'ability_id': context.get('ability_id'),
+                        'reason': 'insufficient_candidates',
+                        'minimum': 1, 'candidate_count': 0,
+                    })
                     return
                 raise EffectResolutionError('적용할 수 있는 효과 선택지가 없습니다.')
             if multiple:
