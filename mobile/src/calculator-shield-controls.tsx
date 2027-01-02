@@ -8,7 +8,6 @@ export function ShieldPassiveRow({
   player,
   target,
   disabled,
-  pending,
   onShield,
   onAction,
   children,
@@ -16,7 +15,6 @@ export function ShieldPassiveRow({
   player: Player;
   target: "p1" | "p2";
   disabled: boolean;
-  pending: number;
   onShield: (amount: number) => void;
   onAction: (a: Action) => Promise<void>;
   children: React.ReactNode;
@@ -72,9 +70,6 @@ export function ShieldPassiveRow({
               }}
             >
               {step ? t("보호막") + (step > 0 ? "+" : "−") : t("초기화")}
-              {!!step && pending * step > 0
-                ? `\n${pending > 0 ? "+" : "−"}${Math.abs(pending)}`
-                : ""}
             </Text>
           </Pressable>
         ))}

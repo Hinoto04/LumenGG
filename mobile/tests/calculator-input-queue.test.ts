@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  PassiveInputQueue,
+  InputQueue,
   compactPassiveActions,
-  projectPassiveInputs,
-  isPassiveInput,
-} from "../src/calculator-passive-queue";
+  projectInputs,
+  isQueuedInput,
+} from "../src/calculator-input-queue";
+import { shieldAmount } from "../src/calculator-shield";
 import { newCalculator, reduceCalculator, passiveGet } from "../src/core";
 import {
   visualAction,
@@ -55,23 +56,36 @@ function harness(theme = "viola") {
     pending: Action[] = [];
   const sent: Action[] = [];
   const clock = new Clock();
-  const queue = new PassiveInputQueue(
-    async (action) => {
+  let gate: Promise<void> | null = null;
+  const queue = new InputQueue({
+    base: () => saved,
+    send: async (action, applied) => {
       sent.push(action);
+      if (gate) await gate;
       saved = reduceCalculator(saved, action);
+      applied();
     },
-    (actions) => {
+    changed: (actions) => {
       pending = actions;
     },
     clock,
-  );
-  const view = () => projectPassiveInputs(saved, pending)!;
+  });
+  const view = () => projectInputs(saved, pending)!;
   return {
     queue,
     clock,
     sent,
     view,
     saved: () => saved,
+    /** 보내기를 붙잡아 둔다. 돌려준 함수를 부르면 저장된다. */
+    block() {
+      let release!: () => void;
+      gate = new Promise<void>((resolve) => (release = resolve));
+      return () => { gate = null; release(); };
+    },
+    tap(action: string, amount = 0, target: "p1" | "p2" = "p1") {
+      queue.add(action.endsWith("_reset") ? { action, target } : { action, target, amount });
+    },
     set(key: string, value: unknown, target: "p1" | "p2" = "p1") {
       const a = visualAction(theme, view().players[target], target, key, value);
       assert(a, key);
@@ -182,52 +196,33 @@ test("flush commits before a following action; dispose leaves no delayed work", 
   assert.equal(h.sent.length, 1);
 });
 test("new input during a slow send keeps the newest preview and commits afterwards", async () => {
-  const clock = new Clock();
-  let pending: Action[] = [];
-  let release: () => void = () => {};
-  const sent: Action[] = [];
-  const q = new PassiveInputQueue(
-    async (a) => {
-      sent.push(a);
-      if (sent.length === 1)
-        await new Promise<void>((r) => {
-          release = r;
-        });
-    },
-    (a) => {
-      pending = a;
-    },
-    clock,
-  );
-  const set = (value: number) =>
-    q.add({ action: "passive", target: "p1", key: "counter", value });
-  set(1);
-  clock.advance(900);
-  set(2);
-  assert.equal(pending.at(-1)?.value, 2);
+  const h = harness();
+  const release = h.block();
+  h.set("silver_counter", 1);
+  h.clock.advance(900);
+  h.set("silver_counter", 2);
+  assert.equal(passiveGet(h.view().players.p1, "silver_counter"), 2);
   release();
   await settle();
-  clock.advance(900);
+  assert.equal(passiveGet(h.view().players.p1, "silver_counter"), 2);
+  h.clock.advance(900);
   await settle();
-  assert.equal(sent.length, 2);
-  assert.equal(sent[1]!.value, 2);
+  assert.equal(h.sent.length, 2);
+  assert.equal(passiveGet(h.saved().players.p1, "silver_counter"), 2);
 });
 test("rejected send removes the preview without changing saved state", async () => {
-  let pending: Action[] = [];
   const errors: unknown[] = [];
-  const q = new PassiveInputQueue(
-    async () => {
-      throw Error("rejected");
-    },
-    (a) => {
-      pending = a;
-    },
-    undefined,
-    (e) => errors.push(e),
-  );
-  q.add({ action: "passive", target: "p1", key: "counter", value: 3 });
-  await q.flush();
-  assert.equal(pending.length, 0);
+  const h = harness();
+  const q = new InputQueue({
+    base: h.saved,
+    send: async () => { throw Error("rejected"); },
+    changed: () => {},
+    failed: (e) => errors.push(e),
+  });
+  q.add({ action: "hp", target: "p1", amount: -500 });
+  assert.equal(q.shown()!.players.p1.hp, 4500);
+  assert.equal(await q.flush(), false);
+  assert.equal(q.shown()!.players.p1.hp, 5000);
   assert.equal(errors.length, 1);
   q.dispose();
 });
@@ -250,9 +245,132 @@ test("compaction never crosses HP, shield, relative increments or memo barriers"
   ];
   assert.deepEqual(compactPassiveActions(actions), actions.slice(1));
   assert(
-    !isPassiveInput({
+    !isQueuedInput({
       action: "batch",
-      actions: [set(1), { action: "hp", target: "p1", amount: -100 }],
+      actions: [set(1), { action: "timer" }],
     }),
   );
+});
+
+const brief = (actions: Action[]) => actions.flatMap((a) => a.actions || [a]).map((a) => [a.action, a.target, a.amount]);
+
+test("taps show at once on this device, and 900ms after the last one a single sum is recorded", async () => {
+  const h = harness();
+  h.tap("hp", -500);
+  assert.equal(h.view().players.p1.hp, 4500);
+  h.clock.advance(500);
+  h.tap("hp", -100);
+  h.tap("fp", 1);
+  h.tap("fp", 1);
+  assert.equal(h.view().players.p1.hp, 4400);
+  assert.equal(h.view().players.p1.fp, 2);
+  assert.equal(h.saved().players.p1.hp, 5000);
+  h.clock.advance(899);
+  assert.equal(h.sent.length, 0);
+  h.clock.advance(1);
+  await settle();
+  assert.deepEqual(brief(h.sent), [["hp", "p1", -600], ["fp", "p1", 2]]);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.saved().events.length, 2);
+  assert.equal(h.view().players.p1.hp, 4400);
+});
+test("the saved result never shows twice, and taps during a slow send keep adding up", async () => {
+  const h = harness();
+  const release = h.block();
+  h.tap("hp", -500);
+  h.clock.advance(900);
+  h.tap("hp", -100);
+  h.tap("hp", -100);
+  assert.equal(h.view().players.p1.hp, 4300);
+  release();
+  await settle();
+  assert.equal(h.saved().players.p1.hp, 4500);
+  assert.equal(h.view().players.p1.hp, 4300);
+  h.clock.advance(900);
+  await settle();
+  assert.deepEqual(brief(h.sent), [["hp", "p1", -500], ["hp", "p1", -200]]);
+  assert.equal(h.view().players.p1.hp, 4300);
+});
+test("opposite taps cancel out; healing stops at full HP", async () => {
+  const h = harness();
+  h.tap("hp", 300);
+  h.tap("hp", -100);
+  h.tap("hp", 500);
+  h.tap("fp", 1);
+  h.tap("fp", -1);
+  h.clock.advance(2000);
+  await settle();
+  assert.equal(h.sent.length, 0);
+  assert.equal(h.view().players.p1.hp, 5000);
+});
+test("damage and healing around a shield keep what was shown instead of being summed", async () => {
+  const h = harness();
+  h.tap("hp", -1000);
+  h.tap("shield", 200);
+  h.tap("hp", -100);
+  h.tap("hp", 100);
+  const shown = h.view().players.p1;
+  assert.deepEqual([shown.hp, shieldAmount(shown)], [4100, 100]);
+  await h.queue.flush();
+  const saved = h.saved().players.p1;
+  assert.deepEqual([saved.hp, shieldAmount(saved)], [4100, 100]);
+  assert.deepEqual(brief(h.sent), [["hp", "p1", -1000], ["shield", "p1", 200], ["hp", "p1", -100], ["hp", "p1", 100]]);
+});
+test("resets replace the unsaved input they erase", async () => {
+  const h = harness();
+  h.tap("fp", 2);
+  h.tap("fp_reset");
+  h.tap("shield", 300);
+  h.tap("hp", -500);
+  h.tap("shield_reset");
+  await h.queue.flush();
+  assert.deepEqual(brief(h.sent), [["shield", "p1", 300], ["hp", "p1", -500]]);
+  h.tap("fp", 3);
+  await h.queue.flush();
+  h.tap("fp", 2);
+  h.tap("fp_reset");
+  await h.queue.flush();
+  assert.deepEqual(brief(h.sent).at(-1), ["fp_reset", "p1", undefined]);
+  assert.equal(h.saved().players.p1.fp, 0);
+});
+test("FP sums stay within the 100 the server accepts at once", async () => {
+  const h = harness();
+  for (let i = 0; i < 12; i++) h.tap("fp", 9);
+  await h.queue.flush();
+  assert.deepEqual(brief(h.sent), [["fp", "p1", 99], ["fp", "p1", 9]]);
+});
+test("undo drops the last unsaved HP change locally and leaves saved ones to the server", async () => {
+  const h = harness();
+  h.tap("hp", -500);
+  h.tap("hp", -300, "p2");
+  h.tap("fp", 1, "p2");
+  assert.equal(h.queue.undoHp(), true);
+  assert.equal(h.view().players.p2.hp, 5000);
+  assert.equal(h.view().players.p2.fp, 1);
+  assert.equal(h.view().players.p1.hp, 4500);
+  assert.equal(h.queue.undoHp(), false);
+  await h.queue.flush();
+  assert.deepEqual(brief(h.sent), [["hp", "p1", -500], ["fp", "p2", 1]]);
+});
+test("while sending is held, taps still show; stall ends a waiting flush", async () => {
+  const h = harness();
+  h.queue.setHeld(true);
+  h.tap("hp", -100);
+  const flushed = h.queue.flush();
+  h.queue.stall();
+  assert.equal(await flushed, false);
+  assert.equal(h.view().players.p1.hp, 4900);
+  assert.equal(h.sent.length, 0);
+  h.queue.setHeld(false);
+  h.clock.advance(900);
+  await settle();
+  assert.equal(h.sent.length, 1);
+});
+test("the opponent's change arriving meanwhile is kept under the unsaved input", () => {
+  const h = harness();
+  const base = h.saved();
+  h.tap("hp", -100);
+  const received = { ...base, players: { ...base.players, p1: { ...base.players.p1, hp: 4000 } } };
+  assert.equal(projectInputs(received, h.queue.pending).players.p1.hp, 3900);
+  assert.equal(received.players.p1.hp, 4000);
 });

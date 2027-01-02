@@ -25,7 +25,7 @@ import { hpAppearance } from "./calculator-display";
 import { playCalculatorSound } from "./calculator-sound";
 import { shieldAmount } from "./calculator-shield";
 import { ShieldPassiveRow } from "./calculator-shield-controls";
-import type { PendingHp, HpTarget } from "./hp-queue";
+import type { InputTarget } from "./calculator-input-queue";
 import { Button, CachedImage, IconButton, Input, Notice, colors, styles } from "./ui";
 import { SettingColumn, SettingRow, SettingSection } from "./setting-rows";
 
@@ -45,9 +45,6 @@ export function CalculatorBoard({
   onShare,
   setup,
   onAction,
-  pendingHp,
-  pendingFp,
-  pendingShield,
   onHp,
   onFp,
   onShield,
@@ -74,15 +71,11 @@ export function CalculatorBoard({
   onShare: () => void;
   setup: React.ReactNode;
   onAction: (action: Action) => Promise<void>;
-  pendingHp: PendingHp;
-  pendingFp: PendingHp;
-  pendingShield: PendingHp;
-  /** immediate: 8버튼·3버튼·자율처럼 모으지 않고 바로 보낸다. */
-  onHp: (target: HpTarget, amount: number, immediate?: boolean) => void;
-  onFp: (target: HpTarget, amount: number, immediate?: boolean) => void;
+  onHp: (target: InputTarget, amount: number) => void;
+  onFp: (target: InputTarget, amount: number) => void;
   /** 체력 텐키로 입력한 값으로 체력을 맞춘다. 보호막은 그대로 둔다. */
-  onSetHp?: (target: HpTarget, value: number) => void;
-  onShield: (target: HpTarget, amount: number, immediate?: boolean) => void;
+  onSetHp?: (target: InputTarget, value: number) => void;
+  onShield: (target: InputTarget, amount: number) => void;
   onPartyReturn?: () => void;
   onPartyComplete?: () => void;
   onTournamentReturn?: () => void;
@@ -282,20 +275,6 @@ export function CalculatorBoard({
                   </Text>
                 )}
               </Text>
-              {!!pendingHp[target] && (
-                <Text
-                  accessibilityLabel={`${label} ${t("누적 HP 변화")} ${pendingHp[target]}`}
-                  style={[
-                    board.pendingHp,
-                    {
-                      color: pendingHp[target] < 0 ? colors.danger : "#72cbbf",
-                    },
-                  ]}
-                >
-                  {pendingHp[target] > 0 ? "+" : "−"}
-                  {Math.abs(pendingHp[target])}
-                </Text>
-              )}
             </Pressable>
             <View style={board.hpButtons}>
               {[-500, -100, 100, 500].map((amount) => (
@@ -332,7 +311,7 @@ export function CalculatorBoard({
           <View style={board.fp}>
             <SmallButton
               label={`${label} FP +1`}
-              icon={pendingFp[target] > 0 ? `+${pendingFp[target]}` : "+"}
+              icon="+"
               disabled={disabled}
               onPress={() => onFp(target, 1)}
             />
@@ -348,9 +327,7 @@ export function CalculatorBoard({
             </Pressable>
             <SmallButton
               label={`${label} FP -1`}
-              icon={
-                pendingFp[target] < 0 ? `−${Math.abs(pendingFp[target])}` : "−"
-              }
+              icon="−"
               disabled={disabled}
               onPress={() => onFp(target, -1)}
             />
@@ -360,7 +337,6 @@ export function CalculatorBoard({
           player={player}
           target={target}
           disabled={disabled}
-          pending={pendingShield[target]}
           onShield={(amount) => onShield(target, amount)}
           onAction={onAction}
         >
@@ -783,17 +759,6 @@ const board = StyleSheet.create({
     borderColor: colors.line,
   },
   hpLabel: { color: colors.muted, fontSize: 10, fontWeight: "700" },
-  pendingHp: {
-    position: "absolute",
-    top: 5,
-    right: 6,
-    backgroundColor: "#161616dd",
-    borderRadius: 7,
-    paddingVertical: 3,
-    paddingHorizontal: 6,
-    fontSize: 14,
-    fontWeight: "800",
-  },
   hpValue: {
     fontSize: 54,
     lineHeight: 60,

@@ -150,8 +150,7 @@
     font-variant-numeric: tabular-nums;
 }
 .lc-hp .v2-battle-shield-value { margin-left: 4px; font-size: .5em; color: #8cc8ff; letter-spacing: 0; vertical-align: super; }
-.lc-hp .v2-battle-hp-delta,
-.lc-hp .v2-battle-hp-pending {
+.lc-hp .v2-battle-hp-delta {
     position: absolute;
     top: calc(100% + 4px);
     right: 0;
@@ -163,12 +162,10 @@
     white-space: nowrap;
     pointer-events: none;
 }
-.lc-player[data-player-panel="p2"] .lc-hp .v2-battle-hp-delta,
-.lc-player[data-player-panel="p2"] .lc-hp .v2-battle-hp-pending { right: auto; left: 0; }
+.lc-player[data-player-panel="p2"] .lc-hp .v2-battle-hp-delta { right: auto; left: 0; }
 .lc-hp .is-damage { color: var(--lc-damage); background: rgba(40, 14, 14, .92); }
 .lc-hp .is-heal { color: var(--lc-heal); background: rgba(10, 32, 26, .92); }
 .lc-hp .v2-battle-hp-delta { animation: lc-rise 1.1s ease-out forwards; }
-.lc-hp .v2-battle-hp-pending { outline: 1px dashed currentColor; }
 @keyframes lc-rise { 0% { transform: translateY(-4px); opacity: 0; } 15% { transform: none; opacity: 1; } 100% { transform: translateY(6px); opacity: 0; } }
 
 /* HP 바: 체력 뒤에 보호막을 파랗게 붙인다(전체 = 최대 체력과 체력+보호막 중 큰 값) */

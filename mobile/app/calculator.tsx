@@ -28,12 +28,7 @@ import { calculatorUi, calculatorLink } from "../src/calculator-ui";
 const CharacterCalculatorBoard = React.lazy(
   () => import("../src/calculator-character-board"),
 );
-import { HpQueue, type PendingHp } from "../src/hp-queue";
-import {
-  PassiveInputQueue,
-  isPassiveInput,
-  projectPassiveInputs,
-} from "../src/calculator-passive-queue";
+import { InputQueue, isQueuedInput, projectInputs } from "../src/calculator-input-queue";
 import {
   styles,
   Badge,
@@ -46,7 +41,7 @@ import {
   colors,
 } from "../src/ui";
 import { hpSetInputs } from "../src/calculator-pad";
-import { healRoom, shieldAmount } from "../src/calculator-shield";
+import { shieldAmount } from "../src/calculator-shield";
 import { FighterSelect } from "../src/calculator-fighter-select";
 import { MatchToolsPanel, useMatchTools } from "../src/calculator-match-tools-view";
 import { CalculatorAppearanceRows } from "../src/calculator-appearance-settings";
@@ -82,21 +77,17 @@ export default function Calculator() {
     [ready, setReady] = useState(false);
   const [p1Trait, setP1Trait] = useState(""),
     [p2Trait, setP2Trait] = useState("");
-  const [pendingHp, setPendingHp] = useState<PendingHp>({ p1: 0, p2: 0 });
-  const [pendingFp, setPendingFp] = useState<PendingHp>({ p1: 0, p2: 0 });
-  const [pendingShield, setPendingShield] = useState<PendingHp>({
-    p1: 0,
-    p2: 0,
-  });
-  const hpQueue = useRef<HpQueue | null>(null);
-  const passiveQueue = useRef<PassiveInputQueue | null>(null);
-  const [pendingPassives, setPendingPassives] = useState<Action[]>([]);
+  const inputs = useRef<InputQueue | null>(null);
+  /** 화면에는 이미 보이지만 아직 저장하지 않은 HP·FP·보호막·패시브 입력. */
+  const [pendingInputs, setPendingInputs] = useState<Action[]>([]);
   const sharedBusy = useRef(false);
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const client = useRef<SharedCalculator | null>(null),
-    localRef = useRef(local);
+    localRef = useRef(local),
+    sharedRef = useRef(shared);
   localRef.current = local;
+  sharedRef.current = shared;
   const partyCompleted = useRef<boolean | null>(null);
   useEffect(() => {
     const completed = shared?.party?.completed;
@@ -145,12 +136,33 @@ export default function Calculator() {
       clearInterval(timer);
     };
   }, []);
+  // 화면을 나갈 때 연결을 닫기 전에 모은 입력을 보내도록 연결보다 먼저 둔다.
+  useEffect(() => {
+    const queue = new InputQueue({
+      base: () => (modeRef.current === "shared" ? sharedRef.current : localRef.current),
+      send: (value, applied) => sendRef.current(value, applied),
+      changed: setPendingInputs,
+      failed: (err) => setError(userMessage(err)),
+    });
+    inputs.current = queue;
+    const subscription = AppState.addEventListener("change", (phase) => {
+      // 이미 바뀐 것으로 보인 값이라 화면을 떠나기 전에 바로 보낸다.
+      if (phase !== "active") void queue.flush();
+    });
+    return () => {
+      subscription.remove();
+      void queue.flush().finally(() => queue.dispose());
+    };
+  }, []);
   useEffect(() => {
     if (session) {
       client.current = new SharedCalculator(
         session,
         language,
-        setShared,
+        (next) => {
+          sharedRef.current = next;
+          setShared(next);
+        },
         setConnected,
       );
     }
@@ -175,9 +187,7 @@ export default function Calculator() {
       : mode === "shared"
         ? shared
         : local;
-  const state = projectPassiveInputs(baseState, pendingPassives);
-  const playersRef = useRef(state?.players);
-  playersRef.current = state?.players;
+  const state = projectInputs(baseState, pendingInputs);
   const matchTools = useMatchTools(mode === "shared" ? `shared:${session?.view_token || ""}` : "local");
   useEffect(() => {
     if (!state?.party && state?.type !== "tournament" && !params.tournament)
@@ -199,33 +209,33 @@ export default function Calculator() {
       });
     else router.dismissTo(params.tournament ? "/tournaments" : "/party");
   }
+  async function commitLocal(value: Action, applied?: () => void) {
+    if (!localRef.current) return;
+    const next = reduceCalculator(localRef.current, value);
+    localRef.current = next;
+    setLocal(next);
+    applied?.();
+    await saveCalculator(next);
+  }
+  /** 모은 입력을 저장한다. 그동안에도 버튼은 계속 누를 수 있다. */
+  async function sendInputs(value: Action, applied: () => void) {
+    setError("");
+    if (modeRef.current === "shared") {
+      if (!client.current) throw new Error("계산기 연결이 끊겼습니다.");
+      await client.current.send(value, applied);
+    } else await commitLocal(value, applied);
+  }
   async function commitAction(value: Action) {
     if (mode === "shared" && sharedBusy.current) return;
     const sharedAction = mode === "shared";
     try {
       setError("");
-      if (value.action === "undo") {
-        const pending = hpQueue.current?.hasPendingHp;
-        hpQueue.current?.clear("hp");
-        if (pending) return;
-      }
-      if (["reset_session", "sudden_death"].includes(value.action))
-        hpQueue.current?.clear();
-      if (value.action === "fp_reset")
-        hpQueue.current?.clear("fp", value.target);
-      if (value.action === "shield_reset") await hpQueue.current?.flush();
       if (mode === "shared") {
         sharedBusy.current = true;
-        hpQueue.current?.setBusy(true);
-        passiveQueue.current?.setBusy(true);
+        inputs.current?.setHeld(true);
         setBusy(true);
         await client.current?.send(value);
-      } else if (localRef.current) {
-        const next = reduceCalculator(localRef.current, value);
-        localRef.current = next;
-        setLocal(next);
-        await saveCalculator(next);
-      }
+      } else await commitLocal(value);
     } catch (err) {
       setError(userMessage(err));
       if (value.action === "preparation") throw err;
@@ -233,76 +243,27 @@ export default function Calculator() {
       if (sharedAction) {
         sharedBusy.current = false;
         setBusy(false);
-        hpQueue.current?.setBusy(false);
-        passiveQueue.current?.setBusy(false);
+        inputs.current?.setHeld(false);
       }
     }
   }
   async function flushInputs() {
-    await passiveQueue.current?.flush();
-    await hpQueue.current?.flush();
+    return (await inputs.current?.flush()) ?? true;
   }
   async function action(value: Action) {
-    if (isPassiveInput(value)) {
-      if (!availableRef.current) return;
-      await hpQueue.current?.flush();
-      passiveQueue.current?.add(value);
+    if (isQueuedInput(value)) {
+      if (availableRef.current) inputs.current?.add(value);
       return;
     }
-    if (["reset_session", "sudden_death"].includes(value.action))
-      passiveQueue.current?.clear();
-    await passiveQueue.current?.flush();
+    // 아직 저장하지 않은 변경은 이 기기에서만 지운다. 기록에도 상대 기기에도 남지 않는다.
+    if (value.action === "undo" && inputs.current?.undoHp()) return;
+    if (["reset_session", "sudden_death"].includes(value.action)) inputs.current?.clear();
+    // 앞 입력이 저장되지 않았으면(오류는 이미 보인다) 그 위에서 하려던 조작도 멈춘다.
+    if (!(await flushInputs())) return;
     await commitAction(value);
   }
-  const commitRef = useRef(commitAction);
-  commitRef.current = commitAction;
-  const actionRef = useRef(action);
-  actionRef.current = action;
-  useEffect(() => {
-    const passives = new PassiveInputQueue(
-      (value) => commitRef.current(value),
-      setPendingPassives,
-      undefined,
-      (err) => setError(userMessage(err)),
-    );
-    passiveQueue.current = passives;
-    const queue = new HpQueue(
-      (value) => actionRef.current(value),
-      (hp, fp, shield) => {
-        setPendingHp(hp);
-        setPendingFp(fp);
-        setPendingShield(shield);
-      },
-      undefined,
-      (err) => setError(userMessage(err)),
-    );
-    hpQueue.current = queue;
-    const subscription = AppState.addEventListener("change", (phase) => {
-      if (phase !== "active") {
-        if (modeRef.current === "local")
-          void passives.flush().then(() => queue.flush());
-        else {
-          passives.clear();
-          queue.clear();
-        }
-      }
-    });
-    return () => {
-      subscription.remove();
-      if (modeRef.current === "local")
-        void passives
-          .flush()
-          .then(() => queue.flush())
-          .finally(() => {
-            passives.dispose();
-            queue.dispose();
-          });
-      else {
-        passives.dispose();
-        queue.dispose();
-      }
-    };
-  }, []);
+  const sendRef = useRef(sendInputs);
+  sendRef.current = sendInputs;
   const available =
     !!state?.can_control &&
     !state.is_expired &&
@@ -316,20 +277,15 @@ export default function Calculator() {
   const availableRef = useRef(available);
   availableRef.current = available;
   useEffect(() => {
-    hpQueue.current?.setAvailable(available);
-    passiveQueue.current?.setAvailable(available);
+    inputs.current?.setAvailable(available);
   }, [available]);
-  const hpScope = `${mode}:${session?.view_token || ""}:${state?.set?.current_number || ""}:${state?.players.p1.character?.id || ""}:${state?.players.p2.character?.id || ""}`;
+  const inputScope = `${mode}:${session?.view_token || ""}:${state?.set?.current_number || ""}:${state?.players.p1.character?.id || ""}:${state?.players.p2.character?.id || ""}`;
   useEffect(() => {
-    hpQueue.current?.clear();
-    passiveQueue.current?.clear();
-  }, [hpScope]);
+    inputs.current?.clear();
+  }, [inputScope]);
   async function changeMode(next: string) {
-    if (modeRef.current === "local") await flushInputs();
-    else {
-      passiveQueue.current?.clear();
-      hpQueue.current?.clear();
-    }
+    if (modeRef.current === "local" || availableRef.current) await flushInputs();
+    inputs.current?.clear();
     setMode(next);
   }
   function selected() {
@@ -359,9 +315,8 @@ export default function Calculator() {
   }
   async function create(sharedMode: boolean) {
     try {
-      passiveQueue.current?.clear();
-      await passiveQueue.current?.flush();
-      hpQueue.current?.clear();
+      inputs.current?.clear();
+      await flushInputs();
       const [a, b] = selected();
       if (sharedMode) {
         const result = await request(
@@ -526,47 +481,15 @@ export default function Calculator() {
             }),
           );
         }}
-        pendingHp={pendingHp}
-        pendingFp={pendingFp}
-        pendingShield={pendingShield}
-        onShield={(target, amount, immediate) => {
-          if (availableRef.current)
-            void passiveQueue.current?.flush().then(() => {
-              hpQueue.current?.add(target, amount, "shield");
-              if (immediate) return hpQueue.current?.flush();
-            });
-        }}
         onSetHp={(target, value) => {
-          if (!availableRef.current) return;
-          void (async () => {
-            // 모으고 있던 입력을 먼저 보내고, 그 뒤의 체력을 기준으로 차이를 계산한다.
-            await flushInputs();
-            const player = (mode === "shared" ? playersRef.current : localRef.current?.players)?.[target];
-            if (!player || !availableRef.current) return;
-            const actions: Action[] = hpSetInputs(player.hp, shieldAmount(player), value).map((next) => ({ action: next.kind, target, amount: next.amount }));
-            if (actions.length) await action(actions.length === 1 ? actions[0]! : { action: "batch", actions });
-          })();
+          const player = inputs.current?.shown()?.players[target];
+          if (!player) return;
+          const actions: Action[] = hpSetInputs(player.hp, shieldAmount(player), value).map((next) => ({ action: next.kind, target, amount: next.amount }));
+          if (actions.length) void action({ action: "batch", actions });
         }}
-        onFp={(target, amount, immediate) => {
-          if (availableRef.current) {
-            void passiveQueue.current?.flush().then(() => {
-              hpQueue.current?.setAvailable(availableRef.current);
-              hpQueue.current?.add(target, amount, "fp");
-              if (immediate) return hpQueue.current?.flush();
-            });
-          }
-        }}
-        onHp={(target, amount, immediate) => {
-          if (availableRef.current) {
-            void passiveQueue.current?.flush().then(() => {
-              hpQueue.current?.setAvailable(availableRef.current);
-              const player = playersRef.current?.[target];
-              hpQueue.current?.add(target, amount, "hp", player ? healRoom(player) : Infinity);
-              // 8버튼·3버튼·자율은 누를 때마다 바로 반영한다(4버튼은 연타를 모아 보낸다).
-              if (immediate) return hpQueue.current?.flush();
-            });
-          }
-        }}
+        onShield={(target, amount) => void action({ action: "shield", target, amount })}
+        onFp={(target, amount) => void action({ action: "fp", target, amount })}
+        onHp={(target, amount) => void action({ action: "hp", target, amount })}
         setup={
           <SettingColumn>
             <SettingSection first>

@@ -1,6 +1,7 @@
 import { AppState } from "react-native";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { isQueuedInput } from "./calculator-input-queue";
 import type { Action, CalcState } from "./types";
 import { BASE_URL, request, ApiError, accessToken } from "./api";
 
@@ -39,6 +40,10 @@ export class SharedCalculator {
   private action: Action | null = null;
   private pendingResolve: ((s: CalcState) => void) | null = null;
   private pendingReject: ((e: Error) => void) | null = null;
+  private resend = false;
+  private applied: (() => void) | undefined;
+  /** 상대가 먼저 바꿔 거절된 입력을 최신 상태에 다시 얹어 보낸 횟수. */
+  private retries = 0;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private poll: ReturnType<typeof setInterval> | undefined;
   private appSubscription: ReturnType<typeof AppState.addEventListener>;
@@ -111,6 +116,7 @@ export class SharedCalculator {
       try {
         const payload = JSON.parse(event.data);
         if (payload.state) this.accept(payload.state);
+        if (payload.state && this.resend && this.action) this.transmit(this.action);
         if (payload.request_id === "auth") {
           this.authenticated = true;
           this.attempt = 0;
@@ -118,7 +124,11 @@ export class SharedCalculator {
           if (this.action) this.recover();
         }
         if (this.action && payload.request_id === this.action.action_id) {
-          if (payload.type === "error") {
+          if (payload.code === "stale_state" && this.retries < 3 && isQueuedInput(this.action)) {
+            // 증감 입력은 상대의 변경과 상관없이 유효하다. 곧 오는 최신 상태를 기준으로 다시 보낸다.
+            this.retries++;
+            this.resend = true;
+          } else if (payload.type === "error") {
             this.finish(undefined, new Error(payload.error || payload.code));
           } else if (payload.ok && payload.state) this.finish(payload.state);
         }
@@ -144,7 +154,15 @@ export class SharedCalculator {
       socket.close();
     };
   }
-  async send(action: Action): Promise<CalcState> {
+  private transmit(action: Action) {
+    this.resend = false;
+    this.action = { ...action, action_id: Crypto.randomUUID(), expected_version: this.state!.version };
+    clearTimeout(this.timeout);
+    this.timeout = setTimeout(() => this.recover(), 8000);
+    this.socket!.send(JSON.stringify({ type: "action", request_id: this.action.action_id, payload: this.action }));
+  }
+  /** applied: 결과가 담긴 상태를 changed로 넘긴 바로 그 순간에 부른다. */
+  async send(action: Action, applied?: () => void): Promise<CalcState> {
     if (this.action) throw new Error("이전 동작을 처리 중입니다.");
     if (
       (!this.state?.can_control &&
@@ -152,23 +170,13 @@ export class SharedCalculator {
       this.socket?.readyState !== WebSocket.OPEN
     )
       throw new Error("계산기 연결이 끊겼습니다.");
-    this.action = {
-      ...action,
-      action_id: Crypto.randomUUID(),
-      expected_version: this.state.version,
-    };
     const result = new Promise<CalcState>((resolve, reject) => {
       this.pendingResolve = resolve;
       this.pendingReject = reject;
     });
-    this.timeout = setTimeout(() => this.recover(), 8000);
-    this.socket.send(
-      JSON.stringify({
-        type: "action",
-        request_id: this.action.action_id,
-        payload: this.action,
-      }),
-    );
+    this.applied = applied;
+    this.retries = 0;
+    this.transmit(action);
     return result;
   }
   private async recover() {
@@ -207,11 +215,14 @@ export class SharedCalculator {
   }
   private finish(state?: CalcState, error?: Error) {
     clearTimeout(this.timeout);
+    if (state) this.applied?.();
     if (state) this.pendingResolve?.(state);
     else if (error) this.pendingReject?.(error);
     this.action = null;
     this.pendingResolve = null;
     this.pendingReject = null;
+    this.applied = undefined;
+    this.resend = false;
   }
   dispose() {
     this.disposed = true;

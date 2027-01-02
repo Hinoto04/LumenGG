@@ -56,8 +56,8 @@ fs.writeFileSync(
 );
 console.log("Shared visual adapter and original card assets packaged.");
 esbuild.buildSync({
- entryPoints:[path.join(root,"mobile/src/calculator-passive-queue.ts")],bundle:true,format:"iife",globalName:"CalculatorPassiveInputModel",
- outfile:path.join(root,"LumenGG/static/v2/calculator-passive-input-model.js"),target:"es2021",minify:true,
+ entryPoints:[path.join(root,"mobile/src/calculator-input-queue.ts")],bundle:true,format:"iife",globalName:"CalculatorInputModel",
+ outfile:path.join(root,"LumenGG/static/v2/calculator-input-model.js"),target:"es2021",minify:true,
 });
 esbuild.buildSync({
  entryPoints:[path.join(root,"mobile/src/calculator-shield.ts")],bundle:true,format:"iife",globalName:"CalculatorShieldModel",

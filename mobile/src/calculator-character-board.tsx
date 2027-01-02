@@ -114,24 +114,21 @@ export default function CharacterCalculatorBoard(props: CalculatorBoardProps) {
             target={target}
             display={display}
             disabled={props.disabled}
-            pendingHp={props.pendingHp[target]}
-            pendingFp={props.pendingFp[target]}
-            pendingShield={props.pendingShield[target]}
             sudden={!!props.state?.sudden_death}
             reduced={reduced}
-            onShield={(amount, immediate) => {
+            onShield={(amount) => {
               playCalculatorSound("tap");
-              props.onShield(target, amount, immediate);
+              props.onShield(target, amount);
             }}
-            onHp={(amount, immediate) => {
+            onHp={(amount) => {
               playCalculatorSound("tap");
               intentUntil.current = Date.now() + 5000;
-              props.onHp(target, amount, immediate);
+              props.onHp(target, amount);
             }}
-            onFp={(amount, immediate) => {
+            onFp={(amount) => {
               playCalculatorSound("tap");
               intentUntil.current = Date.now() + 5000;
-              props.onFp(target, amount, immediate);
+              props.onFp(target, amount);
             }}
             onSetHp={(value) => {
               playCalculatorSound("tap");
@@ -224,14 +221,11 @@ type PlayerProps = {
   player: Player;
   target: "p1" | "p2";
   disabled: boolean;
-  pendingHp: number;
-  pendingFp: number;
-  pendingShield: number;
   sudden: boolean;
   reduced: boolean;
-  onShield: (amount: number, immediate?: boolean) => void;
-  onHp: (amount: number, immediate?: boolean) => void;
-  onFp: (amount: number, immediate?: boolean) => void;
+  onShield: (amount: number) => void;
+  onHp: (amount: number) => void;
+  onFp: (amount: number) => void;
   onSetHp: (value: number) => void;
   onAction: (action: Action) => Promise<void>;
   motionAllowed: () => boolean;
@@ -255,9 +249,6 @@ function CharacterPlayer({
   player,
   target,
   disabled,
-  pendingHp,
-  pendingFp,
-  pendingShield,
   onShield,
   onHp,
   onFp,
@@ -319,9 +310,9 @@ function CharacterPlayer({
   const input = (item: PadItem) => {
     const next = padInput(item);
     if (!next || disabled) return;
-    if (next.kind === "hp") onHp(next.amount, true);
-    else if (next.kind === "shield") onShield(next.amount, true);
-    else if (next.kind === "fp") onFp(next.amount, true);
+    if (next.kind === "hp") onHp(next.amount);
+    else if (next.kind === "shield") onShield(next.amount);
+    else if (next.kind === "fp") onFp(next.amount);
     else void onAction({ action: next.kind, target });
   };
   const [hpOpen, setHpOpen] = useState(false);
@@ -402,21 +393,6 @@ function CharacterPlayer({
                 {fx.shown}
               </Text>
               {!!shield && <Text style={[s.shieldValue, { fontSize: compact ? 13 : 17 }]}>+{shield}</Text>}
-              {!!pendingHp && (
-                <Text
-                  accessibilityLabel={`${label} ${t("누적 HP 변화")} ${pendingHp}`}
-                  style={[
-                    s.pending,
-                    mirrored ? { left: 0 } : { right: 0 },
-                    pendingHp < 0
-                      ? { color: C.damage, backgroundColor: "rgba(40,14,14,0.92)", borderColor: C.damage }
-                      : { color: C.heal, backgroundColor: "rgba(10,32,26,0.92)", borderColor: C.heal },
-                  ]}
-                >
-                  {pendingHp > 0 ? "+" : "−"}
-                  {Math.abs(pendingHp)}
-                </Text>
-              )}
             </Pressable>
             <Text maxFontSizeMultiplier={1.2} style={s.hand}>
               {t("손패")} {hand}
@@ -436,7 +412,7 @@ function CharacterPlayer({
                   accessibilityLabel={`${label} HP ${amount > 0 ? "+" : ""}${amount}`}
                   accessibilityState={{ disabled }}
                   disabled={disabled}
-                  onPress={() => onHp(amount, rows.length > 1)}
+                  onPress={() => onHp(amount)}
                   style={({ pressed }) => [
                     s.hpButton,
                     amount < 0
@@ -473,7 +449,6 @@ function CharacterPlayer({
                   {/* 보호막 줄은 파란 버튼 셋으로 −100 · RESET · +100만 적는다. */}
                   <Text adjustsFontSizeToFit numberOfLines={2} maxFontSizeMultiplier={1} style={[s.shieldText, { fontSize: shieldFont }]}>
                     {step ? stepLabel(step, short) : "RESET"}
-                    {!!step && pendingShield * step > 0 ? `\n${pendingShield > 0 ? "+" : "−"}${Math.abs(pendingShield)}` : ""}
                   </Text>
                 </Pressable>
               ))}
@@ -501,7 +476,7 @@ function CharacterPlayer({
           )}
         </View>
         <View style={[s.fp, { width: compact ? 54 : 76 }]}>
-          <Step label={`${label} FP +1`} text={pendingFp > 0 ? `+${pendingFp}` : "+"} disabled={disabled} compact={compact} onPress={() => onFp(1)} drag={{ kind: "fp_up", ...drag }} />
+          <Step label={`${label} FP +1`} text="+" disabled={disabled} compact={compact} onPress={() => onFp(1)} drag={{ kind: "fp_up", ...drag }} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${label} FP ${player.fp}, ${t("초기화")}`}
@@ -519,7 +494,7 @@ function CharacterPlayer({
               {player.fp > 0 ? "+" + player.fp : player.fp}
             </Text>
           </Pressable>
-          <Step label={`${label} FP -1`} text={pendingFp < 0 ? `−${Math.abs(pendingFp)}` : "−"} disabled={disabled} compact={compact} onPress={() => onFp(-1)} drag={{ kind: "fp_down", ...drag }} />
+          <Step label={`${label} FP -1`} text="−" disabled={disabled} compact={compact} onPress={() => onFp(-1)} drag={{ kind: "fp_down", ...drag }} />
         </View>
       </View>
       <PassiveTray
@@ -594,7 +569,7 @@ const s = StyleSheet.create({
     backgroundColor: C.panel,
   },
   portrait: { position: "absolute", right: "-10%", top: 0, bottom: "-3%", width: "90%" },
-  // 누적 HP 변화 표시가 아래 체력바 위로 겹쳐 보이도록 체력바보다 위에 그린다.
+  // HP 변화 표시가 아래 체력바 위로 겹쳐 보이도록 체력바보다 위에 그린다.
   head: { flexDirection: "row", alignItems: "center", gap: 8, zIndex: 3, elevation: 3 },
   avatar: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, overflow: "hidden" },
   name: { color: C.text, fontSize: 15, fontWeight: "800" },
@@ -618,20 +593,6 @@ const s = StyleSheet.create({
   hpValue: { fontWeight: "900", letterSpacing: -1, fontVariant: ["tabular-nums"] },
   shieldValue: { color: "#8cc8ff", fontWeight: "800" },
   barTrack: { height: 10, borderRadius: 7, backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden", flexDirection: "row" },
-  pending: {
-    position: "absolute",
-    top: "100%",
-    marginTop: 4,
-    zIndex: 2,
-    paddingVertical: 1,
-    paddingHorizontal: 7,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    fontWeight: "900",
-    fontSize: 13,
-    overflow: "hidden",
-  },
   fp: { gap: 6 },
   fpValue: {
     minHeight: 44,

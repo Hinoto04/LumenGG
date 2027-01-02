@@ -5,12 +5,13 @@
     const config = window.v2BattleConfig || {};
     if (!stateNode || !optionsNode || !config.stateUrl) return;
 
-    let state = JSON.parse(stateNode.textContent);
+    // confirmed: 서버가 저장한 상태. state: 그 위에 아직 저장하지 않은 입력을 얹은, 이 기기에 보이는 상태.
+    let confirmed = JSON.parse(stateNode.textContent);
+    let state = confirmed;
     const characterOptions = JSON.parse(optionsNode.textContent);
     const i18n = i18nNode ? JSON.parse(i18nNode.textContent) : {};
     const translations = i18n.translations || {};
     const translationKeys = Object.keys(translations).sort((a, b) => b.length - a.length);
-    const ACTION_BATCH_DELAY_MS = 900;
     const SOCKET_ACTION_TIMEOUT_MS = 15000;
     const POLLING_INITIAL_DELAY_MS = 10000;
     const POLLING_MAX_DELAY_MS = 30000;
@@ -19,11 +20,8 @@
     let shareOpen = false;
     let historyLoaded = Array.isArray(state.events);
     if (!state.events) state.events = [];
-    const pendingHp = new Map();
-    const pendingFp = new Map();
-    const pendingShield = new Map();
     const shields = window.CalculatorShieldModel;
-    const passiveInputs = window.CalculatorPassiveInputModel;
+    const inputModel = window.CalculatorInputModel;
     const pendingSocketActions = new Map();
     const lastRenderedHp = new Map();
     const lastRenderedShield = new Map();
@@ -37,9 +35,10 @@
     let pollingDelayMs = POLLING_INITIAL_DELAY_MS;
     let nextRequestId = 1;
     let activeTimerSourceKey = null;
-    let actionBatchTimer = null;
-    let queuedActionBatch = [];
-    let queuedActionRollbackState = null;
+    // 타이머·서든 데스처럼 모으지 않지만 화면에는 먼저 보이는 조작
+    let previews = [];
+    // 서버가 받았다고 알려 왔고, 결과가 담긴 상태를 기다리는 조작
+    let acknowledged = [];
     let realtimeToastTimer = null;
     let realtimeToastMessage = "";
     let realtimeToastCount = 0;
@@ -104,32 +103,67 @@
         return `${setNumber}${t("세트")} `;
     }
 
-    function cloneState() {
-        return JSON.parse(JSON.stringify(state));
-    }
-
     function stateVersion(source) {
         const version = Number(source && source.version);
         return Number.isFinite(version) ? version : 0;
     }
 
-    function bumpLocalVersion() {
-        state.version = stateVersion(state) + 1;
+    /* 저장된 상태에 아직 저장하지 않은 조작을 얹어 화면 상태를 다시 만든다. */
+    function project() {
+        const pending = inputs.pending;
+        state = inputModel.projectInputs(previewed(), pending);
+        if (!pending.some((item) => item.action === "hp")) return;
+        const [p1, p2] = [state.players.p1, state.players.p2];
+        [p1, p2].forEach((player) => {
+            if (player.character) player.character = { ...player.character, hand_limit: handLimitForPlayer(player) };
+        });
+        state.suggested_winner = p1.hp <= 0 && p2.hp > 0 ? "p2" : p2.hp <= 0 && p1.hp > 0 ? "p1" : "";
+        if (state.set) {
+            state.set = {
+                ...state.set,
+                winner_candidate: state.suggested_winner,
+                ambiguous_result: p1.hp <= 0 && p2.hp <= 0,
+                player1_confirmed: false,
+                player2_confirmed: false,
+            };
+        }
     }
 
-    function keepEventsAndApplyState(nextState, options) {
+    function previewed() {
+        if (!previews.length) return confirmed;
+        const draft = { ...confirmed, players: { ...confirmed.players } };
+        previews.forEach((apply) => apply(draft));
+        return draft;
+    }
+
+    /* 입력과 무관한 값(기록·접속 수)은 저장된 상태와 화면 상태에 함께 넣는다. */
+    function setShared(key, value) {
+        confirmed[key] = value;
+        state[key] = value;
+    }
+
+    /* 서버 상태를 받는다. settled는 이 상태에 결과가 들어 있는 조작들이라, 화면에 얹어 둔 값을 함께 뺀다. */
+    function receiveState(nextState, settled) {
         const incomingVersion = stateVersion(nextState);
-        const currentVersion = stateVersion(state);
-        if (!(options && options.force) && incomingVersion && currentVersion && incomingVersion <= currentVersion) {
-            return false;
+        const currentVersion = stateVersion(confirmed);
+        if (!incomingVersion || !currentVersion || incomingVersion > currentVersion) {
+            applyLocalTimerBaseline(nextState);
+            if (!nextState.events) nextState.events = confirmed.events || [];
+            confirmed = nextState;
         }
-        const previousEvents = state.events || [];
-        applyLocalTimerBaseline(nextState);
-        state = queuedActionBatch.length
-            ? passiveInputs.projectPassiveInputs(nextState, queuedActionBatch.flatMap(item => passiveInputs.flattenActions(item.payload)))
-            : nextState;
-        if (!state.events) state.events = previousEvents;
-        return true;
+        acknowledged = acknowledged.filter((done) => !settled.includes(done));
+        settled.forEach((done) => done());
+        project();
+        renderState();
+    }
+
+    /* 서버가 받은 조작의 결과가 담긴 상태가 올 때 done을 부른다. 확인 뒤에 오는 상태에는 결과가 항상 들어 있다. */
+    function whenApplied(done) {
+        acknowledged.push(done);
+        const check = () => window.setTimeout(() => {
+            if (acknowledged.includes(done)) pollState(true).then(check);
+        }, 3000);
+        check();
     }
 
     function timerRemainingSeconds(timerOverride) {
@@ -358,28 +392,20 @@
             canControl: state.can_control && !state.is_expired,
             renderShieldControls() { renderShieldControls(target, root); },
             action(payload) {
-                const actionPayload = { action: "passive", target, ...(payload || {}) };
-                return postAction(actionPayload, optimisticPassive(target, actionPayload));
+                return postAction({ action: "passive", target, ...(payload || {}) });
             },
             increment(key, delta, label) {
-                const actionPayload = { action: "passive", target, key, delta: Number(delta || 1), label: label || key };
-                return postAction(actionPayload, optimisticPassive(target, actionPayload));
+                return postAction({ action: "passive", target, key, delta: Number(delta || 1), label: label || key });
             },
             set(key, value, label) {
-                const actionPayload = { action: "passive", target, key, value, label: label || key };
-                return postAction(actionPayload, optimisticPassive(target, actionPayload));
+                return postAction({ action: "passive", target, key, value, label: label || key });
             },
             note(key, note, label) {
-                const actionPayload = { action: "passive", target, key: key || "memo", note, label: label || key || "메모" };
-                return postAction(actionPayload, optimisticPassive(target, actionPayload));
+                return postAction({ action: "passive", target, key: key || "memo", note, label: label || key || "메모" });
             },
             dispatch(payload) {
-                const actions = payload.action === "batch" ? payload.actions || [] : [payload];
-                return postAction(payload, (draft) => {
-                    actions.forEach((item) => {
-                        if (item.action === "passive") optimisticPassive(item.target || target, item)(draft);
-                    });
-                });
+                const own = (item) => (item.target ? item : { ...item, target });
+                return postAction(payload.action === "batch" ? { ...payload, actions: (payload.actions || []).map(own) } : own(payload));
             },
             get(key, fallback) {
                 const entry = passiveState[String(key)] || {};
@@ -416,14 +442,13 @@
         for (const [kind, step, text] of [['shield', 100, stepText(100)], ['reset', 0, 'RESET'], ['shield', -100, stepText(-100)]]) {
             const button = document.createElement('button');
             button.type = 'button'; button.className = 'v2-shield-button';
-            button.textContent = text; button.dataset.queueLabel = text;
+            button.textContent = text;
             button.setAttribute('aria-label', playerLabel(target) + ' ' + t('보호막') + ' ' + (step ? (step > 0 ? '+100' : '-100') : t('초기화')));
             if (kind === 'reset') button.dataset.shieldReset = target;
             else { button.dataset.shieldTarget = target; button.dataset.shieldStep = step; }
             column.append(button);
         }
         holder.append(column);
-        updateQueuedButtons('shield', target, pendingShield.get(target)?.amount || 0);
     }
 
     function renderCharacterSelectors() {
@@ -709,172 +734,80 @@
         });
     }
 
-    function isBatchableAction(payload) {
-        return ["hp", "fp", "fp_reset", "shield", "shield_reset", "passive"].includes(payload && payload.action) || passiveInputs.isPassiveInput(payload);
-    }
+    /* 모으는 입력: 화면에는 바로 보이고, 마지막 입력 0.9초 뒤에 합쳐서 한 번만 보낸다. */
+    const inputs = new inputModel.InputQueue({
+        base: previewed,
+        send: (payload, applied) => postSocketAction(payload)
+            .then(() => new Promise((resolve) => whenApplied(() => { applied(); resolve(); }))),
+        changed: () => { project(); renderState(); },
+        failed: (error) => {
+            showRealtimeToast(error && error.message ? error.message : t("네트워크 오류가 발생했습니다."));
+            if (canSendSocketAction()) pollState(true);
+        },
+    });
 
-    function flushActionBatch() {
-        if (!queuedActionBatch.length) return Promise.resolve(null);
+    function postAction(payload, preview) {
+        if (inputModel.isQueuedInput(payload)) {
+            if (!canSendSocketAction()) showRealtimeToast(t("실시간 연결이 복구되는 중입니다."));
+            inputs.add(payload);
+            return Promise.resolve(null);
+        }
         if (!canSendSocketAction()) {
             showRealtimeToast(t("실시간 연결이 복구되는 중입니다."));
             return Promise.resolve(null);
         }
-        if (actionBatchTimer) {
-            window.clearTimeout(actionBatchTimer);
-            actionBatchTimer = null;
-        }
-        const batch = queuedActionBatch;
-        const rollbackState = queuedActionRollbackState;
-        queuedActionBatch = [];
-        queuedActionRollbackState = null;
-        return postSocketAction({
-            action: "batch",
-            actions: passiveInputs.compactPassiveActions(batch.map((item) => item.payload)),
-        })
+        const show = () => { previews.push(preview); project(); renderState(); };
+        const hide = () => { previews = previews.filter((item) => item !== preview); };
+        // 타이머는 HP·FP와 무관하니 바로 보여 주고, 서든 데스는 앞 입력이 저장된 뒤에 보여 준다.
+        const early = preview && payload.action === "timer";
+        if (early) show();
+        return inputs.flush()
+            .then((saved) => {
+                // 앞 입력이 저장되지 않았으면(알림은 이미 떴다) 그 위에서 하려던 조작도 멈춘다.
+                if (!saved) throw null;
+                if (preview && !early) show();
+                return postSocketAction(payload);
+            })
             .then((result) => {
-                batch.forEach((item) => item.resolve(result));
+                if (preview) whenApplied(hide);
                 return result;
             })
             .catch((error) => {
-                if (rollbackState && error && error.serverRejected) {
-                    keepEventsAndApplyState(rollbackState, { force: true });
-                    pollState(true);
-                    renderState();
-                }
-                showRealtimeToast(error && error.message ? error.message : t("네트워크 오류가 발생했습니다."));
-                batch.forEach((item) => item.resolve(null));
-                return null;
+                if (preview) { hide(); project(); renderState(); }
+                if (!error) return null;
+                if (error.serverRejected) pollState(true);
+                showRealtimeToast(error.message ? error.message : t("네트워크 오류가 발생했습니다."));
             });
     }
 
-    function queueBatchAction(payload, rollbackState) {
-        if (!queuedActionRollbackState && rollbackState) {
-            queuedActionRollbackState = rollbackState;
-        }
-        const promise = new Promise((resolve, reject) => {
-            queuedActionBatch.push({ payload, resolve, reject });
-        });
-        if (actionBatchTimer) window.clearTimeout(actionBatchTimer);
-        actionBatchTimer = window.setTimeout(flushActionBatch, ACTION_BATCH_DELAY_MS);
-        return promise;
-    }
-
-    function postAction(payload, optimisticUpdate, rollbackState) {
-        const previousState = rollbackState || (optimisticUpdate ? cloneState() : null);
-        if (optimisticUpdate) {
-            optimisticUpdate(state);
-            if (!isBatchableAction(payload) || !queuedActionBatch.length) {
-                bumpLocalVersion();
-            }
-            renderState();
-        }
-        if (optimisticUpdate && isBatchableAction(payload)) {
-            return queueBatchAction(payload, previousState);
-        }
-        const request = flushActionBatch().then(() => postSocketAction(payload));
-        return request.catch((error) => {
-            if (previousState && error && error.serverRejected) {
-                keepEventsAndApplyState(previousState, { force: true });
-                pollState(true);
-                renderState();
-            }
-            showRealtimeToast(error && error.message ? error.message : t("네트워크 오류가 발생했습니다."));
-        });
-    }
-
-    function optimisticHp(target, amount) {
+    function previewTimer() {
+        const timer = state.timer || {};
+        const duration = Number(timer.duration_seconds || 10);
+        const starting = !timer.is_running;
+        const startedAt = new Date();
+        const next = {
+            ...timer,
+            started_at: starting ? startedAt.toISOString() : null,
+            ends_at: starting ? new Date(startedAt.getTime() + duration * 1000).toISOString() : null,
+            remaining_seconds: duration,
+            is_running: starting,
+        };
         return (draft) => {
-            if (!draft.players || !draft.players[target]) return;
-            const player = draft.players[target];
-            shields.applyHealthDelta(player, amount);
-            if (player.character) player.character.hand_limit = handLimitForPlayer(player);
-            draft.suggested_winner = "";
-            if (draft.players.p1.hp <= 0 && draft.players.p2.hp > 0) draft.suggested_winner = "p2";
-            if (draft.players.p2.hp <= 0 && draft.players.p1.hp > 0) draft.suggested_winner = "p1";
-            if (draft.set) {
-                draft.set.winner_candidate = draft.suggested_winner;
-                draft.set.ambiguous_result = draft.players.p1.hp <= 0 && draft.players.p2.hp <= 0;
-                draft.set.player1_confirmed = false;
-                draft.set.player2_confirmed = false;
-            }
+            draft.timer = { ...next };
+            activeTimerSourceKey = starting ? "local-pending" : null;
         };
     }
 
-    function optimisticFp(target, amount) {
-        return (draft) => {
-            if (!draft.players || !draft.players[target]) return;
-            draft.players[target].fp += amount;
-        };
-    }
-
-    function optimisticShield(target, amount, reset = false) {
-        return draft => {
-            const player = draft.players?.[target];
-            if (player && shields.supportsShield(player)) shields.setShield(player, reset ? 0 : shields.shieldAmount(player) + amount);
-        };
-    }
-
-    function optimisticFpReset(target) {
-        return (draft) => {
-            if (!draft.players || !draft.players[target]) return;
-            draft.players[target].fp = 0;
-        };
-    }
-
-    function optimisticTimer() {
-        return (draft) => {
-            const timer = draft.timer || {};
-            const duration = Number(timer.duration_seconds || 10);
-            if (timer.is_running) {
-                timer.started_at = null;
-                timer.ends_at = null;
-                timer.remaining_seconds = duration;
-                timer.is_running = false;
-                activeTimerSourceKey = null;
-            } else {
-                const startedAt = new Date();
-                const endsAt = new Date(startedAt.getTime() + duration * 1000);
-                timer.started_at = startedAt.toISOString();
-                timer.ends_at = endsAt.toISOString();
-                timer.remaining_seconds = duration;
-                timer.is_running = true;
-                activeTimerSourceKey = "local-pending";
-            }
-            draft.timer = timer;
-        };
-    }
-
-    function optimisticSuddenDeath(enabled) {
+    function previewSuddenDeath(enabled) {
         return (draft) => {
             draft.sudden_death = !!enabled;
             draft.sudden_death_turns_remaining = enabled ? 3 : 0;
-            if (enabled && draft.players) {
-                ["p1", "p2"].forEach((target) => {
-                    if (!draft.players[target]) return;
-                    const player = draft.players[target];
-                    player.hp = 1000;
-                    player.fp = 0;
-                    player.passive_state = {};
-                    if (player.character) player.character.hand_limit = handLimitForPlayer(player);
-                });
-            }
-        };
-    }
-
-    function optimisticPassive(target, payload) {
-        return (draft) => {
-            const player = draft.players && draft.players[target];
-            if (!player) return;
-            const passiveState = player.passive_state || {};
-            const key = String(payload.key || "memo").slice(0, 80);
-            const current = { ...(passiveState[key] || {}) };
-            const delta = Number(payload.delta || 0);
-            if (delta) current.count = Math.max(0, Number(current.count || 0) + delta);
-            if ("value" in payload) current.value = payload.value;
-            if (payload.note) current.last_note = String(payload.note).slice(0, 200);
-            if (payload.label) current.label = String(payload.label).slice(0, 80);
-            passiveState[key] = current;
-            player.passive_state = passiveState;
+            if (!enabled) return;
+            ["p1", "p2"].forEach((target) => {
+                const player = { ...draft.players[target], hp: 1000, fp: 0, passive_state: {} };
+                if (player.character) player.character = { ...player.character, hand_limit: handLimitForPlayer(player) };
+                draft.players[target] = player;
+            });
         };
     }
 
@@ -888,7 +821,7 @@
         return fetch(url)
             .then((response) => response.json())
             .then((data) => {
-                state.events = Array.isArray(data.events) ? data.events : [];
+                setShared("events", Array.isArray(data.events) ? data.events : []);
                 historyLoaded = true;
                 renderHistory();
             })
@@ -901,20 +834,20 @@
     function pollState(forceFull) {
         const url = new URL(config.stateUrl, window.location.origin);
         if (config.controlToken) url.searchParams.set("control_token", config.controlToken);
-        if (!forceFull && stateVersion(state)) url.searchParams.set("since_version", stateVersion(state));
+        if (!forceFull && stateVersion(confirmed)) url.searchParams.set("since_version", stateVersion(confirmed));
+        const settled = acknowledged.slice();
         return fetch(url)
             .then((response) => response.json())
             .then((nextState) => {
                 pollingDelayMs = POLLING_INITIAL_DELAY_MS;
                 if (nextState && nextState.unchanged) {
                     if (nextState.presence) {
-                        state.presence = nextState.presence;
+                        setShared("presence", nextState.presence);
                         renderPresence();
                     }
                     return nextState;
                 }
-                keepEventsAndApplyState(nextState);
-                renderState();
+                receiveState(nextState, settled);
                 if (historyOpen) fetchHistory(true);
                 return nextState;
             })
@@ -987,7 +920,7 @@
             socketReady = true;
             reconnectAttempts = 0;
             stopPollingFallback();
-            flushActionBatch();
+            inputs.setHeld(false);
         });
 
         socket.addEventListener("message", (event) => {
@@ -999,13 +932,12 @@
             }
 
             if (message.type === "state" && message.state) {
-                keepEventsAndApplyState(message.state);
-                renderState();
+                receiveState(message.state, acknowledged.slice());
                 if (historyOpen) fetchHistory(true);
                 return;
             }
             if (message.type === "presence" && message.presence) {
-                state.presence = message.presence;
+                setShared("presence", message.presence);
                 renderPresence();
                 return;
             }
@@ -1020,6 +952,8 @@
 
         socket.addEventListener("close", () => {
             socketReady = false;
+            inputs.setHeld(true);
+            inputs.stall();
             rejectPendingSocketActions(t("계산기 연결이 끊겼습니다."));
             if (reconnectAttempts >= 5) {
                 startPollingFallback();
@@ -1035,130 +969,20 @@
         });
     }
 
-    function formatQueuedAmount(amount) {
-        return amount > 0 ? `+${amount}` : String(amount);
-    }
-
-    function buttonBaseText(button) {
-        if (button.dataset.queueLabel) return button.dataset.queueLabel;
-        return Number(button.dataset.hpStep || button.dataset.fpStep || 0) > 0 ? "+" : "-";
-    }
-
-    function queuedButtonConfig(kind) {
-        if (kind === 'shield') return { targetAttr: 'shieldTarget', stepAttr: 'shieldStep', selector: 'data-shield-target' };
-        if (kind === "hp") {
-            return { targetAttr: "hpTarget", stepAttr: "hpStep", selector: "data-hp-target" };
-        }
-        return { targetAttr: "fpTarget", stepAttr: "fpStep", selector: "data-fp-target" };
-    }
-
-    function updateQueuedButtons(kind, target, amount) {
-        const configForKind = queuedButtonConfig(kind);
-        if (kind === "hp") {
-            updateQueuedHpBadge(target, amount);
-        }
-        document.querySelectorAll(`[${configForKind.selector}="${target}"]`).forEach((button) => {
-            const step = Number(button.dataset[configForKind.stepAttr] || 0);
-            const isActiveDirection = (amount > 0 && step > 0) || (amount < 0 && step < 0);
-            button.textContent = kind === 'shield' && isActiveDirection ? buttonBaseText(button) + '\n' + formatQueuedAmount(amount) : kind === "fp" && isActiveDirection ? formatQueuedAmount(amount) : buttonBaseText(button);
-        });
-    }
-
-    function updateQueuedHpBadge(target, amount) {
-        const hpBox = document.querySelector(`[data-player-hp="${target}"]`)?.closest("[data-hp-box]");
-        if (!hpBox) return;
-        hpBox.querySelectorAll(".v2-battle-hp-pending").forEach((node) => node.remove());
-        if (!amount) return;
-        const badge = document.createElement("span");
-        badge.className = `v2-battle-hp-pending ${amount > 0 ? "is-heal" : "is-damage"}`;
-        badge.textContent = formatQueuedAmount(amount);
-        hpBox.appendChild(badge);
-    }
-
-    function clearQueuedDelta(queue, kind, target) {
-        const queued = queue.get(target);
-        if (queued && queued.timer) window.clearTimeout(queued.timer);
-        queue.delete(target);
-        updateQueuedButtons(kind, target, 0);
-    }
-
-    function clearPendingLocalAdjustments() {
-        Array.from(pendingHp.keys()).forEach((target) => clearQueuedDelta(pendingHp, "hp", target));
-        Array.from(pendingFp.keys()).forEach((target) => clearQueuedDelta(pendingFp, "fp", target));
-        Array.from(pendingShield.keys()).forEach((target) => clearQueuedDelta(pendingShield, "shield", target));
-        if (actionBatchTimer) {
-            window.clearTimeout(actionBatchTimer);
-            actionBatchTimer = null;
-        }
-        queuedActionBatch.forEach((item) => item.resolve(null));
-        queuedActionBatch = [];
-        queuedActionRollbackState = null;
-    }
-
-    function queueDelta(queue, kind, target, step, delay, action, optimisticUpdate) {
-        if (kind === 'hp' && pendingShield.has(target)) flushResourceDelta(pendingShield, 'shield', target, optimisticShield);
-        if (kind === 'shield' && pendingHp.has(target)) flushResourceDelta(pendingHp, 'hp', target, optimisticHp);
-        const queued = queue.get(target) || { amount: 0, timer: null };
-        // 회복은 최대 체력까지만 쌓는다.
-        const room = kind === 'hp' && step > 0 ? shields.healRoom(state.players[target], queued.amount) : Infinity;
-        queued.amount += Math.min(step, room);
-        window.clearTimeout(queued.timer);
-
-        if (!queued.amount) {
-            clearQueuedDelta(queue, kind, target);
-            return;
-        }
-
-        updateQueuedButtons(kind, target, queued.amount);
-        queued.timer = window.setTimeout(() => {
-            const amount = queued.amount;
-            const rollbackState = cloneState();
-            clearQueuedDelta(queue, kind, target);
-            postAction(
-                { action, target, amount },
-                optimisticUpdate(target, amount),
-                rollbackState,
-            );
-        }, delay);
-        queue.set(target, queued);
-    }
-
-    function flushResourceDelta(queue, kind, target, optimistic) {
-        const queued = queue.get(target);
-        if (!queued?.amount) return;
-        const amount = queued.amount;
-        clearQueuedDelta(queue, kind, target);
-        postAction({action: kind, target, amount}, optimistic(target, amount));
-    }
-
     document.addEventListener('click', event => {
         const button = event.target.closest('[data-shield-target], [data-shield-reset]');
         if (!button || button.disabled || !state.can_control || state.is_expired || partyExchangeBusy) return;
         const target = button.dataset.shieldTarget || button.dataset.shieldReset;
         if (!shields.supportsShield(state.players[target])) return;
-        if (button.dataset.shieldReset) {
-            flushResourceDelta(pendingHp, 'hp', target, optimisticHp);
-            flushResourceDelta(pendingShield, 'shield', target, optimisticShield);
-            postAction({action: 'shield_reset', target}, optimisticShield(target, 0, true));
-        } else queueDelta(pendingShield, 'shield', target, Number(button.dataset.shieldStep), 900, 'shield', optimisticShield);
+        if (button.dataset.shieldReset) postAction({action: 'shield_reset', target});
+        else postAction({action: 'shield', target, amount: Number(button.dataset.shieldStep)});
     });
 
     let partyExchangeBusy = false;
     let lastPartyCompleted = state.party ? state.party.completed : true;
     async function flushPartyDeltas() {
-        const actions = [];
-        for (const [kind, queue] of [['hp', pendingHp], ['fp', pendingFp], ['shield', pendingShield]]) {
-            for (const [target, queued] of queue) {
-                if (queued.amount) actions.push({action: kind, target, amount: queued.amount});
-                clearQueuedDelta(queue, kind, target);
-            }
-        }
-        const hadBatch = queuedActionBatch.length > 0;
-        const batchResult = await flushActionBatch();
-        if (hadBatch && !batchResult) throw new Error('입력 저장을 확인하지 못했습니다. 다시 시도해주세요.');
-        if (actions.length) {
-            const result = await postAction({action: 'batch', actions});
-            if (!result) throw new Error('HP·FP 입력 저장을 확인하지 못했습니다. 다시 시도해주세요.');
+        if (inputs.hasPending && (!canSendSocketAction() || !await inputs.flush())) {
+            throw new Error('HP·FP 입력 저장을 확인하지 못했습니다. 다시 시도해주세요.');
         }
     }
     document.querySelector('[data-party-exchange]')?.addEventListener('click', async () => {
@@ -1179,86 +1003,39 @@
         catch (error) { showRealtimeToast(error.message); }
     }));
 
-    // 모으지 않고 바로 보내는 조작: 8버튼, 3버튼 텐키, 자율 레이아웃
-    function applyNow(target, kind, amount) {
+    // 버튼·텐키·자율 레이아웃의 HP·FP·보호막 입력은 모두 여기로 모인다.
+    function input(target, kind, amount) {
         const player = state.players?.[target];
         if (!state.can_control || state.is_expired || partyExchangeBusy || !player?.character) return;
-        flushResourceDelta(pendingShield, 'shield', target, optimisticShield);
-        flushResourceDelta(pendingHp, 'hp', target, optimisticHp);
         if (kind === 'hp_set') {
-            // 체력 텐키: 입력한 값이 체력이 되도록 차이만큼 보낸다. 보호막은 그대로 둔다.
-            const current = state.players[target];
-            for (const input of window.CalculatorPadModel.hpSetInputs(current.hp, shields.shieldAmount(current), amount)) {
-                const optimistic = input.kind === 'hp' ? optimisticHp : optimisticShield;
-                postAction({action: input.kind, target, amount: input.amount}, optimistic(target, input.amount), cloneState());
-            }
-        } else if (kind === 'fp') {
-            flushResourceDelta(pendingFp, 'fp', target, optimisticFp);
-            postAction({action: 'fp', target, amount}, optimisticFp(target, amount), cloneState());
-        } else if (kind === 'fp_reset') {
-            clearQueuedDelta(pendingFp, 'fp', target);
-            postAction({action: 'fp_reset', target}, optimisticFpReset(target));
-        } else if (kind === 'hp') {
-            if (!amount || (amount > 0 && !shields.healRoom(player))) return;
-            postAction({ action: 'hp', target, amount }, optimisticHp(target, amount), cloneState());
-        } else if (shields.supportsShield(player)) {
-            if (kind === 'shield_reset') postAction({action: 'shield_reset', target}, optimisticShield(target, 0, true));
-            else if (amount > 0 || shields.shieldAmount(player)) postAction({action: 'shield', target, amount}, optimisticShield(target, amount));
-        }
+            // 체력 텐키: 입력한 값이 체력이 되도록 차이만큼 바꾼다. 보호막은 그대로 둔다.
+            const actions = window.CalculatorPadModel.hpSetInputs(player.hp, shields.shieldAmount(player), amount)
+                .map((next) => ({action: next.kind, target, amount: next.amount}));
+            if (actions.length) postAction({action: 'batch', actions});
+        } else postAction(kind.endsWith('_reset') ? {action: kind, target} : {action: kind, target, amount});
     }
-    window.addEventListener('lumen-calculator-input', (event) => applyNow(event.detail.target, event.detail.kind, event.detail.amount));
-
-    document.querySelectorAll("[data-hp-target]").forEach((button) => {
-        button.addEventListener("click", () => {
-            if (!state.can_control || state.is_expired) return;
-            const player = state.players ? state.players[button.dataset.hpTarget] : null;
-            if (!player || !player.character) return;
-            const target = button.dataset.hpTarget;
-            const step = Number(button.dataset.hpStep || 0);
-            // 8버튼(4×2)은 원하는 값을 바로 누르는 방식이라 모으지 않고 즉시 보낸다. 4버튼은 연타를 모아 보낸다.
-            if (button.closest('.is-eight')) {
-                applyNow(target, 'hp', step);
-                return;
-            }
-            queueDelta(pendingHp, "hp", target, step, 900, "hp", optimisticHp);
-        });
-    });
-
-    document.querySelectorAll("[data-fp-target]").forEach((button) => {
-        button.addEventListener("click", () => {
-            if (!state.can_control || state.is_expired) return;
-            const player = state.players ? state.players[button.dataset.fpTarget] : null;
-            if (!player || !player.character) return;
-            const target = button.dataset.fpTarget;
-            const step = Number(button.dataset.fpStep || 0);
-            queueDelta(pendingFp, "fp", target, step, 700, "fp", optimisticFp);
-        });
-    });
-
-    document.querySelectorAll("[data-fp-reset]").forEach((button) => {
-        button.addEventListener("click", () => {
-            if (!state.can_control || state.is_expired) return;
-            const player = state.players ? state.players[button.dataset.fpReset] : null;
-            if (!player || !player.character) return;
-            clearQueuedDelta(pendingFp, "fp", button.dataset.fpReset);
-            postAction(
-                { action: "fp_reset", target: button.dataset.fpReset },
-                optimisticFpReset(button.dataset.fpReset),
-            );
-        });
-    });
+    window.addEventListener('lumen-calculator-input', (event) => input(event.detail.target, event.detail.kind, event.detail.amount));
+    for (const [selector, run] of [
+        ['[data-hp-target]', (data) => input(data.hpTarget, 'hp', Number(data.hpStep || 0))],
+        ['[data-fp-target]', (data) => input(data.fpTarget, 'fp', Number(data.fpStep || 0))],
+        ['[data-fp-reset]', (data) => input(data.fpReset, 'fp_reset')],
+    ]) document.querySelectorAll(selector).forEach((button) => button.addEventListener('click', () => run(button.dataset)));
+    // 화면을 떠나면 이미 바뀐 것으로 보인 값을 잃지 않게 바로 보낸다.
+    document.addEventListener('visibilitychange', () => { if (document.hidden) inputs.flush(); });
+    window.addEventListener('pagehide', () => inputs.flush());
 
     document.querySelectorAll("[data-battle-action]").forEach((button) => {
         button.addEventListener("click", () => {
             const action = button.dataset.battleAction;
             if (action === "timer") {
-                postAction({ action: "timer" }, optimisticTimer());
+                postAction({ action: "timer" }, previewTimer());
                 setShortTimerDisplay();
                 window.setTimeout(setShortTimerDisplay, 80);
             }
             if (action === "undo") {
                 window.characterCalculator?.suppressMotion();
-                postAction({ action: "undo" });
+                // 아직 저장하지 않은 변경은 이 기기에서만 지운다. 기록에도 상대 기기에도 남지 않는다.
+                if (!inputs.undoHp()) postAction({ action: "undo" });
             }
             if (action === "sudden") {
                 const enable = !state.sudden_death;
@@ -1269,7 +1046,7 @@
                 window.characterCalculator?.suppressMotion();
                 postAction(
                     { action: "sudden_death", enabled: enable },
-                    optimisticSuddenDeath(enable),
+                    previewSuddenDeath(enable),
                 );
             }
         });
@@ -1282,7 +1059,7 @@
                 return;
             }
             window.characterCalculator?.suppressMotion();
-            clearPendingLocalAdjustments();
+            inputs.clear();
             historyLoaded = false;
             postAction({ action: "reset_session" });
         });
@@ -1373,6 +1150,7 @@
     });
 
     applyLocalTimerBaseline(state);
+    inputs.setHeld(true);
     renderState();
     connectSocket();
     window.setInterval(() => {
