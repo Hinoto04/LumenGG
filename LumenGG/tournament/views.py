@@ -42,6 +42,9 @@ from .services import (
     get_elimination_winner,
     kick_participant,
     lock_submitted_decks,
+    publish_submitted_decks,
+    set_submitted_deck_visibility,
+    submitted_deck_ids,
     tag_submitted_decks,
     third_place_pairing,
 )
@@ -458,6 +461,13 @@ def detailV2(req, id):
         'round_character_stats': round_character_stats,
         'now': timezone.now(),
     }
+    if tournament.status == Tournament.STATUS_FINISHED:
+        if is_operator:
+            context['publishable_deck_count'] = len(submitted_deck_ids(tournament, Deck.VISIBILITY_UNLISTED))
+            context['private_deck_count'] = len(submitted_deck_ids(tournament, Deck.VISIBILITY_PRIVATE))
+        if participant:
+            context['my_finished_submissions'] = [s for s in participant.deck_submissions.all() if s.deck.author_id == req.user.id]
+            context['deck_visibility_choices'] = Deck.VISIBILITY_CHOICES
     if is_operator and tournament.status != Tournament.STATUS_FINISHED:
         final_round = next((r for r in rounds if r.stage == TournamentRound.STAGE_ELIMINATION), None)
         try:
@@ -999,7 +1009,8 @@ def finishV2(req, id):
     tournament = get_object_or_404(Tournament, id=id)
     if not _is_operator(req.user, tournament):
         raise PermissionDenied()
-    if req.method == 'POST':
+    # 이미 끝난 대회를 다시 종료하면 그사이 바꾼 덱 공개 범위가 되돌아간다.
+    if req.method == 'POST' and tournament.status != Tournament.STATUS_FINISHED:
         with transaction.atomic():
             tournament.status = Tournament.STATUS_FINISHED
             tournament.save(update_fields=['status', 'updated_at'])
@@ -1007,6 +1018,41 @@ def finishV2(req, id):
             tag_submitted_decks(tournament)
         messages.success(req, '대회를 종료했습니다.')
     return redirect('tournament:detail', id=tournament.id)
+
+
+@login_required(login_url='common:login', redirect_field_name='next')
+def publishDecksV2(req, id):
+    """운영자: 끝난 대회의 제출 덱을 한 번에 공개한다."""
+    tournament = get_object_or_404(Tournament, id=id)
+    if not _is_operator(req.user, tournament):
+        raise PermissionDenied()
+    if req.method == 'POST':
+        try:
+            count = publish_submitted_decks(tournament)
+        except ValueError as exc:
+            messages.error(req, str(exc))
+        else:
+            messages.success(req, f'제출 덱 {count}개를 공개했습니다.')
+    return redirect('tournament:detail', id=tournament.id)
+
+
+@login_required(login_url='common:login', redirect_field_name='next')
+def submissionVisibilityV2(req, id, submission_id):
+    """참가자: 끝난 대회에 낸 자기 덱의 공개 범위를 바꾼다."""
+    submission = get_object_or_404(
+        TournamentDeckSubmission.objects.select_related('deck', 'participant__tournament'),
+        pk=submission_id, participant__tournament_id=id,
+    )
+    if req.method == 'POST':
+        try:
+            set_submitted_deck_visibility(submission, req.user, req.POST.get('visibility', ''))
+        except PermissionError as exc:
+            raise PermissionDenied() from exc
+        except ValueError as exc:
+            messages.error(req, str(exc))
+        else:
+            messages.success(req, '제출 덱의 공개 범위를 바꿨습니다.')
+    return redirect('tournament:detail', id=id)
 
 
 @login_required(login_url='common:login', redirect_field_name='next')

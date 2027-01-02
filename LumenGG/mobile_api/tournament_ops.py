@@ -12,7 +12,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from tournament.forms import RoundStartForm, TournamentJoinForm
-from tournament.models import Tournament, TournamentMatch, TournamentParticipant, TournamentRound
+from deck.models import Deck
+from tournament.models import Tournament, TournamentDeckSubmission, TournamentMatch, TournamentParticipant, TournamentRound
 from tournament.operations import report_match, save_entry, sudden_death_round
 from tournament.services import (
     add_third_place_match,
@@ -21,6 +22,9 @@ from tournament.services import (
     get_elimination_winner,
     kick_participant,
     lock_submitted_decks,
+    publish_submitted_decks,
+    set_submitted_deck_visibility,
+    submitted_deck_ids,
     tag_submitted_decks,
     third_place_pairing,
 )
@@ -229,7 +233,11 @@ def overview_payload(tournament, request):
         me = {
             'participant_id': participant.id, 'name': participant.name, 'display_name': participant.display_name,
             'dropped': participant.dropped,
-            'decks': [{**_submission_payload(s), 'is_copy': s.is_copy} for s in submissions],
+            'decks': [{
+                **_submission_payload(s), 'is_copy': s.is_copy, 'visibility': s.deck.visibility,
+                # 끝난 대회에 낸 자기 덱의 공개 범위는 대회 화면에서 바꾼다(제출 덱은 잠겨 있다).
+                'can_set_visibility': tournament.status == Tournament.STATUS_FINISHED and s.deck.author_id == user.id,
+            } for s in submissions],
             'can_edit': registration and (active_participant or tournament.can_join),
             'can_drop': registration and active_participant,
         }
@@ -276,6 +284,10 @@ def overview_payload(tournament, request):
             'can_start_round': tournament.status != Tournament.STATUS_FINISHED and not winner
             and not tournament.rounds.filter(status=TournamentRound.STATUS_RUNNING).exists(),
             'can_finish': tournament.status != Tournament.STATUS_FINISHED,
+            'submitted_decks': {
+                'unlisted': len(submitted_deck_ids(tournament, Deck.VISIBILITY_UNLISTED)),
+                'private': len(submitted_deck_ids(tournament, Deck.VISIBILITY_PRIVATE)),
+            } if tournament.status == Tournament.STATUS_FINISHED else None,
             'third_place': _third_place_pair(tournament),
             'kickable': _kickable_participants(tournament),
             'round_form': _round_form_payload(tournament, language),
@@ -426,6 +438,36 @@ def finish(request, tournament_id):
         lock_submitted_decks(tournament)
         tag_submitted_decks(tournament)
     return Response({'ok': True, 'tournament': overview_payload(tournament, request)})
+
+
+@api_view(['POST'])
+def publish_decks(request, tournament_id):
+    """운영자: 끝난 대회의 제출 덱을 한 번에 공개한다(웹 publishDecksV2). 비공개 덱은 그대로 둔다."""
+    tournament, denied = _operator_tournament(request, tournament_id)
+    if denied:
+        return denied
+    try:
+        count = publish_submitted_decks(tournament)
+    except ValueError as exc:
+        return _error(str(exc))
+    return Response({'ok': True, 'published': count, 'tournament': overview_payload(tournament, request)})
+
+
+@api_view(['POST'])
+def submission_visibility(request, tournament_id, submission_id):
+    """참가자: 끝난 대회에 낸 자기 덱의 공개 범위를 바꾼다. body: visibility."""
+    submission = get_object_or_404(
+        TournamentDeckSubmission.objects.select_related('deck', 'participant__tournament'),
+        pk=submission_id, participant__tournament_id=tournament_id,
+    )
+    body = request.data if isinstance(request.data, dict) else {}
+    try:
+        set_submitted_deck_visibility(submission, request.user, str(body.get('visibility', '')))
+    except PermissionError as exc:
+        return _error(str(exc), status=403)
+    except ValueError as exc:
+        return _error(str(exc))
+    return Response({'ok': True, 'tournament': overview_payload(_tournament(tournament_id), request)})
 
 
 @api_view(['POST'])

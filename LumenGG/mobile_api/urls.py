@@ -31,6 +31,8 @@ urlpatterns = [
     path('tournaments/<int:tournament_id>/matches/<int:match_id>/result', tournament_ops.match_result),
     path('tournaments/<int:tournament_id>/matches/<int:match_id>/watch', tournament_ops.watch),
     path('tournaments/<int:tournament_id>/finish', tournament_ops.finish),
+    path('tournaments/<int:tournament_id>/publish-decks', tournament_ops.publish_decks),
+    path('tournaments/<int:tournament_id>/submissions/<int:submission_id>/visibility', tournament_ops.submission_visibility),
     path('tournaments/<int:tournament_id>/third-place', tournament_ops.third_place),
     path('tournaments/<int:tournament_id>/participants/<int:participant_id>/kick', tournament_ops.kick),
     path('simulator/sessions', simulator.sessions),

@@ -128,7 +128,37 @@
         </div>
         {% endif %}
 
+        {% if my_finished_submissions %}
+        <div class="v2-panel v2-tournament-join">
+            <h2>{% tr "내 제출 덱 공개 범위" %}</h2>
+            <p class="v2-tournament-note">{% tr "공개하면 덱 목록에 나옵니다. 원본 덱은 바뀌지 않습니다." %}</p>
+            {% for submission in my_finished_submissions %}
+            <form action="{% url "tournament:submissionVisibility" tournament.id submission.id %}" method="post">
+                {% csrf_token %}
+                <div class="v2-admin-field">
+                    <label for="submission-visibility-{{ submission.id }}">#{{ submission.slot }} {{ submission.deck.name }}</label>
+                    <select id="submission-visibility-{{ submission.id }}" name="visibility">
+                        {% for value, label in deck_visibility_choices %}
+                        <option value="{{ value }}"{% if submission.deck.visibility == value %} selected{% endif %}>{{ label|ui:current_language }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button class="v2-button" type="submit">{% tr "공개 범위 저장" %}</button>
+            </form>
+            {% endfor %}
+        </div>
+        {% endif %}
+
         {% if is_operator %}
+        {% if publishable_deck_count or private_deck_count %}
+        <form action="{% url "tournament:publishDecks" tournament.id %}" method="post" class="v2-panel v2-tournament-join" onsubmit="return confirm('{% tr "제출 덱을 덱 목록에 공개할까요?" %}');">
+            {% csrf_token %}
+            <h2>{% tr "제출 덱 공개" %}</h2>
+            <p class="v2-tournament-note">{% tr "공개하지 않은 제출 덱" %} {{ publishable_deck_count }}{% if private_deck_count %} · {% tr "비공개 덱" %} {{ private_deck_count }}{% endif %}</p>
+            <p class="v2-tournament-note">{% tr "작성자가 비공개로 둔 덱은 바뀌지 않습니다. 작성자가 이 화면에서 직접 공개할 수 있습니다." %}</p>
+            <button class="v2-button v2-button-primary" type="submit"{% if not publishable_deck_count %} disabled{% endif %}>{% tr "제출 덱 모두 공개" %}</button>
+        </form>
+        {% endif %}
         {% if tournament.visibility == "unlisted" and join_code_url %}
         <div class="v2-panel v2-tournament-join">
             <h2>{% tr "참가 링크" %}</h2>

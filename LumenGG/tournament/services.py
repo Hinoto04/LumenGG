@@ -210,6 +210,42 @@ def tag_submitted_decks(tournament):
             deck.save(update_fields=update_fields)
 
 
+def submitted_deck_ids(tournament, visibility):
+    """참가자가 낸 대회용 복사본 가운데 공개 범위가 ``visibility``인 덱 번호. 원본을 그대로 낸 예전 기록과 AI 참가자의 덱은 뺀다."""
+    return list(
+        Deck.objects.filter(
+            tournament_submissions__participant__tournament=tournament,
+            tournament_submissions__participant__dropped=False,
+            tournament_submissions__participant__ai_deck__isnull=True,
+            tournament_copy=True, deleted=False, visibility=visibility,
+        ).distinct().values_list('pk', flat=True)
+    )
+
+
+def publish_submitted_decks(tournament):
+    """끝난 대회의 제출 덱을 덱 목록에 공개하고 그 수를 돌려준다. 작성자가 비공개로 둔 덱은 그대로 둔다."""
+    if tournament.status != Tournament.STATUS_FINISHED:
+        raise ValueError('대회가 끝난 뒤에 제출 덱을 공개할 수 있습니다.')
+    # MariaDB는 고치는 테이블을 하위 조회로 읽지 못하므로 번호를 먼저 읽는다.
+    ids = submitted_deck_ids(tournament, Deck.VISIBILITY_UNLISTED)
+    return Deck.objects.filter(pk__in=ids, visibility=Deck.VISIBILITY_UNLISTED).update(
+        visibility=Deck.VISIBILITY_PUBLIC, private=False,
+    )
+
+
+def set_submitted_deck_visibility(submission, user, visibility):
+    """끝난 대회에 낸 자기 덱의 공개 범위를 바꾼다. 제출 덱은 잠겨 있어 덱 수정 화면에서는 바꿀 수 없다."""
+    deck = submission.deck
+    if submission.participant.user_id != user.id or deck.author_id != user.id:
+        raise PermissionError('자기가 제출한 덱만 공개 범위를 바꿀 수 있습니다.')
+    if submission.participant.tournament.status != Tournament.STATUS_FINISHED:
+        raise ValueError('대회가 끝난 뒤에 공개 범위를 바꿀 수 있습니다.')
+    if visibility not in dict(Deck.VISIBILITY_CHOICES):
+        raise ValueError('공개 범위가 올바르지 않습니다.')
+    deck.visibility = visibility
+    deck.save(update_fields=['visibility'])
+
+
 def get_reported_matches(tournament):
     return list(
         TournamentMatch.objects.filter(
