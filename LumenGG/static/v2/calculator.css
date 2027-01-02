@@ -291,7 +291,7 @@ button.lc-pad-button:not(:disabled):active { filter: brightness(1.6); }
 }
 .lc-keypad-apply { height: 36px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--lc-gold); color: #17130a; font-size: 15px; font-weight: 900; white-space: nowrap; }
 .lc-keypad-apply:disabled { opacity: .35; }
-.lc-player[data-buttons="3"] .lc-fp .lc-step { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.lc-fp .lc-step { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .lc-hp.is-editable { cursor: pointer; border-radius: 8px; }
 .lc-hp.is-editable::before { content: ""; position: absolute; inset: -6px -4px; }
 .lc-hp.is-editable:hover .lc-hp-value { filter: brightness(1.25); }

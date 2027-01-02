@@ -186,7 +186,7 @@
                 return found && keypad?.node.contains(found) ? found : null;
             };
             node.addEventListener('pointerdown', (event) => {
-                if (event.button !== 0 || node.disabled || panel.dataset.buttons !== '3') return;
+                if (event.button !== 0 || node.disabled) return;
                 dragged = false;
                 start = {x: event.clientX, y: event.clientY, id: event.pointerId};
                 node.setPointerCapture(event.pointerId);
@@ -210,14 +210,15 @@
                 setTimeout(() => { dragged = false; }, 0);
             });
             node.addEventListener('pointercancel', () => { start = null; if (dragged) close(); dragged = false; });
-            node.addEventListener('contextmenu', (event) => { if (panel.dataset.buttons === '3') event.preventDefault(); });
+            node.addEventListener('contextmenu', (event) => event.preventDefault());
             return node;
         }
-        // FP의 +·−는 그대로 1씩 바꾸고, 3버튼일 때만 끌어서 텐키를 쓴다.
+        // FP의 +·−는 누르면 1씩 바뀌고, 끌면 텐키가 열린다(모든 버튼 방식 공통).
         panel.querySelectorAll('[data-fp-step]').forEach((node) => draggable(node, Number(node.dataset.fpStep) > 0 ? 'fp_up' : 'fp_down'));
         function render() {
             const mode = panel.dataset.buttons;
-            if (mode !== '3' && keypad?.kind !== 'hp') close();
+            // 대미지·회복·보호막 텐키만 3버튼 전용이다. 체력과 FP 텐키는 어느 방식에서나 쓴다.
+            if (mode !== '3' && keypad && keypad.kind in pads.KEYPAD_SYMBOLS) close();
             refresh();
             syncHpBox();
             if (mode !== '3' && mode !== 'custom') { if (drawn) { drawn = ''; holder.replaceChildren(); } return; }

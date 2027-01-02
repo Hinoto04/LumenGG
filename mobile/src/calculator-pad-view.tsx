@@ -213,7 +213,7 @@ function Opener({ kind, height, prefix, ...drag }: DragProps & { kind: OpenerKin
     </View>
   );
 }
-/** 3버튼일 때의 FP + · −. 누르면 1씩, 끌면 FP 텐키. 모양은 부르는 쪽(FP 열)이 정한다. */
+/** FP + · −. 누르면 1씩, 끌면 FP 텐키. 모양은 부르는 쪽(FP 열)이 정한다. */
 export function FpDragStep({ kind, label, style, pressedStyle, onTap, children, ...drag }: DragProps & {
   kind: "fp_up" | "fp_down";
   label: string;
@@ -373,13 +373,14 @@ export function Keypad({ state, value, valueColor, prefix, area, onChoose, onClo
     </View>
   );
 }
-/** 텐키 열림 상태와 끌기 좌표를 함께 다룬다. */
-export function useKeypad(active: boolean, onInput: (item: PadItem) => void) {
+/** 텐키 열림 상태와 끌기 좌표를 함께 다룬다. openers가 꺼지면(3버튼이 아니면) 대미지·회복·보호막 텐키는 닫는다. */
+export function useKeypad(active: boolean, openers: boolean, onInput: (item: PadItem) => void) {
   const [state, setState] = useState<KeypadState>(null);
   const area = useRef<{ x: number; y: number; w: number; h: number } | null>(null) as KeypadArea;
   useEffect(() => {
     if (!active) setState(null);
-  }, [active]);
+    else if (!openers) setState((old) => (old && old.kind in KEYPAD_SYMBOLS ? null : old));
+  }, [active, openers]);
   const close = () => setState(null);
   return {
     state: active ? state : null,

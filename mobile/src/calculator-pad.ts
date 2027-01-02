@@ -8,7 +8,7 @@ export type ButtonMode = "3" | "4" | "8" | "custom";
 export const BUTTON_MODES: ButtonMode[] = ["3", "4", "8", "custom"];
 export const isButtonMode = (value: unknown): value is ButtonMode => BUTTON_MODES.includes(value as ButtonMode);
 
-/** fp_*는 3버튼 텐키에서만 쓴다(자율 레이아웃에는 넣을 수 없다). */
+/** fp_*는 FP 텐키에서만 쓴다(자율 레이아웃에는 넣을 수 없다). */
 export type PadKind = "damage" | "heal" | "shield_down" | "shield_up" | "shield_reset" | "shrink" | "fp_down" | "fp_up" | "fp_reset";
 export const PAD_KINDS: PadKind[] = ["damage", "heal", "shield_down", "shield_up", "shield_reset", "shrink"];
 export type PadItem = { kind: PadKind; value: number };

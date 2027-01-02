@@ -328,7 +328,7 @@ function CharacterPlayer({
   useEffect(() => {
     if (disabled) setHpOpen(false);
   }, [disabled]);
-  const keypad = useKeypad(mode === "3" && !disabled, input);
+  const keypad = useKeypad(!disabled, mode === "3", input);
   const drag = { disabled, area: keypad.area, onOpen: keypad.open, onOver: keypad.over, onChoose: keypad.choose, onCancel: keypad.close };
   const fx = useHpFx({ id: player.character?.id, hp: player.hp, initial: player.initial_hp, shield, sudden, reduced });
   // 패시브 칸은 패널 높이의 28%(96~150)까지만, 나머지 높이는 HP·FP 조작부가 쓴다.
@@ -501,7 +501,7 @@ function CharacterPlayer({
           )}
         </View>
         <View style={[s.fp, { width: compact ? 54 : 76 }]}>
-          <Step label={`${label} FP +1`} text={pendingFp > 0 ? `+${pendingFp}` : "+"} disabled={disabled} compact={compact} onPress={() => onFp(1)} drag={mode === "3" ? { kind: "fp_up", ...drag } : undefined} />
+          <Step label={`${label} FP +1`} text={pendingFp > 0 ? `+${pendingFp}` : "+"} disabled={disabled} compact={compact} onPress={() => onFp(1)} drag={{ kind: "fp_up", ...drag }} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${label} FP ${player.fp}, ${t("초기화")}`}
@@ -519,7 +519,7 @@ function CharacterPlayer({
               {player.fp > 0 ? "+" + player.fp : player.fp}
             </Text>
           </Pressable>
-          <Step label={`${label} FP -1`} text={pendingFp < 0 ? `−${Math.abs(pendingFp)}` : "−"} disabled={disabled} compact={compact} onPress={() => onFp(-1)} drag={mode === "3" ? { kind: "fp_down", ...drag } : undefined} />
+          <Step label={`${label} FP -1`} text={pendingFp < 0 ? `−${Math.abs(pendingFp)}` : "−"} disabled={disabled} compact={compact} onPress={() => onFp(-1)} drag={{ kind: "fp_down", ...drag }} />
         </View>
       </View>
       <PassiveTray
@@ -569,8 +569,8 @@ function Step({ label, text, disabled, compact, onPress, drag }: {
   disabled: boolean;
   compact: boolean;
   onPress: () => void;
-  /** 3버튼일 때: 끌면 FP 텐키를 연다. */
-  drag?: Omit<React.ComponentProps<typeof FpDragStep>, "label" | "style" | "pressedStyle" | "onTap" | "children">;
+  /** 끌면 FP 텐키를 연다. */
+  drag: Omit<React.ComponentProps<typeof FpDragStep>, "label" | "style" | "pressedStyle" | "onTap" | "children">;
 }) {
   const face = (
     <Text adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.stepText, { fontSize: compact ? 32 : 44 }]}>
@@ -578,24 +578,10 @@ function Step({ label, text, disabled, compact, onPress, drag }: {
     </Text>
   );
   const shape = [s.step, { flex: 1, minHeight: compact ? 34 : 44 }, disabled && { opacity: 0.4 }];
-  const pressedStyle = { transform: [{ scale: 0.96 }] };
-  if (drag)
-    return (
-      <FpDragStep {...drag} label={label} style={shape} pressedStyle={pressedStyle} onTap={onPress}>
-        {face}
-      </FpDragStep>
-    );
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [...shape, pressed && pressedStyle]}
-    >
+    <FpDragStep {...drag} label={label} style={shape} pressedStyle={{ transform: [{ scale: 0.96 }] }} onTap={onPress}>
       {face}
-    </Pressable>
+    </FpDragStep>
   );
 }
 const s = StyleSheet.create({
