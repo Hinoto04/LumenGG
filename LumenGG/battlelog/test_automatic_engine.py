@@ -19249,7 +19249,7 @@ class AutomaticEngineTests(SimpleTestCase):
             'code': 'CB03-AT-008', 'name': '달빛암바', 'type': '공격',
             'text': text, 'detail_text': '', 'frame': 9, 'damage': 500,
             'pos': '하단', 'body': '발', 'special': '상단 회피•그랩',
-            'hit': '5', 'guard': '-4', 'counter': '6',
+            'hit': '5', 'guard': '-7', 'counter': '6',
             'g_top': None, 'g_mid': None, 'g_bot': None,
             'character_id': 20, 'ultimate': False,
         }

@@ -122766,7 +122766,7 @@ def _review_cb03_at_008_definition(definition, card_snapshot, extra_root):
         and _st2_snapshot_matches(card_snapshot, {
             'code': 'CB03-AT-008', 'name': '달빛암바', 'type': '공격',
             'frame': 9, 'damage': 500, 'pos': '하단', 'body': '발',
-            'special': '상단 회피•그랩', 'hit': '5', 'guard': '-4',
+            'special': '상단 회피•그랩', 'hit': '5', 'guard': '-7',
             'counter': '6', 'g_top': None, 'g_mid': None, 'g_bot': None,
             'character_id': 20, 'ultimate': False,
         })
