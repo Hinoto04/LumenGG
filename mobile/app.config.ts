@@ -8,7 +8,7 @@ const config: ExpoConfig = {
   name: "LumenDB",
   icon: "./assets/icon.png",
   slug: "lumendb",
-  version: "1.12.1",
+  version: "1.12.2",
   scheme: "lumendb",
   orientation: "default",
   userInterfaceStyle: "dark",
@@ -19,7 +19,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: "kr.hinoto.lumen",
-    versionCode: 38,
+    versionCode: 39,
     ...(existsSync(`${__dirname}/${googleServices}`)
       ? { googleServicesFile: googleServices }
       : {}),
