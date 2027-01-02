@@ -157,6 +157,20 @@ else:
         },
     }
 
+# default는 예전처럼 프로세스마다 따로 쓴다. battle은 대회 화면의 대전 요약(battlelog/tournament_online.py)으로,
+# 모든 프로세스가 함께 쓰고 재시작해도 남도록 Redis에 둔다.
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    'battle': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'battle',
+    } if USE_IN_MEMORY_CHANNEL_LAYER else {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': CHANNEL_REDIS_URL or 'redis://127.0.0.1:6379/0',
+        'KEY_PREFIX': 'lumengg-battle',
+    },
+}
+
 
 # Database
 # https://docs.djangoproject.com/en/5.1/ref/settings/#databases

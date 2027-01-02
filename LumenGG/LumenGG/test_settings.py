@@ -50,6 +50,10 @@ CHANNEL_LAYERS = {
     'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'},
 }
 USE_IN_MEMORY_CHANNEL_LAYER = True
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'},
+    'battle': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'battle'},
+}
 CHANNEL_REDIS_URL = ''
 BATTLELOG_REDIS_URL = ''
 

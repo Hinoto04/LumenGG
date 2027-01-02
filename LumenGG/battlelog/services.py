@@ -1851,14 +1851,16 @@ def serialize_tournament_battle_state(tournament):
     진행 중인 라운드(없으면 가장 최근 라운드)의 매치별 HP·세트를 담는다. 온라인 대회는 시뮬레이터 대전의 HP를,
     끝난 매치는 결과(``result``)를 함께 담는다. ``_round``는 화면이 보고 있는 라운드가 바뀌었는지 알리는 키다.
     """
-    from .tournament_online import simulator_battle_summary
+    from django.db.models import Prefetch
+
+    from .tournament_online import sessions_without_document, simulator_battle_summary
 
     round_obj = (
         tournament.rounds.prefetch_related(
             'matches__battle_session',
             'matches__battle_session__player1_character',
             'matches__battle_session__player2_character',
-            'matches__simulator_session',
+            Prefetch('matches__simulator_session', queryset=sessions_without_document()),
         )
         .filter(status='running')
         .first()
@@ -1866,7 +1868,7 @@ def serialize_tournament_battle_state(tournament):
         'matches__battle_session',
         'matches__battle_session__player1_character',
         'matches__battle_session__player2_character',
-        'matches__simulator_session',
+        Prefetch('matches__simulator_session', queryset=sessions_without_document()),
     ).order_by('-number').first()
     if not round_obj:
         return {}

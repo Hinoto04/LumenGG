@@ -4,7 +4,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -209,6 +209,8 @@ class OnlineGameAlertTests(PushCase, OnlineTournamentFixture, TestCase):
         self.assertEqual(payload['alert_kind'], 'round')
 
         session = match.simulator_session
+        # 대전은 그대로 두고 진행 상황만 흉내 내므로, 앞에서 저장한 대전 요약을 비운다.
+        caches['battle'].clear()
         with patch('battlelog.play_match.match_view', return_value={
             'game_number': 2, 'wins': {'p1': 1, 'p2': 0}, 'over': False,
         }):

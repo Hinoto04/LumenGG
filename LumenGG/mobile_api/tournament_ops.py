@@ -4,13 +4,14 @@
 판단은 웹 대회 화면(tournament/views.py)과 같은 규칙·함수를 쓴다.
 """
 from django.core.paginator import Paginator
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from battlelog.tournament_online import sessions_without_document
 from tournament.forms import RoundStartForm, TournamentJoinForm
 from tournament.models import Tournament, TournamentDeckSubmission, TournamentMatch, TournamentParticipant, TournamentRound
 from tournament.operations import report_match, save_entry, sudden_death_round
@@ -220,8 +221,8 @@ def overview_payload(tournament, request):
         })
 
     rounds = tournament.rounds.prefetch_related(
-        'matches', 'matches__simulator_session', 'matches__player1', 'matches__player1__user',
-        'matches__player2', 'matches__player2__user', 'matches__winner',
+        'matches', Prefetch('matches__simulator_session', queryset=sessions_without_document()),
+        'matches__player1', 'matches__player1__user__data', 'matches__player2', 'matches__player2__user__data', 'matches__winner',
     ).order_by('-number')
     winner = get_elimination_winner(tournament)
     active_participant = bool(participant and not participant.dropped)

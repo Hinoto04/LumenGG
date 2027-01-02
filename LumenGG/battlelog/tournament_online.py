@@ -274,23 +274,85 @@ def judge_navigation(session, mode):
     }
 
 
+# 대전 기록(session.document)은 수 MB까지 커지므로 대회 화면은 아래 요약만 읽는다.
+SUMMARY_TTL = 60 * 60 * 24 * 90
+
+
+def sessions_without_document():
+    """대회 화면의 prefetch용. ``document``는 읽지 않고, 요약이 캐시에 없을 때만 따로 불러온다."""
+    from .models import LumenSimulatorSession
+
+    return LumenSimulatorSession.objects.defer('document')
+
+
+def _summary_key(session):
+    # document를 저장하는 곳은 모두 updated_at을 함께 바꾼다.
+    return f'simulator-summary:1:{session.pk}:{session.version}:{session.updated_at.timestamp()}'
+
+
+def _session_summaries(session):
+    """(대회 화면 요약, 테이블 보드 요약). document를 이미 읽은 세션은 바로 계산한다."""
+    if 'document' not in session.get_deferred_fields():
+        return _document_summaries(session)
+    from django.core.cache import caches
+
+    key = _summary_key(session)
+    try:
+        cached = caches['battle'].get(key)
+    except Exception:
+        logger.exception('Failed to read the battle summary of session %s', session.pk)
+        cached = None
+    if cached is not None:
+        return cached
+    # 읽는 사이에 대전이 진행되면 key보다 새 기록일 수 있으므로 기록과 key를 한 번에 다시 읽는다.
+    fresh = type(session).objects.filter(pk=session.pk).first() or session
+    return _store_summaries(fresh)
+
+
+def _store_summaries(session):
+    from django.core.cache import caches
+
+    summaries = _document_summaries(session)
+    try:
+        caches['battle'].set(_summary_key(session), summaries, SUMMARY_TTL)
+    except Exception:
+        logger.exception('Failed to store the battle summary of session %s', session.pk)
+    return summaries
+
+
+def store_battle_summary(session):
+    """대전이 바뀔 때마다 새 요약을 넣어 둬, 대회 화면이 기록을 다시 읽지 않게 한다. 실패해도 대전에는 영향이 없다."""
+    if not (session.document or {}).get('tournament'):
+        return
+    try:
+        _store_summaries(session)
+    except Exception:
+        logger.exception('Failed to summarize the battle of session %s', session.pk)
+
+
+def _match_session(match):
+    """매치의 대전 세션. 미리 읽어 두지 않았으면 document 없이 읽는다."""
+    if match.simulator_session_id and not type(match).simulator_session.is_cached(match):
+        match.simulator_session = sessions_without_document().filter(pk=match.simulator_session_id).first()
+    return match.simulator_session
+
+
 def online_summary(match):
     """대회 화면에 보여 줄 진행 상황."""
-    from .play_match import match_view
-
-    session = match.simulator_session
+    session = _match_session(match)
     if session is None:
         return None
-    document = session.document or {}
-    view = match_view(document) or {}
-    preparation = document.get('preparation') or {}
-    return {
-        'game_number': view.get('game_number') or preparation.get('game_number') or 1,
-        'wins': view.get('wins') or {'p1': 0, 'p2': 0},
-        'over': bool(view.get('over')),
-        'preparing': preparation.get('status') != 'playing',
-        'expired': not _session_alive(session),
-    }
+    return {**_session_summaries(session)[0], 'expired': not _session_alive(session)}
+
+
+def simulator_battle_summary(match):
+    """테이블 보드에 보여 줄 온라인 대전의 양쪽 HP·FP.
+
+    계산기 대전의 ``battle_summary_for_match``와 같은 키를 써서 보드 화면·실시간 갱신을 그대로 쓴다.
+    게임 사이 덱 준비 중이면 아직 HP가 없다(``p1_ready``·``p2_ready``가 False).
+    """
+    session = _match_session(match)
+    return None if session is None else dict(_session_summaries(session)[1])
 
 
 def _int_or_none(value):
@@ -300,23 +362,21 @@ def _int_or_none(value):
         return None
 
 
-def simulator_battle_summary(match):
-    """테이블 보드에 보여 줄 온라인 대전의 양쪽 HP·FP.
-
-    계산기 대전의 ``battle_summary_for_match``와 같은 키를 써서 보드 화면·실시간 갱신을 그대로 쓴다.
-    게임 사이 덱 준비 중이면 아직 HP가 없다(``p1_ready``·``p2_ready``가 False).
-    """
+def _document_summaries(session):
     from .play_match import match_view
 
-    session = match.simulator_session
-    if session is None:
-        return None
     document = session.document or {}
     view = match_view(document) or {}
     preparation = document.get('preparation') or {}
     preparing = preparation.get('status') != 'playing'
     players = ((document.get('state') or {}).get('players') or {})
     wins = view.get('wins') or {'p1': 0, 'p2': 0}
+    online = {
+        'game_number': view.get('game_number') or preparation.get('game_number') or 1,
+        'wins': wins,
+        'over': bool(view.get('over')),
+        'preparing': preparing,
+    }
     summary = {
         'online': True,
         'session_id': session.id,
@@ -342,7 +402,7 @@ def simulator_battle_summary(match):
             f'{side}_fp': _int_or_none(player.get('fp')) if ready else None,
             f'{side}_character_img': (character.get('img') or character.get('icon_img') or '') if ready else '',
         })
-    return summary
+    return online, summary
 
 
 def notify_tournament_board(session):

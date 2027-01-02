@@ -19,7 +19,9 @@ from battlelog.services import (
     get_or_create_tournament_session,
     serialize_tournament_battle_state,
 )
-from battlelog.tournament_online import entry_url as online_entry_url, online_summary, simulator_battle_summary
+from battlelog.tournament_online import (
+    entry_url as online_entry_url, online_summary, sessions_without_document, simulator_battle_summary,
+)
 from common.language import get_language, translated_character_field, ui_text
 from common.nicknames import name_q
 from deck.models import Deck
@@ -373,13 +375,13 @@ def detailV2(req, id):
     rounds = list(tournament.rounds.prefetch_related(
         'matches',
         'matches__battle_session',
-        'matches__simulator_session',
+        Prefetch('matches__simulator_session', queryset=sessions_without_document()),
         'matches__battle_session__player1_character',
         'matches__battle_session__player2_character',
         'matches__player1',
-        'matches__player1__user',
+        'matches__player1__user__data',
         'matches__player2',
-        'matches__player2__user',
+        'matches__player2__user__data',
         'matches__winner',
     ).order_by('-number'))
     for round_obj in rounds:
@@ -508,13 +510,13 @@ def tableBoardV2(req, id):
         tournament.rounds.prefetch_related(
             'matches',
             'matches__battle_session',
-            'matches__simulator_session',
+            Prefetch('matches__simulator_session', queryset=sessions_without_document()),
             'matches__battle_session__player1_character',
             'matches__battle_session__player2_character',
             'matches__player1',
-            'matches__player1__user',
+            'matches__player1__user__data',
             'matches__player2',
-            'matches__player2__user',
+            'matches__player2__user__data',
             'matches__winner',
         )
         .order_by('-number')

@@ -2,8 +2,10 @@
 
 from unittest.mock import patch
 
-from django.core.cache import cache
+from django.core.cache import cache, caches
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from battlelog.realtime import broadcast_simulator_session
@@ -104,3 +106,55 @@ class TableBoardTests(OnlineTournamentFixture, TestCase):
         view = tournament_view(match.simulator_session.document)
         self.assertEqual(view['board_url'], reverse('tournament:tableBoard', kwargs={'id': tournament.id}))
         self.assertEqual(view['url'], reverse('tournament:detail', kwargs={'id': tournament.id}))
+
+
+class BattleSummaryCacheTests(OnlineTournamentFixture, TestCase):
+    """대회 화면은 수 MB짜리 대전 기록을 매번 읽지 않고 요약만 읽는다."""
+
+    def setUp(self):
+        super().setUp()
+        caches['battle'].clear()
+
+    def paths(self, tournament):
+        return (
+            reverse('tournament:detail', args=[tournament.pk]),
+            reverse('tournament:tableBoard', args=[tournament.pk]),
+            reverse('tournament:battleState', args=[tournament.pk]),
+            f'/api/mobile/v1/tournaments/{tournament.pk}/overview',
+        )
+
+    def record_reads(self, path):
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(self.client.get(path).status_code, 200)
+        return sum('"battlelog_lumensimulatorsession"."document"' in row['sql'] for row in queries)
+
+    def test_record_is_read_once_until_the_battle_changes(self):
+        tournament = self.tournament()
+        _, match = self.start_round(tournament)
+        session = self.ready(match.simulator_session)
+        paths = self.paths(tournament)
+        self.assertEqual(self.record_reads(paths[0]), 1)
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(self.record_reads(path), 0)
+
+        # 대전이 끝나면 알림을 보낼 때 새 요약을 넣어 두므로, 기록을 다시 읽지 않고 새 결과가 보인다.
+        with self.captureOnCommitCallbacks(execute=True):
+            broadcast_simulator_session(self.concede(session, 'p1'))
+        match = TournamentMatch.objects.get(pk=match.pk)
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(self.record_reads(path), 0)
+        summary = simulator_battle_summary(match)
+        self.assertEqual((summary['over'], summary['p2_set_score']), (True, 1))
+        self.assertEqual(summary, simulator_battle_summary(TournamentMatch.objects.select_related('simulator_session').get(pk=match.pk)))
+
+    def test_page_works_without_the_cache(self):
+        tournament = self.tournament()
+        _, match = self.start_round(tournament)
+        self.ready(match.simulator_session)
+        with patch.object(caches['battle'], 'get', side_effect=ConnectionError), \
+                patch.object(caches['battle'], 'set', side_effect=ConnectionError), \
+                self.assertLogs('battlelog.tournament_online', 'ERROR'):
+            for path in self.paths(tournament):
+                self.assertEqual(self.client.get(path).status_code, 200)
